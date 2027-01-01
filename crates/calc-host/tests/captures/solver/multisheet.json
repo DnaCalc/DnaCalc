@@ -1,0 +1,37 @@
+{
+ "invocation": "Application.Run; SolverOk engine 2; SolverAdd and SolverDelete; no solve",
+ "names_before_delete": {
+  "solver_adj": "=Capture!$A$1:$A$2",
+  "solver_eng": "=2",
+  "solver_lhs1": "=Capture!$A$1",
+  "solver_lhs2": "=Capture!$A$2",
+  "solver_lhs3": "=Capture!$A$2",
+  "solver_neg": "=1",
+  "solver_num": "=3",
+  "solver_opt": "=Capture!$B$1",
+  "solver_rel1": "=1",
+  "solver_rel2": "=3",
+  "solver_rel3": "=4",
+  "solver_rhs1": "=5",
+  "solver_rhs2": "=1",
+  "solver_rhs3": "=\"integer\"",
+  "solver_typ": "=1",
+  "solver_val": "=0",
+  "solver_ver": "=3"
+ },
+ "names_after_delete": { "solver_num": "=2", "solver_rel2": "=4", "solver_rhs2": "=\"integer\"" },
+ "names_after_other_sheet": {
+  "Other!solver_adj": "=Other!$A$1",
+  "Other!solver_eng": "=2",
+  "Other!solver_lhs1": "=Other!$A$1",
+  "Other!solver_neg": "=1",
+  "Other!solver_num": "=1",
+  "Other!solver_opt": "=Other!$B$1",
+  "Other!solver_rel1": "=5",
+  "Other!solver_rhs1": "=\"binary\"",
+  "Other!solver_typ": "=2",
+  "Other!solver_val": "=0",
+  "Other!solver_ver": "=3"
+ },
+ "names_after_save_reopen": "same"
+}

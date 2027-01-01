@@ -258,6 +258,8 @@ mod facts;
 mod font_measures;
 pub use font_measures::{CALIBRI_WIDTHS, row_points};
 mod text_reach;
+mod solver;
+pub use solver::{Aim as SolverAim, Relation as SolverRelation, SolverAnswer, SolverConstraint, SolverEnd, SolverMethod, SolverMust, SolverRight, SolverSetUp};
 mod goal_seek;
 pub use goal_seek::{slower_goal_seek, SearchReport, Way as SearchWay};
 mod query;

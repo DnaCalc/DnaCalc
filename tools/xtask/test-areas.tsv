@@ -69,8 +69,9 @@ addins	calc-fml	*rtd*|callable::*
 calculation	calc-fml	*
 pivots	calc-engine	*pivot*
 calculation	calc-engine	*
+calculation	calc-solver	*
 # Modules of the packages that hold many areas.
-calculation	calc-host	circular*|manual_*|trials::*|settles::*|incremental::*|threads::*|stepping::*|uncalculated::*|held_arrays::*|whole_columns::*|numbers_at_the_edges::*|gradients::*|processor::*|reference_arrays::*|name_calculation::*|size_limits::*
+calculation	calc-host	circular*|manual_*|trials::*|settles::*|incremental::*|threads::*|stepping::*|uncalculated::*|held_arrays::*|whole_columns::*|numbers_at_the_edges::*|gradients::*|solver::*|processor::*|reference_arrays::*|name_calculation::*|size_limits::*
 addins	calc-host	c_api_*|overlapping_calls::*|addin_object_calls::*|fetch::*|uncertain::*
 printing	calc-host	printing::*|print_*|header_*
 formulas	calc-host	names::*|formula_policy::*|entry*|lotus_evaluation::*
