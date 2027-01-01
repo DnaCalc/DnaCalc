@@ -2157,6 +2157,9 @@ pub enum ModelChange {
         selected: Area,
         chart: ChartChoice,
         shown: Area,
+        /// Whether a series is a row of the cells. Without it the cells decide, as in Excel.
+        #[serde(default)]
+        by_rows: Option<bool>,
     },
     /// F11: a new chart over the selected cells, as [`ModelChange::InsertChart`] takes them, on a new chart sheet before
     /// their worksheet. New in 1.51.

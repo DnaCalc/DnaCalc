@@ -153,20 +153,17 @@
 .dna-page-print-schedule { margin-block-start: var(--dna-gap-4); overflow-x: auto; }
 .dna-page-print-schedule table { inline-size: 100%; border-collapse: collapse; }
 .dna-page-print-schedule :is(td, th) { text-align: end; padding: 0.12rem 0.3rem; }
+/* Every column has to come on the paper: a long text goes on below, and never pushes the numbers beside it off. */
+.dna-page-print-schedule :is(th, td.dna-page-words) { overflow-wrap: anywhere; white-space: normal; }
 
 @page dna-app-report { margin: 12mm; size: A4 portrait; }
 @media print {
-    body:has(.dna-page-print-report) :is(.dna-workbook, .dna-book-stage, .dna-book-work, .dna-page-surface) {
-        display: block;
-        block-size: auto;
-        overflow: visible;
-        padding: 0;
+    /* The report alone, whatever stands beside or above it: another view, a side panel, the offer to restore work. */
+    body:has(.dna-page-print-report):not(:has(.dna-print-preview)) *:has(.dna-page-print-report) { display: contents !important; }
+    body:has(.dna-page-print-report):not(:has(.dna-print-preview)) *:not(:has(.dna-page-print-report), .dna-page-print-report, .dna-page-print-report *) {
+        display: none !important;
     }
-    body:has(.dna-page-print-report) :is(
-        .dna-book-mast, .dna-book-deck, .dna-book-bridge, .dna-book-sheets, .dna-book-strip,
-        .dna-book-dock-right, .dna-book-dock-bottom, .dna-book-details, .dna-book-search, .dna-book-found
-    ),
-    .dna-page-surface:has(.dna-page-print-report) > :not(.dna-page-print-report) { display: none; }
+    body:has(.dna-page-print-report) { margin: 0; block-size: auto; }
     .dna-page-print-report {
         page: dna-app-report;
         --dna-ink: #171714;

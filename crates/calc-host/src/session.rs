@@ -1102,6 +1102,7 @@ impl HostSession {
         if let Some(provider) = &self.host.rtd_connector {
             clock.set_fallback(provider.clone());
         }
+        clock.resume(&self.host);
         self.set_rtd_connector(clock.clone());
         clock
     }
@@ -3205,8 +3206,9 @@ impl HostSession {
         selected: calc_value::GridArea,
         kind: &str,
         shown: calc_value::GridArea,
+        by_rows: Option<bool>,
     ) -> Result<Vec<CellEdit>, String> {
-        crate::chart::prepare_insert(&self.host, selected, kind, shown)
+        crate::chart::prepare_insert(&self.host, selected, kind, shown, by_rows)
     }
 
     /// Plan Data > Remove Duplicates (see [`crate::find_duplicates`] for the arguments): no edits when no row shows

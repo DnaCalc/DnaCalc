@@ -4278,12 +4278,13 @@ pub(crate) fn with_x_values(shape: SourceShape, area: calc_value::GridArea, layo
 
 /// Insert > Charts: a chart of `kind` over `selected`, made in one step as `Shapes.AddChart2` makes it (a title, a
 /// legend once there is data, the default 360 by 216 points) in the middle of the cells `shown`. Without data at the
-/// selection the chart is empty.
+/// selection the chart is empty. `by_rows` says which way the series run where that is known.
 pub(crate) fn prepare_insert(
     host: &HostState,
     selected: calc_value::GridArea,
     kind: &str,
     shown: calc_value::GridArea,
+    by_rows: Option<bool>,
 ) -> Result<Vec<crate::CellEdit>, String> {
     let fail = |s: &str| s.to_owned();
     let sheet = selected.sheet();
@@ -4295,7 +4296,7 @@ pub(crate) fn prepare_insert(
     if let Some(area) = selected.and_then(|area| crate::chart_source::data_region(host, area)) {
         let shape = SourceShape::of(kind);
         // Rows or columns as for any other chart, also for a bubble chart and a stock (Excel, dc-zjsg.6).
-        let mut layout = crate::chart_source::source_layout(host, area, None, None);
+        let mut layout = crate::chart_source::source_layout(host, area, by_rows, None);
         with_x_values(shape, area, &mut layout);
         series = make_series(host, area, shape, layout.rows, layout.headers, layout.categories, &fail)?;
     }

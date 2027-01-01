@@ -9,7 +9,7 @@ use crate::levels::Drawn;
 use crate::memories::NewMemory;
 use crate::model::{Level, Model, Role, Step};
 use crate::studio::{Form, Reading, Values, number};
-use crate::{add, captions, director, recording, scope, side};
+use crate::{add, captions, director, recording, scope, side, time};
 use calc_skin::{Interest, WorkbookCell};
 use leptos::web_sys;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -118,7 +118,25 @@ pub(super) fn read(session: Session, state: MapState, source: Memo<Option<Drawn>
         }
         Some(Arc::new(picture))
     });
-    let values = Memo::new(move |_| cells.get().map(|cells| cells.values).unwrap_or_default());
+    let beyond = beyond(session, studio, source, drawn.into(), cells);
+    let picture = Memo::new(move |_| {
+        let picture = picture.get()?;
+        match beyond.get() {
+            Some(Beyond { clock: Some(clock), .. }) if picture.clock.is_none() => Some(Arc::new(Picture { clock: Some(clock), ..Picture::clone(&picture) })),
+            _ => Some(picture),
+        }
+    });
+    let values = Memo::new(move |_| {
+        let values = cells.get().map(|cells| cells.values).unwrap_or_default();
+        beyond.with(|beyond| match beyond {
+            Some(beyond) if !beyond.values.is_empty() => {
+                let mut all = BTreeMap::clone(&values);
+                all.extend(beyond.values.iter().map(|(at, cell)| (*at, cell.clone())));
+                Arc::new(all)
+            }
+            _ => values,
+        })
+    });
     let layout = Memo::new(move |_| {
         let Some(picture) = picture.get() else { return Arc::default() };
         let moved = studio.moved.with(|moved| (0..picture.blocks.len()).filter_map(|index| Some((index, *moved.get(&word(picture.level, &picture.blocks[index]))?))).collect());
@@ -136,21 +154,121 @@ pub(super) fn read(session: Session, state: MapState, source: Memo<Option<Drawn>
         }
     });
     // Everything the canvas shows is recorded, so a block that goes on the scope later has its past already.
-    Effect::new(move |before: Option<Values>| {
-        let values = values.get();
-        let (Some(picture), Some(stamp)) = (picture.get(), session.stamp()) else { return values };
-        if values.is_empty() || before.as_ref().is_some_and(|before| Arc::ptr_eq(before, &values)) {
-            return values;
+    Effect::new(move |before: Option<(Values, Option<Arc<Picture>>)>| {
+        let (values, picture) = (values.get(), picture.get());
+        let seen = (values.clone(), picture.clone());
+        let (Some(picture), Some(stamp)) = (picture, session.stamp()) else { return seen };
+        // A large workbook may have its clock outside this part: that comes a moment later.
+        if values.is_empty() || beyond.with(Option::is_none)
+            || before.is_some_and(|(before, drawn)| Arc::ptr_eq(&before, &values) && drawn.is_some_and(|drawn| Arc::ptr_eq(&drawn, &picture)))
+        {
+            return seen;
         }
+        if studio.held.with_untracked(|held| held.as_ref().is_some_and(|held| held.workbook != Some(stamp.workbook))) {
+            studio.held.set(None);
+        }
+        follow_cells(studio, stamp.workbook, &picture, &values, &captions.get());
         let tick = picture.clock.map(|clock| values.get(&clock.tick).and_then(number));
         // A clock that shows no number (a workbook just opened, a lost server) has no tick to record at.
         if tick != Some(None) {
-            let shown: Vec<_> = picture.cells().into_iter().filter_map(|at| Some((at, number(values.get(&at)?).unwrap_or(f64::NAN)))).collect();
+            let cells: BTreeSet<_> = picture.cells().into_iter().chain(studio.probes.get_untracked()).collect();
+            let shown: Vec<_> = cells.into_iter().filter_map(|at| Some((at, number(values.get(&at)?).unwrap_or(f64::NAN)))).collect();
             studio.recording.update(|recording| recording.take(stamp.workbook, tick.flatten(), shown));
         }
-        values
+        seen
     });
     reading
+}
+
+/// What a part of a large workbook needs from outside it: its clock, and the blocks on the scope.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Beyond {
+    clock: Option<time::Clock>,
+    values: Values,
+}
+
+/// `None` while it is being read.
+fn beyond(
+    session: Session, studio: crate::studio::Studio, source: Memo<Option<Drawn>>, drawn: Signal<Option<(Option<WorkbookId>, Arc<Picture>)>>,
+    cells: Memo<Option<Cells>>,
+) -> Memo<Option<Beyond>> {
+    let values = session.following::<query::Cells>();
+    Memo::new(move |before: Option<&Option<Beyond>>| {
+        let workbook = source.with(|drawn| drawn.as_ref().and_then(|drawn| drawn.workbook));
+        let own = drawn.with(|drawn| drawn.as_ref().is_none_or(|(_, picture)| picture.clock.is_some() || picture.level == Level::Whole));
+        let sheets = session.summary().map(|summary| summary.sheets).unwrap_or_default();
+        let sheet = |name: &str| sheets.iter().find(|entry| entry.name.eq_ignore_ascii_case(name)).map(|entry| entry.sheet);
+        // The rows around the place where the clock was, else those of a new one.
+        let clock = (!own).then(|| {
+            let known = studio.known.with(|known| known.clock.filter(|_| known.workbook == workbook)).filter(|clock| sheets.iter().any(|entry| entry.sheet == Sheet(clock.tick.0, clock.tick.1)));
+            known.map(|clock| clock.tick).or_else(|| Some(time::cell(sheet(time::SHEET)?, 2, 2)))
+        }).flatten().map(|at| {
+            Area(Key(at.0, at.1, at.2.saturating_sub(10).max(1), at.3.saturating_sub(2).max(1)), Key(at.0, at.1, at.2 + 20, at.3 + 2))
+        });
+        let away = studio.probes.with(|probes| probes.iter().copied()
+            .filter(|at| cells.with(|cells| cells.as_ref().is_none_or(|cells| !cells.areas.iter().any(|area| contains(*area, *at)))))
+            .collect::<Vec<_>>());
+        let areas: Vec<_> = clock.into_iter().chain(away.into_iter().map(|at| Area(at, at))).collect();
+        if areas.is_empty() {
+            values.at(None);
+            return Some(Beyond::default());
+        }
+        match values.at(Some(query::Cells { interest: Interest::Areas(areas) })) {
+            Live::Ready(answer) => {
+                let values: BTreeMap<_, _> = answer.body.cells.into_iter().map(|cell| (cell.at, cell)).collect();
+                let words = time::Words { names: &|_| None, sheet: &sheet };
+                let formulas = || values.values().filter(|cell| cell.input.starts_with('='));
+                let clock = (!own).then(|| formulas().find_map(|cell| time::clock(cell.at, &cell.input, &words))).flatten().map(|mut clock| {
+                    if let Some((at, step)) = formulas().find_map(|cell| Some((cell.at, time::clock_time(cell.at, &cell.input, &clock, &words)?))) {
+                        (clock.time, clock.step) = (Some(at), Some(step));
+                    }
+                    clock
+                });
+                Some(Beyond { clock, values: Arc::new(values) })
+            }
+            Live::Refused(_) => Some(Beyond::default()),
+            _ => before.cloned().flatten(),
+        }
+    })
+}
+
+/// Keeps what the blocks are called, and takes the recording and the scope along when rows or columns came or went.
+fn follow_cells(studio: crate::studio::Studio, workbook: WorkbookId, picture: &Picture, values: &Values, captions: &HashMap<Area, String>) {
+    let mut names: BTreeMap<Key, String> = picture.names.iter().map(|(name, at)| (*at, name.clone())).collect();
+    for (Area(first, last), text) in captions {
+        if first == last {
+            names.entry(*first).or_insert_with(|| text.clone());
+        }
+    }
+    let mut counts = BTreeMap::<String, usize>::new();
+    for name in names.values() {
+        *counts.entry(name.to_lowercase()).or_default() += 1;
+    }
+    names.retain(|_, name| counts[&name.to_lowercase()] == 1);
+    let mut known = studio.known.get_untracked();
+    if known.workbook != Some(workbook) {
+        known = crate::studio::Known { workbook: Some(workbook), ..Default::default() };
+    }
+    let before = known.names.clone();
+    if let Some(to) = crate::studio::moves(&before, &names) {
+        studio.recording.update(|recording| recording.moved(&to));
+        studio.held.update(|held| if let Some(held) = held { held.moved(&to) });
+        studio.probes.update(|probes| *probes = probes.iter().filter_map(|at| to(*at)).collect());
+        for held in [&mut known.names, &mut known.defined] {
+            *held = std::mem::take(held).into_iter().filter_map(|(at, name)| Some((to(at)?, name))).collect();
+        }
+    }
+    known.names.extend(names);
+    let drawn = picture.cells();
+    known.defined.retain(|at, _| !drawn.contains(at));
+    known.defined.extend(picture.names.iter().map(|(name, at)| (*at, name.clone())));
+    known.clock = picture.clock.or(known.clock);
+    if let Some(steps) = picture.clock.and_then(|clock| clock.by_hand).and_then(|at| values.get(&at)).and_then(number) {
+        known.steps = known.steps.max(steps);
+    }
+    if studio.known.with_untracked(|held| *held != known) {
+        studio.known.set(known);
+    }
 }
 
 /// How a block is known from one session to the next: its name, else its place. On the picture of a worksheet it
@@ -172,7 +290,7 @@ pub(super) fn view(session: Session, state: MapState, reading: Reading, drawn: M
     let empty = Memo::new(move |_| reading.picture.with(|picture| picture.as_ref().is_none_or(|picture| picture.blocks.is_empty())));
     view! {
         <div class="dna-canvas" data-map-canvas>
-            // Time belongs to the whole model. A part of a large workbook shows it only when the clock is in it.
+            // Time belongs to the whole model. A part of a large workbook shows it when there is a clock.
             <Show when=move || level.get() == Some(Level::Whole) || clock.get()>{director::bar(session, state, reading)}</Show>
             <div class="dna-canvas-middle">
                 <div class="dna-canvas-main">

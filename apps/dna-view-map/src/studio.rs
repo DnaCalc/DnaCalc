@@ -41,6 +41,9 @@ pub(super) enum Form {
 pub(super) struct Studio {
     pub reading: RwSignal<Option<Reading>>,
     pub recording: RwSignal<Recording>,
+    /// The blocks of the workbook that have been on the canvas, by what they are called, and the highest count of steps
+    /// by hand.
+    pub known: RwSignal<Known>,
     /// The cells on the scope's channels, in order.
     pub probes: RwSignal<Vec<Key>>,
     pub scope: RwSignal<bool>,
@@ -67,6 +70,7 @@ impl Default for Studio {
         Self {
             reading: RwSignal::new(None),
             recording: RwSignal::default(),
+            known: RwSignal::default(),
             probes: RwSignal::default(),
             scope: RwSignal::new(false),
             face: RwSignal::default(),
@@ -84,6 +88,52 @@ impl Default for Studio {
     }
 }
 
+/// What the view has seen of a workbook. A part of a large one shows neither its clock nor every block on the scope.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Known {
+    pub workbook: Option<WorkbookId>,
+    pub clock: Option<crate::time::Clock>,
+    /// A name, or the text beside a cell. Of two blocks that are called alike neither is here.
+    pub names: BTreeMap<Key, String>,
+    /// Where the defined names of the workbook are.
+    pub defined: BTreeMap<Key, String>,
+    pub steps: f64,
+}
+
+/// Where the cells have gone that stood in `before`, when rows or columns came or went: for each worksheet on which
+/// something moved, where a cell of it stands now. `None` for one that nobody can tell.
+pub(super) fn moves(before: &BTreeMap<Key, String>, now: &BTreeMap<Key, String>) -> Option<impl Fn(Key) -> Option<Key>> {
+    let places: BTreeMap<String, Key> = now.iter().map(|(at, name)| (name.to_lowercase(), *at)).collect();
+    let pairs: BTreeMap<Key, Key> = before.iter().filter_map(|(at, name)| Some((*at, *places.get(&name.to_lowercase())?))).collect();
+    let on = |at: &Key| Sheet(at.0, at.1);
+    let moved: BTreeMap<(u32, u32), Vec<(Key, Key)>> = pairs.iter().filter(|(from, to)| from != to).fold(BTreeMap::new(), |mut sheets, (from, to)| {
+        sheets.entry((from.0, from.1)).or_insert_with(Vec::new).push((*from, *to));
+        sheets
+    });
+    (!moved.is_empty()).then_some(move |at: Key| {
+        if let Some(to) = pairs.get(&at) {
+            return Some(*to);
+        }
+        let Some(moved) = moved.get(&(at.0, at.1)) else { return Some(at) };
+        let shift = |(from, to): &(Key, Key)| (on(to), i64::from(to.2) - i64::from(from.2), i64::from(to.3) - i64::from(from.3));
+        let (sheet, rows, columns) = shift(&moved[0]);
+        if moved.iter().any(|pair| shift(pair) != (sheet, rows, columns)) || (rows != 0) == (columns != 0) || sheet != on(&at) {
+            return None;
+        }
+        // Everything below the inserted rows moved, and nothing above them.
+        let along = |at: &Key| if rows != 0 { at.2 } else { at.3 };
+        let stayed = pairs.iter().filter(|(from, to)| from == to && on(from) == on(&at)).map(|(from, _)| along(from)).max();
+        let went = moved.iter().map(|(from, _)| along(from)).min();
+        if went.is_some_and(|went| along(&at) >= went) {
+            Some(Key(at.0, at.1, u32::try_from(i64::from(at.2) + rows).ok()?, u32::try_from(i64::from(at.3) + columns).ok()?))
+        } else if stayed.is_some_and(|stayed| along(&at) <= stayed) {
+            Some(at)
+        } else {
+            None
+        }
+    })
+}
+
 /// The most channels of the scope: as many as there are colors to tell apart.
 pub(super) const CHANNELS: usize = 8;
 
@@ -95,6 +145,19 @@ impl Studio {
     /// The cell that says what this memory becomes next. `None` for any other cell.
     pub fn next_of(self, at: Key) -> Option<Key> {
         self.picture()?.blocks.iter().filter_map(|block| block.memory).find(|memory| memory.now == at).map(|memory| memory.next)
+    }
+
+    /// What these blocks are called, each by another name: with the worksheet where the cell alone would not tell.
+    pub fn called(self, session: Session, blocks: &[Key]) -> Vec<String> {
+        self.known.with(|known| {
+            let name = |at: &Key| known.defined.get(at).cloned();
+            let sheets = blocks.iter().any(|at| (at.0, at.1) != (blocks[0].0, blocks[0].1));
+            blocks.iter().map(|at| match name(at) {
+                Some(own) if blocks.iter().filter(|at| name(at).as_ref() == Some(&own)).count() == 1 => own,
+                _ if sheets => format!("{}!{}", sheet_name(session, Sheet(at.0, at.1)), a1(*at)),
+                _ => a1(*at),
+            }).collect()
+        })
     }
 
     pub fn values(self) -> Values {
@@ -135,4 +198,27 @@ pub(super) fn probe(state: Studio, at: Key) -> Result<(), String> {
         state.scope.set(true);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn what_was_recorded_goes_where_its_block_goes() {
+        let at = |sheet, row, column| Key(sheet, 0, row, column);
+        let names = |cells: &[(Key, &str)]| cells.iter().map(|(at, name)| (*at, (*name).to_owned())).collect::<BTreeMap<_, _>>();
+        let before = names(&[(at(0, 2, 2), "Tap"), (at(0, 3, 2), "Leak"), (at(0, 4, 2), "Level"), (at(1, 2, 2), "Time.Tick")]);
+        assert!(moves(&before, &before).is_none());
+        // A row above Leak: what has no name goes along below it, and stays above it.
+        let now = names(&[(at(0, 2, 2), "Tap"), (at(0, 4, 2), "Leak"), (at(0, 5, 2), "level"), (at(1, 2, 2), "Time.Tick")]);
+        let to = moves(&before, &now).unwrap();
+        assert_eq!([at(0, 2, 2), at(0, 3, 2), at(0, 4, 2), at(0, 9, 4), at(0, 1, 4), at(1, 7, 1)].map(to),
+            [Some(at(0, 2, 2)), Some(at(0, 4, 2)), Some(at(0, 5, 2)), Some(at(0, 10, 4)), Some(at(0, 1, 4)), Some(at(1, 7, 1))]);
+        // One block that was moved by itself says nothing of the others.
+        let now = names(&[(at(0, 2, 2), "Tap"), (at(0, 9, 7), "Leak"), (at(0, 4, 2), "Level")]);
+        let to = moves(&before, &now).unwrap();
+        assert_eq!((to(at(0, 3, 2)), to(at(0, 6, 2))), (Some(at(0, 9, 7)), None));
+    }
 }

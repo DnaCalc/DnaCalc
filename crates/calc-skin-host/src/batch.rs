@@ -2200,7 +2200,7 @@ fn prepare_one(
                     show = Some(id);
                     edits.extend(planned);
                 }
-                ModelChange::InsertChart { selected, chart, shown } => {
+                ModelChange::InsertChart { selected, chart, shown, by_rows } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
                         return Err(invalid("Insert a chart as one workbook change"));
@@ -2210,7 +2210,7 @@ fn prepare_one(
                         return Err(invalid("The chart's data and its place are on one worksheet"));
                     }
                     let kind = crate::chart_design::kind_name(*chart);
-                    let prepared = state.session().prepare_new_chart(selected, &kind, shown)
+                    let prepared = state.session().prepare_new_chart(selected, &kind, shown, *by_rows)
                         .map_err(|reason| Refusal::Excel { reason })?;
                     edits.extend(prepared);
                     areas.push(selected);

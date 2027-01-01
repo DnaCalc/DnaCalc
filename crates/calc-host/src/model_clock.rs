@@ -103,12 +103,33 @@ impl ClockBalance {
 pub struct ModelClock {
     state: RefCell<State>,
     fallback: RefCell<Option<Rc<dyn RtdConnector>>>,
+    /// The ticks at which the clocks of an opened workbook were saved.
+    saved: RefCell<BTreeMap<CellKey, u64>>,
 }
 
 impl ModelClock {
     /// Retain the carrier's provider for topics outside the local clock.
     pub fn set_fallback(&self, fallback: Rc<dyn RtdConnector>) {
         *self.fallback.borrow_mut() = Some(fallback);
+    }
+
+    /// Lets the clocks of an opened workbook go on from the ticks they were saved at, as everything that the model
+    /// remembers does. Starting at 0 would calculate the model anew, with other results, just by opening it.
+    pub(crate) fn resume(&self, host: &HostState) {
+        self.saved.borrow_mut().clear();
+        // A model that remembers something calculates circles.
+        if !host.model().definitions().iteration().enabled() {
+            return;
+        }
+        let clock = |at: &CellKey| {
+            let Some(CellInput::Formula(formula)) = host.model().cell(*at) else { return false };
+            formula.rendered().to_string_lossy().to_ascii_uppercase().contains("\"DNACALC.CLOCK\"")
+        };
+        let saved = host.model().sheets().iter().flat_map(|sheet| host.formula_cells(sheet.id())).filter(clock).filter_map(|at| {
+            let tick = crate::conditional::cell_value(host, at)?.as_number()?;
+            (tick >= 1.0 && tick.fract() == 0.0).then_some((at, tick as u64))
+        }).collect();
+        *self.saved.borrow_mut() = saved;
     }
 
     /// Drop the models from a workbook that was replaced.
@@ -234,7 +255,7 @@ impl RtdConnector for ModelClock {
                 ticker.change(controls);
                 ticker
             }
-            None => Ticker::new(controls),
+            None => Ticker::resume(controls, self.saved.borrow_mut().remove(&caller).unwrap_or(0)),
         };
         state.last_lease = state
             .last_lease

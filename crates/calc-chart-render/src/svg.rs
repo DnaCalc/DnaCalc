@@ -3093,8 +3093,11 @@ fn category_marks(
             })
             .collect()
     };
-    // The minor marks of the category axis stand at the categories themselves.
-    let at_categories = || -> Vec<f64> { if at_edges { Vec::new() } else { (0..count).map(middle_of).collect() } };
+    // The minor marks of the category axis stand at the categories themselves, and halfway between them where the value
+    // axis crosses at a category (Excel 16.0.20729).
+    let at_categories = || -> Vec<f64> {
+        if at_edges { (1..bands).map(|k| middle_at(k as f64 - 0.5)).collect() } else { (0..count).map(middle_of).collect() }
+    };
     // Its own gridlines stand between the categories, and the minor ones where its minor marks do.
     for minor in [true, false] {
         let Some(stroke) = gridline_stroke(chart, category_axis, minor).filter(|_| layout.is_none_or(|l| l.names)) else { continue };
@@ -7256,7 +7259,7 @@ mod ui29_chart_tests {
                     assert!(book.dispatch(SkinIntent::EnterCell { at: last, text: text.into() }).accepted());
                 }
             }
-            let edits = book.prepare_new_chart(GridArea::new(at(0, 0), last).unwrap(), kind, GridArea::new(at(0, 0), at(30, 12)).unwrap()).unwrap();
+            let edits = book.prepare_new_chart(GridArea::new(at(0, 0), last).unwrap(), kind, GridArea::new(at(0, 0), at(30, 12)).unwrap(), None).unwrap();
             assert!(book.dispatch(SkinIntent::Edit { edits }).accepted(), "{kind}");
             let mut saved = Vec::new();
             book.save(&calc_host::SavePolicy::default(), &mut saved).unwrap();
@@ -7285,7 +7288,7 @@ mod ui29_chart_tests {
                 assert!(book.dispatch(SkinIntent::EnterCell { at, text: text.into() }).accepted());
             }
         }
-        let edits = book.prepare_new_chart(first_cells(&book, 7, width), kind, first_cells(&book, 30, 12)).unwrap();
+        let edits = book.prepare_new_chart(first_cells(&book, 7, width), kind, first_cells(&book, 30, 12), None).unwrap();
         assert!(book.dispatch(SkinIntent::Edit { edits }).accepted(), "{kind}");
         if from_file { opened(written(&mut book).unwrap()) } else { book }
     }
@@ -7395,6 +7398,18 @@ mod ui29_chart_tests {
                 let svg = chart_svg(&chart, 480., 288.);
                 let of = |minor: bool| format!("data-axis=\"{id}\" data-minor=\"{minor}\"");
                 assert!(svg.rfind(&of(true)) < svg.find(&of(false)), "the major ones lie over them");
+                if kind == ChartKind::Line {
+                    // Where the value axis crosses at a category, the major ones stand at the two and the minor one halfway.
+                    let crossing = |chart: &mut ChartView, how: Option<&str>| {
+                        chart.axes.iter_mut().find(|axis| axis.kind == "valAx").unwrap().cross_between = how.map(str::to_owned);
+                    };
+                    let held = chart.axes.iter().find(|axis| axis.kind == "valAx").unwrap().cross_between.clone();
+                    crossing(&mut chart, Some("midCat"));
+                    let (minor, major) = (lines(&chart, true), lines(&chart, false));
+                    assert_eq!((minor.len(), major.len()), (1, 2), "{minor:?} {major:?}");
+                    assert!((minor[0] - (major[0] + major[1]) / 2.).abs() < 0.11, "{minor:?} {major:?}");
+                    crossing(&mut chart, held.as_deref());
+                }
             }
         }
     }
@@ -8034,9 +8049,9 @@ mod ui29_chart_tests {
             let selected = GridArea::new(at(0, 0), at(last.0, last.1)).unwrap();
             // An empty selection makes no chart of a kind that needs its data.
             if plot.starts_with("cx:") {
-                assert!(book.prepare_new_chart(GridArea::cell(at(40, 40)), kind, shown).is_err(), "{kind}");
+                assert!(book.prepare_new_chart(GridArea::cell(at(40, 40)), kind, shown, None).is_err(), "{kind}");
             }
-            let edits = book.prepare_new_chart(selected, kind, shown).unwrap_or_else(|reason| panic!("{kind}: {reason}"));
+            let edits = book.prepare_new_chart(selected, kind, shown, None).unwrap_or_else(|reason| panic!("{kind}: {reason}"));
             assert!(book.dispatch(SkinIntent::Edit { edits }).accepted(), "{kind}");
             let picture = |book: &HostSession| {
                 let (charts, unread) = book.host().charts(sheet);
@@ -8119,7 +8134,7 @@ mod ui29_chart_tests {
                 assert!(book.dispatch(SkinIntent::EnterCell { at: at(row as u32 + 1, column), text: text.into() }).accepted());
             }
         }
-        let edits = book.prepare_new_chart(GridArea::new(at(1, 1), at(3, 2)).unwrap(), "waterfall", GridArea::new(at(1, 1), at(30, 12)).unwrap()).unwrap();
+        let edits = book.prepare_new_chart(GridArea::new(at(1, 1), at(3, 2)).unwrap(), "waterfall", GridArea::new(at(1, 1), at(30, 12)).unwrap(), None).unwrap();
         assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
         let drawn = |book: &HostSession| chart_svg(&book.host().charts(sheet).0[0], 480., 288.);
         let before = drawn(&book);
