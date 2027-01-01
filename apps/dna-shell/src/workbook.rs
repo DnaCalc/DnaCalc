@@ -1303,6 +1303,7 @@ pub fn workbook(
     let stray_releases = window_event_listener(leptos::ev::keyup, move |event| if is_stray(&event) {
         key_let_go(event);
     });
+    dna_kit::mac::home_and_end_in_text();
     on_cleanup(move || {
         stray_keys.remove();
         stray_releases.remove();
