@@ -901,6 +901,13 @@ fn measured_value(frame: &Frame<'_>, function: i32, args: &[*mut XlOper12]) -> O
     calc_xll_values::leads_nowhere(function, &operands, frame.signature.as_ref(), frame.kind == FrameKind::Macro, is_open)
 }
 
+/// Whether `xlUDF` is called with one of the names that only DNA Calc has ([`calc_func::exploring_function`]). A function
+/// that runs on several threads may call these.
+fn asks_purpose(args: &[*mut XlOper12]) -> bool {
+    let name = args.first().and_then(|own| unsafe { from_oper(*own, &Default::default(), None) }.ok());
+    name.and_then(|name| text(&name).ok()).is_some_and(|name| calc_func::is_exploring_function(&name))
+}
+
 /// The reply to one callback inside a frame (xlfCall and REGISTER.ID excepted, `call.rs`).
 unsafe fn answer(
     frame: &mut Frame<'_>,
@@ -908,7 +915,7 @@ unsafe fn answer(
     args: &[*mut XlOper12],
     no_result: bool,
 ) -> CallbackReply {
-    if let Some(status) = measured_denial(frame, function) {
+    if let Some(status) = measured_denial(frame, function).filter(|_| function != XL_UDF || !asks_purpose(args)) {
         return CallbackReply::status(status);
     }
     // Excel takes no operand of another type, such as a flow operand.
@@ -1399,7 +1406,12 @@ fn run(
                 id.and_then(|id| state.registrations.get(&id).cloned())
             };
             let Some(registration) = registration else {
-                return Ok(Some(CalcValue::error(WorksheetErrorCode::Name)));
+                let context: Option<&mut dyn UserFunctionContext> = match &mut frame.context {
+                    Some(context) => Some(&mut **context),
+                    None => None,
+                };
+                let own = text(&values[0]).ok().and_then(|name| calc_func::exploring_function(&name, &values[1..], context));
+                return Ok(Some(own.unwrap_or_else(|| CalcValue::error(WorksheetErrorCode::Name))));
             };
             if registration.uses.get() == 0 {
                 return Ok(Some(CalcValue::error(WorksheetErrorCode::Name)));
