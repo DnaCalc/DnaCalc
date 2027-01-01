@@ -2765,3 +2765,33 @@ fn seek_length() {
     assert_eq!(answers[0], (48., 48.));
     assert_eq!(answers[1], answers[0]);
 }
+
+#[test]
+fn undo_length() {
+    let answers = [true, false].map(|column| {
+        let (host, a, _) = four_lengths();
+        assert_eq!(length_sum(&host), 49.);
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let change = if column {
+            ModelChange::DeleteCells { selected: Area(a, a), shift: DeleteShift::EntireColumn }
+        } else {
+            ModelChange::ClearContents { areas: vec![Area(a, a)] }
+        };
+        edits(&host, &port)(vec![Change::Model(change)]).unwrap();
+        if column {
+            host.with_session(SelectionCause::Open, |book| {
+                let cell = CellKey::new(book.host().sheets()[0].id(), 1, 1).unwrap();
+                assert!(book.host().shown_formula(cell).unwrap().contains("#REF!"));
+            });
+        } else {
+            assert_eq!(length_sum(&host), 0.);
+        }
+        port.run(Operation::Undo).unwrap();
+        while host.advance() {}
+        let result = (length_sum(&host), length_sum(&reopen_survey(&host)));
+        println!("Deleted column={column}, B1 after Undo and on reopening: {result:?}");
+        result
+    });
+    assert_eq!(answers[0], (49., 49.));
+    assert_eq!(answers[1], answers[0]);
+}
