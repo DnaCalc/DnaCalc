@@ -245,7 +245,7 @@ pub trait WorkbookEventHandler {
     /// A macro inserted or deleted rows or columns, or gave a sheet or a name another name, and goes on: tell the running ActiveX controls where their linked
     /// cells are now. Also while events are off.
     fn cells_moved(&self, _session: &mut HostSession) {}
-    /// Rows or columns of `sheets` are about to go in or out: take note of the cells under the running ActiveX controls that
+    /// Rows or columns of `sheets` are about to go in or out, or to get another size: take note of the cells under the running ActiveX controls that
     /// code moved, which know only their points.
     fn rows_will_move(&self, _session: &mut HostSession, _sheets: &[SheetId]) {}
     /// They did, or the edit was refused: put those controls where their cells went.
@@ -1030,7 +1030,7 @@ impl HostSession {
             owner.cells_moved(self);
         }
     }
-    /// Make `edit`, which inserts or deletes rows or columns of `sheets`, or brings them back, and has the running controls
+    /// Make `edit`, which inserts, deletes or sizes rows or columns of `sheets`, or brings them back, and has the running controls
     /// there follow their cells.
     pub(crate) fn moving_controls<T>(&mut self, sheets: &[SheetId], edit: impl FnOnce(&mut Self) -> T) -> T {
         let Some(owner) = self.workbook_events.owner.clone().filter(|_| !sheets.is_empty()) else { return edit(self) };
