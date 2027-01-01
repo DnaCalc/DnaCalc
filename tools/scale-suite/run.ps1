@@ -2,8 +2,8 @@
 [CmdletBinding()]
 param(
     [string]$Shapes='grid,spill,strips,resize,direct,index,hash',
-    [Alias('Readers','Distinct','Length')][string]$Rows='256,1024,4096',
-    [Alias('Inputs','Copies','Width')][string]$Columns='4',
+    [Alias('Readers','Distinct','Length','Depth')][string]$Rows='256,1024,4096',
+    [Alias('Inputs','Copies','Width','Chains')][string]$Columns='4',
     [ValidateRange(1,64)][int]$Threads=1,
     [ValidateRange(1,30)][int]$Runs=3,
     [ValidateRange(1,600)][int]$Seconds=45,
@@ -13,6 +13,8 @@ param(
     [switch]$Excel,
     [switch]$Aggregate,
     [switch]$Lookup,
+    [switch]$Window,
+    [switch]$Wave,
     [switch]$Unique,
     [switch]$Slice
 )
@@ -21,13 +23,23 @@ if (!$IsWindows -or !(Test-Path tools/excel-session/submit.ps1)) {throw 'Use Win
 $exe=(Resolve-Path -LiteralPath $Runner).Path
 $Out=[IO.Path]::GetFullPath($Out)
 if(Test-Path -LiteralPath $Out){throw 'Choose a new output folder.'}
-$families=@($Aggregate,$Unique,$Slice,$Lookup|Where-Object {$_})
+$families=@($Aggregate,$Unique,$Slice,$Lookup,$Window,$Wave|Where-Object {$_})
 if($families.Count -gt 1){throw 'Choose one benchmark family.'}
 if($families.Count){
     . "$PSScriptRoot/aggregate.ps1"
 }
-if($Unique -or $Slice){. "$PSScriptRoot/spill-book.ps1"}
-if($Lookup){
+if($Unique -or $Slice -or $Wave){. "$PSScriptRoot/spill-book.ps1"}
+if($Wave){
+    . "$PSScriptRoot/wave.ps1"
+    if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='independent,anchor,tail,tail-up,blocked-tail'}
+    if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='8,32,64'}
+    if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='1,4'}
+}elseif($Window){
+    . "$PSScriptRoot/window.ps1"
+    if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='direct,growing,sliding,extent,extent-literals'}
+    if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='64,256,1024'}
+    if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='64,256,1024'}
+}elseif($Lookup){
     . "$PSScriptRoot/lookup.ps1"
     if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='match-plain,match-key,match-other,match-pipe'}
     if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='16,64,256'}
@@ -49,7 +61,11 @@ if($Lookup){
     if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='128,512,2048'}
 }
 $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
-    if($Lookup){
+    if($Wave){
+        if($shape -cnotin $WaveShapes){throw "Unknown wave shape $shape"}
+    }elseif($Window){
+        if($shape -cnotin $WindowShapes){throw "Unknown window shape $shape"}
+    }elseif($Lookup){
         if($shape -cnotin $LookupShapes){throw "Unknown lookup shape $shape"}
     }elseif($Slice){
         if($shape -cnotin $SliceVariants){throw "Unknown slice variant $shape"}
@@ -60,7 +76,16 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
     }elseif($shape -cnotin 'grid','spill','strips','resize','direct','index','hash'){throw "Unknown shape $shape"}
     foreach($c in ($Columns.Split(',')|ForEach-Object {[int]$_}|Sort-Object -Unique)){
         foreach($n in ($Rows.Split(',')|ForEach-Object {[int]$_}|Sort-Object -Unique)){
-            if($Lookup){
+            if($Wave){
+                if($c -lt 1 -or $c -gt 4096 -or $n -lt 1 -or $n -gt 256 -or $n*$c -lt 4 -or
+                    $n*$c -gt 4096 -or $n*$n*$c -gt 131072){
+                    throw "Invalid wave sizes, $c chains of depth $n"
+                }
+            }elseif($Window){
+                if($c -lt 1 -or $c -gt 4096 -or $n -lt 4 -or $n -gt 4096 -or [long]$n*$c -gt 4194304){
+                    throw "Invalid window sizes, $n readers of width $c"
+                }
+            }elseif($Lookup){
                 if($c -lt 4 -or $c -gt 16384 -or $n -lt 4 -or $n -gt 8192 -or [long]$n*$c -gt 1048576){
                     throw "Invalid lookup sizes, $n readers of $c keys"
                 }
@@ -100,7 +125,7 @@ $null=New-Item -ItemType Directory -Path $Out
 $meta=[ordered]@{revision=(git rev-parse HEAD);exe_sha256=(Get-FileHash -LiteralPath $exe).Hash
     started=[datetime]::UtcNow.ToString('O');shapes=$Shapes;rows=$Rows;columns=$Columns
     threads=$Threads;runs=$Runs;seconds=$Seconds;private_mib=$PrivateMiB;excel=[bool]$Excel;aggregate=[bool]$Aggregate;unique=[bool]$Unique;slice=[bool]$Slice
-    lookup=[bool]$Lookup;cpu=$env:PROCESSOR_IDENTIFIER;logical_cores=[Environment]::ProcessorCount;units='microseconds'}
+    lookup=[bool]$Lookup;window=[bool]$Window;wave=[bool]$Wave;cpu=$env:PROCESSOR_IDENTIFIER;logical_cores=[Environment]::ProcessorCount;units='microseconds'}
 $meta|ConvertTo-Json|Set-Content -LiteralPath "$Out/meta.json"
 $jobs=[Collections.Generic.List[object]]::new()
 $blocked=@{}
@@ -110,13 +135,16 @@ function Invoke-ScalePoint($Job){
     $psi.CreateNoWindow=$true
     $psi.RedirectStandardOutput=$true
     $psi.RedirectStandardError=$true
-    if($Job.aggregate -or $Job.unique -or $Job.slice -or $Job.lookup){
-        if($Job.slice){New-SliceBook $Job $template}
+    if($Job.outputs){
+        if($Job.wave){New-WaveBook $Job $template}
+        elseif($Job.window){New-WindowBook $Job}
+        elseif($Job.slice){New-SliceBook $Job $template}
         elseif($Job.unique){New-UniqueBook $Job $template}
         elseif($Job.lookup){New-LookupBook $Job}
         elseif($Job.shape -cin $GapShapes){New-GapBook $Job}
         else{New-AggregateBook $Job}
-        $arguments='bench','--one-growth','--fixture',$Job.path,'--shape','fan','--rung',$Job.rows,'--threads',$Threads
+        $arguments='bench','--one-growth','--fixture',$Job.path,'--shape','fan','--rung',$Job.outputs,'--threads',$Threads
+        if($Job.window -or $Job.wave){$arguments+='--edit-cycle'}
     }else{
         $arguments='bench','--surface',$Job.shape,$Job.rows,$Job.cols,$Threads,$Job.path
     }
@@ -133,7 +161,7 @@ function Invoke-ScalePoint($Job){
         }
         if($clock.Elapsed.TotalSeconds -gt $Seconds){throw "Exceeded $Seconds seconds"}
         if($p.ExitCode){throw "Exit $($p.ExitCode) $($stderr.Result)"}
-        if($Job.aggregate -or $Job.unique -or $Job.slice -or $Job.lookup){
+        if($Job.outputs){
             $v=Read-FanPoint $Job $stdout.Result $Threads
         }else{
             $v=$stdout.Result|ConvertFrom-Json
@@ -146,7 +174,7 @@ function Invoke-ScalePoint($Job){
         $p.Dispose()
     }
 }
-if($Unique -or $Slice){
+if($Unique -or $Slice -or $Wave){
     $template=Join-Path $Out 'template.xlsx'
     $null=Invoke-ScalePoint @{shape='spill';rows=4;cols=1;path=$template}
 }
@@ -158,6 +186,9 @@ foreach($sample in 1..$Runs){
         $job=[ordered]@{shape=$point.shape;cols=$point.cols;rows=$point.rows;sample=$sample;path="$Out/$stem.xlsx"}
         if($Aggregate){$job.aggregate=$true}
         if($Lookup){$job.lookup=$true}
+        if($families.Count){$job.outputs=$point.rows}
+        if($Window){$job.window=$true;$job.outputs+=$point.cols}
+        if($Wave){$job.wave=$true;$job.outputs*=$point.cols}
         if($Unique){$job.unique=$true}
         if($Slice){$job.slice=$true}
         if($blocked.ContainsKey($key) -and $point.rows -ge $blocked[$key]){

@@ -354,8 +354,7 @@ impl WorkbookAutomation {
             let Access::Session(session, _) = access else {
                 return Err(AutoError::not_modelled("AutoFilter inside a worksheet function", RANGES));
             };
-            let own = session.host().model().definitions().auto_filter(sheet).is_some();
-            let part = part.clone().or_else(|| session.filtered_table_at_active_cell(sheet).filter(|_| !own));
+            let part = part.clone().or_else(|| session.filtered_table_at_active_cell(sheet));
             let item = ReportItem::AutoFilter(part);
             Ok(held_filter(session, sheet, &item).map_or(AutoValue::Empty, |_| report(meta.workbook, sheet, "AutoFilter", item)))
         })

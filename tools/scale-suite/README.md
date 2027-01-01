@@ -3,7 +3,9 @@
 See the measurements and reproduction commands for
 [spills and navigation](FINDINGS.md), [repeated aggregates](AGGREGATES.md),
 [UNIQUE on mixed keys](UNIQUE.md), [sparse range selection](SLICE.md),
-[shared text lookups](LOOKUP.md) and [runs of blank cells](GAPS.md).
+[shared text lookups](LOOKUP.md), [runs of blank cells](GAPS.md),
+[sliding references between formulas](WINDOW.md) and
+[blocked spills and linked arrays](WAVE.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own single-sheet, macro-free workbooks and never needs a user workbook.
@@ -297,3 +299,89 @@ Every query has an exact hit, including in these last two modes.
 
 Only the first three pairs are available with `binary`, `smaller` and
 `larger`. They keep the same prefix throughout the sorted table.
+
+## Sliding references between formulas
+
+Use `-Window` with N readers (`-Readers`, 4–4,096) and an initial width
+M (`-Width`, 1–4,096). These are `rows` and `cols` in the runner output.
+N × M is capped at 4,194,304. See [measurements and commands](WINDOW.md).
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Window -Shapes 'growing,sliding,extent,extent-literals' -Readers '64,256' -Width '64,256' -Runs 3 -Excel
+```
+
+Every workbook has M + N formulas in B and the same number of literal
+row numbers in C. The M seed formulas compute A1 + ROW(). Each reader
+also returns A1 plus its own row. The sliding range covers the M preceding
+B cells. The fixed range covers the first M cells. The growing range
+starts at B1 and ends just before the current row.
+
+| Shape | What the reader does |
+| --- | --- |
+| direct, point | Add one to the preceding result directly or via INDEX of one cell |
+| sliding, growing | Add one to INDEX of the last cell of the indicated range |
+| first, fixed | Select the first cell of the sliding range or last cell of the fixed range and add the row distance |
+| block2, block4, block8, block16, block64, block256 | Keep the start fixed for this many readers. Always select the preceding cell |
+| literals | Select the last cell of the sliding range in C and add one and A1 |
+| extent, extent-fixed, extent-literals | Use only ROWS of the range and subtract its known length |
+| skipped, skipped-fixed, skipped-literals | Place SUM of the range in an unselected IF branch |
+| reverse, reverse-direct, reverse-growing | Put the seeds last and subtract one from the following result using a forward range, one cell or a range ending at the last seed |
+| indirect, relative | Construct the sliding range via INDIRECT in A1 or relative R1C1 notation and select its last cell |
+| indirect-point, indirect-fixed | Use INDIRECT for the preceding cell or the fixed range |
+| offset | Use OFFSET to construct the sliding range and select its last cell |
+| rows-c, index-c, skip-c | Place four identical literal columns in C:F and reference C with ROWS, INDEX or the unselected SUM branch |
+
+For the last group, change the suffix to `-d`, `-e` or `-f` to change
+just the column letter in the reader formulas. B always holds the formulas.
+
+The growth worker's optional `--edit-cycle` is required here. A1 changes
+from 1 to 2, back to 1, then to 2 again without reopening the workbook.
+Both engines check all M + N values after each change. DNA must publish
+M + N results each time and pass both saved-file checks. The three DNA
+`*_dispatch` timings are included in `edit`, `restore` and `reedit`
+respectively. These cases omit navigation.
+
+## Blocked spills and linked arrays
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Wave -Shapes 'error,denied3,denied3-flip' -Depth 1 -Chains '128,512' -Runs 3 -Excel
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Wave -Shapes 'anchor,tail,tail-up,blocked-tail-up' -Depth '8,32,128' -Chains '1,4' -Runs 3 -Excel
+```
+
+Each of the `-Chains` groups occupies `-Depth` rows. Use depth 1 for
+independent rows. Defaults are depths 8, 32 and 64 with 1 and 4 groups.
+Use 1–256 rows per group, 1–4,096 groups, 4–4,096 rows in total and
+depth × total rows ≤ 131,072. The saved rows and cols fields mean depth
+and group count here.
+
+Each row has a formula in C, a potential spill cell in D and a
+literal 99 in E. A1 goes from 1 to 2, back to 1, then to 2 again. The
+first state depends on the shape. In the second state C returns 2,
+optionally spilling another 2 into D. Append `-flip` to swap states.
+
+| Shape | First state | Second state | Signal |
+| --- | --- | --- | --- |
+| scalar, error | 1 or #N/A respectively | Single cell | A1 |
+| denied3, denied4, denied64, denied256 | #SPILL! at the specified request width | Single cell | A1 |
+| one, quarter, half, last, even | First row, first quarter, first half, last half or even rows request three cells. Others return #N/A | Single cell | A1 |
+| independent, anchor, tail, hash | 1 with D blank | Two cells | See below |
+| fixed-anchor, fixed-tail | Two ones | Two cells | See below |
+| blocked-independent, blocked-anchor, blocked-tail | #SPILL! from a three-cell request | Two cells | See below |
+
+For `error`, `one`, `quarter`, `half`, `last` and `even`, the optional
+`plain-` and `marked-` prefixes replace the non-blocked formulas with
+the same scalar expression returning #N/A or 2. Only `marked-` gives
+those formulas dynamic array metadata. These pairs omit `-flip`.
+
+The first formula in each group reads A1. The others read A1
+(`independent`), the preceding C (`anchor`), the preceding D (`tail`)
+or the column count of the preceding C# (`hash`). Append `-up` before
+any `-flip` to run these groups from bottom to top.
+
+Each B formula uses only its own C and D to encode the observed state.
+It checks blank tails, both values of a two-cell result and the expected
+error type as applicable. Both engines must see the row number plus the
+current input in every B cell after every phase. DNA must publish two
+formulas per row each time and pass the saved-file checks. These cases
+use the same edit cycle and timing conventions as the window tests.
+See [the measurements and full commands](WAVE.md).

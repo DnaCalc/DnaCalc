@@ -112,8 +112,9 @@ impl PageXll {
         for registration in self.live().iter().filter(|registration| registration.macro_type != 2) {
             let name = &registration.name;
             let function = Rc::new(PageFunction { addin: self.addin.clone(), registration: registration.clone() });
-            let descriptor =
+            let mut descriptor =
                 registration.docs.descriptor(name, format!("xll {}", self.addin.file), &registration.signature);
+            descriptor.hidden = registration.macro_type == 0;
             table.register_provider(CallableProvider::Xll, None, name, function.clone(), Some(descriptor))?;
             if !name.to_ascii_lowercase().starts_with("_xll.") {
                 table.register_provider(CallableProvider::Xll, None, &format!("_xll.{name}"), function, None)?;

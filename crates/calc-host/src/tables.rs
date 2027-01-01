@@ -653,13 +653,25 @@ fn tables_below_follow(tables: &mut [Table], old: &Table, cells: GridArea, inser
     Ok(())
 }
 
-/// The format that shows a total in `at` as the number above it; none where that has no format of its own.
-fn number_format_above(host: &HostState, styles: &mut calc_doc_model::StyleTable, at: CellKey) -> Result<Option<u32>, String> {
+/// The number format of the cell above the total `at`; none where that has no format of its own.
+fn number_format_above(host: &HostState, at: CellKey) -> Option<&str> {
     let above = CellKey::new(at.sheet(), at.row() - 1, at.column()).ok().and_then(|above| host.number_format(above));
-    above.filter(|code| !matches!(*code, "General" | "@")).map(|code| {
-        let patch = crate::FormatPatch { number_format: Some(code.to_owned()), ..Default::default() };
-        crate::format::patched_style(styles, 0, &patch)
-    }).transpose()
+    above.filter(|code| !matches!(*code, "General" | "@"))
+}
+
+fn with_number_format(styles: &mut calc_doc_model::StyleTable, style: u32, code: &str) -> Result<u32, String> {
+    let patch = crate::FormatPatch { number_format: Some(code.to_owned()), ..Default::default() };
+    crate::format::patched_style(styles, style, &patch)
+}
+
+/// The total functions that count, which show a plain number whatever their column holds (Excel 16.0.20729.20116, 1 January
+/// 2027, asked of Count; Count Numbers is taken to be the same).
+fn counts(function: &str) -> bool {
+    matches!(function, "count" | "countNums")
+}
+
+fn shows_as_column(function: &str) -> bool {
+    !function.is_empty() && !counts(function)
 }
 
 /// What a total row shows that was never there before: the sum of the last column, and a label in the first.
@@ -702,9 +714,9 @@ fn total_row_shifts(host: &HostState, tables: &mut Vec<Table>, own: usize, old: 
         }).unwrap_or_else(|| calc_doc_model::StyleTable::clone(host.styles()));
         let mut formats = BTreeMap::new();
         for at in (first.column()..=last.column()).filter_map(|column| CellKey::new(old.sheet, row, column).ok()) {
-            let counts = totals.totals_functions[(at.column() - first.column()) as usize].is_some();
-            let format = if counts { number_format_above(host, &mut styles, at)? } else { None };
-            formats.insert(at, format.unwrap_or(0));
+            let function = totals.totals_functions[(at.column() - first.column()) as usize].as_deref();
+            let code = function.filter(|function| shows_as_column(function)).and_then(|_| number_format_above(host, at));
+            formats.insert(at, code.map_or(Ok(0), |code| with_number_format(&mut styles, 0, code))?);
         }
         let data_alone = |areas: Vec<GridArea>| -> Vec<GridArea> {
             areas.into_iter().flat_map(|area| {
@@ -2020,14 +2032,19 @@ pub(crate) fn prepare(
                     }
                     rewrite_totals = true;
                     total_column = Some(i);
-                    // A cell without a format gets its column's, as one of a new total row does.
+                    // A total shows numbers as its column does, and a count goes back to General. A format of its own stays.
                     let at = CellKey::new(old.sheet, old.area.last().row(), column).expect("a cell of the table");
-                    if !function.is_empty() && host.cell_style(at) == 0 {
+                    let (shown, column_format) = (host.number_format(at).unwrap_or("General"), number_format_above(host, at));
+                    let wanted = match column_format {
+                        Some(code) if shown == "General" && shows_as_column(&function) => Some(code),
+                        Some(code) if shown == code && counts(&function) => Some("General"),
+                        _ => None,
+                    };
+                    if let Some(code) = wanted {
                         let mut styles = calc_doc_model::StyleTable::clone(host.styles());
-                        if let Some(format) = number_format_above(host, &mut styles, at)? {
-                            edits.push(CellEdit::Styles(std::sync::Arc::new(styles)));
-                            edits.push(CellEdit::SetFormat { at, format: Some(format) });
-                        }
+                        let format = with_number_format(&mut styles, host.cell_style(at), code)?;
+                        edits.push(CellEdit::Styles(std::sync::Arc::new(styles)));
+                        edits.push(CellEdit::SetFormat { at, format: Some(format) });
                     }
                     table.totals_functions[i] = (!function.is_empty()).then_some(function);
                     table.totals_labels[i] = None;

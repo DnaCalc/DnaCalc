@@ -1,0 +1,60 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "shared-remove-sheet",
+  "shape": [
+    "sharedrows"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Questions left by the repairs of 1 January 2027",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "statement": "A table hides row 2 and a list beside it, filtered last, hides row 3. Does taking the list's filter away show a row that the table's condition leaves out?"
+  },
+  "description": "A table hides row 2 and a list beside it, filtered last, hides row 3. Does taking the list's filter away show a row that the table's condition leaves out?",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "id",
+          "A2": 1,
+          "A3": 2,
+          "A4": 3,
+          "D1": "key",
+          "D2": "p",
+          "D3": "q",
+          "D4": "p",
+          "F1": "=SUBTOTAL(109,A2:A4)",
+          "F2": "=SUBTOTAL(103,D2:D4)"
+        },
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "A1:A4"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "filter",
+      "Grid!A1:A4",
+      1,
+      ">1"
+    ],
+    [
+      "filter",
+      "Grid!D1:D4",
+      1,
+      "p"
+    ],
+    [
+      "filter-off",
+      "Grid"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

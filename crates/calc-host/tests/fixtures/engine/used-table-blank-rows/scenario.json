@@ -1,0 +1,67 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "used-table-blank-rows",
+  "shape": [
+    "sharedrows"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Questions left by the repairs of 1 January 2027",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "statement": "A table has blank rows below all that the sheet uses. Does its filter hide them? Row 10 is then hidden by hand, and the table's condition is changed to one that all rows meet."
+  },
+  "description": "A table has blank rows below all that the sheet uses. Does its filter hide them? Row 10 is then hidden by hand, and the table's condition is changed to one that all rows meet.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "K",
+          "A2": 1,
+          "B1": "Flag",
+          "B2": "yes",
+          "E1": "K",
+          "F1": "=DCOUNT(A1:A10,,E1:E2)"
+        },
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "A1:B10"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "calculate-full"
+    ],
+    [
+      "filter",
+      "Grid!A1:B10",
+      2,
+      "=yes"
+    ],
+    [
+      "calculate-full"
+    ],
+    [
+      "hide-rows",
+      "Grid",
+      10,
+      1
+    ],
+    [
+      "calculate-full"
+    ],
+    [
+      "show-rows",
+      "Grid",
+      10,
+      1
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

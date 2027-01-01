@@ -44,6 +44,7 @@ impl RegistrationDocs {
             volatile: signature.volatile,
             thread_safe: signature.thread_safe,
             asynchronous: signature.asynchronous,
+            hidden: false,
         }
     }
 }

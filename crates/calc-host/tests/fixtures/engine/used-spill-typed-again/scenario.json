@@ -1,0 +1,55 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "used-spill-typed-again",
+  "shape": [
+    "sharedrows"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Questions left by the repairs of 1 January 2027",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "statement": "A spill gets shorter, and its source is typed again with the same number. K1 reads a cell that it filled before."
+  },
+  "description": "A spill gets shorter, and its source is typed again with the same number. K1 reads a cell that it filled before.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "K",
+          "A2": 1,
+          "A3": 2,
+          "B1": "V",
+          "E1": "K",
+          "J1": 7,
+          "H2": "=SEQUENCE(J1)",
+          "K1": "=DCOUNT(A1:B20,,E1:E2)+H7*0",
+          "L1": "=DCOUNT(A1:B20,,E1:E2)+J1*0"
+        }
+      }
+    ]
+  },
+  "steps": [
+    [
+      "set",
+      "Grid!J1",
+      3
+    ],
+    [
+      "set",
+      "Grid!J1",
+      3
+    ],
+    [
+      "set",
+      "Grid!J1",
+      3
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

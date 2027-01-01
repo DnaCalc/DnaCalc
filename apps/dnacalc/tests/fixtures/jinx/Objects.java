@@ -61,6 +61,14 @@ public class Objects {
         });
     }
 
+    /** Runs a macro of an open workbook. */
+    @ExcelMacro("jo.twice")
+    public String twice(double number) {
+        String[] answer = new String[1];
+        with(excel -> answer[0] = String.valueOf(excel.run("Twice", number)));
+        return answer[0];
+    }
+
     @ExcelMacro("jo.look")
     public void look() {
         with(excel -> {
