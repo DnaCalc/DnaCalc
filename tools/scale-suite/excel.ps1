@@ -54,7 +54,7 @@ foreach($job in (Get-Content "$Folder/jobs.json" -Raw|ConvertFrom-Json)){
         $xl.Calculation=-4105
         $sheet=$book.Worksheets.Item(1)
         $a1=$sheet.Range('A1')
-        if($job.aggregate -or $job.unique -or $job.slice){
+        if($job.aggregate -or $job.unique -or $job.slice -or $job.lookup){
             $block=$sheet.Range("B1:B$n")
             $phases=[ordered]@{}
             foreach($phase in 'warmup','full','edit'){
