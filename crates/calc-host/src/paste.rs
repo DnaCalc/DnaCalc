@@ -251,6 +251,8 @@ pub struct PastePlan {
     select_target: bool,
     /// The cells of this workbook whose formulas the paste copies.
     copied: Option<crate::copy::Copied>,
+    /// The cells that a pasted formula fills, its own first.
+    spilled: Vec<Vec<CellKey>>,
     edits: Vec<CellEdit>,
 }
 impl PastePlan {
@@ -323,6 +325,7 @@ impl PastePlan {
         if let Some(arithmetic) = options.arithmetic {
             // Its formulas are others than those copied.
             self.copied = None;
+            spills_apart(host, &mut self.edits, &std::mem::take(&mut self.spilled))?;
             apply_paste_arithmetic(host, &mut self.edits, arithmetic)?;
         }
         Ok(self)
@@ -507,6 +510,38 @@ impl HostSession {
         paste.edits = edits;
         Ok(paste.with_target_selection())
     }
+}
+
+/// An operation leaves no spill: each of the cells `spilled` gets the formula as an ordinary one, `=60+(SEQUENCE(2))` and
+/// `=80+(SEQUENCE(2))` (Excel 16.0.20729, 1 January 2027). Excel shows 0 in both until they are entered again; here they give
+/// what the same formulas give in a file, the first value.
+fn spills_apart(host: &HostState, edits: &mut Vec<CellEdit>, spilled: &[Vec<CellKey>]) -> Result<(), PasteOptionsRefusal> {
+    for cells in spilled {
+        let Some(anchor) = cells.first().copied() else { continue };
+        let formula = edits.iter().find_map(|edit| match edit {
+            CellEdit::Set { at, input: CellInput::Formula(formula) } if *at == anchor => Some(formula.clone()),
+            _ => None,
+        });
+        let Some(formula) = formula.filter(|formula| formula.form() == calc_doc_model::FormulaForm::Dynamic) else { continue };
+        let refuse = PasteOptionsRefusal::NotModelled;
+        if formula.text().utf16_code_units().iter().any(|unit| [b':', b'{'].map(u16::from).contains(unit)) {
+            return Err(refuse("with a formula that fills several cells from a range or a list"));
+        }
+        let ordinary = calc_doc_model::FormulaText::with_form(formula.text().clone(), calc_doc_model::FormulaForm::Legacy)
+            .map_err(|_| refuse("with an empty formula"))?;
+        edits.retain(|edit| match edit {
+            CellEdit::Set { at, .. } => !cells.contains(at),
+            CellEdit::Clear { area } => !cells.contains(&area.first()),
+            _ => true,
+        });
+        for at in cells.iter().copied() {
+            if at != anchor && calc_engine::relocate_formula(host.model(), &formula, anchor, at).is_none_or(|moved| moved.text() != formula.text()) {
+                return Err(refuse("with a formula that fills several cells and has relative references"));
+            }
+            edits.push(CellEdit::Set { at, input: CellInput::Formula(ordinary.clone()) });
+        }
+    }
+    Ok(())
 }
 
 fn apply_paste_arithmetic(
@@ -892,6 +927,10 @@ fn prepare_paste_plan(
         _ => None,
     };
     let from = from.filter(|_| matches!(mode.base(), PasteMode::All | PasteMode::Formulas));
+    let spilling = match &source {
+        PasteSource::Snapshot { snapshot, cut: false } if !transpose && matches!(mode.base(), PasteMode::All | PasteMode::Formulas) => Some(*snapshot),
+        _ => None,
+    };
     let (edits, target) = match source {
         PasteSource::Snapshot { snapshot, cut } => {
             if cut && mode.base() != PasteMode::All {
@@ -1016,6 +1055,7 @@ fn prepare_paste_plan(
             start: start.unwrap_or(target.first()),
             transposed: transpose,
         }),
+        spilled: spilling.map(|snapshot| snapshot.spilled_in(target)).unwrap_or_default(),
         edits,
     })
 }

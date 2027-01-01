@@ -793,6 +793,61 @@ impl HostSession {
     }
 }
 
+impl HostSession {
+    /// Makes one link of those that go to the workbook at `path` by now: Excel leaves one (16.0.20729, 1 January 2027).
+    pub(crate) fn join_links(&mut self, path: &str) -> Option<crate::IntentReceipt> {
+        let own = self.file_full_name().to_owned();
+        let mut books = self.host.model.definitions().all_external_books().to_vec();
+        let broken = self.host.settings.broken_links.clone();
+        let goes_there = |book: &ExternalBook| {
+            written_target(book).and_then(|target| full_path(target, &own)).is_some_and(|full| workbook_names_equal(&full, path))
+        };
+        let numbers: Vec<u32> = (1..).zip(&books)
+            .filter(|(number, book)| !broken.contains(number) && book.as_ref().is_some_and(goes_there))
+            .map(|(number, _)| number).collect();
+        let (&kept, gone) = numbers.split_first().filter(|(_, gone)| !gone.is_empty())?;
+        let mut whole = books[kept as usize - 1].clone().expect("a link");
+        for number in gone {
+            let other = books[*number as usize - 1].as_ref().expect("a link");
+            for sheet in &other.sheets {
+                match whole.sheets.iter_mut().find(|held| same_name(&held.name, &sheet.name)) {
+                    Some(held) if held.cached && sheet.cached && !held.refresh_error && !sheet.refresh_error => {
+                        for (at, value) in &sheet.cells {
+                            held.cells.entry(*at).or_insert_with(|| value.clone());
+                        }
+                        held.blanks.extend(&sheet.blanks);
+                        held.unsupported.extend(&sheet.unsupported);
+                    }
+                    Some(held) if sheet.cached && (!held.cached || held.refresh_error) => *held = ExternalSheet { id: held.id, ..sheet.clone() },
+                    Some(_) => {}
+                    None => whole.sheets.push(ExternalSheet { id: self.host.sheet_ids.issue().ok(), ..sheet.clone() }),
+                }
+            }
+            for name in &other.defined_names {
+                // A name of one worksheet says which by its place in the list.
+                let sheet = name.sheet.and_then(|sheet| {
+                    let sheet = other.sheets.get(sheet)?;
+                    whole.sheets.iter().position(|held| same_name(&held.name, &sheet.name))
+                });
+                if !whole.defined_names.iter().any(|held| held.sheet == sheet && same_name(&held.name, &name.name)) {
+                    whole.defined_names.push(calc_doc_model::ExternalName { sheet, ..name.clone() });
+                }
+            }
+            whole.whole &= other.whole;
+        }
+        let changed = whole.sheets.iter().filter_map(|sheet| sheet.id).collect();
+        books[kept as usize - 1] = Some(whole);
+        self.set_external_books(books, &changed);
+        let edits = crate::between_books::links_join(&self.host, gone, kept);
+        let gone = gone.to_vec();
+        let receipt = self.dispatch_from(crate::CommandIngress::Automation, SkinIntent::Edit { edits });
+        if receipt.error.is_none() {
+            self.change_book_settings(|settings| settings.broken_links.extend(&gone));
+        }
+        Some(receipt)
+    }
+}
+
 /// The workbook as a file gets it: a link that holds whole sheets keeps what formulas read and what the file says already. The
 /// session goes on with the whole ones, for what is entered once the other workbook is closed.
 pub(crate) fn to_save(host: &HostState) -> Arc<calc_doc_model::ModelRoot> {

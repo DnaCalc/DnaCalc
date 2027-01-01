@@ -308,6 +308,31 @@ pub(crate) fn sheets_leave(host: &HostState, gone: &[(SheetId, &str)], full: &st
     edits
 }
 
+/// Whatever names the links `gone` names the link `kept` instead: formulas, names, rules, series, text boxes and controls.
+pub(crate) fn links_join(host: &HostState, gone: &[u32], kept: u32) -> Vec<CellEdit> {
+    let qualify = |written: &WrittenQualifier| match &written.book {
+        None => written.written(None),
+        Some(ExternalBookRef::Number(number)) => written.written(Some(&if gone.contains(number) { kept } else { *number }.to_string())),
+        Some(ExternalBookRef::File(name)) => written.written(Some(name)),
+    };
+    let mut edits = rewritten(host, &|_| true, &[], &qualify);
+    let model = host.model();
+    let sheets: Vec<_> = model.sheets().iter().map(|sheet| sheet.id()).collect();
+    edits.extend(rules_rewritten(host, &sheets, &|_| None, &qualify));
+    for sheet in sheets {
+        let mut controls = model.definitions().controls(sheet).to_vec();
+        for reference in controls.iter_mut().flat_map(|control| [&mut control.link, &mut control.range]).flatten() {
+            if let Some(next) = calc_engine::name_for_workbook(model, reference, NameScope::Workbook, None, &|written| qualify(written)) {
+                *reference = next;
+            }
+        }
+        if controls != model.definitions().controls(sheet) {
+            edits.push(CellEdit::Controls { sheet, controls });
+        }
+    }
+    edits
+}
+
 /// The worksheets of the workbook at `full` that `came` lists are here now, each under the name given with it: what the
 /// worksheets `readers` read of them there they read here: their formulas, rules, text boxes and table columns.
 pub(crate) fn sheets_came(host: &HostState, came: &[(String, String)], full: &str, readers: &dyn Fn(SheetId) -> bool) -> Vec<CellEdit> {
