@@ -3144,3 +3144,77 @@ fn dc_3zb90__a_page_shows_and_reads_numbers_with_a_macros_separators() {
         assert_eq!((shown(book, 1), shown(book, 2)), ("1,234.50".to_owned(), "308.625".to_owned()));
     }
 }
+
+/// A chart of a file that draws the cells of another open workbook follows them as a cell does, also when Undo brings back
+/// a deleted row there or an earlier chart here.
+#[test]
+fn a_chart_follows_the_other_workbook_and_its_undo() {
+    use calc_doc_model::{Axis, AxisChange, AxisEdit, SheetEdit, SheetName};
+    use calc_host::SkinIntent::{self, Redo, Undo};
+    use calc_host::value::{CellKey, ExcelText, GridArea};
+    use calc_host::{CellEdit, WorkbookCommand};
+    let session = |bytes: Vec<u8>, name: &str| {
+        HostSession::open_named(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default(), name).unwrap()
+    };
+    let mut drawn = session(calc_host::blank_package(), "link.xlsx");
+    let sheet = drawn.host().sheets()[0].id();
+    let at = |row, column| CellKey::new(sheet, row, column).unwrap();
+    for (row, text) in [(1, "4"), (2, "9")] {
+        assert!(drawn.dispatch(SkinIntent::EnterCell { at: at(row, 1), text: text.into() }).accepted());
+    }
+    let create = WorkbookCommand::ChartCreate {
+        revision: drawn.host().revision().get(), area: GridArea::new(at(1, 1), at(2, 1)).unwrap(), kind: "column".into(), rows: false, headers: false, categories: false,
+    };
+    assert!(drawn.dispatch(SkinIntent::Command(create)).accepted());
+    let mut file = Vec::new();
+    drawn.save(&Default::default(), &mut file).unwrap();
+
+    let runtime = HostRuntime::new();
+    let [source, link] = [("source.xlsx", calc_host::blank_package()), ("link.xlsx", file)].map(|(name, bytes)| {
+        let id = runtime.adopt(Rc::new(RefCell::new(session(bytes, name))));
+        SkinHost::attach(runtime.clone(), id, false, HostProfile::new(HostKind::local())).unwrap()
+    });
+    let page = link.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
+    let run = |host: &SkinHost, intent: SkinIntent| {
+        assert!(host.with_session(calc_skin::SelectionCause::Open, |session| session.dispatch(intent).accepted()));
+        while host.advance() {}
+        told(&page);
+        while link.advance() {}
+    };
+    let first = |host: &SkinHost| host.with_session(calc_skin::SelectionCause::Open, |session| session.host().sheets()[0].id());
+    let charts = || link.with_session(calc_skin::SelectionCause::Open, |session| session.host().model().definitions().charts(first_sheet(session)).to_vec());
+    let values = || charts()[0].plots[0].series[0].values.as_ref().and_then(|data| data.formula.clone()).unwrap();
+    let (theirs, ours) = (first(&source), first(&link));
+    // The cell brings the link, and shows what a chart must do.
+    run(&link, SkinIntent::EnterCell { at: CellKey::new(ours, 5, 5).unwrap(), text: "=[source.xlsx]Sheet1!$A$2".into() });
+    let mut linked = charts();
+    linked[0].plots[0].series[0].values.as_mut().unwrap().formula = Some("[source.xlsx]Sheet1!$A$2:$A$4".into());
+    run(&link, SkinIntent::Edit { edits: vec![CellEdit::Charts { sheet: ours, charts: linked }] });
+    let rows = |change, first, count| SkinIntent::Edit { edits: vec![CellEdit::Axis(AxisEdit::new(theirs, Axis::Rows, change, first, count).unwrap())] };
+    let shows = |expected: &str| assert_eq!(values(), expected);
+    shows("[source.xlsx]Sheet1!$A$2:$A$4");
+    run(&source, rows(AxisChange::Insert, 1, 1));
+    shows("[source.xlsx]Sheet1!$A$3:$A$5");
+    // The chart as it was before reads its own cells, and Redo brings the link back where the cells are now.
+    run(&link, Undo);
+    shows("Sheet1!$A$1:$A$2");
+    let name = SheetName::new(ExcelText::from_interop_assignment("Prices")).unwrap();
+    run(&source, SkinIntent::Edit { edits: vec![CellEdit::Sheet(SheetEdit::Rename { sheet: theirs, name })] });
+    run(&link, Redo);
+    shows("[source.xlsx]Prices!$A$3:$A$5");
+    run(&source, rows(AxisChange::Delete, 3, 1));
+    shows("[source.xlsx]Prices!$A$3:$A$4");
+    run(&source, Undo);
+    shows("[source.xlsx]Prices!$A$3:$A$5");
+
+    let mut file = Vec::new();
+    link.with_session(calc_skin::SelectionCause::Open, |session| session.save(&Default::default(), &mut file).unwrap());
+    let saved = session(file, "link.xlsx");
+    let held = saved.host().model().definitions().charts(first_sheet(&saved))[0].plots[0].series[0].values.as_ref().unwrap().formula.clone();
+    assert_eq!(held.as_deref(), Some("[source.xlsx]Prices!$A$3:$A$5"));
+}
+
+fn first_sheet(session: &HostSession) -> calc_host::value::SheetId {
+    session.host().sheets()[0].id()
+}
