@@ -1,6 +1,8 @@
 # Calculation and navigation at scale
 
-See [measured findings and reproduction commands](FINDINGS.md) for the first five sweeps.
+See the measurements and reproduction commands for
+[spills and navigation](FINDINGS.md), [repeated aggregates](AGGREGATES.md)
+and [UNIQUE on mixed keys](UNIQUE.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own single-sheet, macro-free workbooks and never needs a user workbook.
@@ -94,3 +96,90 @@ record. It has **no parent resource limits**.
 ```powershell
 target/perf/xtask-harness.exe bench --surface grid 128 4 1 target/example.xlsx
 ```
+
+## Repeated totals and reference placement
+
+`-Aggregate` uses a separate layout. The two axes are **readers** (the number
+of formulas in B) and **inputs** (the length of the range in C). The existing
+CSV fields `rows` and `cols` record those axes respectively. All the workbooks
+in this family are three columns wide. As with the rectangular suite, give
+each invocation a fresh output folder.
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Aggregate -Shapes 'sum,zero' -Readers '128,512' -Inputs '128,512,2048' -Runs 3 -Excel
+```
+
+Use 4–100,000 per axis with at most 32 million reader × input pairs for
+dense data, or 8,192² for the two-value sparse controls below. Each
+dense input is 1. Every formula in B normalizes the aggregate to give A1
+plus its row number. These are exact integer checks for these inputs only.
+For instance, `sum` subtracts the input length from the total and adds A1
+and ROW(). Moving A1 inside SUM gives `inside`. The edit changes A1 from
+1 to 2, leaving the entire input column untouched.
+
+| Shapes | Aggregate expression, where R is the fixed range |
+| --- | --- |
+| sum, zero, leading-zero | SUM(R), SUM(R,0), SUM(0,R) |
+| inside, leading-input | SUM(R,A1), SUM(A1,R) |
+| split | SUM of the two adjacent halves as separate arguments |
+| average, extra-one, averagea | AVERAGE(R), AVERAGE(R,1), AVERAGEA(R) |
+| count, max, sumif | COUNT(R), MAX(R), SUMIF(R,1) |
+| indirect, offset, index | SUM of the same range constructed three ways |
+
+The sparse pairs use `subtotal9`, `subtotal109`, `aggregate0`, `aggregate4`
+or `sparse`, each suffixed with `-aligned` or `-below`. Each file contains two
+copies of the same sparse data, a 1 at each end and blanks in between.
+Only the reference changes. The first copy starts at C1. The second starts
+after the last reader and the end of the first copy. The operations are
+SUBTOTAL with selector 9 or 109, AGGREGATE with function 9 and option 0 or 4,
+and ordinary SUM. All rows are visible, and neither referenced area contains
+a subtotal.
+
+These workbooks use the existing [growth benchmark](../xtask-harness/src/bench_growth.rs#L1038)
+with its `fan` answer check. DNA verifies all B cells after initial calculation,
+full calculation, edit, reopening the saved cache and recalculating the saved
+file. The raw `growth` object retains those worker metrics. Save time includes
+writing the file. Excel checks the same B cells after warm-up, full calculation
+and automatic edit. These probes omit navigation and restore. The DNA process
+has the usual sampled memory limit, but this worker reports no Windows peak
+private memory. Use `meta.json` to identify the checkout and binary separately
+when reusing an earlier build.
+
+## UNIQUE with mixed numeric and text keys
+
+See the [measurements and source explanation](UNIQUE.md). Use `-Unique`
+with `-Distinct` for the number of distinct numeric IDs and `-Copies` for
+the number of repetitions of the input block. The CSV columns `rows` and
+`cols` record those axes. ID count ranges from 4 to 8,192. Copies range
+from 1 to 64, with IDs² × copies capped at 67,108,864. The output is one
+vertical spill regardless of the number of input columns.
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Unique -Shapes 'shadda,medial' -Distinct '512,2048,8192' -Copies 1 -Runs 3 -Excel
+```
+
+C:D holds an ID and a label per row. Each input block repeats IDs 1 to N.
+Labels are B except for the last ID unless noted. The code uses literal
+Unicode code points. These test names select the label or operation.
+
+| Shape | Change |
+| --- | --- |
+| latin, shadda, medial | A, U+0651, U+FE7D |
+| expanded, ligature | U+064E followed by U+0651, or U+FC60 |
+| medial-first | U+FE7D on the first ID instead of the last |
+| id-only | Keep U+FE7D on the sheet, pass only IDs to UNIQUE |
+| text-shadda, text-medial | Put text first, then IDs |
+| axis-shadda, axis-medial | Transpose, deduplicate by column, transpose the IDs back |
+| once-shadda, once-medial | Return only rows seen exactly once, one copy required |
+| paired-shadda, paired-medial, paired-expanded, paired-ligature, paired-distinct | Compare two spellings of the last label and check the group count, two copies required |
+
+A tiny generated spill workbook supplies the dynamic array metadata. The
+suite replaces the sheet data before either engine opens a measured file.
+The regular variants project the numeric IDs from UNIQUE. The paired ones
+encode the difference between actual and expected group counts in the
+starting value of SEQUENCE. A1 is added to the result, then edited from
+1 to 2. The same [fan checks](#repeated-totals-and-reference-placement)
+apply. The raw growth record's `shape` and `formulas` describe the fan
+oracle. Each measured workbook actually has one formula in B1 and the
+runner requires one published anchor per phase. All N expected numbers
+are checked in both engines. Excel also checks that B(N+1) is empty.

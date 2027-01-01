@@ -54,6 +54,23 @@ foreach($job in (Get-Content "$Folder/jobs.json" -Raw|ConvertFrom-Json)){
         $xl.Calculation=-4105
         $sheet=$book.Worksheets.Item(1)
         $a1=$sheet.Range('A1')
+        if($job.aggregate -or $job.unique){
+            $block=$sheet.Range("B1:B$n")
+            $phases=[ordered]@{}
+            foreach($phase in 'warmup','full','edit'){
+                $watch.Restart()
+                if($phase -eq 'edit'){$a1.Value2=[double]2}else{$xl.CalculateFull()}
+                $phases[$phase]=$watch.Elapsed.TotalMicroseconds
+                if($xl.CalculationState -ne 0){throw 'Calculation still pending'}
+                $first=if($phase -eq 'edit'){3}else{2}
+                [ScaleCheck]::Verify($block.Value2,$n,1,$first,$false)
+                if($job.unique -and $null -ne $sheet.Range("B$($n+1)").Value2){throw 'Unexpected extra result'}
+            }
+            [ordered]@{shape=$job.shape;rows=$n;cols=$c;sample=$job.sample
+                version=$xl.Version;build=$xl.Build;threads=$xl.MultiThreadedCalculation.ThreadCount
+                open=$open;phases=$phases}|ConvertTo-Json -Depth 5 -Compress|Add-Content "$Folder/excel.jsonl"
+            continue
+        }
         $a2=$sheet.Range('A2')
         $top=$sheet.Range('B3')
         $bottom=$sheet.Range("B$($n+2)")
