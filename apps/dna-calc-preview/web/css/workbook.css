@@ -1221,7 +1221,7 @@
 .dna-book-search { grid-row: 5; }
 .dna-book-stage { grid-row: 6; }
 .dna-book-sheets { grid-row: 7; }
-.dna-workbook > .dna-book-strip { grid-row: 8; }
+.dna-workbook > :is(.dna-book-strip, .dna-steps-sign) { grid-row: 8; grid-column: 1; }
 /* A refusal no strip on the page shows. */
 .dna-refusal-overlay {
     position: fixed;
@@ -1853,6 +1853,11 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
 .dna-notice-panel label { display: flex; align-items: baseline; gap: 6px; }
 .dna-notice-panel label input { margin: 0; flex: none; }
 .dna-notice-hide { padding-block-start: 8px; border-block-start: 1px solid var(--dna-line); }
+/* At the end of the status bar, so its panel opens upwards. */
+.dna-steps-sign { position: relative; place-self: center end; inline-size: 14px; block-size: 14px; margin: 6px; }
+.dna-steps-sign .dna-notice-panel { inset-block: auto calc(100% + 2px); inset-inline: auto 0; max-inline-size: calc(100vw - 12px); }
+.dna-steps { margin: 0; padding-inline-start: 24px; max-block-size: 40vh; overflow-y: auto; }
+.dna-steps:empty { display: none; }
 .dna-notice-foot { display: flex; align-items: center; justify-content: space-between; }
 .dna-ribbon-flyout { position: absolute; inset-block-start: 100%; z-index: 30; inline-size: max-content; padding: 2px; border: 1px solid var(--dna-line); background: var(--dna-bg); box-shadow: 0 4px 12px rgb(0 0 0 / 0.2); }
 .dna-ribbon-flyout[data-side=start] { inset-inline-start: 0; }

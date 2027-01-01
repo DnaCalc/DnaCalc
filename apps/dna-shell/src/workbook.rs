@@ -1538,6 +1538,7 @@ pub fn workbook(
             <Show when=move || tabs.get()>{sheet_tabs::sheet_tabs(session, sheet_tabs::SheetTabs::default())}</Show>
             {status_bar::chooser(session)}
             {strip::of_view(session)}
+            {dna_kit::steps::sign(session)}
             {strip::refusal_overlay(session)}
         </div>
     }

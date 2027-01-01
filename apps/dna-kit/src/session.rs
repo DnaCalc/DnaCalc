@@ -1898,15 +1898,24 @@ impl Session {
     }
 
     pub fn commit_edit(self) {
+        self.note_entry("Entered a formula", "Entered a value");
         self.update(Client::commit_edit);
     }
 
     pub fn commit_edit_selection(self) {
+        self.note_entry("Entered a formula in all selected cells", "Entered a value in all selected cells");
         self.update(Client::commit_edit_selection);
     }
 
     pub fn commit_legacy_array(self) {
+        self.note_entry("Entered an array formula", "Entered an array");
         self.update(Client::commit_legacy_array);
+    }
+
+    fn note_entry(self, formula: &'static str, value: &'static str) {
+        if let Some(formula_typed) = self.peek(|client| client.edit().map(|edit| edit.text.starts_with('='))) {
+            crate::steps::note(self, if formula_typed { formula } else { value }, "");
+        }
     }
 
     /// A double click or a right click on `areas`, before it does anything: a macro or an add-in that listens to it hears of it
@@ -2258,6 +2267,7 @@ impl Session {
 
     /// Opens a workbook with the password it was saved with. One that needs a password and has none asks for it.
     pub(crate) fn open_with_password(self, name: String, bytes: Vec<u8>, password: Option<String>) {
+        crate::steps::note(self, "Opened a workbook", crate::steps::kind_of_file(&name));
         self.update(|client| {
             client.open_with(name, bytes, password, move |name, bytes| {
                 crate::dialogs::protection::ask_open_password(self, name, bytes);
@@ -3420,8 +3430,16 @@ impl Session {
             )),
             _ => Ok(run),
         });
+        // Before it runs: what the command sets off comes after it.
+        let step = inner.commands.borrow().spec(&invocation.command).and_then(crate::steps::of_command);
+        if let Some((about, step)) = step {
+            crate::steps::note(self, about, step);
+        }
         let result = handler.and_then(|run| run(invocation).map_err(CommandError::Refused));
         if let Err(error) = &result {
+            if step.is_some() {
+                crate::steps::refused(self);
+            }
             let text = self.command_error(error);
             self.update(|client| client.refuse(Refusal::Invalid { reason: text }));
         }

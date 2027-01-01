@@ -662,6 +662,35 @@ fn a_person_moves_types_commits_and_undoes_through_commands() {
     assert_eq!(page.shown(page.at(2, 2)), "42");
 }
 
+/// Native-only: uses the real shell command table, session and workbook host (dc-z3zg5).
+#[test]
+fn steps_are_kept_only_when_asked_for_and_hold_nothing_of_the_workbook() {
+    use dna_kit::steps;
+    let page = Page::open();
+    let session = page.session;
+    let enter = |text: &str| {
+        session.begin_edit(session.active().unwrap(), Some(text.into()));
+        assert!(page.press("Enter", Focus::Editor));
+        page.settle();
+    };
+    enter("before");
+    assert!(!steps::on(session) && steps::lines(session).is_empty());
+    steps::keep(session, true);
+    assert!(steps::lines(session).is_empty(), "nothing from before is there");
+    enter("Anna's salary");
+    enter("=\"secret\"&1");
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    page.settle();
+    let lines = steps::lines(session);
+    assert_eq!(lines, ["Entered a value", "Entered a formula", "Undo"]);
+    steps::clear(session);
+    assert!(steps::on(session) && steps::lines(session).is_empty());
+    enter("x");
+    steps::keep(session, false);
+    assert!(!steps::on(session) && steps::lines(session).is_empty());
+    assert_eq!(session.view_in_words(), "Grid");
+}
+
 /// Native-only: checks the shell's key routing for worksheet and formula-bar focus.
 #[test]
 fn classic_scroll_shortcut_leaves_control_backspace_to_the_formula_bar() {
