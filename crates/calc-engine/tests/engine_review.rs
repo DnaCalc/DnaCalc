@@ -1425,3 +1425,44 @@ fn a_circle_only_by_names_is_calculated_in_its_order() {
     assert_eq!(value(&state, at(s, 1, 3)), n(3.0));
     assert_eq!(value(&state, at(s, 2, 3)), n(3.0));
 }
+
+/// With iteration on, formulas that are sure to wait for themselves are swept without being tried first. What holds
+/// an error, or the branch of an IF that is not taken, changes nothing of that.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn formulas_sure_to_be_circular_are_swept_at_once() {
+    let (ids, entries) = sheets(&["S"]);
+    let s = ids[0];
+    let cells: Cells = vec![
+        (at(s, 1, 1), number(8.0)),
+        // A circle through the second operand, behind an error and behind a quotient by 0.
+        (at(s, 1, 2), formula("A1+MAX(C1)*0.5")),
+        (at(s, 1, 3), formula("MAX(B1)*0.5")),
+        (at(s, 2, 1), formula("NA()")),
+        (at(s, 2, 2), formula("A2+C2")),
+        (at(s, 2, 3), formula("B2*1")),
+        (at(s, 3, 2), formula("A1/0+C3")),
+        (at(s, 3, 3), formula("1-B3")),
+        // In the condition of an IF, and in the branch that is not taken: no circle.
+        (at(s, 4, 2), formula("IF(C4>1,1,2)")),
+        (at(s, 4, 3), formula("B4+1")),
+        (at(s, 5, 2), formula("IF(A1>1,A1,C5)")),
+        (at(s, 5, 3), formula("B5+1")),
+        // Each reads the circle above: one surely, one only by name.
+        (at(s, 6, 2), formula("B1+1")),
+        (at(s, 6, 3), formula("IF(A1>1,A1,B1)")),
+        (at(s, 7, 2), formula("MAX(B7)+1")),
+        (at(s, 8, 2), formula("MAX(A2,C8)")),
+        (at(s, 8, 3), formula("MAX(B8)+1")),
+        (at(s, 9, 2), formula("POWER(A2,C9)")),
+        (at(s, 9, 3), formula("B9=1")),
+    ];
+    let root = root(entries, cells, none().with_iteration(IterationSettings::new(true, 2, 0.001)));
+    let mut state = EngineState::new(&root);
+    recalc(&mut state, &root);
+    for (row, column, expected) in [(1, 2, 10.0), (1, 3, 5.0), (4, 2, 1.0), (4, 3, 2.0), (5, 2, 8.0), (5, 3, 9.0), (6, 2, 11.0), (6, 3, 8.0), (7, 2, 2.0)] {
+        assert_eq!(value(&state, at(s, row, column)), n(expected), "row {row}, column {column}");
+    }
+    recalc(&mut state, &root);
+    assert_eq!(value(&state, at(s, 7, 2)), n(4.0));
+    assert_eq!(value(&state, at(s, 5, 2)), n(8.0));
+}
