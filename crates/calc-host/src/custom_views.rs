@@ -418,7 +418,7 @@ pub fn show(session: &mut HostSession, guid: &str) -> Result<Shown, String> {
         run(session, edits)?;
         if let Some(filter) = session.host().model().definitions().auto_filter(*sheet).filter(|filter| view.rows_and_columns && !protected && !filter.columns.is_empty()) {
             let at: CellKey = filter.area.first();
-            let again = crate::filter::prepare_filter_reapply(session.host(), at)?;
+            let again = crate::filter::prepare_filter_only(session.host(), at)?;
             run(session, again)?;
         }
         let shown = window(session.host(), *sheet, look);

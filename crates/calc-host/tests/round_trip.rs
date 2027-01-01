@@ -24504,12 +24504,12 @@ fn dc_p1ef1_16__a_table_with_a_calculated_column_is_sorted_and_the_file_says_how
     assert!(xml.contains(r#"ref="A2:B3"><sortCondition descending="1" ref="B2:B3"/></sortState><tableColumns"#), "{xml}");
     let mut again = session(&saved);
     let table = again.host().model().definitions().tables()[0].clone();
-    assert_eq!(table.sorted, [(1, true)]);
+    assert_eq!(table.sorted, [calc_doc_model::SortedKey::values(1, true)]);
     assert_eq!(table.column_formulas[0].as_deref(), Some("Sales[[#This Row],[Amount]]*2"));
     // A column in front of the key moves the record along, a longer table holds more rows, and another sort takes its place.
     let s2 = again.host().sheets()[0].id();
     assert!(again.dispatch(SkinIntent::EditAxis(AxisEdit::new(s2, Axis::Columns, AxisChange::Insert, 2, 1).unwrap())).accepted());
-    assert_eq!(again.host().model().definitions().tables()[0].sorted, [(2, true)]);
+    assert_eq!(again.host().model().definitions().tables()[0].sorted, [calc_doc_model::SortedKey::values(2, true)]);
     assert!(again.dispatch(SkinIntent::Undo).accepted());
     let longer = calc_host::TableChange::Resize { part: part.clone(), area: GridArea::new(at(s2, "A1"), at(s2, "B4")).unwrap() };
     assert!(table_action(&mut again, longer).accepted());
@@ -24517,7 +24517,7 @@ fn dc_p1ef1_16__a_table_with_a_calculated_column_is_sorted_and_the_file_says_how
     again.save(&SavePolicy::default(), &mut longer).unwrap();
     assert!(part_text(&longer, &part).contains(r#"ref="A2:B4"><sortCondition descending="1" ref="B2:B4"/>"#), "{}", part_text(&longer, &part));
     sort(&mut book, false);
-    assert_eq!(book.host().model().definitions().tables()[0].sorted, [(1, false)]);
+    assert_eq!(book.host().model().definitions().tables()[0].sorted, [calc_doc_model::SortedKey::values(1, false)]);
     assert!(book.dispatch(SkinIntent::Undo).accepted());
     assert!(book.dispatch(SkinIntent::Undo).accepted());
     assert!(book.host().model().definitions().tables()[0].sorted.is_empty());
@@ -26651,7 +26651,7 @@ fn dc_971p_38__complete_table_data_sort_keeps_headers_totals_and_saved_definitio
     assert_eq!(book.host().model().cell(at(s, "B2")), Some(&number(9.)));
     // The table is as before, with its last sort (dc-p1ef1.16).
     let mut remembered = tables.clone();
-    remembered[0].sorted = vec![(1, true)];
+    remembered[0].sorted = vec![calc_doc_model::SortedKey::values(1, true)];
     assert_eq!(book.host().model().definitions().tables(), remembered);
     assert_eq!(
         calculated(book.host(), at(s, "B4")),
@@ -26691,7 +26691,7 @@ fn dc_971p_38__complete_table_data_sort_keeps_headers_totals_and_saved_definitio
         assert!(!bad.accepted(), "{bad:?}");
         assert_eq!(held, (reopened.host().revision(), reopened.history_depth()));
         assert_eq!(reopened.host().model().cell(at(r, "B2")), Some(&number(5.)));
-        remembered[0].sorted = vec![(1, false)];
+        remembered[0].sorted = vec![calc_doc_model::SortedKey::values(1, false)];
         assert_eq!(reopened.host().model().definitions().tables(), remembered);
     }
     let mut twice = Vec::new();
@@ -26869,7 +26869,7 @@ fn dc_971p_38__existing_excel_table_revision_identities_survive_sorting() {
         );
     }
     let mut remembered = tables.clone();
-    remembered[0].sorted = vec![(1, false)];
+    remembered[0].sorted = vec![calc_doc_model::SortedKey::values(1, false)];
     assert_eq!(book.host().model().definitions().tables(), remembered);
     let mut kept = Vec::new();
     book.save(&SavePolicy::default(), &mut kept).unwrap();

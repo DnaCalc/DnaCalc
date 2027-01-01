@@ -600,6 +600,10 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             };
             let admission = if chosen && matches!(place, Place::Aggregate | Place::Array) {
                 Admission::Lift
+            } else if is_xlookup(argument) && class != Some(ParameterClass::Value) {
+                // `=TYPE(XLOOKUP(A2,A1:A3,B1:C3))` is 64 and `=SUM(TRANSPOSE(XLOOKUP(A2,A1:A3,B1:C3)))` adds both
+                // (Excel 16.0.20729, both without `@`).
+                Admission::Lift
             } else if !lazy && legacy.intersects_reference(place == Place::Array) {
                 Admission::IntersectReferences
             } else if class == Some(ParameterClass::Value) {
@@ -622,6 +626,7 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
                     self.intersections.push(argument.span().start);
                     Shape::Scalar
                 }
+                Shape::Range if is_xlookup(argument) => Shape::Array,
                 shape => shape,
             });
         }
@@ -741,7 +746,7 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
                 && !(**shape == Shape::Array
                     && LegacyPlace::for_grouped_position(entry.parameters(), entry.groups(), *index).intersects_reference(false)
                     && parameter_lifting(entry, *index, LiftingMode::Dynamic, LiftingOrigin::Array) == Some(Lifting::Whole)
-                    && !may_give_reference(args[*index]))
+                    && (is_xlookup(args[*index]) || !may_give_reference(args[*index])))
         });
         if let Some((index, first)) = lifted.next() {
             // XLOOKUP over a line of keys gives one cell of a line, whichever way the two lie, and a line of a block.
@@ -778,6 +783,13 @@ fn may_give_reference(node: &SyntaxNode) -> bool {
         }
         _ => true,
     }
+}
+
+/// Whether `node` is a call of XLOOKUP. Its range is taken as an array is where another function intersects references.
+fn is_xlookup(node: &SyntaxNode) -> bool {
+    matches!(node.children(), [SyntaxChild::Token(name), SyntaxChild::Node(_)]
+        if node.kind() == SyntaxKind::CallExpr
+            && super::without_prefix(name.text(), calc_catalogue::FUTURE_FUNCTION_PREFIX).unwrap_or(name.text()).eq_ignore_ascii_case("XLOOKUP"))
 }
 
 /// Whether `node` is a call of OFFSET or INDIRECT, whose result is a reference.
@@ -958,6 +970,8 @@ mod tests {
             ("XLOOKUP(A1:A2,A1:A2,B1:C2)", "@XLOOKUP(@A1:A2,A1:A2,B1:C2)"),
             ("XLOOKUP(A1:B1,A1:B1,A2:B3)", "@XLOOKUP(@A1:B1,A1:B1,A2:B3)"),
             ("SUM(XLOOKUP(A2,A1:A2,B1:C2))", "SUM(XLOOKUP(A2,A1:A2,B1:C2))"),
+            ("TYPE(XLOOKUP(A2,A1:A3,B1:C3))", "TYPE(XLOOKUP(A2,A1:A3,B1:C3))"),
+            ("SUM(TRANSPOSE(XLOOKUP(A2,A1:A3,B1:C3)))", "SUM(TRANSPOSE(XLOOKUP(A2,A1:A3,B1:C3)))"),
         ] {
             assert_eq!(shown(text).as_deref(), Some(expected), "{text}");
         }

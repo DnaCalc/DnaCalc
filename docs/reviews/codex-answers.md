@@ -13,7 +13,7 @@ Work pauses here. The engine workbooks that still differ are in [STATEMENTS.md](
 | Repaired on master, with tests | array-ratios, button, entry-formula, entry-relative, equation-repeat, growth-check, named-span, paste-header, reverse-table, sheet-case, subtotal-space, visibility, wave-limit, whole-reentry |
 | Repair written on branch `claude/reviewer-findings-second-batch`: compiled, its tests not run yet, not on master | recovery-retry, replace-blanks, undo-linked-total, board-header, scenario-clear, scenario-fifth, paused-recording, sumif-copy, filter-tilde, moved-fixed, find-after, moved-clock, board-filter, board-month, feedback-direction, whatif-label, copy-layers, label-literal, whole-binding, shape-sort, undefined-response |
 | Answered on that branch, no change | form-caption |
-| Waiting for Excel | excel-questions/paste-workbooks.md, asked as engine-statements/excel-21 |
+| Answered by Excel on 1 January 2027 | excel-questions/paste-workbooks.md: a paste gives the cells as they are at the paste, in another workbook too, and pasting does not fail. DNA Calc gives another workbook the cells as they were at Copy: finding paste-changed-source |
 | Not looked at yet | none up to `f43b50b84` of codex/findings |
 | CalcVBA | byref-array-index and member-arguments are repaired; none open |
 
