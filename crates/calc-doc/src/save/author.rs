@@ -431,7 +431,7 @@ pub(super) fn plan(
         structural.is_none()
             && (dialog || sheet_rewriter.is_some() && sheet.preserved_kind() == Some("chart sheet"))
             && sheet.charts().unread == 0
-            && load::sheet_names::on_sheet(package, sheet, load::has_unread_formulas(base, sheet.id()), &BTreeSet::new(), &old_names).is_none()
+            && load::sheet_names::on_sheet(package, sheet, load::has_unread_formulas(base, sheet.id()), &BTreeSet::new(), false, &old_names).is_none()
     };
     if (structural.is_some() || sheet_names_changed)
         // A chart sheet the session removed (its chart moved out or went with it, dc-oxh8w.48) or a dialog sheet it

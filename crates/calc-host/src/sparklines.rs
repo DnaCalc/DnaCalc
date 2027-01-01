@@ -24,10 +24,14 @@ pub struct SparklineView {
     pub dates: Vec<Option<f64>>,
 }
 
-/// Whether `cells`, without a sheet, are written as cells (`C5`, `$C$5:$D$6`) or rows (`5:6`). The name `Choice2` is not.
+/// Whether `cells`, without a sheet, are written as cells (`C5`, `$C$5:$D$6`), rows (`5:6`) or columns (`C:D`). The name
+/// `Choice2` is not.
 fn is_address(cells: &str) -> bool {
     cells.split(':').all(|corner| {
         let plain = corner.trim_start_matches('$');
+        if cells.contains(':') && (1..=3).contains(&plain.len()) && plain.bytes().all(|b| b.is_ascii_alphabetic()) {
+            return true;
+        }
         // With a `$` in front `LOG10` is the cell and not the function.
         !plain.is_empty() && plain.bytes().all(|b| b.is_ascii_digit())
             || calc_fml::reference::is_cell_callee(&format!("${plain}"), calc_fml::reference::ReferenceNotation::A1)
@@ -51,8 +55,13 @@ impl HostState {
             crate::ReferenceTarget::Area(area) if self.axis_edits.iter().any(|edit| edit.sheet() == area.sheet()) => area,
             _ => return Some(formula.to_owned()),
         };
+        // Whole columns stay whole when rows go in or out, and whole rows when columns do.
+        let whole = |axis: Axis| match axis {
+            Axis::Rows => area.row_count() == calc_value::MAX_ROWS,
+            Axis::Columns => area.column_count() == calc_value::MAX_COLUMNS,
+        };
         let back = |at: CellKey| {
-            self.axis_edits.iter().rev().filter(|edit| edit.sheet() == area.sheet()).try_fold((at.row(), at.column()), |(row, column), edit| {
+            self.axis_edits.iter().rev().filter(|edit| edit.sheet() == area.sheet() && !whole(edit.axis())).try_fold((at.row(), at.column()), |(row, column), edit| {
                 let from = |index: u32| match edit.change() {
                     AxisChange::Insert if (edit.first()..=edit.last()).contains(&index) => None,
                     AxisChange::Insert if index > edit.last() => Some(index - edit.count()),
@@ -962,6 +971,13 @@ fn sparklines_read<'n>(host: &HostState, sheet: SheetId, groups: &mut [Sparkline
 
 /// The cells between two corners, each a row and a column, as a control names them.
 fn area_text(first: (u32, u32), last: (u32, u32)) -> String {
+    let column = calc_fml::reference::column_letters;
+    if (first.0, last.0) == (1, calc_value::MAX_ROWS) {
+        return format!("${}:${}", column(first.1), column(last.1));
+    }
+    if (first.1, last.1) == (1, calc_value::MAX_COLUMNS) {
+        return format!("${}:${}", first.0, last.0);
+    }
     let corner = |(row, column): (u32, u32)| format!("${}${row}", calc_fml::reference::column_letters(column));
     if first == last { corner(first) } else { format!("{}:{}", corner(first), corner(last)) }
 }

@@ -4695,7 +4695,9 @@ impl HostSession {
         let filled = self.filled_by_new_rows(edits);
         let base = self.host.revision();
         self.host.replaying = shown.is_some();
-        let committed = dispatch_slice(&mut self.host, base, edits);
+        let mut moving: Vec<SheetId> = edits.iter().filter_map(|edit| if let CellEdit::Axis(edit) = edit { Some(edit.sheet()) } else { None }).collect();
+        moving.dedup();
+        let committed = self.moving_controls(&moving, |session| dispatch_slice(&mut session.host, base, edits));
         self.host.replaying = false;
         let committed = committed.map_err(IntentError::Command)?;
         self.unshown.extend(filled);
@@ -4990,7 +4992,11 @@ impl HostSession {
         let committed = if let Some(source) = &source {
             crate::command::restore_package_source(&mut self.host, &model, source)
         } else {
-            crate::command::restore(&mut self.host, &model, way.clone(), shown[0])
+            let same = self.host.axis_edits.iter().zip(&way.axis_edits).take_while(|(now, then)| now == then).count();
+            let apart = self.host.axis_edits[same..].iter().chain(&way.axis_edits[same..]);
+            let sheets: BTreeSet<SheetId> = apart.map(|edit| edit.sheet()).collect();
+            let sheets: Vec<SheetId> = sheets.into_iter().collect();
+            self.moving_controls(&sheets, |session| crate::command::restore(&mut session.host, &model, way.clone(), shown[0]))
         }
         .map_err(IntentError::Command)?;
         if self.host.calc_mode() == calc_doc::CalcMode::Manual {

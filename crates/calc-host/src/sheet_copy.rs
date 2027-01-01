@@ -691,13 +691,12 @@ fn layout(host: &HostState, source: SheetId, added: SheetId, edits: &mut Vec<Cel
 /// Give the copy its ActiveX controls. Their cells are those of now: only the rows and columns that go in or out from now
 /// on move them.
 fn add_active_x(session: &mut crate::HostSession, copy: &SheetCopy) {
-    let edits = session.host().axis_edit_count();
     for control in &copy.active_x {
         let mut control = control.clone();
         let [linked_cell, list_fill_range] = [&mut control.linked_cell, &mut control.list_fill_range]
-            .map(|cells| Some(std::mem::take(cells)).filter(|cells| !cells.is_empty()));
+            .map(|cells| Some(std::mem::take(cells)).filter(|cells| !cells.is_empty()).map(|cells| session.host().control_cells(copy.sheet, cells)));
         if linked_cell.is_some() || list_fill_range.is_some() {
-            session.set_active_x_place(copy.sheet, control.id, calc_doc::ActiveXPlace { linked_cell, list_fill_range, edits, ..Default::default() });
+            session.set_active_x_place(copy.sheet, control.id, calc_doc::ActiveXPlace { linked_cell, list_fill_range, ..Default::default() });
         }
         session.add_active_x(copy.sheet, control);
     }

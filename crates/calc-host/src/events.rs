@@ -242,9 +242,14 @@ pub trait WorkbookEventHandler {
     /// Put the state of the workbook's running ActiveX controls where a save takes it from
     /// ([`HostSession::set_active_x_state`]).
     fn keep_controls(&self, _session: &mut HostSession) {}
-    /// A macro inserted or deleted rows or columns, and goes on: tell the running ActiveX controls where their linked
+    /// A macro inserted or deleted rows or columns, or gave a sheet or a name another name, and goes on: tell the running ActiveX controls where their linked
     /// cells are now. Also while events are off.
     fn cells_moved(&self, _session: &mut HostSession) {}
+    /// Rows or columns of `sheets` are about to go in or out: take note of the cells under the running ActiveX controls that
+    /// code moved, which know only their points.
+    fn rows_will_move(&self, _session: &mut HostSession, _sheets: &[SheetId]) {}
+    /// They did, or the edit was refused: put those controls where their cells went.
+    fn rows_have_moved(&self, _session: &mut HostSession) {}
     /// Whether the event just delivered waits at a question to the person. The session keeps it with the
     /// events after it, and delivers it again after [`Self::resume`] ([`HostSession::resume_events`]).
     fn paused(&self) -> bool {
@@ -1024,6 +1029,15 @@ impl HostSession {
         if let Some(owner) = self.workbook_events.owner.clone() {
             owner.cells_moved(self);
         }
+    }
+    /// Make `edit`, which inserts or deletes rows or columns of `sheets`, or brings them back, and has the running controls
+    /// there follow their cells.
+    pub(crate) fn moving_controls<T>(&mut self, sheets: &[SheetId], edit: impl FnOnce(&mut Self) -> T) -> T {
+        let Some(owner) = self.workbook_events.owner.clone().filter(|_| !sheets.is_empty()) else { return edit(self) };
+        owner.rows_will_move(self, sheets);
+        let done = edit(self);
+        owner.rows_have_moved(self);
+        done
     }
     fn event_owner(&self) -> Option<Rc<dyn WorkbookEventHandler>> {
         self.workbook_events_enabled()

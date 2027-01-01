@@ -27,7 +27,7 @@ pub(crate) mod controls;
 mod controls_edit;
 mod controls_new;
 pub use conditional_bars::BarFill;
-pub use controls_edit::ActiveXPlace;
+pub use controls_edit::{ActiveXPlace, ControlCells};
 pub use conditional::{
     conditional_rule, conditional_with_dxf, copied_conditional_source, new_condition_rule,
     BarRule, VisualRule, VisualThreshold, icon_count, new_conditional_rule, new_visual_rule, period_formula,

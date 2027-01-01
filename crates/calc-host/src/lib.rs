@@ -118,6 +118,7 @@
 mod actions;
 mod between_books;
 mod blend;
+mod control_cells;
 mod runtime;
 pub mod automation;
 pub mod c_api_commands;
@@ -316,7 +317,8 @@ pub use session::{
     SkinEditUnit, SkinIntent, SkinMove, SubscriptionId, UNDO_LIMIT, replay, watch_calculations,
 };
 pub use session_command::SessionCommand;
-pub use state::{ActiveXCellsState, HostOptions, HostState, OpenFailure, OpenReport, PreparedWorkbook, RecalcContext};
+pub use control_cells::ActiveXCellsState;
+pub use state::{HostOptions, HostState, OpenFailure, OpenReport, PreparedWorkbook, RecalcContext};
 pub use validation::{
     ErrorStyle, ValidationFailure, ValidationRule, ValidationScan, ValidationStatus,
     editable_validation_list, validation_areas, validation_editable,

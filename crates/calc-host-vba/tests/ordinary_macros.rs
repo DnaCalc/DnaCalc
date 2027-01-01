@@ -1065,6 +1065,11 @@ fn header_pictures() {
 }
 
 #[test]
+fn sheet_controls() {
+    all_run(include_str!("fixtures/ordinary-macros/sheet_controls.txt"));
+}
+
+#[test]
 fn ranges() {
     all_run(include_str!("fixtures/ordinary-macros/ranges.txt"));
 }

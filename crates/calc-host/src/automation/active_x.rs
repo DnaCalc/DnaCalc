@@ -152,19 +152,10 @@ impl WorkbookAutomation {
         self.with_write(|session| {
             self.guard_drawing_objects(session, sheet)?;
             let host = session.host();
-            let mut place = host.active_x_place(sheet, control.id).cloned().unwrap_or_default();
-            // Both are kept as of the same edits.
-            let [cell, list] = host.active_x_cells(sheet, &control);
-            let edits = host.axis_edit_count();
-            place = ActiveXPlace {
-                linked_cell: place.linked_cell.map(|_| cell),
-                list_fill_range: place.list_fill_range.map(|_| list),
-                edits,
-                ..place
-            };
+            let mut place: ActiveXPlace = host.active_x_place(sheet, control.id).cloned().unwrap_or_default();
             match member {
-                "LinkedCell" => place.linked_cell = Some(text.clone()),
-                "ListFillRange" => place.list_fill_range = Some(text.clone()),
+                "LinkedCell" => place.linked_cell = Some(host.control_cells(sheet, text.clone())),
+                "ListFillRange" => place.list_fill_range = Some(host.control_cells(sheet, text.clone())),
                 "PrintObject" => place.prints = Some(flag),
                 _ => place.auto_load = Some(flag),
             }
