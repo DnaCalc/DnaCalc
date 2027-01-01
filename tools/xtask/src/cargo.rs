@@ -618,3 +618,41 @@ mod folder_tests {
         assert_eq!(without_builders_folders(&root, &flags).unwrap(), flags);
     }
 }
+
+#[cfg(all(test, target_os = "macos"))]
+mod library_tests {
+    use super::*;
+
+    /// macOS 27 refuses a library whose table of names doesn't start at a multiple of 8 ("mis-aligned LINKEDIT string
+    /// pool"). Rust 1.94 makes one when it strips a library that has an odd number of indirect symbols, 4 bytes each. Older
+    /// systems load it, so this reads where the names start. The library is a small one of its own, since in DNA Calc's
+    /// own libraries it is chance whether the number is odd. It is built with the settings of .cargo/config.toml.
+    #[test]
+    fn a_library_that_a_mac_builds_has_its_names_where_macos_27_reads_them() {
+        let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap();
+        let root = std::env::temp_dir().join(format!("xtask-mac-library-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        let manifest = "[package]\nname = \"small\"\nedition = \"2024\"\n[lib]\ncrate-type = [\"cdylib\"]\n[profile.dev]\ndebug = false\n[workspace]\n";
+        std::fs::write(root.join("Cargo.toml"), manifest).unwrap();
+        let source = "unsafe extern \"C\" { safe fn getppid() -> i32; }\n#[unsafe(no_mangle)] pub extern \"C\" fn parent() -> i32 { getppid() }\n";
+        std::fs::write(root.join("src/lib.rs"), source).unwrap();
+        let mut build = Command::new(cargo_program());
+        build.current_dir(workspace).args(["build", "--offline", "--manifest-path"]).arg(root.join("Cargo.toml"));
+        build.arg("--target-dir").arg(root.join("target"));
+        // These would take the place of the settings that are tested.
+        for name in ["RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_PROFILE_DEV_STRIP"] {
+            build.env_remove(name);
+        }
+        let built = output(&mut build).unwrap();
+        let read = output(Command::new("otool").arg("-l").arg(root.join("target/debug/libsmall.dylib"))).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(built.status.success(), "{}", text(&built.stderr));
+        let commands = text(&read.stdout);
+        let number = |name: &str| -> u64 {
+            let line = commands.lines().find_map(|line| line.trim().strip_prefix(name));
+            line.unwrap_or_else(|| panic!("no {name} in {commands}")).trim().parse().unwrap()
+        };
+        assert_eq!(number("nindirectsyms") % 2, 1, "this library cannot show the fault; it needs an odd number");
+        assert_eq!(number("stroff") % 8, 0, "macOS 27 would refuse this library");
+    }
+}
