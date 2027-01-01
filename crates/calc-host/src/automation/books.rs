@@ -1744,7 +1744,7 @@ impl WorkbookAutomation {
             session.set_template_location(files.program_path(path));
         }
     }
-    fn make_active(&self, id: u64) {
+    pub(super) fn make_active(&self, id: u64) {
         self.runtime().activate_workbook(id);
     }
 

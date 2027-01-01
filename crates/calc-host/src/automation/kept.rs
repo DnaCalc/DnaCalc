@@ -349,6 +349,14 @@ impl WorkbookAutomation {
         if call.member.name == "SheetsInNewWorkbook" && !matches!(value, AutoValue::I4(1..=255)) {
             return Err(AutoError::excel(1004, "Unable to set the SheetsInNewWorkbook property of the Application class"));
         }
+        if call.member.name == "EnableSelection" && let (Some(sheet), AutoValue::I4(which)) = (key.1, &value) {
+            self.with_target(target, |access, _| {
+                if let super::Access::Session(session, _) = access {
+                    session.host().enable_selection(sheet, *which);
+                }
+                Ok(AutoValue::Empty)
+            })?;
+        }
         self.with_app_target(target, |_| {
             self.runtime().app.kept.borrow_mut().insert(key, value);
             Ok(AutoValue::Empty)

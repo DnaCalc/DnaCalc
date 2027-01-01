@@ -255,8 +255,8 @@ impl WorkbookAutomation {
                 self.activate_in_session(session, sheet, class, "Activate")?;
             }
             Ok(AutoValue::Empty)
-        })
-        .map(|_| ())
+        })?;
+        self.come_to_front().map(|_| ())
     }
 
     /// Makes the visible `sheet` active with the selection it last held (A1 when it never held one).
@@ -363,6 +363,18 @@ impl WorkbookAutomation {
         Ok(AutoValue::Empty)
     }
 
+    /// Makes this workbook the active one, as what activates one of its sheets does (Excel 16.0.20729).
+    pub(super) fn come_to_front(&self) -> Reply {
+        let own = self.metadata()?.workbook;
+        if self.runtime().active_workbook() == Some(own) {
+            return Ok(AutoValue::Empty);
+        }
+        self.switching(false, || {
+            self.make_active(own);
+            Ok(AutoValue::Empty)
+        })
+    }
+
     /// Application.Goto(Reference, Scroll): selects the range, activating its sheet; Scroll moves a window
     /// DNA Calc does not have, so it is read and ignored. Text is R1C1 (relative to the active cell), A1 or a
     /// defined name; an omitted Reference needs Excel's last-Goto memory (dc-oxh8w.49).
@@ -438,8 +450,8 @@ impl WorkbookAutomation {
                     .first()
                     .map(|a| a.sheet())
                     .ok_or_else(geometry::type_mismatch)?;
-                if !Self::visible_sheet(session, sheet) || session.host().selecting_refused(sheet, areas) {
-                    return Err(Self::failed("Application", "Goto"));
+                if !Self::visible_sheet(session, sheet) || session.host().going_refused(sheet, areas) {
+                    return Err(goto_refused());
                 }
                 self.select_intent(session, Self::range_selection(areas), "Application", "Goto")?;
                 self.context_changed(session);
@@ -470,8 +482,8 @@ impl WorkbookAutomation {
                 .first()
                 .map(|a| a.sheet())
                 .ok_or_else(geometry::type_mismatch)?;
-            if !Self::visible_sheet(session, sheet) || session.host().selecting_refused(sheet, areas) {
-                return Err(Self::failed("Application", "Goto"));
+            if !Self::visible_sheet(session, sheet) || session.host().going_refused(sheet, areas) {
+                return Err(goto_refused());
             }
             self.select_intent(session, Self::range_selection(areas), "Application", "Goto")?;
             let stored = self.retain_range(&mut Access::Session(session, false), &range)?;
@@ -481,8 +493,14 @@ impl WorkbookAutomation {
             }
             self.context_changed(session);
             Ok(AutoValue::Empty)
-        })
+        })?;
+        self.come_to_front()
     }
+}
+
+/// A cell that protection keeps from being selected, or one of a hidden sheet (Excel 16.0.20729).
+fn goto_refused() -> AutoError {
+    AutoError::excel(1004, "Method 'Goto' of object '_Application' failed")
 }
 
 /// Whether `text` is a plain A1 cell or cell:cell reference (`B2`, `$B$2:C3`), which Range.Range reads relative

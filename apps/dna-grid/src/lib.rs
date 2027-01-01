@@ -625,9 +625,10 @@ fn add_selection_boundary(session: Session, destination: SheetBoundary, extend: 
         if extend {
             range.cursor = selection_rectangle(session, range.anchor, range.cursor).opposite(range.anchor);
         }
-        range.cursor.3 = geometry.frozen_columns + 1;
+        let (row, column) = geometry.home();
+        range.cursor.3 = column;
         if destination == SheetBoundary::SheetStart {
-            range.cursor.2 = geometry.frozen_rows + 1;
+            range.cursor.2 = row;
         }
         if !extend {
             range.land(range.cursor, &geometry.merges);
@@ -887,10 +888,11 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
             }
             // The active cell can be there already, scrolled out of view: Excel shows it again.
             if !extend && let Some(at) = session.active() && let Live::Ready(answer) = session.worksheet_geometry()
-                && at.3 == answer.body.frozen_columns + 1
+                && let (row, column) = answer.body.home()
+                && at.3 == column
                 && match destination {
                     SheetBoundary::RowStart => true,
-                    SheetBoundary::SheetStart => at.2 == answer.body.frozen_rows + 1,
+                    SheetBoundary::SheetStart => at.2 == row,
                     _ => false,
                 }
             {

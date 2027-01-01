@@ -68,6 +68,9 @@ pub(crate) fn person_entry_at(
             entry::signed_formula(text)?;
             read_entry_at(text, environment, model, at)
         }
+        Ok((Some(CellInput::Text(_)), _)) if entry::newer_error(text).is_some() => {
+            Ok((entry::newer_error(text).map(CellInput::Error), EntryFormat::General))
+        }
         read => read,
     }
 }
@@ -201,7 +204,7 @@ mod tests {
         );
         assert_eq!(
             interpret_entry("#getting_data"),
-            Ok(Some(CellInput::Error(WorksheetErrorCode::NA)))
+            Ok(Some(CellInput::Error(WorksheetErrorCode::GettingData)))
         );
         assert_eq!(interpret_entry("#SPILL!"), Ok(text("#SPILL!")));
         assert_eq!(interpret_entry("true"), Ok(Some(CellInput::Logical(true))));

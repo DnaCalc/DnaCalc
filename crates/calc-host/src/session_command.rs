@@ -35,7 +35,7 @@ pub enum SessionCommand {
     /// Entries over areas, each interpreted at its own starting cell; one transaction.
     EnterEntries {
         /// Areas and their entries.
-        entries: Vec<(GridArea, String)>,
+        entries: Vec<(GridArea, crate::ProgramEntry)>,
         /// The evaluation dialect selected by the automation member.
         form: FormulaForm,
         /// Whether texts read under the user's region (Range.Formula2Local), not as US English.

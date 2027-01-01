@@ -611,6 +611,11 @@ impl CopySnapshot {
         Self::capture_areas(host, &[from])
     }
 
+    /// Whether a filter hides rows between the copied ones.
+    pub(crate) fn leaves_out_rows(&self) -> bool {
+        self.scattered
+    }
+
     /// Capture aligned ranges as one clipboard grid, keeping their original cell coordinates.
     pub fn capture_areas(host: &HostState, areas: &[GridArea]) -> Result<Self, CopyRefusal> {
         Self::capture_rows(host, areas, false)
@@ -2057,7 +2062,8 @@ fn copy_edits_from(
     let rectangle = CopyShape::rectangle(from);
     let shape = snapshot.map_or(&rectangle, CopySnapshot::shape);
     let values_only = mode == PasteMode::Values
-        || mode == PasteMode::All && !transpose && snapshot.is_some_and(|snapshot| snapshot.scattered);
+        // "All except borders" pastes formulas there too (Excel 16.0.20729.20116, 1 January 2027).
+        || mode == PasteMode::All && spliced_mode != PasteMode::AllExceptBorders && !transpose && snapshot.is_some_and(|snapshot| snapshot.scattered);
     let (source_rows, source_cols) = shape.size();
     let (tile_rows, tile_cols) = if transpose {
         (source_cols, source_rows)
@@ -2303,13 +2309,14 @@ fn copy_edits_from(
                 // Empty cells among the start values stay a part of the pattern, and what stands in the others goes on
                 // from one to the next (Excel 16.0.20729, 1 January 2027: 17, an empty cell and 19 go on with 21, an
                 // empty cell and 23).
+                // One number with empty cells counts up: 17 and an empty cell go on with 18, an empty cell and 19.
                 let trend = matches!(modifier, FillSeriesModifier::LinearTrend | FillSeriesModifier::GrowthTrend);
                 let line = if down { source.column() } else { source.row() };
-                let seeds: Option<Rc<[u32]>> = (n > 2 && !trend).then(|| {
+                let seeds: Option<Rc<[u32]>> = (n > 1 && !trend).then(|| {
                     let read = || (0..n).filter(|&i| source_model.cell(cell_at(i)).is_some()).collect();
                     Rc::clone(fill_gaps.entry(line).or_insert_with(read))
                 });
-                let seeds = seeds.filter(|seeds| (2..n as usize).contains(&seeds.len()));
+                let seeds = seeds.filter(|seeds| (1..n as usize).contains(&seeds.len()));
                 let (n, offset) = match &seeds {
                     Some(seeds) => {
                         let held = seeds.len() as i64;
@@ -2373,7 +2380,8 @@ fn copy_edits_from(
                 // Ctrl turns one number into a series, and everything else into a copy.
                 let shown = snapshot.shown.get(&seed_at(0)).copied().unwrap_or(FillShown::Number);
                 let ask = match modifier {
-                    FillSeriesModifier::Invert => (n == 1 && shown == FillShown::Number).then_some(FillAsk::Series),
+                    FillSeriesModifier::Invert => (n == 1 && seeds.is_none() && shown == FillShown::Number).then_some(FillAsk::Series),
+                    FillSeriesModifier::Default if seeds.is_some() && n == 1 && shown == FillShown::Number => Some(FillAsk::Series),
                     FillSeriesModifier::Default => Some(FillAsk::Drag),
                     FillSeriesModifier::Ask(ask) => Some(ask),
                     FillSeriesModifier::LinearTrend | FillSeriesModifier::GrowthTrend => Some(FillAsk::Series),

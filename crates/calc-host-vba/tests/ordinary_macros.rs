@@ -1200,6 +1200,13 @@ fn style_changes() {
     all_run(include_str!("fixtures/ordinary-macros/style_changes.txt"));
 }
 
+/// What stands beside the faults that the third bundle of questions showed: the same causes in other members, ranges and
+/// kinds of values.
+#[test]
+fn near_bundle_3() {
+    all_run(include_str!("fixtures/ordinary-macros/near_bundle_3.txt"));
+}
+
 /// Conditional formats as the macro recorder writes them (dc-3zb90), and changes to rules already made.
 #[test]
 fn conditional_rules() {
