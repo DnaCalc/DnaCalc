@@ -255,6 +255,8 @@ struct OpeningViews {
     watch: Watch<query::ViewPartOf>,
     views: Vec<Rc<dyn View>>,
     opened: Option<WorkbookId>,
+    /// The person chose a view before the first workbook was there. It stays when the workbook comes.
+    chosen: bool,
 }
 
 /// See [`Session::menu_call`].
@@ -2620,6 +2622,7 @@ impl Session {
             watch,
             views,
             opened: None,
+            chosen: false,
         }));
         self.choose_opening_view(&inner);
     }
@@ -2636,7 +2639,10 @@ impl Session {
             if opening.opened == Some(stamp.workbook) {
                 return;
             }
-            opening.opened = Some(stamp.workbook);
+            let first = opening.opened.replace(stamp.workbook).is_none();
+            if first && opening.chosen {
+                return;
+            }
         }
         // What a workbook suggests is offered and does not open by itself.
         self.show_now(self.first_view());
@@ -2733,6 +2739,12 @@ impl Session {
         }
         if cause == ViewCause::Macro && untrack(|| crate::dialog::open(self)).is_some() {
             return Err("Close the dialog before a macro shows another view.".into());
+        }
+        if cause == ViewCause::Person
+            && let Some(opening) = self.inner().opening_views.borrow_mut().as_mut()
+            && opening.opened.is_none()
+        {
+            opening.chosen = true;
         }
         self.show_in_turn(view);
         Ok(())

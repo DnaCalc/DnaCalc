@@ -73,7 +73,7 @@ function New-AggregateBook($Job){
     }
 }
 
-function Write-FanBook($Job,[scriptblock]$WriteRows){
+function Write-FanBook($Job,[scriptblock]$WriteRows,[string]$DefinedNames=''){
     $rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships'
     $ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'
     function Write-Part($Name,$Content){
@@ -94,7 +94,7 @@ function Write-FanBook($Job,[scriptblock]$WriteRows){
             '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')
         Write-Relationship '_rels/.rels' 'officeDocument' 'xl/workbook.xml'
         Write-Part 'xl/workbook.xml' ('<workbook xmlns="'+$ns+'" xmlns:r="'+$rel+'">'+
-            '<sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>')
+            '<sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets>'+$DefinedNames+'</workbook>')
         Write-Relationship 'xl/_rels/workbook.xml.rels' 'worksheet' 'worksheets/sheet1.xml'
         $xml=[Text.StringBuilder]::new('<worksheet xmlns="'+$ns+'"><sheetData>')
         & $WriteRows $xml
@@ -118,8 +118,11 @@ function Read-FanPoint($Job,[string]$Line,$Threads){
         if($phase -ne 'save'){$phases[$phase+'_published']=$r.($phase+'_published')}
     }
     # The fan oracle counts checked B cells. Spill cases also publish their C anchors.
-    if($Job.window -or $Job.wave -or $Job.rank -or $Job.interleave -or $Job.span -or $Job.criteria){
+    if($Job.window -or $Job.wave -or $Job.rank -or $Job.interleave -or $Job.span -or $Job.roles -or $Job.criteria -or $Job.histogram -or $Job.gather -or $Job.grouping -or $Job.names){
         $expected=if($Job.wave -or $Job.span){2*$Job.outputs}
+            elseif($Job.histogram -or $Job.gather -or $Job.grouping -or $Job.nameSpill){1}
+            elseif($Job.names -and ($Job.shape -in 'split','shared' -or $Job.shape.StartsWith('at'))){$Job.outputs+1}
+            elseif($Job.names -and $Job.shape.StartsWith('cells')){$Job.outputs+$Job.cols+1}
             elseif($Job.rank -or $Job.interleave){$Job.anchors}
             else{$Job.outputs}
         foreach($phase in 'edit','restore','reedit'){
@@ -135,17 +138,17 @@ function Read-FanPoint($Job,[string]$Line,$Threads){
     if($Job.span -and ($r.first_published -ne (2*$Job.rows+$Job.cols) -or $r.full_published -ne (2*$Job.rows+$Job.cols))){
         throw 'Expected all active and passive formulas in full calculation'
     }
-    if(($Job.rank -or $Job.interleave) -and ($r.first_published -ne $expected -or $r.full_published -ne $expected)){
-        throw 'Unexpected published formula count in array case'
+    if(($Job.names -or $Job.rank -or $Job.interleave) -and ($r.first_published -ne $expected -or $r.full_published -ne $expected)){
+        throw 'Unexpected published formula count in full calculation'
     }
     if($Job.wave -and ($r.first_published -ne $expected -or $r.full_published -ne $expected)){
         throw 'Expected two formulas per spill row'
     }
-    if(($Job.window -or $Job.criteria -or $Job.lookup -or ($Job.aggregate -and $Job.shape -cin $GapShapes)) -and
+    if(($Job.window -or $Job.roles -or $Job.criteria -or $Job.lookup -or ($Job.aggregate -and $Job.shape -cin $GapShapes)) -and
         ($r.first_published -ne $Job.outputs -or $r.full_published -ne $Job.outputs -or $r.edit_published -ne $Job.outputs)){
         throw 'Expected one published result per formula per phase'
     }
-    if(($Job.unique -or $Job.slice) -and ($r.first_published -ne 1 -or $r.full_published -ne 1 -or $r.edit_published -ne 1)){
+    if(($Job.histogram -or $Job.gather -or $Job.grouping -or $Job.unique -or $Job.slice) -and ($r.first_published -ne 1 -or $r.full_published -ne 1 -or $r.edit_published -ne 1)){
         throw 'Expected one published anchor per phase'
     }
     [pscustomobject]@{shape=$Job.shape;rows=$Job.rows;cols=$Job.cols;threads=$r.threads
