@@ -406,6 +406,36 @@ mod tests {
         assert!(ended, "the page is told that the macro ended");
     }
 
+    /// The page tells better letter widths some seconds after it has loaded. A form that is open then goes on working.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_form_takes_clicks_after_the_page_told_other_letter_widths() {
+        let (hosted, page, sent) = with_forms("Public Sub Unused()\r\nEnd Sub\r\n", None);
+        let greeter = include_bytes!("../../../crates/calc-host-vba/tests/fixtures/calcforms/workbook-greeter.xlsm");
+        ask(&page, R::Open { name: "Greeter.xlsm".into() }, Some(greeter.to_vec()));
+        ask(&page, R::Run(Operation::SetMacroSecurity(MacroSecurity::Guarded)), None);
+        let letters = |width: u32| {
+            let table = [vec![9000, 2000, 10000], vec![width; 95]].concat();
+            let told = serde_json::json!({ "ranges": [[32, 126]], "tables": [table], "faces": [["Tahoma", [0, 0, 0, 0]]] });
+            assert_eq!(hosted.take_form_message(format!("letters\t{told}")), Ok(false));
+        };
+        letters(5000);
+        assert!(run_macro(&page, "GreeterEntry.ShowGreeter").is_some());
+        let form = sent.borrow()[0]["open"]["form"].clone();
+        letters(5500);
+        for kind in ["mousedown", "mouseup"] {
+            let message = serde_json::json!({ "form": form, "turn": format!("mouse\t{kind}\t234\t48\t1\t0") }).to_string();
+            assert_eq!(hosted.take_form_message(message), Ok(true));
+        }
+        let failures = hosted.runtime.session_of(hosted.workbook).unwrap().borrow().workbook_event_failures().failures.clone();
+        assert!(failures.is_empty(), "{failures:?}");
+        let output = sent.borrow().iter().rev().find_map(|message| {
+            let controls = message["state"]["controls"].as_array()?;
+            controls.iter().find(|control| control["name"] == "Output").map(|control| control["caption"].clone())
+        });
+        assert_eq!(output, Some("Hello, Ada".into()));
+    }
+
     /// As the Windows app opens a workbook whose `Workbook_Open` shows a form: the form comes, and opening goes on
     /// when the person has closed it.
     #[cfg(not(target_arch = "wasm32"))]
