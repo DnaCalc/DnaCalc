@@ -176,8 +176,8 @@ fn read_table(
             }
             Some(XmlEvent::Start(e)) if e.name.is(MAIN_NAMESPACE, "sortState") => {
                 sorted = super::filter::sort_state(&mut events, &e)?.unwrap_or_default();
-                match sorted.iter().all(|(column, _)| (left..=right).contains(column)) {
-                    true => sorted.iter_mut().for_each(|(column, _)| *column -= left),
+                match sorted.iter().all(|key| (left..=right).contains(&key.column)) {
+                    true => sorted.iter_mut().for_each(|key| key.column -= left),
                     false => sorted.clear(),
                 }
             }

@@ -11,7 +11,7 @@ use crate::{
     opc::Package,
     xml::{XmlEvent, XmlLimits, XmlPart},
 };
-use calc_doc_model::{ModelRoot, Table, TableSource};
+use calc_doc_model::{ModelRoot, SortedKey, Table, TableSource};
 use std::{borrow::Cow, collections::BTreeSet};
 const TABLE_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/table";
 const REL_ATTR: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -68,20 +68,20 @@ fn root(xml: &XmlPart, table: &Table, empty: bool) -> Result<Vec<u8>, SaveRefusa
 fn sort_state(table: &Table) -> Vec<u8> {
     let (first, last) = (table.area.first(), table.area.last());
     let (top, bottom) = (first.row() + table.header_rows, last.row() - table.totals_rows);
-    if table.sorted.is_empty() || top > bottom {
+    if table.sorted.is_empty() || top > bottom || !table.sorted.iter().all(SortedKey::in_files) {
         return Vec::new();
     }
     let body = |from: u32, to: u32| format!("{}:{}", super::text::a1(top, from), super::text::a1(bottom, to));
-    let mut out = format!("<sortState xmlns=\"{MAIN_NAMESPACE}\" ref=\"{}\">", body(first.column(), last.column()));
-    for &(column, descending) in &table.sorted {
-        let column = first.column() + column;
-        let descending = if descending { " descending=\"1\"" } else { "" };
-        out.push_str(&format!("<sortCondition{descending} ref=\"{}\"/>", body(column, column)));
+    let case = super::filter::sort_case(&table.sorted);
+    let mut out = format!("<sortState xmlns=\"{MAIN_NAMESPACE}\" ref=\"{}\"{case}>", body(first.column(), last.column())).into_bytes();
+    for key in &table.sorted {
+        let column = first.column() + key.column;
+        super::filter::sort_condition("", key, &body(column, column), &mut out);
     }
-    out.push_str("</sortState>");
-    out.into_bytes()
+    out.extend(b"</sortState>");
+    out
 }
-/// The record of a sort that the model doesn't hold (by color, by a list, with case, of columns), for the place and the
+/// The record of a sort that the model doesn't hold (by color or icon, of columns), for the place and the
 /// columns that `table` has now: a key follows its column, and goes with it. `xml` is the part with the old place `was`.
 fn kept_sort_state(xml: &XmlPart, was: &str, table: &Table) -> Result<Vec<u8>, SaveRefusal> {
     let source = |xml: &XmlPart, name: &str| super::reader::element_sources(xml, |e| e.name.is(MAIN_NAMESPACE, name));
