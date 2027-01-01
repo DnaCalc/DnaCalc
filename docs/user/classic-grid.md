@@ -122,6 +122,7 @@ All behaviour described here is verified from the application code (`apps/dna-ca
 ## 5. Fill handle, `Ctrl+D` / `Ctrl+R`, and Flash Fill
 
 - **Fill Down / Fill Right (`Ctrl+D` / `Ctrl+R`, or buttons):** Copies the first row downward or first column rightward across a multi-row / multi-column selection.
+- **Fill handle double-click:** Double-clicking the square fills down to the end of the list beside it.
 - **Fill handle drag:** Dragging the square handle at the bottom-right corner of a single-rectangle selection extends it vertically or horizontally. Using the **Fill mode** selector in **Clipboard & fill**:
   - **Series from seeds / formulas:** Extends evenly spaced numeric seeds, daily dates, numbered text, or relocates formulas.
   - **Copy cells:** Repeats the selected seed block verbatim (`dc-971p.68`).
@@ -131,7 +132,6 @@ All behaviour described here is verified from the application code (`apps/dna-ca
 
 ### Differences from Excel today
 
-- **Filling with the mouse:** Double-clicking the fill handle fills down to the end of the list beside it. The place to click is just inside the corner of the cell, left of and above the square that you see.
 - **Series limits:** Series fill requires a single date, numbered text, or evenly spaced numeric seeds in each row/column; custom lists and post-fill smart-tag options are absent (`dc-971p`).
 - **Flash Fill limits:** Requires at least 2 examples (not 1), single adjacent left-column text sources only, up to `10,000` rows / `1 MB` source text / `5,000,000` pattern steps; no multi-column synthesis, learned number/date transforms, or locale case conversion (`dc-971p`).
 
