@@ -87,6 +87,12 @@ a.Worksheets(1).Range("A1").Value2 = 7: k.Worksheets(1).Range("A1").Value2 = 200
 b.SaveAs p & "newer.xlsx": r = r & "/" & t.Range("A1").Formula: orders.SaveAs p & "orders.xlsx": orders.Close False: a.Close False: b.Close False: k.Close False
 Set orders = Workbooks.Open(p & "orders.xlsx", 0): Application.CalculateFullRebuild: Set t = orders.Worksheets(1): r = r & "/" & t.Range("A1").Value2 & "/" & t.Range("A2").Value2
 For i = 1 To 2: r = r & "/" & Mid(orders.LinkSources(1)(i), InStrRev(orders.LinkSources(1)(i), "\") + 1): Next: orders.Close False
+# l_source_saved_under_another_name_and_its_name_given_to_a_workbook_opened_earlier | 34/34 =[later.xlsx]Sheet1!A1*2/34/later.xlsx
+Dim a, s, k, p: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
+Set a = Workbooks.Add(xlWBATWorksheet): a.Worksheets(1).Range("A1").Value2 = 99: a.SaveAs p & "other.xlsx": Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.SaveAs p & "first.xlsx"
+Set k = Workbooks.Add(xlWBATWorksheet): k.Worksheets(1).Range("A1").Formula = "=[first.xlsx]Sheet1!A1*2": r = k.Worksheets(1).Range("A1").Value2
+s.SaveAs p & "later.xlsx": a.SaveAs p & "first.xlsx": r = r & "/" & k.Worksheets(1).Range("A1").Value2 & " " & k.Worksheets(1).Range("A1").Formula
+k.SaveAs p & "k.xlsx": k.Close False: a.Close False: s.Close False: Set k = Workbooks.Open(p & "k.xlsx", 0): Application.CalculateFullRebuild: r = r & "/" & k.Worksheets(1).Range("A1").Value2 & "/" & Right(k.LinkSources(1)(1), 10): k.Close False
 # l_changed_from_an_empty_cell | 0/86/86/100
 Dim a, b, orders, t, p: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
 Set a = Workbooks.Add(xlWBATWorksheet): a.SaveAs p & "old.xlsx": Set b = Workbooks.Add(xlWBATWorksheet): b.Worksheets(1).Range("A1").Value2 = 43: b.SaveAs p & "new.xlsx"

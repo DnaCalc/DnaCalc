@@ -114,6 +114,10 @@ impl<'a> Tests<'a> {
     }
     fn has(&self, test: &str) -> bool {
         let (path, case) = test.split_once('#').map_or((test, None), |(path, case)| (path, Some(case)));
+        // A test in that repository, which is no part of this checkout.
+        if path.starts_with("CalcVBA:") {
+            return case.is_some_and(|case| !case.is_empty());
+        }
         if !path.contains('/') {
             return self.functions.contains(test);
         }

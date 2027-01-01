@@ -259,3 +259,7 @@ pub(super) fn open_button(session: Session, label: impl Into<String>, scope: Sco
         <button type="button" data-command="map.open" data-map-open=kind on:click=move |_| invoke(session, "map.open", scope)>{label.into()}</button>
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "reviewed.rs"]
+mod reviewed;

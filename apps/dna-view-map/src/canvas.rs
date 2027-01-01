@@ -145,7 +145,7 @@ pub(super) fn read(session: Session, state: MapState, source: Memo<Option<Drawn>
         let tick = picture.clock.map(|clock| values.get(&clock.tick).and_then(number));
         // A clock that shows no number (a workbook just opened, a lost server) has no tick to record at.
         if tick != Some(None) {
-            let shown: Vec<_> = picture.cells().into_iter().filter_map(|at| Some((at, number(values.get(&at)?).unwrap_or(f64::NAN)))).collect();
+            let shown: Vec<_> = picture.cells().into_iter().map(|at| (at, values.get(&at).and_then(number).unwrap_or(f64::NAN))).collect();
             studio.recording.update(|recording| recording.take(stamp.workbook, tick.flatten(), shown));
         }
         values

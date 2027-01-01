@@ -7,13 +7,13 @@ somebody to look at it (Govert, 31 December 2026). The reports themselves stay w
 
 | Column | What it holds |
 |---|---|
-| source | `reviewer`: `docs/reviews/codex/` on branch `codex/findings`. `calcvba-reviewer`: the same folder in CalcVBA. `function-fuzzer`: `docs/reviews/smart-fuzzer/` on branch `codex/smart-fuzzer-findings`. `engine-workbooks`: a group of the [engine workbooks](../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md), the middle word of their names. `codex-lanes`: a cause that groups reports of two further Codex runs: `docs/reviews/codex-page/` on branch `codex/findings-page` and `docs/reviews/codex-docs/` on branch `codex/findings-docs`. [findings-codex-lanes.tsv](findings-codex-lanes.tsv) gives the cause of each report. `review`: a fault that one of the reviews of the repairs found, described in its line. `pull-request`: a fault first described in a pull request, named `pr-` and its number |
+| source | `reviewer`: `docs/reviews/codex/` on branch `codex/findings`. `calcvba-reviewer`: the same folder in CalcVBA. `function-fuzzer`: `docs/reviews/smart-fuzzer/` on branch `codex/smart-fuzzer-findings`. `engine-workbooks`: a group of the [engine workbooks](../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md), the middle word of their names. `codex-lanes`: a cause that groups reports of two further Codex runs: `docs/reviews/codex-page/` on branch `codex/findings-page` and `docs/reviews/codex-docs/` on branch `codex/findings-docs`. [findings-codex-lanes.tsv](findings-codex-lanes.tsv) gives the cause of each report. `pull-request`: a fault first described in a pull request, named `pr-` and its number. `review`: a fault that our own reviews of the repairs found; the cases of copying and links are in [copy-and-link-cases.txt](copy-and-link-cases.txt) |
 | finding | The name of the report's file without `.md`, or of the group |
 | area | One of the areas in `tools/xtask/src/findings.rs`. `testing` is for faults of our own test tools |
 | state | See below |
 | who | Who has it: a pull request as `PR 29`, or the thread |
 | commit | The commit on master that repaired it |
-| tests | The tests that keep it, with spaces between: the name of a Rust test, a file, or `file#name of the case` |
+| tests | The tests that keep it, with spaces between: the name of a Rust test, a file, or `file#name of the case`. `CalcVBA:file#name` is in the CalcVBA repository, where the check can't look; the commit is then the one here that moved to that CalcVBA |
 | note | The reason for `no-fault` and `excel`, the other finding for `same`, and anything a reader needs |
 
 | State | Meaning |
