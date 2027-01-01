@@ -8,9 +8,12 @@ use calc_skin::{Change, ModelChange};
 
 /// Writes what the scope recorded on a new worksheet, with a chart.
 pub(super) fn keep(session: Session, state: Studio) -> Result<(), String> {
-    let picture = state.picture().ok_or("Open the Model map first.")?;
+    state.picture().ok_or("Open the Model map first.")?;
     let recording = state.held.get_untracked().unwrap_or_else(|| state.recording.get_untracked());
     let probes = state.probes.get_untracked();
+    if recording.workbook != session.stamp().map(|stamp| stamp.workbook) {
+        return Err("This recording is from another workbook.".into());
+    }
     let run = recording.now;
     if run.ticks.len() < 2 || probes.is_empty() {
         return Err("There is nothing on the scope to keep yet.".into());
@@ -18,7 +21,7 @@ pub(super) fn keep(session: Session, state: Studio) -> Result<(), String> {
     // A chart of more points than this says no more, and a worksheet of fewer cells is there at once.
     const ROWS: usize = 1_000;
     let from = run.ticks.len().saturating_sub(ROWS);
-    let names: Vec<_> = probes.iter().map(|at| picture.name_of(*at).map_or_else(|| a1(*at), str::to_owned)).collect();
+    let names = untrack(|| state.called(session, &probes));
     let back = back_to(session);
     let made = RwSignal::new(None::<Sheet>);
     let (rows, columns) = (run.ticks.len() - from, probes.len());
@@ -47,6 +50,8 @@ pub(super) fn keep(session: Session, state: Studio) -> Result<(), String> {
                 selected: Area(at(0, 0), at(rows, columns)),
                 chart: calc_skin::ChartChoice::Scatter,
                 shown: Area(at(1, columns + 2), at(20, columns + 12)),
+                // A short recording has more channels than ticks.
+                by_rows: Some(false),
             });
             submit(session, "Chart the recording", vec![chart], move || session.say("The recording is on a worksheet of its own, with a chart."))
         });

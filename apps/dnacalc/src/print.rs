@@ -1,6 +1,6 @@
 //! `print`: a workbook's pages as a PDF or as pictures.
 
-use crate::session::{clock_now, file_name, open_with_native, recalculate_with};
+use crate::session::{self, clock_now, file_name};
 use crate::{Cli, Failure, fail};
 use calc_grid_draw::{DrawingList, Fonts, PRINTER_DPI, pdf, picture};
 use calc_host::{FormatProfile, SheetVisibility, page_export::PagePart};
@@ -17,16 +17,17 @@ pub(crate) fn install() {
     calc_chart_render::install();
     calc_page_export::install(
         || Fonts::new(calc_platform_desktop::fonts::system("Carlito", &calc_chart_render::FONTS)),
-        || calc_host_vba::files::native_vba_clock()().unwrap_or_else(clock_now),
+        || clock_now(),
     );
 }
 
 /// Lays out the pages of the workbook at `dpi`. `paint` gets how many pages each sheet has, and the pages in turn.
 fn lay<T>(
     cli: &Cli, dpi: f64, paint: impl FnOnce(Vec<(String, usize)>, &mut dyn Iterator<Item = Result<DrawingList, String>>) -> Result<T, Failure>,
-) -> Result<T, Failure> {
-    let (mut session, addins) = open_with_native(cli)?;
-    recalculate_with(&addins, cli.wait.map(std::time::Duration::from_secs_f64), &mut session)?;
+) -> Result<(T, Vec<String>), Failure> {
+    let book = session::open(cli)?;
+    let mut session = book.session.borrow_mut();
+    book.recalculate(&mut session)?;
     let sheets: Vec<_> = session.host().sheets().iter()
         .filter(|sheet| cli.sheet.is_some() || sheet.visibility() == SheetVisibility::Visible)
         .map(|sheet| (sheet.id(), sheet.name().text().to_string_lossy()))
@@ -36,7 +37,11 @@ fn lay<T>(
         return Err(fail(format!("{}: there is no sheet {name}", cli.book)));
     }
     let mut printed = Vec::new();
+    let mut undecided = Vec::new();
     for (id, name) in sheets {
+        if let Some(at) = session.host().conditional_formats(id).undecided(session.host()) {
+            undecided.push(session::a1(&session, at));
+        }
         // A sheet with nothing on it has no page.
         printed.extend(Printed::new(&session, id, &PagePart::Sheet).map_err(|reason| fail(format!("{name}: {reason}")))?);
     }
@@ -46,7 +51,7 @@ fn lay<T>(
     let fonts = fonts()?;
     let profile = FormatProfile::for_culture(&cli.locale).ok_or_else(|| fail(format!("--locale {:?} is not a culture this build knows", cli.locale)))?;
     let sheets = printed.iter().map(Printed::sheet).map(|(name, pages)| (name.to_owned(), pages)).collect();
-    calc_page_export::lay(&printed, &fonts, &profile, clock_now(), dpi, |lists| paint(sheets, lists))
+    calc_page_export::lay(&printed, &fonts, &profile, clock_now(), dpi, |lists| paint(sheets, lists)).map(|painted| (painted, undecided))
 }
 
 pub(crate) fn print(cli: &Cli) -> Result<(Value, u8), Failure> {
@@ -63,7 +68,7 @@ pub(crate) fn print(cli: &Cli) -> Result<(Value, u8), Failure> {
     };
     let save = |path: &str, bytes: &[u8]| std::fs::write(path, bytes).map_err(|error| fail(format!("cannot write {path}: {error}")));
     let dpi = if pictures { cli.dpi.unwrap_or(150.) } else { PRINTER_DPI };
-    let report = lay(cli, dpi, |sheets, lists| {
+    let (mut report, undecided) = lay(cli, dpi, |sheets, lists| {
         let total: usize = sheets.iter().map(|(_, pages)| pages).sum();
         let mut files = Vec::new();
         if pictures {
@@ -80,7 +85,11 @@ pub(crate) fn print(cli: &Cli) -> Result<(Value, u8), Failure> {
         let sheets: Vec<_> = sheets.into_iter().map(|(sheet, pages)| json!({ "sheet": sheet, "pages": pages })).collect();
         Ok(json!({ "book": cli.book, "sheets": sheets, "pages": total, "files": files }))
     })?;
-    Ok((report, 0))
+    if !undecided.is_empty() {
+        // The pages are there, but a color or a word that the rule gives may be missing from them.
+        report["conditional_formats_not_calculated"] = json!(undecided);
+    }
+    Ok((report, u8::from(!undecided.is_empty())))
 }
 
 #[cfg(test)]
@@ -94,7 +103,7 @@ mod tests {
         let book = concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/calc-host/tests/fixtures/dc_6yw/conditional-formats.xlsx");
         let cli = crate::parse(&["print".to_owned(), book.to_owned()]).unwrap_or_else(|error| panic!("{}", error.message));
         let list = super::lay(&cli, super::PRINTER_DPI, |_, lists| lists.next().unwrap().map_err(crate::fail))
-            .unwrap_or_else(|error| panic!("{}", error.message));
+            .unwrap_or_else(|error| panic!("{}", error.message)).0;
         assert_eq!((list.width, list.height), (5100., 6600.), "Letter");
         let fills: Vec<Rect> = list.items.iter().filter_map(|item| match item {
             Item::Fill { rect, .. } => Some(*rect),
@@ -111,6 +120,22 @@ mod tests {
         assert_eq!((first.text.as_str(), first.size.round(), first.at), ("4", 92., (791., 550.)));
     }
 
+    /// Comments "As displayed on sheet": the note that stays open is on the page beside its cell.
+    #[test]
+    fn a_note_that_stays_open_is_printed_as_it_stands() {
+        let book = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/open-note.xlsx");
+        let cli = crate::parse(&["print".to_owned(), book.to_owned()]).unwrap_or_else(|error| panic!("{}", error.message));
+        let list = super::lay(&cli, super::PRINTER_DPI, |_, lists| lists.next().unwrap().map_err(crate::fail))
+            .unwrap_or_else(|error| panic!("{}", error.message)).0;
+        let text: String = list.items.iter().filter_map(|item| match item {
+            Item::Text(text) => Some(text.text.as_str()),
+            _ => None,
+        }).collect::<Vec<_>>().join(" ");
+        assert!(text.contains("HOLD for deposit"), "{text}");
+        let yellow = list.items.iter().any(|item| matches!(item, Item::Fill { color: [255, 255, 225], rect } if rect.w > 400. && rect.h > 200.));
+        assert!(yellow, "the note's box");
+    }
+
     /// A text goes on over the next pages, past a number in a hidden column between them.
     #[test]
     fn text_goes_on_past_what_a_hidden_column_holds() {
@@ -121,7 +146,7 @@ mod tests {
                 Item::Text(text) => Some(text.text.as_str()),
                 _ => None,
             }).collect()
-        }).collect())).unwrap_or_else(|error| panic!("{}", error.message));
+        }).collect())).unwrap_or_else(|error| panic!("{}", error.message)).0;
         // Each page draws the whole line, and shows its own part of it.
         assert_eq!(pages.len(), 3, "{pages:?}");
         assert!(pages.iter().all(|page| page.contains("holds a number.")), "{pages:?}");

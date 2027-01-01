@@ -14,6 +14,8 @@ pub struct ConditionalRuleSource {
     pub threshold_formulas: Vec<String>,
     /// True when a command, rather than loading/structural movement, changed this rule.
     pub authored: bool,
+    /// Which rule it is, for who keeps hold of it.
+    pub serial: crate::Serial,
 }
 
 impl ConditionalRuleSource {

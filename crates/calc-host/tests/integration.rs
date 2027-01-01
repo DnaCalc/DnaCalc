@@ -62,6 +62,8 @@ mod fetch;
 #[path = "formula_policy.rs"]
 mod formula_policy;
 
+#[path = "entered_again.rs"]
+mod entered_again;
 #[path = "held_arrays.rs"]
 mod held_arrays;
 

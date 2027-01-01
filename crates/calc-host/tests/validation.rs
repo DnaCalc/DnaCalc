@@ -144,10 +144,83 @@ fn dc_jiaqa__a_rule_that_reads_other_cells_works_in_a_large_workbook() {
             other => panic!("{address} {text}: {other:?}"),
         }
     }
+    // The cell shows the first of the values that the formula gives.
+    assert!(enter("G1", "={10;7}*2").is_none());
+    assert!(enter("G1", "=5").is_some());
+    match enter("G2", "={7;10}*2") {
+        Some(IntentError::Validation(failure)) => assert!(!failure.title.contains("unavailable"), "{failure}"),
+        other => panic!("{other:?}"),
+    }
     // The list itself depends on the entry, which a candidate this large does not calculate.
     assert!(enter("K1", "=B1").is_none());
     match enter("B1", "West") {
         Some(IntentError::Validation(failure)) => assert!(failure.title.contains("unavailable"), "{failure}"),
         other => panic!("{other:?}"),
+    }
+}
+
+/// A typed formula is checked by the value that its cell will show. C1 takes whole numbers from 1 to 10, on row 1 beside the
+/// first of the three numbers.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_entered_formula_is_checked_by_the_value_it_will_show() {
+    let mut session = session();
+    let [sheet, lists] = [0, 1].map(|tab| session.host().sheets()[tab].id());
+    let settle = |session: &mut HostSession| while session.has_pending_calculation() {
+        session.advance_calculation();
+    };
+    let name = calc_host::NameEdit { id: None, version: None, scope: calc_host::NameScope::Workbook, name: "Lot".into(), formula: Some("=Lists!$B$1:$B$3".into()) };
+    assert!(session.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Name(name))).accepted());
+    // The first number alone and all three fall on different sides of the limit.
+    for (lots, all) in [([20, -15, 0], true), ([5, 5, 5], false)] {
+        for (row, lot) in (1..).zip(lots) {
+            assert!(session.dispatch(SkinIntent::EnterCell { at: CellKey::new(lists, row, 2).unwrap(), text: lot.to_string() }).accepted());
+        }
+        settle(&mut session);
+        for (formula, allowed) in [
+            ("=SUM(Lists!B1:B3+1)", all),
+            ("=SUM(Lot+1)", all),
+            ("=SUM(IF(Lot>-99,Lot+1))", all),
+            ("=SUMPRODUCT(Lot+1)", all),
+            ("=SUM(@Lists!B1:B3+1)", !all),
+            // Of several numbers the first, which C1 will show.
+            ("=Lists!B1:B3+1", !all),
+        ] {
+            let host = session.host();
+            let input = interpret_entry_in(formula, Some(&host.entry_environment())).unwrap();
+            let told = host.check_entry(at(sheet, "C1"), input.as_ref());
+            assert_eq!(told.is_ok(), allowed, "{formula} of {lots:?}: {told:?}");
+            let taken = session.dispatch(SkinIntent::EnterCell { at: at(sheet, "C1"), text: formula.into() }).accepted();
+            assert_eq!(taken, allowed, "{formula} of {lots:?}");
+            settle(&mut session);
+            assert!(session.dispatch(SkinIntent::EnterCell { at: at(sheet, "C1"), text: "5".into() }).accepted());
+        }
+        // Ctrl+Shift+Enter in the one cell.
+        let array = session.prepare_legacy_array(calc_host::value::GridArea::cell(at(sheet, "C1")), "=SUM(Lot+1)");
+        assert_eq!(array.is_ok(), all, "{lots:?}");
+    }
+}
+
+/// Each cell of an array formula is checked by its own value. C1:C3 take whole numbers from 1 to 10.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn each_cell_of_an_array_formula_is_checked_by_its_own_value() {
+    let mut session = session();
+    let [sheet, lists] = [0, 1].map(|tab| session.host().sheets()[tab].id());
+    let area = calc_host::value::GridArea::new(at(sheet, "C1"), at(sheet, "C3")).unwrap();
+    // The numbers stand in other rows than the cells that show them.
+    for (lots, allowed) in [([5, 6, 7], true), ([5, 6, 70], false), ([50, 6, 7], false)] {
+        for (row, lot) in (11..).zip(lots) {
+            assert!(session.dispatch(SkinIntent::EnterCell { at: CellKey::new(lists, row, 2).unwrap(), text: lot.to_string() }).accepted());
+        }
+        while session.has_pending_calculation() {
+            session.advance_calculation();
+        }
+        for formula in ["=Lists!B11:B13", "=Lists!B11:B13+1"] {
+            let told = session.prepare_legacy_array(area, formula);
+            assert_eq!(told.is_ok(), allowed, "{formula} of {lots:?}: {told:?}");
+        }
+        // The third cell shows #N/A.
+        assert!(session.prepare_legacy_array(area, "=Lists!B12:B13").is_err());
     }
 }

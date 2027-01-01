@@ -246,6 +246,18 @@ pub enum CellEdit {
 }
 
 impl CellEdit {
+    /// The sheet whose rows or columns this inserts, deletes, sizes, hides or shows, and with them what stands on it.
+    pub(crate) fn moves_objects_of(&self) -> Option<calc_value::SheetId> {
+        match self {
+            CellEdit::Axis(edit) => Some(edit.sheet()),
+            CellEdit::AxisFormat(edit) => Some(edit.sheet()),
+            CellEdit::DefaultRowHeight { sheet, .. } | CellEdit::RowsHiddenByDefault { sheet, .. } | CellEdit::DefaultColumnWidth { sheet, .. } => Some(*sheet),
+            _ => None,
+        }
+    }
+}
+
+impl CellEdit {
     pub(crate) fn to_operation(&self) -> WorkbookOp {
         match self {
             CellEdit::VbaArgumentHelp { procedure, arguments } => WorkbookOp::SetVbaArgumentHelp {
@@ -1643,7 +1655,10 @@ fn stage_slice<T>(
     );
 
     let committed = calc_engine::commit_edit(engine);
+    let before = Arc::clone(&host.model);
     host.install_skin_revision(document.into_model());
+    let touched = changed_cells.iter().map(|at| at.sheet()).chain(cleared_areas.iter().map(|area| area.sheet()));
+    host.keep_last_rows(&before, touched.chain(axis_edits.iter().map(|edit| edit.sheet())).collect());
     if tables_changed || initializes_sheet || fills_rows || names_go {
         host.engine = host
             .engine

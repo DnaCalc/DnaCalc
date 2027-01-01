@@ -21,11 +21,12 @@ pub(crate) fn page(session: Session, state: State, reading: Reading) -> impl Int
     let count = Memo::new(move |_| drawn.with(|drawn| drawn.as_ref().map_or(1, |drawn| shown_lanes(drawn).len())));
     // The box that scrolls stays while what is in it is drawn anew.
     view! {
+        {move || reading.gone.get().map(|name| view! { <p class="dna-board-note" role="status" data-board="gone">{format!("The list {name} of this board has no rows now, or it is not in the workbook any more. Its cards come back with its rows. You can choose another list above.")}</p> })}
         {move || reading.refused.get().map(|reason| view! { <p class="dna-board-note" role="alert">{reason}</p> })}
         {move || drawn.with(|drawn| drawn.as_ref().and_then(note)).map(|note| view! { <p class="dna-board-note" role="status">{note}</p> })}
         <div class="dna-board-lanes" class:dna-board-across=move || across.get() style:--lanes=move || count.get().to_string()
             aria-busy=move || drawn.with(Option::is_none).to_string()>
-            {move || drawn.get().map(|drawn| if drawn.plan.bands.is_some() {
+            {move || reading.gone.with(Option::is_none).then(|| drawn.get()).flatten().map(|drawn| if drawn.plan.bands.is_some() {
                 bands(session, state, Arc::new(drawn)).into_any()
             } else {
                 plain(session, state, Arc::new(drawn)).into_any()
@@ -39,6 +40,9 @@ fn note(drawn: &Drawn) -> Option<String> {
     let column = &drawn.source.columns[drawn.plan.lanes.column];
     if drawn.plan.lanes.month {
         Some(format!("The lanes are the months of {column}. Change a card's date in its row to move it."))
+    } else if let Some(axis) = drawn.plan.bands.filter(|axis| axis.month) {
+        let column = &drawn.source.columns[axis.column];
+        Some(format!("The rows across are the months of {column}. A card comes under a month when its row has a date."))
     } else if drawn.formula(drawn.plan.lanes) {
         Some(if drawn.source.kind == Kind::Named {
             format!("{} comes from a formula, so its cards cannot be moved here.", drawn.source.name)
@@ -60,9 +64,14 @@ fn shown_lanes(drawn: &Drawn) -> Vec<(usize, Option<&Group>)> {
 
 fn lane_name(drawn: &Drawn, lane: Option<&Group>) -> String {
     match lane {
-        Some(lane) => edits::called(&lane.text).to_owned(),
+        Some(lane) => shortened(edits::called(&lane.text)),
         None => format!("{} more values", drawn.other.len().max(1)),
     }
+}
+
+/// The name of a lane can be a whole paragraph of its column.
+fn shortened(text: &str) -> String {
+    if text.chars().count() <= 90 { text.to_owned() } else { text.chars().take(80).chain(['…']).collect() }
 }
 
 fn head(state: State, drawn: &Drawn, at: usize, lane: Option<&Group>) -> impl IntoView + use<> {
@@ -104,7 +113,7 @@ fn bands(session: Session, state: State, drawn: Arc<Drawn>) -> impl IntoView {
     let other = drawn.places.iter().any(|places| places.last().is_some_and(|place| place.count > 0));
     let rows = drawn.bands.iter().map(Some).chain(other.then_some(None)).enumerate().map(|(index, band)| {
         let index = if band.is_some() { index } else { drawn.bands.len() };
-        let name = band.map_or_else(|| format!("{} more values", drawn.other_bands.len().max(1)), |band| edits::called(&band.text).to_owned());
+        let name = band.map_or_else(|| format!("{} more values", drawn.other_bands.len().max(1)), |band| shortened(edits::called(&band.text)));
         let sum = drawn.band_sums.get(index).cloned().unwrap_or_default();
         let total = drawn.plan.total.map(|_| sum.total);
         let places = lanes.iter().map(|(at, lane)| {
@@ -164,7 +173,8 @@ fn cards(
     let key = lane.map_or_else(|| OTHER.to_owned(), |lane| lane.text.clone());
     let (now, last) = (place.rows.len() as u32, place.rows.last().copied());
     let first = at == 0 && band.is_none_or(|(index, _)| index == 0);
-    let room = lane.is_some() && band.is_none_or(|(_, band)| band.is_some()) && drawn.source.kind != Kind::Named
+    let room = lane.is_some_and(|lane| edits::adds(drawn.plan.lanes, lane))
+        && band.is_none_or(|(_, band)| band.zip(drawn.plan.bands).is_some_and(|(band, axis)| edits::adds(axis, band))) && drawn.source.kind != Kind::Named
         && !drawn.plan.lanes.month && edits::writable(session);
     view! {
         {cards}
@@ -204,7 +214,7 @@ fn new_card(session: Session, state: State, drawn: Arc<Drawn>, lane: Group, band
             return;
         }
         match edits::add_card(session, state, &drawn, text.trim(), &lane, band.as_ref()) {
-            Ok(()) => state.draft.set(String::new()),
+            Ok(()) => {}
             Err(reason) => told(session, Err(reason)),
         }
     };
@@ -265,7 +275,7 @@ fn card(session: Session, state: State, drawn: &Arc<Drawn>, at: usize, band: Opt
     let row = card.row;
     let source = &drawn.source;
     let Axis { column, .. } = drawn.plan.lanes;
-    let fixed = !edits::takes(drawn, drawn.plan.lanes) || !edits::writable(session);
+    let fixed = !edits::takes(drawn, drawn.plan.lanes) || card.fields[column].formula || !edits::writable(session);
     // The color the sheet gives the group's cell, by hand or by a rule.
     let fill = card.fields[column].fill.map(|[red, green, blue]| format!("rgb({red} {green} {blue})"));
     let cell = source.cell(row, column);
@@ -288,8 +298,8 @@ fn card(session: Session, state: State, drawn: &Arc<Drawn>, at: usize, band: Opt
         }
     });
     let spot = (
-        drawn.lanes.get(at).map(|lane| lane.text.clone()).unwrap_or_default(),
-        band.and_then(|band| drawn.bands.get(band)).map(|band| band.text.clone()).unwrap_or_default(),
+        drawn.lanes.get(at).map_or_else(|| OTHER.to_owned(), |lane| lane.text.clone()),
+        band.map(|band| drawn.bands.get(band).map_or_else(|| OTHER.to_owned(), |band| band.text.clone())).unwrap_or_default(),
     );
     let own = drawn.clone();
     view! {

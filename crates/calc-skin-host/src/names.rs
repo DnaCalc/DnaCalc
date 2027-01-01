@@ -94,6 +94,23 @@ pub(crate) fn constant_formula(text: &str) -> Result<String, Refusal> {
     Ok(format!("=\"{}\"", text.strip_prefix('\'').unwrap_or(text).replace('"', "\"\"")))
 }
 
+/// The definition that an entry gives a name that was `held` until now. A name that holds a number takes a number in any
+/// form that a cell reads (`1,000`, `10%`, a date), and 0 when it is emptied, which an empty cell counts as: as a text it
+/// would be larger than every number.
+pub(crate) fn entered_formula(host: &calc_host::HostState, held: &str, text: &str) -> Result<String, Refusal> {
+    let number = |entry: Option<String>| entry.is_some_and(|entry| plain_number(&entry));
+    if number(constant_entry(held)) && !held.trim_start_matches(['=', ' ']).starts_with('"') {
+        if text.is_empty() {
+            return Ok("=0".to_owned());
+        }
+        let read = calc_host::interpret_entry_in(text, Some(&host.entry_environment()));
+        if let Ok(Some(calc_doc_model::CellInput::Number(number))) = read {
+            return Ok(format!("={}", number.get()));
+        }
+    }
+    constant_formula(text)
+}
+
 /// A number as a formula writes it: digits with a point, a sign in front, an exponent.
 fn plain_number(text: &str) -> bool {
     text.bytes().any(|byte| byte.is_ascii_digit())

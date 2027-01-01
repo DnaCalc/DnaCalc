@@ -13,7 +13,7 @@ use crate::{
     },
     xml::{XmlEvent, XmlPart},
 };
-use calc_doc_model::{AutoFilter, Axis, Definitions, FilterCriteria};
+use calc_doc_model::{AutoFilter, Axis, Definitions, FilterCriteria, SortedKey, SortedLook};
 /// Retain the imported filter identity while replacing owned criteria and visibility.
 pub(super) fn render_with_source(
     prefix: &str,
@@ -241,13 +241,13 @@ pub(crate) fn render(prefix: &str, filter: &AutoFilter, definitions: &Definition
         }
         out.extend(format!("</{prefix}filterColumn>").bytes());
     }
-    if !filter.sorted.is_empty() && a.last().row() > a.first().row() {
+    if !filter.sorted.is_empty() && filter.sorted.iter().all(SortedKey::in_files) && a.last().row() > a.first().row() {
         // As Excel writes it: the rows below the header, and each key with its header.
         let (left, right) = (column_letters(a.first().column()), column_letters(a.last().column()));
-        out.extend(format!("<{prefix}sortState ref=\"{left}{}:{right}{}\">", a.first().row() + 1, a.last().row()).bytes());
-        for &(column, descending) in &filter.sorted {
-            let (column, descending) = (column_letters(column), if descending { " descending=\"1\"" } else { "" });
-            out.extend(format!("<{prefix}sortCondition{descending} ref=\"{column}{}:{column}{}\"/>", a.first().row(), a.last().row()).bytes());
+        out.extend(format!("<{prefix}sortState ref=\"{left}{}:{right}{}\"{}>", a.first().row() + 1, a.last().row(), sort_case(&filter.sorted)).bytes());
+        for key in &filter.sorted {
+            let column = column_letters(key.column);
+            sort_condition(&prefix, key, &format!("{column}{}:{column}{}", a.first().row(), a.last().row()), &mut out);
         }
         out.extend(format!("</{prefix}sortState>").bytes());
     }
@@ -268,6 +268,37 @@ pub(crate) fn render(prefix: &str, filter: &AutoFilter, definitions: &Definition
         .join(" ");
     out.extend(format!("<{prefix}extLst><{prefix}ext uri=\"{VISIBILITY}\"><dc:visibility xmlns:dc=\"{VISIBILITY}\" manual=\"{manual}\" filtered=\"{filtered}\"/></{prefix}ext></{prefix}extLst></{prefix}autoFilter>").bytes());
     out
+}
+/// The attribute of a `sortState` whose keys look at upper case.
+pub(super) fn sort_case(keys: &[SortedKey]) -> &'static str {
+    if keys.iter().any(|key| key.case_sensitive) { " caseSensitive=\"1\"" } else { "" }
+}
+/// One `sortCondition` over the cells `place`.
+pub(super) fn sort_condition(prefix: &str, key: &SortedKey, place: &str, out: &mut Vec<u8>) {
+    let descending = if key.descending { " descending=\"1\"" } else { "" };
+    let by = match &key.look {
+        None => "",
+        Some(SortedLook::Color { cell_color: true, .. }) => " sortBy=\"cellColor\"",
+        Some(SortedLook::Color { .. }) => " sortBy=\"fontColor\"",
+        Some(SortedLook::Icon { .. }) => " sortBy=\"icon\"",
+    };
+    out.extend(format!("<{prefix}sortCondition{descending}{by} ref=\"{place}\"").bytes());
+    if !key.list.is_empty() {
+        out.extend(b" customList=");
+        xstring_attribute(&key.list.join(",").encode_utf16().collect::<Vec<_>>(), out);
+    }
+    match &key.look {
+        Some(SortedLook::Color { dxf_id, .. }) => out.extend(format!(" dxfId=\"{dxf_id}\"").bytes()),
+        Some(SortedLook::Icon { set, index }) => {
+            out.extend(b" iconSet=");
+            xstring_attribute(&set.encode_utf16().collect::<Vec<_>>(), out);
+            if let Some(index) = index {
+                out.extend(format!(" iconId=\"{index}\"").bytes());
+            }
+        }
+        None => {}
+    }
+    out.extend(b"/>");
 }
 pub(super) fn rewrite(
     xml: &XmlPart,

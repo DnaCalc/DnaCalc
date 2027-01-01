@@ -258,7 +258,8 @@ fn source_with_xml(
         Some((bytes, known)) => (original.with_bytes(bytes.clone()), known),
         None => (original, before),
     };
-    let (followed, known) = formulas::follow(&original, before, after)?;
+    let (followed, mut known) = formulas::follow(&original, before, after)?;
+    known.followed_edits = after.followed_edits;
     let (xml, before) = (original.with_bytes(followed), &known);
     if !content_changed(before, after) {
         check_one_frame(package, before)?;
@@ -1044,13 +1045,14 @@ pub(super) fn finish(
                     Some((bytes, known)) => (held.with_bytes(bytes.clone()), known),
                     None => (held, old),
                 };
-                let (mut bytes, known) = formulas::follow(&held, old, new)?;
+                let (mut bytes, mut known) = formulas::follow(&held, old, new)?;
+                known.followed_edits = new.followed_edits;
                 if content_changed(&known, new) {
                     bytes = source_with_xml(package, before, &known, new, Some(&bytes))?;
                 }
                 if let Some(structural) = structural {
                     let original = read_part(package, &old.part)?;
-                    for &edit in structural.edits() {
+                    for &edit in structural.edits().iter().skip(new.followed_edits) {
                         let xml = original.with_bytes(bytes);
                         // The formulas name the sheets as they are called now.
                         let rewrite = super::structural::Rewrite {

@@ -322,6 +322,23 @@ impl Failure {
 /// executable/package/target without guessing from test names.
 /// This also distinguishes integration targets with the same name in different packages.
 pub fn states(ws: &Workspace, text: &str) -> BTreeMap<Failure, String> {
+    read_tests(ws, text, |line| {
+        let (name, state) = line.strip_prefix("test ")?.split_once(" ... ")?;
+        let state = ["ok", "FAILED", "ignored"].into_iter().find(|s| state == *s || *s == "ignored" && state.starts_with("ignored,"))?;
+        Some((name, state))
+    })
+}
+
+/// Every test that `cargo test -- --list` names.
+pub fn listed(ws: &Workspace, text: &str) -> Vec<Failure> {
+    read_tests(ws, text, |line| Some((line.strip_suffix(": test")?, ""))).into_keys().collect()
+}
+
+fn read_tests(
+    ws: &Workspace,
+    text: &str,
+    read: impl Fn(&str) -> Option<(&str, &'static str)>,
+) -> BTreeMap<Failure, String> {
     let mut artifacts = BTreeMap::new();
     let mut current = None;
     let mut states = BTreeMap::new();
@@ -361,8 +378,7 @@ pub fn states(ws: &Workspace, text: &str) -> BTreeMap<Failure, String> {
         } else if let Some(package) = trimmed.strip_prefix("Doc-tests ") {
             current = Some((package.trim().replace('_', "-"), "doc".into()));
         }
-        if let Some((name, state)) = trimmed.strip_prefix("test ").and_then(|s| s.split_once(" ... "))
-            && let Some(state) = ["ok", "FAILED", "ignored"].into_iter().find(|s| state == *s || *s == "ignored" && state.starts_with("ignored,"))
+        if let Some((name, state)) = read(trimmed)
             && let Some((package, target)) = &current
         {
             states.insert(

@@ -7,8 +7,12 @@ use calc_skin::{
     TableInfo,
 };
 
-pub(crate) fn table_info(table: &Table) -> TableInfo {
+pub(crate) fn table_info(host: &HostState, table: &Table) -> TableInfo {
     TableInfo {
+        id: table.id,
+        column_ids: table.column_ids.clone(),
+        calculated: (0..table.columns.len()).map(|index| calc_host::new_row_calculates(host, table, index)).collect(),
+        empty: host.model().table_is_empty(table),
         name: table.display_name.clone(),
         area: Area::of(table.area),
         headers: table.header_rows,
@@ -113,7 +117,7 @@ pub(crate) fn inventory(
     }
     if wanted(InventoryKind::Tables) {
         for table in definitions.tables() {
-            add(InventoryItem::Table(table_info(table)))?;
+            add(InventoryItem::Table(table_info(host, table)))?;
         }
     }
     if wanted(InventoryKind::PivotTables) {

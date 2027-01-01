@@ -18,7 +18,7 @@ use calc_fml::{
     ApplicationFacts, CalculationMode, CellFormatFacts, ColumnWidth, HorizontalAlignment,
     WorkbookFacts, WorkbookFile,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 /// `Application.OperatingSystem` and `INFO("osversion")` in the Excel captures.
@@ -51,6 +51,9 @@ pub(crate) struct HostFacts {
     pub(crate) information: Option<Arc<Snapshot>>,
     /// Each sheet's last row with formatting, worked out when a formula first asks for it.
     pub(crate) formatted_rows: Mutex<BTreeMap<SheetId, Option<u32>>>,
+    /// What [`HostState::keep_last_rows`] found.
+    pub(crate) last_rows_before: BTreeMap<SheetId, u32>,
+    pub(crate) last_rows_cleared: BTreeSet<SheetId>,
     /// Each sheet's merged areas, worked out when a spill first asks for them.
     pub(crate) merges: Mutex<BTreeMap<SheetId, Arc<[GridArea]>>>,
 }
@@ -178,16 +181,6 @@ fn differs(run: StyleRun, under: impl Iterator<Item = StyleRun>) -> bool {
     calc_doc_model::StyleRuns::regions(run.area, under).iter().any(|part| part.format != run.format)
 }
 
-/// The [`FormattedExtent`] of `sheet`.
-pub(crate) fn formatted_extent(
-    model: &ModelRoot,
-    loaded: Option<&LoadedSheet>,
-    edits: &[AxisEdit],
-    sheet: SheetId,
-) -> FormattedExtent {
-    extent_of_formats(model, loaded, edits, sheet, true, true)
-}
-
 /// Where the format of `before`, moved to `moved`, holds: that of a whole column or row goes on to the end of the
 /// worksheet also after rows or columns before it were deleted.
 pub(crate) fn still_whole(before: GridArea, moved: GridArea) -> GridArea {
@@ -197,7 +190,7 @@ pub(crate) fn still_whole(before: GridArea, moved: GridArea) -> GridArea {
 }
 
 /// The [`FormattedExtent`] of `sheet`, in which the formats of whole columns count only with `whole_columns`, and the
-/// heights and hiding of rows only with `heights`.
+/// heights and hiding of rows only with `heights`. Without `filtered` a row that a filter hides counts for nothing.
 pub(crate) fn extent_of_formats(
     model: &ModelRoot,
     loaded: Option<&LoadedSheet>,
@@ -205,6 +198,7 @@ pub(crate) fn extent_of_formats(
     sheet: SheetId,
     whole_columns: bool,
     heights: bool,
+    filtered: bool,
 ) -> FormattedExtent {
     let definitions = model.definitions();
     let runs = &definitions.styles().runs;
@@ -274,7 +268,7 @@ pub(crate) fn extent_of_formats(
     // A height that the row's letters gave it does not count.
     let grown = |format: &calc_doc_model::AxisFormat| format.best_fit() && !format.hidden() && format.outline_level() == 0 && format.collapsed() == 0;
     extent.equal_rows(definitions.axis_layouts().bands(sheet, calc_doc_model::Axis::Rows).filter(|(_, format)| !grown(format)));
-    extent.equal_rows(definitions.hidden_rows(sheet, 1, MAX_ROWS));
+    extent.equal_rows(definitions.hidden_rows(sheet, 1, MAX_ROWS).filter(|(_, why)| filtered || *why == calc_doc_model::RowHidden::Manual));
     extent
 }
 
@@ -780,13 +774,17 @@ impl WorkbookFacts for HostFacts {
         let mut known = self.formatted_rows.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         *known.entry(sheet).or_insert_with(|| {
             let loaded = self.sheet(sheet);
-            let extent = formatted_extent(&self.model, loaded, &self.axis_edits, sheet);
-            let read = loaded.map(LoadedSheet::last_row).filter(|row| *row > 0).and_then(|last| {
+            // DCOUNT stops at the last row before those that only a filter hides (Excel 16.0.20729, engine cases
+            // ms-fitpaths-df*).
+            let extent = extent_of_formats(&self.model, loaded, &self.axis_edits, sheet, true, true, false);
+            let read = loaded.filter(|_| !self.last_rows_cleared.contains(&sheet)).map(LoadedSheet::last_row);
+            let read = read.filter(|row| *row > 0).and_then(|last| {
                 let edits = self.axis_edits.iter();
                 let mut edits = edits.filter(|edit| edit.sheet() == sheet && edit.axis() == calc_doc_model::Axis::Rows);
                 edits.try_fold((1, last), |(first, last), edit| calc_doc_model::moved_run(*edit, first, last))
             });
-            extent.rows.into_iter().chain(read).map(|(_, last)| last).max()
+            let before = self.last_rows_before.get(&sheet).copied();
+            extent.rows.into_iter().chain(read).map(|(_, last)| last).chain(before).max()
         })
     }
 
@@ -862,8 +860,40 @@ impl HostState {
             active_sheet: self.loaded.active_sheet(),
             information: Snapshot::of(self, self.current_facts.as_ref().and_then(|facts| facts.information.as_ref())),
             formatted_rows: Mutex::default(),
+            last_rows_before: self
+                .last_rows_before
+                .as_ref()
+                .filter(|(revision, _)| *revision == self.model.revision())
+                .map(|(_, rows)| rows.clone())
+                .unwrap_or_default(),
+            last_rows_cleared: self.last_rows_cleared.clone(),
             merges: Mutex::default(),
         })
+    }
+
+    /// Notes where the last inputs of `sheets` were in `before`, where this edit cleared or deleted them. The
+    /// calculation an edit starts still counts the rows down to there as used, a later one doesn't: DCOUNT without a
+    /// field over blank records is 4 after the last cell was cleared and 1 once something else makes it calculate
+    /// (Excel 16.0.20729, engine cases ms-dbedit-entered, -saved, -deleted and -manualsaved).
+    pub(crate) fn keep_last_rows(&mut self, before: &ModelRoot, sheets: BTreeSet<SheetId>) {
+        let last_row = |model: &ModelRoot, sheet| {
+            let mut last = 0;
+            for page in model.pages(sheet).into_iter().flatten() {
+                if page.last_row() > last {
+                    last = last.max(page.iter().map(|(row, _, _)| row).max().unwrap_or(0));
+                }
+            }
+            last
+        };
+        let mut kept = BTreeMap::new();
+        for sheet in sheets {
+            let row = last_row(before, sheet);
+            if row > last_row(&self.model, sheet) {
+                kept.insert(sheet, row);
+                self.last_rows_cleared.insert(sheet);
+            }
+        }
+        self.last_rows_before = (!kept.is_empty()).then(|| (self.model.revision(), kept));
     }
 
     /// Share the existing owner snapshot while all of its sources still match.

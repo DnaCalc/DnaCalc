@@ -152,19 +152,10 @@ impl WorkbookAutomation {
         self.with_write(|session| {
             self.guard_drawing_objects(session, sheet)?;
             let host = session.host();
-            let mut place = host.active_x_place(sheet, control.id).cloned().unwrap_or_default();
-            // Both are kept as of the same edits.
-            let [cell, list] = host.active_x_cells(sheet, &control);
-            let edits = host.axis_edit_count();
-            place = ActiveXPlace {
-                linked_cell: place.linked_cell.map(|_| cell),
-                list_fill_range: place.list_fill_range.map(|_| list),
-                edits,
-                ..place
-            };
+            let mut place: ActiveXPlace = host.active_x_place(sheet, control.id).cloned().unwrap_or_default();
             match member {
-                "LinkedCell" => place.linked_cell = Some(text.clone()),
-                "ListFillRange" => place.list_fill_range = Some(text.clone()),
+                "LinkedCell" => place.linked_cell = Some(host.control_cells(sheet, text.clone())),
+                "ListFillRange" => place.list_fill_range = Some(host.control_cells(sheet, text.clone())),
                 "PrintObject" => place.prints = Some(flag),
                 _ => place.auto_load = Some(flag),
             }
@@ -194,10 +185,14 @@ impl WorkbookAutomation {
         }
         let (sheet, address) = text.rsplit_once('!').map_or((None, text), |(sheet, address)| (Some(sheet), address));
         let corner = |corner: &str| {
-            let digits = corner.trim_start_matches('$').trim_start_matches(|letter: char| letter.is_ascii_alphabetic()).trim_start_matches('$');
-            digits.is_empty() || digits.bytes().all(|byte| byte.is_ascii_digit())
+            let own = corner.trim_start_matches('$');
+            let rest = own.trim_start_matches(|letter: char| letter.is_ascii_alphabetic());
+            let digits = rest.trim_start_matches('$');
+            own.len() - rest.len() <= 3 && (digits.is_empty() || digits.bytes().all(|byte| byte.is_ascii_digit()))
         };
-        let address = if address.split(':').all(corner) { address.to_ascii_uppercase() } else { address.to_owned() };
+        // A name keeps its letters as they are. It has no colon, and one corner without a row is a name.
+        let cells = address.contains(':') || address.ends_with(|last: char| last.is_ascii_digit());
+        let address = if cells && address.split(':').all(corner) { address.to_ascii_uppercase() } else { address.to_owned() };
         Ok(match sheet {
             Some(sheet) => {
                 let plain = sheet.strip_prefix('\'').and_then(|sheet| sheet.strip_suffix('\''));

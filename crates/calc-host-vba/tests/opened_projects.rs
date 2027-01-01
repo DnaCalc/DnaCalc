@@ -558,6 +558,71 @@ fn a_macro_opens_a_workbook_with_its_macros_off() {
 }
 
 /// `Application.Run` hands objects from one workbook to another and back, as add-ins give out theirs.
+/// A title that shows a cell, in a file without the text it last saw there: a macro reads the cell, as the chart shows it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_macro_reads_a_linked_title_without_a_saved_text() {
+    use calc_host_vba::{ModuleSource, ModuleTarget, Outcome, Placement, ProcedureResult};
+    use support::{RawEntry, build_zip, parse_zip, d1::part_text};
+    const CHARTS: &[u8] = include_bytes!("../../calc-host/tests/fixtures/dc_6yw/charts.xlsx");
+    const PART: &str = "xl/charts/chart1.xml";
+    let source = r#"
+Public Function Titles() As String
+    Dim c As Chart: Set c = Worksheets(1).ChartObjects(1).Chart
+    With c.ChartTitle
+        Titles = .Formula & "|" & .Text & "|" & .Caption & "|" & .Characters.Text & "|" & .Characters.Count & "|" & .Characters(1, 2).Text & "|" & .Format.TextFrame2.TextRange.Text
+    End With
+End Function
+Public Function Styled() As String
+    Dim c As Chart: Set c = Worksheets(1).ChartObjects(1).Chart
+    c.ChartTitle.Font.Bold = True
+    Styled = c.HasTitle & "|" & c.ChartTitle.Text
+End Function
+"#;
+    let xml = part_text(CHARTS, PART);
+    let (start, end) = (xml.find("<c:tx>").unwrap(), xml.find("</c:tx>").unwrap() + "</c:tx>".len());
+    for cache in ["", r#"<c:strCache><c:ptCount val="0"/></c:strCache>"#] {
+        let linked = format!("{}<c:tx><c:strRef><c:f>Data!$H$1</c:f>{cache}</c:strRef></c:tx>{}", &xml[..start], &xml[end..]);
+        let zip = parse_zip(CHARTS);
+        let entries: Vec<_> = zip.entries.iter().map(|entry| {
+            let payload = entry.payload(CHARTS);
+            match (entry.name == PART, entry.method) {
+                (true, _) => RawEntry::stored(&entry.name, linked.as_bytes()),
+                (_, 0) => RawEntry::stored(&entry.name, payload),
+                _ => RawEntry::deflated(&entry.name, payload, entry.size, entry.crc32),
+            }
+        }).collect();
+        for backend in backends() {
+            let mut bytes = build_zip(&entries);
+            for heading in ["Sales", "Revenue"] {
+                let mut book = HostSession::open(
+                    Arc::new(MemorySource::new(bytes).named("Sales.xlsx")), &OpenPolicy::default(), HostOptions::default(),
+                ).unwrap();
+                let runtime = calc_host::automation::HostRuntime::new();
+                let placement = Placement::new_book_in(&runtime);
+                let module = ModuleSource { name: "Report".into(), source: source.into(), target: ModuleTarget::Standard };
+                let project = calc_host_vba::prepare(&placement, book.host(), "Sales.xlsx", &[module], 100_000, Some(backend)).unwrap();
+                project.clone().install(&mut book);
+                let at = calc_host::value::CellKey::new(book.host().sheets()[0].id(), 1, 8).unwrap();
+                assert!(book.dispatch(SkinIntent::EnterCell { at, text: heading.into() }).accepted());
+                assert_eq!(book.host().charts(at.sheet()).0[0].title.as_deref(), Some(heading));
+                let mut run = |name: &str| project.run_procedure(&mut book, name, &[]).outcome;
+                let text = |text: String| Outcome::Success(ProcedureResult::Text(text));
+                let start = &heading[..2];
+                let count = heading.len();
+                assert_eq!(
+                    run("Report.Titles"),
+                    text(format!("=Data!$H$1|{heading}|{heading}|{heading}|{count}|{start}|{heading}")),
+                    "{backend:?}",
+                );
+                assert_eq!(run("Report.Styled"), text(format!("True|{heading}")), "{backend:?}");
+                bytes = Vec::new();
+                book.save_copy(&Default::default(), &mut bytes).unwrap();
+            }
+        }
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn a_macro_works_with_objects_of_another_workbook() {
@@ -6422,6 +6487,72 @@ End Function
     assert!(matches!(&outcome, Outcome::Success(ProcedureResult::Text(text)) if text == "pear pear True True"), "{outcome:?}");
 }
 
+/// The cells under a control follow it when code moves or sizes it, by whichever name the code has for it, and they are
+/// the same after the file is saved and opened.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn the_cells_under_a_control_follow_it_when_code_moves_it() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    const API: &str = r#"
+Option Explicit
+Public Sub Move()
+    Sheet1.OLEObjects("Go").Top = 150
+    Sheet1.Flag.Left = 5
+    Sheet1.Flag.Top = 100
+    Sheet1.Shapes("Pick").Height = 40
+    With Sheet1.OLEObjects.Add("Forms.CheckBox.1", Left:=100, Top:=200, Width:=40, Height:=12): .Name = "Made": .Top = 230: End With
+End Sub
+Public Sub Back()
+    Sheet1.OLEObjects("Go").Top = 15
+End Sub
+Public Sub Insert()
+    Sheet1.Rows(1).Insert
+End Sub
+Public Function Now() As String
+    Dim Item As OLEObject
+    For Each Item In Sheet1.OLEObjects
+        Now = Now & Item.Name & " " & Item.TopLeftCell.Address(0, 0) & ":" & Item.BottomRightCell.Address(0, 0) & " "
+        With Sheet1.Shapes(Item.Name): Now = Now & .TopLeftCell.Address(0, 0) & ":" & .BottomRightCell.Address(0, 0) & "|": End With
+    Next
+End Function
+"#;
+    let button = "D7053240-CE69-11CD-A777-00DD01143C57";
+    let bytes = workbook_with_controls("Option Explicit\n", API, "", &[
+        ("Go", button, &[], ""),
+        ("Flag", "8BD21D40-EC42-11CE-9E0D-00AA006002F3", &[], ""),
+        ("Pick", "8BD21D30-EC42-11CE-9E0D-00AA006002F3", &[], ""),
+        ("Stays", button, &[], ""),
+    ]);
+    let grant = calc_host_vba::ProjectGrant::trust_all("authored controls", calc_macro_security::VbaPolicy::Guarded);
+    let name = "Controls.xlsm";
+    let told = |bytes: &[u8], entries: &[&str]| {
+        let mut session = opened(bytes, name);
+        let placement = calc_host_vba::Placement::new_book_in(&calc_host::automation::HostRuntime::new()).with_context(calc_vba::LoadContext::default());
+        let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, name, 1_000_000, None).unwrap().unwrap();
+        let mut told = String::new();
+        for entry in entries {
+            match project.run_procedure(&mut session, &format!("Api.{entry}"), &[]).outcome {
+                Outcome::Success(ProcedureResult::Text(text)) => told = text,
+                Outcome::Success(_) => {}
+                other => panic!("{entry}: {other:?}"),
+            }
+        }
+        let mut saved = Vec::new();
+        session.save(&calc_host::SavePolicy::default(), &mut saved).unwrap();
+        (told, saved)
+    };
+    let twice = |places: &[(&str, &str)]| places.iter().map(|(name, cells)| format!("{name} {cells} {cells}|")).collect::<String>();
+    let stands = [("Go", "B2:C2"), ("Flag", "B3:C3"), ("Pick", "B4:C4"), ("Stays", "B5:C5")];
+    assert_eq!(told(&bytes, &["Now"]).0, twice(&stands));
+    // One that code left alone goes with its cells, as before.
+    assert_eq!(told(&bytes, &["Insert", "Now"]).0, twice(&[("Go", "B3:C3"), ("Flag", "B4:C4"), ("Pick", "B5:C5"), ("Stays", "B6:C6")]));
+    let moved = twice(&[("Go", "B11:C11"), ("Flag", "A7:C8"), ("Pick", "B4:C6"), ("Stays", "B5:C5"), ("Made", "C16:C17")]);
+    let (now, saved) = told(&bytes, &["Move", "Now"]);
+    assert_eq!(now, moved);
+    assert_eq!(told(&saved, &["Now"]).0, moved, "after the file is opened again");
+    assert_eq!(told(&bytes, &["Move", "Back", "Now"]).0, moved.replace("B11:C11", "B2:C2"));
+}
+
 /// A sheet's controls in a file that Excel 2007 wrote: they stand on the sheet, run, and what macros change of them is in
 /// the saved file, also after a row is inserted (dc-3zb90).
 #[cfg(not(target_arch = "wasm32"))]
@@ -6751,6 +6882,81 @@ End Function
     }
 }
 
+/// A control and its copy stand in the saved file where they stood before the save, whatever went in or out above them.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_new_control_is_saved_where_it_stands_now() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    const CODE: &str = r#"
+Option Explicit
+Public Sub Build()
+    Me.Rows("1:20").RowHeight = 15
+    With Me.OLEObjects.Add("Forms.CheckBox.1", Left:=100, Top:=45, Width:=72, Height:=15): .Placement = xlMove: End With
+    With Me.OLEObjects.Add("Forms.CheckBox.1", Left:=100, Top:=75, Width:=72, Height:=15): .Placement = xlFreeFloating: End With
+End Sub
+Public Sub Insert(): Me.Rows(1).Insert: End Sub
+Public Sub Delete(): Me.Rows(1).Delete: End Sub
+Public Sub Column(): Me.Columns(1).Insert: End Sub
+Public Sub Move(): Me.OLEObjects(1).Top = 150: End Sub
+Public Sub Copied(): Me.Copy After:=Me: End Sub
+Public Sub Later(): Worksheets(2).Rows(1).Insert: End Sub
+Public Function Now() As String
+    Dim Sheet As Worksheet, One As Object
+    For Each Sheet In ThisWorkbook.Worksheets
+        For Each One In Sheet.OLEObjects: Now = Now & One.TopLeftCell.Address(False, False) & " ": Next
+    Next
+End Function
+"#;
+    let grant = calc_host_vba::ProjectGrant::trust_all("authored controls", calc_macro_security::VbaPolicy::Guarded);
+    let name = "Controls.xlsm";
+    let start = calc_doc::source_vba_package_for_sheets(
+        &["Month"],
+        &[calc_doc::SourceModule { name: "Sheet1", kind: calc_doc::SourceModuleKind::Worksheet, source: CODE }],
+    )
+    .unwrap();
+    let mut wrong = Vec::new();
+    // The controls are the file's own, or made in the same session. One moves with its cells and one stays.
+    for (steps, expected) in [
+        (&["Insert"][..], "C5 C6"),
+        (&["Insert", "Copied"], "C5 C6 C5 C6"),
+        (&["Delete", "Copied"], "C3 C6 C3 C6"),
+        (&["Column", "Copied"], "D4 C6 D4 C6"),
+        (&["Copied", "Later"], "C4 C6 C5 C6"),
+        (&["Insert", "Copied", "Later"], "C5 C6 C6 C6"),
+        (&["Move", "Copied"], "C11 C6 C11 C6"),
+        (&["Move", "Copied", "Later"], "C11 C6 C12 C6"),
+        (&["Insert", "Move", "Copied"], "C11 C6 C11 C6"),
+    ] {
+        for of_the_file in [true, false] {
+            let mut file = start.clone();
+            let mut seen = Vec::new();
+            let built = if of_the_file { vec![vec!["Build"], steps.to_vec()] } else { vec![[&["Build"], steps].concat()] };
+            for stage in built.into_iter().chain([vec![]]) {
+                let mut session = opened(&file, name);
+                let runtime = calc_host::automation::HostRuntime::new();
+                let placement = calc_host_vba::Placement::new_book_in(&runtime).with_context(calc_vba::LoadContext::default());
+                let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, name, 1_000_000, None).unwrap().unwrap();
+                for entry in stage.into_iter().chain(["Now"]) {
+                    match project.run_procedure(&mut session, &format!("Sheet1.{entry}"), &[]).outcome {
+                        Outcome::Success(ProcedureResult::Text(text)) => seen.push(text.trim().to_owned()),
+                        Outcome::Success(_) => {}
+                        other => panic!("{entry}: {other:?}"),
+                    }
+                }
+                let mut saved = Vec::new();
+                session.save(&calc_host::SavePolicy::default(), &mut saved).unwrap();
+                file = saved;
+            }
+            // TopLeftCell doesn't follow a control that code moves until the file is opened again.
+            let read = if steps.contains(&"Move") { 1 } else { 2 };
+            for seen in seen.iter().rev().take(read) {
+                wrong.extend((seen != expected).then(|| format!("{steps:?} of the file: {of_the_file}, {seen} for {expected}")));
+            }
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
 /// A sheet with a button and an ActiveX control is copied with both, and the file keeps the copy's (dc-m2mm5).
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
@@ -6822,6 +7028,66 @@ End Function
         let count = numbers.len();
         numbers.dedup();
         assert_eq!((count, numbers.len()), (3, 3), "{drawing}");
+    }
+}
+
+/// The cells of a control and of its copy move with the rows and columns that go in before and after the sheet is copied.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_copied_control_keeps_the_cells_of_the_control() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    const CODE: &str = r#"
+Option Explicit
+Public Sub Build()
+    With Me.OLEObjects.Add("Forms.CheckBox.1", Left:=10, Top:=60, Width:=80, Height:=20): .LinkedCell = "Results!C5": End With
+    With Me.OLEObjects.Add("Forms.ComboBox.1", Left:=10, Top:=90, Width:=80, Height:=20)
+        .LinkedCell = "D5": .ListFillRange = "Results!C5:C7"
+    End With
+End Sub
+Public Sub Rows1(): Worksheets("Results").Rows(1).Insert: Me.Rows(1).Insert: End Sub
+Public Sub Column1(): Worksheets("Results").Columns(1).Delete: End Sub
+Public Sub Copied(): Me.Copy After:=Me: End Sub
+Public Function Now() As String
+    Dim Sheet As Worksheet, One As Object
+    For Each Sheet In ThisWorkbook.Worksheets
+        For Each One In Sheet.OLEObjects
+            Now = Now & One.LinkedCell & " "
+            If One.progID = "Forms.ComboBox.1" Then Now = Now & One.ListFillRange & "|"
+        Next
+    Next
+End Function
+"#;
+    let grant = calc_host_vba::ProjectGrant::trust_all("authored controls", calc_macro_security::VbaPolicy::Guarded);
+    let name = "Controls.xlsm";
+    let start = calc_doc::source_vba_package_for_sheets(
+        &["Month", "Results"],
+        &[calc_doc::SourceModule { name: "Sheet1", kind: calc_doc::SourceModuleKind::Worksheet, source: CODE }],
+    )
+    .unwrap();
+    // The controls are the file's own, or made in the same session.
+    for stages in [&[&["Build"][..], &["Rows1", "Copied", "Now", "Rows1", "Column1", "Now"], &["Now"]][..], &[&["Build", "Rows1", "Copied", "Now", "Rows1", "Column1", "Now"], &["Now"]]] {
+        let mut file = start.clone();
+        let mut seen = Vec::new();
+        for stage in stages {
+            let mut session = opened(&file, name);
+            let runtime = calc_host::automation::HostRuntime::new();
+            let placement = calc_host_vba::Placement::new_book_in(&runtime).with_context(calc_vba::LoadContext::default());
+            let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, name, 1_000_000, None).unwrap().unwrap();
+            for entry in *stage {
+                match project.run_procedure(&mut session, &format!("Sheet1.{entry}"), &[]).outcome {
+                    Outcome::Success(ProcedureResult::Text(text)) => seen.push(text),
+                    Outcome::Success(_) => {}
+                    other => panic!("{entry}: {other:?}"),
+                }
+            }
+            let mut saved = Vec::new();
+            session.save(&calc_host::SavePolicy::default(), &mut saved).unwrap();
+            file = saved;
+        }
+        let once = "Results!C6 D6 Results!C6:C8|".repeat(2);
+        // The copy's own cell stays where it is: the later row went in on the first sheet.
+        let later = "Results!B7 D7 Results!B7:B9|Results!B7 D6 Results!B7:B9|";
+        assert_eq!(seen, [once.as_str(), later, later], "{stages:?}");
     }
 }
 

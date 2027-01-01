@@ -8,7 +8,7 @@ use calc_skin::grid::{Direction, Key};
 use calc_skin::query;
 use dna_skin_runtime::client::Client;
 use dna_skin_runtime::commands::InputMode;
-use dna_skin_runtime::movement::{rectangle, step};
+use dna_skin_runtime::movement::{next_cell, rectangle};
 
 /// The reference that the arrow keys move, and where it stands in the draft.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -84,9 +84,14 @@ impl Window {
 
     pub(crate) fn cycle_reference(&self) {
         let Some(draft) = self.draft() else { return };
-        let caret = self.view(|view| view.caret);
-        if let Some((text, _, end)) = cycle_anchors(&draft, caret, caret) {
+        let (caret, pointing) = self.view(|view| (view.caret, view.pointing));
+        // Both ends of a range that was just pointed at, and the cell alone at the caret anywhere else.
+        let pointing = pointing.filter(|pointing| pointing.end == caret);
+        let start = pointing.map_or(caret, |pointing| pointing.start);
+        if let Some((text, _, end)) = cycle_anchors(&draft, start, caret) {
             self.set_draft(text, end);
+            // The next F4 goes on with the same range.
+            self.view(|view| view.pointing = pointing.map(|pointing| Pointing { end, ..pointing }));
         }
     }
 
@@ -146,13 +151,9 @@ impl Window {
             });
             return true;
         }
-        let (rows, columns) = match direction {
-            Direction::Up => (-1, 0),
-            Direction::Down => (1, 0),
-            Direction::Left => (0, -1),
-            Direction::Right => (0, 1),
-        };
-        self.point_to(from, step(from.cursor, rows, columns), extend);
+        let Some(layout) = self.layout() else { return true };
+        // Past hidden rows and columns, as in Excel.
+        self.point_to(from, next_cell(from.cursor, direction, &layout.metrics, &layout.merges), extend);
         true
     }
 

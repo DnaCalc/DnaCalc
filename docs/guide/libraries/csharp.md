@@ -5,12 +5,16 @@ Excel's functions, formulas and workbooks in C# and other .NET languages, withou
 
 Two packages: `DnaCalc`, and `DnaCalc.Excel`, which adds Excel's object model with the names of
 `Microsoft.Office.Interop.Excel` and brings the first with it. They are not on nuget.org yet. Download both from
-the [Releases page](https://github.com/DnaCalc/DnaCalc/releases) and name the folder they stand in:
+the [Releases page](https://github.com/DnaCalc/DnaCalc/releases), name the folder they stand in, and add them to a project, here a new one:
 
 ```sh
 dotnet nuget add source /path/to/packages --name dnacalc
+dotnet new console --output loans
+cd loans
 dotnet add package DnaCalc.Excel
 ```
+
+The examples below are one program from top to bottom: put them in `Program.cs` and start it with `dotnet run`.
 
 ## Functions
 
@@ -32,7 +36,9 @@ excel.Dispose();
 1.2583057392117916
 ```
 
-A one-dimensional array is one column; `object[,]` and `double[,]` are rows and columns, and answers count from 0.
+A one-dimensional array is one row, as in Excel-DNA; `object[,]` and `double[,]` are rows and columns, and answers count from 0.
+`Call` takes the arguments of the function, so C# spreads an `object[]` that stands alone over them. Write `(object)values` to give it as
+one argument.
 
 ## Settings
 
@@ -126,7 +132,10 @@ unsupported True True
 
 ## A function of your own
 
-The types of the parameters convert what the cells hold. An exception gives `#VALUE!`.
+The types of the parameters convert what the cells hold, by Excel's rules: `double`, `int`, `long`, `decimal`, `bool`, `string` and
+`DateTime`. A nullable type such as `double?` gets null for an empty cell or an argument left out. A whole number is rounded to
+the nearest, and from halfway to the even one; one too large for the type gives `#VALUE!`. `double[]` and `object[]` get the only
+column of an area, or its first row: take `double[,]` or `object[,]` for more. An exception gives `#VALUE!`.
 
 ```csharp
 engine.Define("RATE_FOR", (double score) => score >= 700 ? 0.0925 : 0.115);
@@ -140,8 +149,10 @@ Console.WriteLine($"{book["B3"]} {book["B4"]:F2}");
 
 ## Excel's object model
 
-`book.Application()` is Excel's `Application` with this workbook active. Its classes have the names and members of
-`Microsoft.Office.Interop.Excel`, so code written for that mostly compiles here. There is no COM in it.
+`book.Application()` is Excel's `Application`, and calling it makes this workbook active. Its classes have the names and members of
+`Microsoft.Office.Interop.Excel`, so code written for that mostly compiles here. There is no COM in it, but the values are COM's: `Value2` gives null for an empty cell and
+an `int` such as -2146826246 for `#N/A`. Test for that before you write a value elsewhere, or use `book[...]`, whose errors stay errors.
+What Excel refuses, such as the name of a sheet that does not exist, throws `COMException` here, on Linux too, and not `DnaCalcException`.
 
 ```csharp
 Excel.Application application = book.Application();
@@ -159,7 +170,8 @@ Console.WriteLine($"{application.Range["Sheet1!B4"].Text} {application.ActiveWor
 ## With Excel-DNA
 
 The values follow `ExcelDna.Integration`. `<ExcelDnaNames>true</ExcelDnaNames>` in a project gives them its names too:
-`ExcelError`, `ExcelEmpty` and `ExcelMissing`. Leave it out in a project that also refers to `ExcelDna.Integration`, which has its own.
+`ExcelError`, `ExcelEmpty` and `ExcelMissing`. The project must then refer to `DnaCalc` itself (`dotnet add package DnaCalc`), and not only
+through `DnaCalc.Excel`. Leave it out in a project that also refers to `ExcelDna.Integration`, which has its own.
 
 ## Which functions there are
 

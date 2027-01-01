@@ -15,6 +15,26 @@ Dim i: For i = 1 To s.ChartObjects.Count: Kinds_ = Kinds_ & IIf(i > 1, " ", "") 
 End Function
 Private Function Unused()
 Dim r
+# a slice of exactly the percentage stays with the first pie | 25 of 776: TFF; above: TTF; below: TFF; bars: TFF; by value 194: TFF; above: TTF; 12.5 of 8: FFF; 28 of 25: TFF
+Dim c As Chart, w, g
+Set w = Workbooks.Add(xlWBATWorksheet).Worksheets(1): w.Range("B1").Value = "Sales"
+w.Range("A2:B2").Value = Array("A", 97): w.Range("A3:B3").Value = Array("B", 194): w.Range("A4:B4").Value = Array("C", 485)
+Set c = w.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData w.Range("A1:B4"): c.ChartType = xlPieOfPie: Set g = c.ChartGroups(1)
+g.SplitType = xlSplitByPercentValue: g.SplitValue = 25: r = "25 of 776: " & Split_(c)
+g.SplitValue = 25.001: r = r & "; above: " & Split_(c)
+g.SplitValue = 24.999: r = r & "; below: " & Split_(c)
+c.ChartType = xlBarOfPie: Set g = c.ChartGroups(1): g.SplitType = xlSplitByPercentValue: g.SplitValue = 25: r = r & "; bars: " & Split_(c)
+g.SplitType = xlSplitByValue: g.SplitValue = 194: r = r & "; by value 194: " & Split_(c)
+g.SplitValue = 194.5: r = r & "; above: " & Split_(c)
+w.Range("B2").Value = 1: w.Range("B3").Value = 2: w.Range("B4").Value = 5: g.SplitType = xlSplitByPercentValue: g.SplitValue = 12.5: r = r & "; 12.5 of 8: " & Split_(c)
+w.Range("B2").Value = 5: w.Range("B3").Value = 7: w.Range("B4").Value = 13: g.SplitValue = 28: r = r & "; 28 of 25: " & Split_(c)
+Body = r
+End Function
+Private Function Split_(ByVal c As Chart) As String
+Dim i: For i = 1 To 3: Split_ = Split_ & IIf(c.SeriesCollection(1).Points(i).SecondaryPlot, "T", "F"): Next i
+End Function
+Private Function Unused()
+Dim r
 # second_pie | 5/2 True 1 75 0 FFFFTT|4 TFFFFT|2 TTFFFF|3 25 50 TTTFFF|again 71 5/3 3 25 50 TTTFFF True|7 False
 Dim c As Chart, s As Series, g As ChartGroup, w As Workbook, p, i: Range("B1").Value = "x": For i = 1 To 6: Cells(i + 1, 1).Value = "P" & i: Cells(i + 1, 2).Value = i: Next i
 Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B7"): c.ChartType = xlPieOfPie: Set g = c.ChartGroups(1): Set s = c.SeriesCollection(1)

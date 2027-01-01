@@ -200,6 +200,7 @@ impl<'a> DetachedEvaluationContext<'a> {
             progress: &self.progress,
             spills: &self.spills,
             iterates: None,
+            sought: None,
             kept: None,
             own_cells: None,
         }
@@ -362,6 +363,21 @@ impl DetachedFormula {
         Self::compile_in(inputs, text, origin, FormulaForm::Dynamic, Some(functions))
     }
 
+    /// [`DetachedFormula::compile`] with the workbook's registered functions bound (a conditional format's formula).
+    pub fn compile_with_bindings(
+        inputs: &ModelRoot,
+        text: &str,
+        origin: CellKey,
+        functions: &calc_fml::CallableBindings,
+    ) -> Result<Self, NotModeled> {
+        Self::compile_in(inputs, text, origin, FormulaForm::Legacy, Some(functions))
+    }
+
+    /// Whether the formula calls a function of an add-in, of VBA or of the host.
+    pub fn has_user_calls(&self) -> bool {
+        self.plan.has_user_calls()
+    }
+
     fn compile_in(
         inputs: &ModelRoot,
         text: &str,
@@ -427,6 +443,16 @@ impl DetachedFormula {
         at: CellKey,
     ) -> Result<CalcValue, NotModeled> {
         self.evaluate_recording(context, at, Services::default())
+    }
+
+    /// [`DetachedFormula::evaluate_in`] with the workbook's user functions, called because a person or a macro asked for the value.
+    pub fn evaluate_asked(
+        &self,
+        context: &DetachedEvaluationContext<'_>,
+        at: CellKey,
+        functions: &calc_fml::CallableTable,
+    ) -> Result<CalcValue, NotModeled> {
+        self.evaluate_recording(context, at, Services { functions: Some(functions), asked: true, ..Services::default() })
     }
 
     /// Preserve a reference result so the caller can choose which cells to read.

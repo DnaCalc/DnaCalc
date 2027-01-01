@@ -680,14 +680,23 @@ fn convert_value(number: f64, from: &str, to: &str) -> Result<f64, WorksheetErro
             "fah" => "F",
             other => other,
         };
-        let from_exp = if matches!(to_short, "Rank" | "Reau") { 0 } else { from_exp };
         let to_exp = if from_short == "Reau" { 0 } else { to_exp };
         let scaled = if from_exp != 0 {
             flush(excel_x87_mul(number, convert_decimal_power10(from_exp)))
         } else {
             number
         };
+        let overflows = scaled.is_infinite();
+        let scaled = if matches!(to_short, "Rank" | "Reau") { number } else { scaled };
         if let Some(kelvin) = convert_temperature(scaled, from_k, to_k) {
+            // The prefix scales the number also where the conversion then leaves it aside: a product past binary64 is
+            // #NUM! there too (engine cases ms-unitpath-rank, -up and -reau, Excel 16.0.20729: 2^1015 kK to Rank).
+            if overflows {
+                return Err(WorksheetErrorCode::Num);
+            }
+            // The number without the prefix is stored first (ms-unitpath-milli and -reenter: 2^-1022 Rank to mK and
+            // 2^-1024 K to mK are 0).
+            let kelvin = flush(kelvin);
             return Ok(flush(if to_exp != 0 {
                 excel_x87_div(kelvin, convert_decimal_power10(to_exp))
             } else {
@@ -962,9 +971,17 @@ mod tests {
             (1e-307, "m", "km"),
             (min_normal, "C", "Reau"),
             (min_normal, "Rank", "K"),
+            (min_normal, "Rank", "mK"),
+            (sub, "K", "mK"),
+            (f64::from_bits(1), "K", "yK"),
         ] {
             assert_eq!(convert_kernel(x, from, to).map(f64::to_bits), Ok(0), "{x} {from}->{to}");
         }
+        for (from, to) in [("kK", "Rank"), ("kkel", "Reau"), ("kK", "C")] {
+            assert_eq!(convert_kernel(2.0_f64.powi(1015), from, to), Err(WorksheetErrorCode::Num), "{from}->{to}");
+            assert!(convert_kernel(2.0_f64.powi(1014), from, to).is_ok(), "{from}->{to}");
+        }
+        assert_eq!(convert_kernel(2.0_f64.powi(1015), "kK", "m"), Err(WorksheetErrorCode::NA));
         assert!(convert_kernel(f64::NAN, "C", "C").unwrap().is_nan());
         assert_eq!(convert_kernel(f64::NAN, "K", "K"), Err(WorksheetErrorCode::Num));
         assert_eq!(convert_kernel(f64::NAN, "kC", "kC"), Err(WorksheetErrorCode::NA));

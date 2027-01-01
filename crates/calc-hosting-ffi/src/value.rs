@@ -9,7 +9,7 @@ pub const ENTERED: u16 = 0;
 pub const CALCULATED: u16 = 1;
 pub const FROM_FILE: u16 = 2;
 pub const OUT_OF_DATE: u16 = 3;
-pub const UNSUPPORTED: u16 = 4;
+pub use dnacalc_functions::value::UNSUPPORTED;
 
 const INTEGER: u16 = 7;
 const CURRENCY: u16 = 9;
@@ -87,6 +87,7 @@ unsafe fn auto_in(
 ) -> Result<AutoValue, String> {
     unsafe {
         Ok(match value.kind {
+            EMPTY if value.state == UNSUPPORTED => return Err("a cell that DNA Calc could not calculate has no value to pass on".into()),
             EMPTY => AutoValue::Empty,
             MISSING => AutoValue::Missing,
             NUMBER => AutoValue::R8(value.payload.number),

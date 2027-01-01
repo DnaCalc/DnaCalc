@@ -1,8 +1,9 @@
 //! Data > Remove Duplicates.
 //!
-//! Of the rows that show the same in the chosen columns, the first stays; those below move up inside the range, and
-//! nothing outside it moves. Microsoft's page "Filter for unique values or remove duplicate values" states both rules,
-//! and that the comparison is of what the cells show, not of their stored values.
+//! Of the rows that hold and show the same in the chosen columns, the first stays; those below move up inside the range,
+//! and nothing outside it moves. Microsoft's page "Filter for unique values or remove duplicate values" states both
+//! rules, and that the comparison is of what the cells show: one date in two formats is two values. Different numbers
+//! that show the same are not duplicates either (Excel 16.0.20729, 1 January 2027: 1.01 and 1.02 under the format 0).
 
 use crate::{CellEdit, HostSession, HostState};
 use calc_value::{CellKey, GridArea};
@@ -92,7 +93,12 @@ pub fn find_duplicates(
             }
             let text = crate::automation::WorkbookAutomation::text_in_width(host, cell, cell.at(), None)
                 .map_err(|_| "A cell in the range shows something that can't be compared.")?;
-            shown.push(text.to_lowercase());
+            let number = match cell.value() {
+                crate::ProjectedValue::Literal(value) | crate::ProjectedValue::Calculated { value, .. } => value.as_number(),
+                _ => None,
+            };
+            // Numbers are compared by their 15 digits.
+            shown.push((text.to_lowercase(), number.map(|number| format!("{number:.14e}"))));
         }
         let row = cells[0].at().row();
         if seen.insert(shown) { kept.push(row) } else { gone.push(row) }
@@ -108,21 +114,24 @@ pub(crate) fn prepare(
     selected: GridArea,
     columns: &[u32],
     header: Option<bool>,
-) -> Result<(Vec<CellEdit>, Duplicates), String> {
+) -> Result<(Vec<CellEdit>, Duplicates, Option<crate::ShownFrom>), String> {
     let host = session.host();
     let found = find_duplicates(host, selected, columns, header)?;
     if found.removed() == 0 {
-        return Ok((Vec::new(), found));
+        return Ok((Vec::new(), found, None));
     }
     let sheet = found.area.sheet();
     if host.protection_refuses(sheet, crate::ProtectedEdit::Sort(found.area)).unwrap_or(true) {
         return Err("The cells are on a protected sheet.".into());
     }
-    let mut edits = crate::actions::prepare_row_order(host, found.area, found.header, &found.order)?;
+    let (mut edits, mut rows) = crate::actions::prepare_row_order(host, found.area, found.header, &found.order)?;
     let corner = |row, column| CellKey::new(sheet, row, column).expect("inside the range");
     let last = found.area.last();
     let tail = GridArea::new(corner(last.row() + 1 - found.removed() as u32, found.area.first().column()), last)
         .expect("the last rows of the range");
+    // The rows that stay show what they showed, in Manual too (Excel 16.0.20729, 1 January 2027).
+    rows.retain(|_, target| *target < tail.first().row());
+    let from = Some(crate::ShownFrom::moved(found.area, rows));
     // The notes and links of the duplicates go with them.
     let definitions = host.model().definitions();
     let mut notes = definitions.review_notes(sheet).to_vec();
@@ -148,7 +157,7 @@ pub(crate) fn prepare(
         let gone = calc_value::ReferenceLike::area(tail);
         edits.extend(crate::copy_metadata::prepare_clear_validations(host, &gone).map_err(|error| error.to_string())?);
         edits.extend(crate::copy_metadata::prepare_clear_conditional_rules(host, &gone).map_err(|error| error.to_string())?);
-        return Ok((edits, found));
+        return Ok((edits, found, from));
     };
     // The table ends higher, and what lies below it stays. A totals row moves up with the cells below, so there it
     // must be the last thing in its columns.
@@ -177,12 +186,12 @@ pub(crate) fn prepare(
         Ok::<_, String>(edits)
     };
     if edits.is_empty() {
-        return Ok((shorter(session)?, found));
+        return Ok((shorter(session)?, found, None));
     }
     let sorted = session
         .for_staged_edits(host.model().clone())
         .preview_edits(&edits)
         .map_err(|error| error.to_string())?;
     edits.extend(shorter(&session.for_staged_edits(sorted))?);
-    Ok((edits, found))
+    Ok((edits, found, from))
 }

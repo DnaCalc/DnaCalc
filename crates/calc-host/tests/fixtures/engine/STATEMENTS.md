@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **2574 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **2772 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,11 +26,11 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 2574 or select a group](#run-from-the-repository-root).
+[Run all 2772 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
-This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 2773 workbooks on 1 January 2027. 2371 agree with Excel and 402 differ: most of those came in while repairs were paused, and the last rows under "Open" count them by group. Three cases (`countblank-blocks`, `whole-column`, `outside-countblank`) are an older fault of Excel's own COUNTBLANK. The figures under [further experiments](#further-experiments) are from the day each round was made.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -88,6 +88,43 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | Names in a formula cut to another sheet | Only the names the formula itself uses are copied. The copy still points to the first sheet's own names, `=Sheet1!InitialCost*2`. | `cutnested-*` |
 | A copied `Data!B2:Data!B3` | The second end keeps its sheet too. | `ms-reftext-copy`, `ms-reftext-fill` |
 | The `@` before criteria | `=SUM(COUNTIFS(A1:A4,D1:D3,C1:C4,E1:E3))` shows it before every range used as a criterion, however many conditions there are. INDEX of a computed array at one position shows it before INDEX. | `ms-criteriaform-*` |
+| What an AutoFilter condition compares | `=` and `<>` compare the text a cell shows, with its number format. The other comparisons compare values, also of a price with a euro sign. A total under the list, `SUBTOTAL(...)` alone in its cell, stays as it was, shown or hidden. | `ms-digitkey-*` |
+| Digits of other scripts in references | INDIRECT and ADDRESS read Arabic-Indic and other decimal digits as digits: in a row number, in `R1C1` text, and where a sheet name needs quotes. | `ms-refspell-*` |
+| How INDIRECT reads a range | `A1..B2` with two dots is `A1:B2`, in A1 text only and without `#`. `R[]C`, `R[+]C` and `R[-]C` are an offset of 0. A sheet name that reads as a row or column needs quotes, `R1foo!A1` is `#REF!`. | `ms-refspell-*` |
+| `D1#` of a Ctrl+Shift+Enter array | It is the whole area of the array. INDIRECT("D1#") is `#REF!` there. | `ms-csefit-*` |
+| A what-if table over a formula that spills | Each cell shows the first value of the spill. | `ms-fitpaths-*` |
+| Newer errors in the strict text of VALUETOTEXT and ARRAYTOTEXT | `#CALC!`, `#SPILL!` and the others that came with spills stand in quotes, `#N/A` and the older ones do not. | `ms-numtxt-*` |
+| Sums near zero in arrays | The last addition or subtraction of a formula is adjusted near zero for each element of an array too. | `ms-arrayzero-*` |
+| Ranges at the sheet's last row or column | A range that ends there keeps that end when rows are deleted above it. | `ms-shiftends-*` |
+| `Data!A2:Data!A4` | It is two cells: inserting, deleting and cutting change each end by itself, and the ends keep their order as written. | `ms-shiftends-*` |
+| A range whose end is cut and pasted along it | The range goes with it: `A1:A3` is `A2:A3` after A1 is cut to A2, and `A1:A2` is `A1:A4` after A2 is cut to A4. A cut to the side leaves it. | `ms-recalcmap-*` |
+| Blank values in GCD and LCM | A blank value that is no reference, as `+A1` or an element of an array, counts as 0. | `ms-countgrid-*` |
+| ROUNDUP and ROUNDDOWN of a text with the digits missing | In the padded part of an array the text's own error comes first, then `#N/A`. | `ms-roundgrid-*` |
+| Groups in the replacement of REGEXREPLACE | `\g<1>` and `\g<name>` are groups. A fault in the unused branch of `${1:+...:...}` is no error. | `ms-matchgrid-*` |
+| Fill Down and Fill Right under a filter | The hidden rows keep what they hold. The first row that shows is the source, and when only one shows it takes the cell right above it. When none shows all are filled. Without a filter, rows hidden by hand are filled. | `ms-fillrows-*` |
+| The rows right below a filtered list | Setting a condition and applying it again take them in, as far down as the block of cells reaches. A table made over the longer list does not take the filter over: it was given a shorter range. | `ms-fillrows-remote-*` |
+| A range across sheets inside a function | IF, CHOOSE, IFERROR, IFNA, LET and a LAMBDA hand it on whole, so `=SUM(IF(A1,North:East!A1))` adds all sheets. IFS, SWITCH and XLOOKUP give `#VALUE!`. Right after a bracket, `(North:East!A1)` is a range from the name North to a cell. | `ms-inorder-*` |
+| INDIRECT with a name of a spill | The text of a name that stands for `=B2#` gives the whole spill. | `ms-typehash-*` |
+| LAMBDA and omitted values as padding | TEXTSPLIT and EXPAND pad with what they are given, TEXTBEFORE and TEXTAFTER give it back. SUM of an array with an omitted element is `#N/A`, and TOCOL does not leave it out as a blank. | `ms-delimgrid-*` |
+| An array's error as the end of a range | `#CALC!` and `#SPILL!` from an array are no reference: `=SUM(B1:TAKE(B1:B2,0))` is `#VALUE!`. An older error, as of a name for `=1/0`, stays. The same with a space or a comma. | `ms-lastrows-*` |
+| What COUNTBLANK counts too much | An empty block of 16 rows counts whole only inside the used range, above and below it and in its columns. A hidden row or what an array fills makes the block count exactly. What-if tables count the same way. | `ms-fitpaths-*` |
+| DCOUNT without a field, beside a filter | Blank records count down to the last used row. Rows that only a filter hides are not used. | `ms-fitpaths-df*` |
+| Groups with equal amounts in a table of GROUPBY | Sorted by an amount, the first group of every parent comes first, then the second of every parent, and so on. Sorted by a field, equal ones keep the order of the fields. | calc-host's tests/fixtures/group-tied-amounts.tsv |
+| INDEX, OFFSET and INDIRECT over an array of positions in a Ctrl+Shift+Enter array | Excel works the formula out for each cell, so `=SUM(INDEX(A1:A3,{1;2;3}))` over three cells shows A1, A2 and A3, and a formula that spills adds them. SUMPRODUCT takes all positions in both, and so does `N(IF(1,{1;2;3}))` as the position. ROW() and COLUMN() give those of each cell. | `ms-csefit-*` |
+| LOOKUP past a short result | With keys given as an array, a cell right after the result range is taken but not depended on: a change to it alone calculates nothing. With a range of keys it is depended on. | `lookuppast-*`, `ms-lastrows-*` |
+| Labels of GROUPBY and PIVOTBY | A group shows the spelling of its first row in the order of the fields, before any sorting by an amount. Subtotals and parents stand in the order of the data. | `ms-groupedit-*` |
+| A copy of a filtered list | Takes only the rows that show. Rows hidden by hand are copied too. | `ms-pastegrid-*` |
+| TAKE, DROP, IFS and SWITCH inside an aggregate | They are taken whole and get no `@`. CHOOSE, IF and TRIMRANGE give a range, which gets one. | `ms-typehash-*` |
+| A spilled range inside an ordinary formula | `=SUM(B2#*D2#)` and `=TYPE(B2#)` take the whole spill, and the shown text has no `@` before `B2#`. Alone in the cell it is a range, `=@B2#`. | `ms-typehash-*` |
+| A cell inside a spill that is cleared under manual calculation | The formula shows `#SPILL!` at once and the other cells it filled are empty, though nothing is in its way. The next calculation shows it again. | `ms-rankties-*` |
+| Delimiters and padding in an ordinary formula | TEXTBEFORE, TEXTAFTER and TEXTSPLIT take one cell of a range, and one value of what IF or CHOOSE gives: `=TEXTBEFORE(A1,@IF(A2,{"-",":"},":"))`. Brackets around the delimiters in a list keep them all. TEXTSPLIT, SEQUENCE, MUNIT, RANDARRAY and REGEXEXTRACT take one value of a list where they need one. | `ms-delimgrid-*`, `ms-matchgrid-*` |
+| Later keys of SORTBY | They are read only for rows that are equal in all keys before, so an error in the other rows does no harm. A later key that holds the formula's own cells is a circle only when such a row is read. | `ms-rankties-*` |
+| The last used row, for DCOUNT without a field | A spill that the same calculation fills counts. When the last entry is cleared or its row deleted, the calculation that this starts still counts down to it, a later one does not. Clearing an empty cell again calculates nothing. | `ms-dbedit-*` |
+| Blanks in arrays that IF, IFERROR and IFNA hand on | They stay blank for the function around them, and only a cell shows 0. | `ms-rollgrid-*`, `ms-numtxt-*` |
+| A blank value where a list belongs | `=VSTACK(+A1,3)` and `=FREQUENCY({0;2},IFERROR(B1,0))` are `#VALUE!` while A1 and B1 are blank. So it is with HSTACK, TAKE, DROP, FILTER, the functions that take a LAMBDA and the statistics over pairs. A reference to the blank cell, and SORT, UNIQUE, TRANSPOSE and EXPAND, read it as before. | `ms-histedit-*`, `ms-countgrid-*` |
+| Amounts next to zero in DDB and VDB | A book value below the normal range is 0. | `ms-dep-*` |
+| Temperatures with a prefix in CONVERT | The number with its prefix, and the kelvins before the other prefix, are each stored: too large is `#NUM!`, below the normal range 0. | `ms-unitpath-*` |
+| When XIRR stops | A bracket exactly as wide as the limit is halved once more. | `ms-flowedit-*` |
 
 | Open | What Excel does | Workbooks |
 |---|---|---|
@@ -98,9 +135,15 @@ This snapshot covers all 1160 workbooks on 29 December 2026. Only the cases unde
 | WEEKNUM with a return type it does not know | Excel counts the week as the WEEKNUM before it in the calculation did, or gives `#NUM!` after some other date functions. DNA Calc refuses the formula. | `ms-weekstate-*` |
 | Two arrays that grow into the same free cell at once | The array that has the cell keeps it. Otherwise neither the place nor the direction decides: the same change can end one way the first time and the other way the second. DNA Calc takes the first cell in row order. | `twospills-*`, `trialmeet-two-spills` |
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
-| Not looked at yet: subtotals of GROUPBY and PIVOTBY after a key changes | The order in which a subtotal adds its rows, how groups sort when no subtotals show, and which spelling a repeated label gets. See [the experiment](#groupby-and-pivotby-after-a-key-changes). | `ms-groupedit-*` |
-| Not looked at yet: formulas that stop using their own value | What a circular formula shows after an edit takes its own cell out of the branch, or a ranked function no longer reads it. See [the experiment](#when-a-formula-stops-using-its-own-value). | `cw-loopoff-*`, `ms-distedit-*` |
-| Not looked at yet: what-if tables that read another result | A table whose row, column or formula reads another what-if table or its own results. See [the experiment](#when-a-what-if-data-table-reads-another-result). | `cw-triallink-*`, `ms-trialself-*` |
+| INDIRECT with one dot or three and more dots | Excel takes them while it opens the workbook and refuses them later. DNA Calc refuses them always. | `ms-refspell-*` (20) |
+| A COM criterion with a thousands separator | `1,234` given by a program is read with US separators, whatever the region. | `ms-digitkey-maskgroup` |
+| Repaired in part | Iteration over arrays (dotorder 13: a Ctrl+Shift+Enter array with INDEX over its own cells goes on only with a full calculation), circles that are none (rollgrid 2: Range.Calculate sweeps them), sorting (sortkeys 22: in 11 Excel sorts a table's header in among its rows where a macro says there is none, and DNA Calc leaves it in place; the others are lists side by side whose filters share rows), DCOUNT beside a spill that shrinks (dbedit). | in brackets, `ms-` before each |
+| The k or the match type of AGGREGATE and MATCH in a Ctrl+Shift+Enter array | In any calculation but a full one each cell of the array takes the one in its own row or column, as `@` does, and `#VALUE!` or `#REF!` outside the range. A full calculation takes the first for all cells. Only where the call is the whole formula. DNA Calc always does as a full calculation. | `ms-rankcut-*` (22) |
+| A spill that grows over a cell it reads | It fills its cells and stands on a circle from then on: what reads it is not calculated. And in a Range.Calculate, what reads cells that a spill newly fills does not wait for it. | `ms-spillturn-*` (26) |
+| What-if tables whose formula reads the table, or a second table | Excel shows results that are one calculation old. | `ms-trialself-*` (12), `cw-triallink-*` (10) |
+| Numbers outside the range of binary64 | ROUND of 1.6E+308 to the left of the decimal point gives a number too large for a cell, which Excel hands to other functions as a number. MOD beside the smallest number is rounded upwards. Excel saves a number below the normal range as 0, and the replay calculates once at opening, so those differ here and not in the program. | `ms-dep-*` (10), `ms-countgrid-*` (9), `ms-roundgrid-*` (7), `ms-dbedit-*`, `ms-reopen-*` (10) |
+| Cause known, not repaired | A name with OFFSET over a range, which takes the row of the formula's cell (lastrows 13). WEEKNUM keeps what it did before (weekmask 67, weekstate 4). After Range.CalculateRowMajorOrder a Ctrl+Shift+Enter array shows what it gives as a formula that spills, and INDEX over a computed block is not taken position by position in one (csefit 5). Rows that were hidden, or that an earlier trial filled, stay used for COUNTBLANK and DCOUNT until everything is calculated (fitpaths 33). A formula that gives `#GETTING_DATA` is saved as `#N/A` and shows that when the workbook is opened. The replay calculates once at opening, so these differ here and not in the program (recalcmap 11, and most of numtxt 11). Subtotals of only the rows that a filter takes in below its list wait for their next calculation (fillrows 6). The errors of the REGEX functions stand in quotes in VALUETOTEXT (matchgrid 6). | in brackets, `ms-` before each |
+| Cause not looked for yet | cpdays 24, phasor 6 (a formula whose first value is `#SPILL!`), fitedit 9, cellformat 7, typehash 4, distedit 3, delimgrid 2, rankties 1, flowedit 1, and `cw-` loopoff 1. | the number that differs, `ms-` before each |
 
 ## Further experiments
 

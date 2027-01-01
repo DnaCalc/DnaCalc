@@ -22,9 +22,16 @@ DnaWorkbookSave book, "C:\Temp\made.xlsx"
 DnaWorkbookClose book
 ```
 
-A value is a `Double`, `String`, `Boolean`, `Empty` or an error such as `CVErr(2007)`. More than one is an array from `(1, 1)`. Leave
+On Linux give `DnaWorkbookSave` a Linux name, such as `/home/you/made.xlsx`. A name without a folder is a file in the folder where the
+program was started.
+
+A value is a `Double`, `String`, `Boolean`, `Empty` or an error such as `CVErr(2007)`. More than one is an array from `(1, 1)`. A flat array is one row, as
+in Excel. Leave
 an argument out as in `DnaCall("PMT", r, n, pv, , 1)`. `DnaUseProcessor 3`, before anything else, gives the last bits of AMD's
 processors on every machine, and `DnaUseExcelVersion 2611` the answers of that version of Excel.
+
+A cell that DNA Calc cannot calculate yet stops `DnaGet` with error 5, and a whole range with it. Where that can happen, read the cells one by
+one with `On Error`. An error of Excel in a cell, such as `#DIV/0!`, is a value and stops nothing.
 
 ## Through COM, on Windows
 

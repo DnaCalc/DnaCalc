@@ -13,13 +13,17 @@ export PKG_CONFIG_PATH=$PWD/lib/pkgconfig LD_LIBRARY_PATH=$PWD/lib
 cc examples/loan.c $(pkg-config --cflags --libs dnacalc) -o loan && ./loan
 ```
 
+The last line needs a folder without spaces in its whole path, because the shell splits what `pkg-config` answers. In another folder,
+write `-Iinclude -Llib -ldnacalc` in its place.
+
 On Windows the libraries are in `bin`, and `lib` has the import libraries for the GNU linker. The calls are `stdcall` in the 32-bit
 build; the headers declare that.
 
 ## The rules
 
 - **Every call answers a status,** `DNA_OK` or why not, and gives its result through the last argument. `dna_last_error` has
-  the words.
+  the words. `DNA_OK` says that the call was made, and not that the answer is a number: a cell can have an error or a text. So look
+  at the `kind` of a value before you read its `number`.
 - **Text is UTF-16,** `u"like this"` in C11. `dna_from_utf8` and `dna_to_utf8` convert.
 - **What you give stays yours,** and must be there until the call ends.
 - **What you get is a table,** one cell or many, row by row. Give it back with `dna_free`.
@@ -41,7 +45,9 @@ int main(void) {
 
     dna_value given[] = {dna_number(0.0925 / 12), dna_number(240), dna_number(-250000)};
     if (dna_call(engine, u"PMT", given, 3, &answer) == DNA_OK) {
-        printf("%.2f\n", answer->cells[0].as.number);
+        const dna_value *payment = answer->cells;
+        if (payment->kind == DNA_NUMBER) printf("%.2f\n", payment->as.number);
+        else if (payment->kind == DNA_ERROR) printf("Excel's error %d\n", (int)payment->as.integer); /* 2036 is #NUM! */
         dna_free(answer);
     }
     dna_engine_free(engine);
@@ -73,7 +79,7 @@ int main(void) {
     if (dna_get(book, u"B1:B2", &answer) == DNA_OK) {
         for (const dna_value *cell = answer->cells; cell < answer->cells + answer->rows * answer->columns; cell++)
             if (cell->kind == DNA_ERROR) printf("Excel's error %d\n", (int)cell->as.integer);
-            else printf("%g\n", cell->as.number);
+            else if (cell->kind == DNA_NUMBER) printf("%g\n", cell->as.number);
         dna_free(answer);
     }
     if (dna_get(book, u"NoSuchSheet!A1", &answer) != DNA_OK) {
@@ -98,6 +104,12 @@ refused: "NoSuchSheet!A1" names no cells of this workbook
 The package has three samples in `examples`: `mortgage.c` calls functions with arrays, `explain.c` looks into a formula, and `loan.c`
 has a workbook, a function of the program's own, the steps of a cell and Excel's object model.
 
+The function of `loan.c` lives in the program, not in the file. A program that opens the saved workbook without it, DNA Calc and
+Excel among them, calculates `#NAME?` for its cells. So does every wrapper's function.
+
+`dna_set` with `count` values does not know their rows and columns. Give it one value, a `dna_array`, to have the library check that
+they are those of the address.
+
 A binding for another language needs only the headers. Three things to know: the callback of `dna_define` runs on the engine's
-thread and may call nothing of the library but `dna_answer`; the text of `dna_last_error` holds until the next call
+thread and may call nothing of the library but `dna_convert`, which reads an argument as Excel would, and `dna_answer`; the text of `dna_last_error` holds until the next call
 on the engine; and `dna_version` answers 1 until something changes that a compiled program would notice.

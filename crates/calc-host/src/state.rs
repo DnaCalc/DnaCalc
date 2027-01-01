@@ -9,6 +9,7 @@ use calc_doc_model::value::{CellKey, GridArea, IdAllocator, NumericMode, SheetId
 use calc_doc_model::{AuthoredRevision, ModelRoot, SheetEntry, SheetKind, SheetVisibility};
 use calc_engine::{CacheWithoutFormula, EngineState, RecalcWork};
 use calc_fml::{CalcEnvironment, DateSystem as FmlDateSystem, FormatProfile};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
@@ -312,6 +313,8 @@ pub struct HostState {
     /// selects; the workbook's active sheet and its A1 stand in until then.
     pub(crate) user_view: Option<calc_func::UserView>,
     pub(crate) rtd_connected: crate::recalc::ConnectedQueue,
+    /// The moves of cells that the RTD connector knows of.
+    pub(crate) rtd_moves: std::cell::RefCell<Vec<calc_fml::reference::StructuralEdit>>,
     /// The application's calculation mode, one for all its workbooks (`Application.Calculation`, dc-6jt0v); `None`
     /// in a workbook that no application holds, which goes by its own.
     pub(crate) application_mode: std::cell::RefCell<std::rc::Rc<std::cell::Cell<Option<CalcMode>>>>,
@@ -338,6 +341,7 @@ pub struct HostState {
     pub(crate) calculation_source: Option<calc_engine::contract::CommandId>,
     pub(crate) calculation_cancelled: bool,
     pub(crate) calc_events: Vec<calc_engine::CalcEvent>,
+    pub(crate) called_values: std::cell::RefCell<crate::conditional::CalledValues>,
     /// The revision the last published generation calculated; `None` before the first.
     pub(crate) published: Option<AuthoredRevision>,
     /// The last edit changed only looks, so the formulas that call a volatile function wait for the next entry even
@@ -369,6 +373,12 @@ pub struct HostState {
     /// ([`HostState::sheet_geometry`], [`HostState::number_format`]) and what a save moves the
     /// package's rows and columns by.
     pub(crate) axis_edits: Vec<calc_doc_model::AxisEdit>,
+    /// Each sheet's last row with an input before the edit of this revision cleared or deleted it: the calculation the
+    /// edit starts still takes it for the sheet's last used row (see [`HostState::keep_last_rows`]).
+    pub(crate) last_rows_before: Option<(calc_doc_model::AuthoredRevision, BTreeMap<SheetId, u32>)>,
+    /// The sheets whose last rows were cleared or deleted since the file was opened. Empty rows the file held count
+    /// for the last used row no more.
+    pub(crate) last_rows_cleared: BTreeSet<SheetId>,
     /// Those edits together with the cuts and shifts of cells since then, in order: what a range that a program holds
     /// goes back through when an earlier revision comes back whole.
     pub(crate) moves: Vec<calc_fml::reference::StructuralEdit>,
@@ -716,10 +726,11 @@ impl HostState {
             .set_callable_bindings(&self.model, self.functions.bindings());
     }
 
-    /// Let the defined names call Excel's information functions, once one of them does.
+    /// Let the defined names call Excel's information functions, once one of them does. They need no macros: only a
+    /// workbook with a project whose macros are off goes without them.
     pub(crate) fn refresh_macro_functions(&mut self) {
         let definitions = self.model.definitions();
-        if self.macros_disabled || self.macro_names_seen.as_ref().is_some_and(|seen| Arc::ptr_eq(seen, definitions)) {
+        if self.macros_disabled && self.has_vba_project() || self.macro_names_seen.as_ref().is_some_and(|seen| Arc::ptr_eq(seen, definitions)) {
             return;
         }
         self.macro_names_seen = Some(Arc::clone(definitions));
@@ -936,6 +947,7 @@ impl HostState {
             rtd_connector: None,
             user_view: None,
             rtd_connected: Default::default(),
+            rtd_moves: Default::default(),
             rtd_admissions: std::collections::VecDeque::new(),
             rtd_receipts: Default::default(),
             observation_clock: None,
@@ -954,6 +966,7 @@ impl HostState {
             mode_followed: None,
             resume_requested: false,
             calc_events: Vec::new(),
+            called_values: Default::default(),
             published: None,
             volatile_rests: false,
             last_failure: None,
@@ -963,6 +976,8 @@ impl HostState {
             calculation_demanded: false,
             clock: None,
             axis_edits: Vec::new(),
+            last_rows_before: None,
+            last_rows_cleared: BTreeSet::new(),
             moves: Vec::new(),
             file: None,
             application: Some(crate::facts::excel_application()),
@@ -1003,6 +1018,7 @@ impl HostState {
         host.editor = self.editor;
         host.axis_edits = self.axis_edits.clone();
         host.moves = self.moves.clone();
+        host.rtd_moves = self.rtd_moves.clone();
         host.file = self.file.clone();
         host.application = self.application.clone();
         host.formula_policy = std::rc::Rc::new(std::cell::RefCell::new(
@@ -1107,7 +1123,7 @@ impl HostState {
         controls.retain(|control| stands(self.shapes(sheet), control.id) || !stands(opened, control.id));
         for (_, control) in self.active_x.added.iter().filter(|(own, _)| *own == sheet) {
             if let Some(shape) = self.shapes(sheet).iter().find(|shape| shape.id == control.id) {
-                controls.push(calc_doc::SheetActiveXControl { name: shape.name.clone(), ..control.clone() });
+                controls.push(calc_doc::SheetActiveXControl { name: shape.name.clone(), anchor: Some(shape.anchor), ..control.clone() });
             }
         }
         controls
@@ -1123,45 +1139,15 @@ impl HostState {
         self.active_x.places.get(&(sheet, id))
     }
 
-    /// The cell that keeps the value of the ActiveX control `saved` of `sheet`, and the cells of its list, as they are now.
-    pub fn active_x_cells(&self, sheet: SheetId, saved: &calc_doc::SheetActiveXControl) -> [String; 2] {
-        let place = self.active_x_place(sheet, saved.id);
-        let now = |set: Option<&String>, file: &str| match (set, place) {
-            (Some(set), Some(place)) => fixed_reference(set, |set| self.reference_since(place.edits, set, sheet)),
-            _ if file.is_empty() => String::new(),
-            _ => fixed_reference(file, |file| self.current_reference(file, sheet)),
-        };
-        [
-            now(place.and_then(|place| place.linked_cell.as_ref()), &saved.linked_cell),
-            now(place.and_then(|place| place.list_fill_range.as_ref()), &saved.list_fill_range),
-        ]
+    /// The rows and columns inserted and deleted since the file was opened, each edit counted once.
+    pub fn axis_edits(&self) -> &[calc_doc_model::AxisEdit] {
+        &self.axis_edits
     }
 
-    /// Equal as long as [`Self::active_x_cells`] gives the same: the rows and columns inserted or deleted, and what code
-    /// changed of the controls.
-    pub fn active_x_cells_state(&self) -> ActiveXCellsState {
-        ActiveXCellsState { edits: self.axis_edits.len(), last: self.axis_edits.last().copied(), changes: self.active_x.clone() }
-    }
-
-    /// How many rows and columns were inserted or deleted since the file was opened, each edit counted once.
-    pub fn axis_edit_count(&self) -> usize {
-        self.axis_edits.len()
-    }
-
-    /// The changed ActiveX controls with their cells as they are now.
-    pub(crate) fn active_x_to_save(&self) -> Arc<calc_doc::ActiveXChanges> {
-        let mut active_x = self.active_x.clone();
-        let moved = |place: &calc_doc::ActiveXPlace| {
-            place.edits < self.axis_edits.len() && (place.linked_cell.is_some() || place.list_fill_range.is_some())
-        };
-        if active_x.places.values().any(moved) {
-            for ((sheet, _), place) in &mut Arc::make_mut(&mut active_x).places {
-                for held in [&mut place.linked_cell, &mut place.list_fill_range].into_iter().flatten() {
-                    *held = fixed_reference(held, |held| self.reference_since(place.edits, held, *sheet));
-                }
-            }
-        }
-        active_x
+    /// The edits that lead from the cells as they were after `before` to those of now: what is undone since goes back.
+    pub fn axis_edits_from(&self, before: &[calc_doc_model::AxisEdit]) -> Vec<calc_doc_model::AxisEdit> {
+        let same = before.iter().zip(&self.axis_edits).take_while(|(then, now)| then == now).count();
+        before[same..].iter().rev().map(crate::history::inverse_axis).chain(self.axis_edits[same..].iter().copied()).collect()
     }
 
     /// The workbook's VBA project part as it now stands, an opaque blob for CalcVBA to read: the
@@ -1563,7 +1549,7 @@ impl HostState {
     /// hiding of rows only with `heights`.
     pub(crate) fn extent_used(&self, sheet: SheetId, whole_columns: bool, heights: bool) -> Option<GridArea> {
         let formatted =
-            crate::facts::extent_of_formats(&self.model, self.loaded.sheet(sheet), &self.axis_edits, sheet, whole_columns, heights);
+            crate::facts::extent_of_formats(&self.model, self.loaded.sheet(sheet), &self.axis_edits, sheet, whole_columns, heights, true);
         let held = self.used_area(sheet);
         if held.is_none() && formatted == crate::facts::FormattedExtent::default() {
             return None;
@@ -1719,6 +1705,8 @@ impl HostState {
         let node = self.engine.node(self.engine.node_at(at)?)?;
         let placed = node.prerequisites()?;
         let mut areas: Vec<GridArea> = Vec::new();
+        // The cells it fills itself: the calculation asks whether they are empty, the formula does not read them.
+        let own = self.spill_area(at);
         for prerequisite in placed.iter().chain(node.dynamic_prerequisites()) {
             let area = match *prerequisite {
                 calc_engine::Prerequisite::Name(_) => continue,
@@ -1727,7 +1715,7 @@ impl HostState {
                 calc_engine::Prerequisite::AxisValue(interval) => interval.area(),
                 calc_engine::Prerequisite::SheetSpan(span) => span.target(),
             };
-            if !areas.contains(&area) {
+            if !areas.contains(&area) && !own.is_some_and(|own| own.contains(area.first()) && own.contains(area.last()) && !area.contains(at)) {
                 areas.push(area);
             }
         }
@@ -1757,6 +1745,11 @@ impl HostState {
     ) -> Option<(&[calc_engine::Prerequisite], &[calc_engine::Prerequisite])> {
         let node = self.engine.node(self.engine.node_at(at)?)?;
         Some((node.prerequisites()?, node.dynamic_prerequisites()))
+    }
+
+    /// The first cells of the spilled results that reach into `area` from outside.
+    pub fn spills_outside(&self, area: GridArea) -> impl Iterator<Item = CellKey> + '_ {
+        self.engine.spill_anchors_meeting(area).into_iter().filter(move |at| !area.contains(*at))
     }
 
     /// Formula anchors in a reference, without expanding its blank coordinates.
@@ -2406,38 +2399,5 @@ impl HostState {
 impl Drop for HostState {
     fn drop(&mut self) {
         self.references.close();
-    }
-}
-
-/// See [`HostState::active_x_cells_state`].
-#[derive(Clone, Debug)]
-pub struct ActiveXCellsState {
-    edits: usize,
-    last: Option<calc_doc_model::AxisEdit>,
-    changes: Arc<calc_doc::ActiveXChanges>,
-}
-
-impl PartialEq for ActiveXCellsState {
-    fn eq(&self, other: &Self) -> bool {
-        (self.edits, self.last) == (other.edits, other.last) && Arc::ptr_eq(&self.changes, &other.changes)
-    }
-}
-
-/// What `moved` makes of a cell or range that a control is linked to. `C4` means that very cell there, not one relative to
-/// another cell as in a name, so it is moved as `$C$4`; it stays written as it was.
-fn fixed_reference(text: &str, moved: impl Fn(&str) -> String) -> String {
-    let start = text.rfind('!').map_or(0, |at| at + 1);
-    let corner = |corner: &str| {
-        let letters = corner.bytes().take_while(u8::is_ascii_alphabetic).count();
-        let (column, row) = corner.split_at(letters);
-        ((1..=3).contains(&letters) && !row.is_empty() && row.bytes().all(|byte| byte.is_ascii_digit())).then(|| format!("${column}${row}"))
-    };
-    match text[start..].split(':').map(corner).collect::<Option<Vec<_>>>() {
-        Some(corners) => {
-            let now = moved(&format!("{}{}", &text[..start], corners.join(":")));
-            let start = now.rfind('!').map_or(0, |at| at + 1);
-            format!("{}{}", &now[..start], now[start..].replace('$', ""))
-        }
-        None => moved(text),
     }
 }

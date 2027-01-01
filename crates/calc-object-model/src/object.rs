@@ -199,6 +199,14 @@ pub enum ObjectKey {
     Range(StoredReference),
     /// A formatting object over a tracked range. Its interface names the formatting component.
     RangeFormat(StoredReference),
+    /// The note of a cell (`Comment`): the cell it stood on when the program took it, which follows structural edits, and
+    /// the note's serial number, which finds it where a sort has moved it since.
+    Note {
+        /// Tracked source reference.
+        reference: StoredReference,
+        /// The serial number of the note.
+        serial: u32,
+    },
     /// The interior or font of cells as they show, with their conditional formats (`Range.DisplayFormat`).
     ShownFormat(StoredReference),
     /// A `Borders` collection (edge 0) or one `Border` (an `XlBordersIndex` from 5 through 12) of a tracked range.
@@ -833,12 +841,12 @@ pub enum ReportItem {
     ListObject(String),
     /// Columns collection of the table identified by its part.
     ListColumns(String),
-    /// One column of a table, identified by table part and zero-based column index.
+    /// One column of a table: the table part and the column's `Table::column_key`, which it keeps when others come or go.
     ListColumn(String, u32),
     /// Rows collection of the table identified by its part.
     ListRows(String),
-    /// A data row of a table, identified by table part and zero-based data row index.
-    ListRow(String, u32),
+    /// A data row of a table: the table part and the row's cells, which follow edits of the sheet as a range does.
+    ListRow(String, StoredReference),
     /// The worksheet's embedded chart collection.
     ChartObjects,
     /// A chart frame, by chart part.
@@ -926,9 +934,9 @@ pub enum ReportItem {
     Freeform(u32, Box<ReportItem>),
     /// A cell of the worksheet that Watch Window follows, by its row and column. (dc-3zb90)
     Watch(u32, u32),
-    /// The worksheet's scenarios, and one of them by its name.
+    /// The worksheet's scenarios, and one of them by its serial number, since its name can change.
     Scenarios,
-    Scenario(String),
+    Scenario(u32),
     /// The worksheet's collection of ActiveX controls and embedded objects.
     OleObjects,
     /// An ActiveX control or embedded object of the worksheet, by its name.
@@ -966,18 +974,19 @@ pub enum ReportItem {
     Page(u32),
     /// The worksheet's `HPageBreaks` (`true`) or `VPageBreaks` (`false`) collection.
     PageBreaks(bool),
-    /// One conditional-format rule of the worksheet (`FormatCondition`): its position in the worksheet's rule list.
+    /// One conditional-format rule of the worksheet (`FormatCondition`): the serial number of the rule, since rules before
+    /// it can go.
     /// (dc-tqcvu)
     FormatCondition(u32),
-    /// The `Interior` of the `FormatCondition` at that position. (dc-tqcvu)
+    /// The `Interior` of the `FormatCondition` with that number. (dc-tqcvu)
     ConditionInterior(u32),
-    /// The `Font` of the `FormatCondition` at that position. (dc-tqcvu)
+    /// The `Font` of the `FormatCondition` with that number. (dc-tqcvu)
     ConditionFont(u32),
-    /// The `Borders` collection of the `FormatCondition` at that position. (dc-jupjv)
+    /// The `Borders` collection of the `FormatCondition` with that number. (dc-jupjv)
     ConditionBorders(u32),
-    /// One `Border` edge of the `FormatCondition` at that position (`XlBordersIndex`). (dc-jupjv)
+    /// One `Border` edge of the `FormatCondition` with that number (`XlBordersIndex`). (dc-jupjv)
     ConditionBorder(u32, i32),
-    /// A part of the color scale, data bar or icon set of the rule at that position. (dc-jiaqa)
+    /// A part of the color scale, data bar or icon set of the rule with that number. (dc-jiaqa)
     ConditionVisual(u32, VisualPart),
     /// One page break: horizontal (`true`) or vertical, and the row or column after the break.
     PageBreak(bool, u32),

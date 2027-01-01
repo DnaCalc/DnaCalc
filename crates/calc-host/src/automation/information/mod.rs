@@ -70,6 +70,9 @@ fn across(values: impl IntoIterator<Item = CalcValue>) -> Answer {
     CalcArray::from_rows(vec![row]).map(CalcValue::array).ok_or(NOT_AVAILABLE)
 }
 
+/// A question of our own, which no add-in can ask: GET.FORMULA without the `@` that `Range.Formula` does not have either.
+pub(crate) const ORDINARY_FORMULA: i32 = -xlf::XLF_GET_FORMULA;
+
 /// What an information function is asked about and by whom.
 pub(crate) struct Asking<'a> {
     pub(crate) host: &'a HostState,
@@ -135,6 +138,7 @@ pub(crate) fn answer(asking: &mut Asking<'_>, function: i32, operands: &[CalcVal
         match function {
             xlf::XLF_TEXTREF => asking.text_ref(operands),
             xlf::XLF_GET_FORMULA => asking.get_formula(&operands[0]),
+            ORDINARY_FORMULA => asking.get_ordinary_formula(&operands[0]),
             xlf::XLF_FORMULA_CONVERT => asking.formula_convert(operands),
             xlf::XLF_GET_NOTE => asking.get_note(operands),
             xlf::XLF_GET_NAME => asking.get_name(operands),

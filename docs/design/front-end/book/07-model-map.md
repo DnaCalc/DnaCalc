@@ -34,7 +34,8 @@ The bar above the canvas is the time director. (D-63 retired that word for label
 - Excel and DNA Calc have the same clock. The counting is one library, `calc-clock`. DNA Calc has it compiled in, on every system, and answers that name before it looks in the registry. For Excel it is in a small add-in, `DnaCalc.Clock.xll` (`calc-clock-addin`), an RTD server that registers itself for the current user when Excel opens it; the Windows installer writes the same entry. One Excel has one clock for all its workbooks, so each model's formula has a name of its own.
 - A tick is given out only when the one before it was taken. Excel fetches live data once in two seconds unless it is told otherwise, and a register that misses a tick would hold a wrong value. For the same reason a step while the clock runs only stops it.
 - With a clock the bar has Run or Pause (`R`), Step (`S`), Start (`0`), the time and the tick, the speed up to 20 ticks a second, the size of a tick, and **Stop when**: a formula such as `Level < 10`. The clock's own formula reads that cell, so the engine stops at the tick where it holds, and a macro or Excel would see the same.
-- Every button is an entry in a cell of that sheet, so Undo takes it back.
+- Every button is an entry in a cell of that sheet, so Undo takes it back. Undo doesn't take back the tick itself: time that has passed stays passed.
+- An opened model goes on from the tick it was saved at. Another size of a tick starts it again, because the steps so far had the old size.
 - A clock that a workbook brought with it is recognized by its formula and gets the same bar, without the controls it has no cell for.
 
 ### What remembers

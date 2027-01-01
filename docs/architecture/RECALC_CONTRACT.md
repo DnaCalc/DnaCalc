@@ -188,7 +188,7 @@ budget performed all required sweeps. Staged cyclic values stay private until
 the session finishes; that publication boundary is a DNA policy pending P14,
 not an observation of Excel's intermediate caches. Current stopping compares
 the largest evaluated scalar change strictly below MaxChange, including
-downstream readers, and limits ordinary iteration sweeps by MaxIterations.
+downstream readers and every cell of an array on a cycle, and limits ordinary iteration sweeps by MaxIterations.
 Existing spill/dependency repair waves keep
 their separate bound and reopen the stopping decision; their evaluations are
 not evidence of Excel's iteration count. The completed eng9 delivery under

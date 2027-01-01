@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       parts:
-        description: "What to run: browsers (or safari alone), window, mac, installer (or open-update alone); several with commas"
+        description: "What to run: browsers (or safari alone), window, mac, installer (or open-update alone), own-update; several with commas"
         type: string
         default: "browsers,window,mac,installer"
       suite:
@@ -36,7 +36,7 @@ env:
 jobs:
   # Built once: compiling the page needs most of a machine's memory.
   page:
-    if: "!inputs.page && (contains(inputs.parts, 'browsers') || contains(inputs.parts, 'safari') || contains(inputs.parts, 'window') || contains(inputs.parts, 'mac'))"
+    if: "!inputs.page && (contains(inputs.parts, 'browsers') || contains(inputs.parts, 'safari') || contains(inputs.parts, 'window') || contains(inputs.parts, 'mac') || contains(inputs.parts, 'own-update'))"
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
@@ -258,4 +258,46 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: installer-windows-2025-${{ matrix.try }}
+          path: target/result
+
+  # DNA Calc updates itself: two versions made here with a key that is thrown away, and a site on the machine itself.
+  own-update:
+    name: DNA Calc updates itself, windows-2025
+    needs: page
+    if: "!cancelled() && (needs.page.result == 'success' || inputs.page) && contains(inputs.parts, 'own-update')"
+    runs-on: windows-2025
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: page
+          path: target/page
+          run-id: ${{ inputs.page || github.run_id }}
+          github-token: ${{ github.token }}
+      - run: rustup toolchain install && rustup target add x86_64-pc-windows-msvc
+      - name: Two versions, and the update from one to the other
+        shell: bash
+        run: |
+          mkdir -p target/minisign
+          curl -sSfL -o target/minisign/minisign.zip https://github.com/jedisct1/minisign/releases/download/2.0.1/minisign-2.0.1-win64.zip
+          echo "c96dba875b7b8ad9c0e5f1341182ee1854f03f8b0315dfd7faa39a9770297bf9  target/minisign/minisign.zip" | sha256sum -c
+          # Git's shell there has no unzip. The tar of Windows reads zip files.
+          /c/Windows/System32/tar.exe -xf target/minisign/minisign.zip -C target/minisign
+          PATH=$PWD/target/minisign/minisign-win64/x86_64:$PATH tools/release/update-trial.sh target/page/calc-page.block target/kit
+          for book in One Two; do cp apps/dna-calc-preview/tests/fixtures/bands.xlsx "target/kit/books/$book.xlsx"; done
+      - name: The steps of a person
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          New-Item -ItemType Directory -Force target/result | Out-Null
+          tools/release/Limit-Trial.ps1 -Minutes 20 -Folder target/result -Trial Try-RunningUpdate.ps1 -With '-Kit', 'target/kit', '-Pictures', 'target/result'
+          exit $LASTEXITCODE
+      - *say
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: own-update-windows-2025
           path: target/result

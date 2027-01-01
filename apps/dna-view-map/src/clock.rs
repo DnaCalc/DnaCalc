@@ -60,14 +60,27 @@ pub(super) fn turn(session: Session, state: Studio, turn: Turn) -> Result<(), St
         }
         Turn::Step => {
             let cell = own(clock.by_hand, "steps by hand")?;
-            ("Step the clock", pause().into_iter().chain([enter(cell, count(cell).to_string())]).collect())
+            // The clock moves on for a count that it has not had: after Undo that is not the next one.
+            let next = count(cell).max(state.known.with_untracked(|known| known.steps) + 1.0);
+            ("Step the clock", pause().into_iter().chain([enter(cell, next.to_string())]).collect())
         }
         Turn::Start => {
             let cell = own(clock.resets, "starting again")?;
             ("Back to the start", pause().into_iter().chain([enter(cell, count(cell).to_string())]).collect())
         }
         Turn::Rate(text) => ("Change the clock's speed", vec![enter(own(clock.rate, "its speed")?, text)]),
-        Turn::Size(text) => ("Change the size of a tick", vec![enter(own(clock.step, "the size of a tick")?, entry(&text))]),
+        Turn::Size(text) => {
+            let mut changes = vec![enter(own(clock.step, "the size of a tick")?, entry(&text))];
+            // The time is the ticks times their size, so the ticks that have gone by would get another time.
+            if values.get(&clock.tick).and_then(number).is_some_and(|tick| tick > 0.0) {
+                let cell = own(clock.resets, "starting again")?;
+                changes.extend(pause().into_iter().chain([enter(cell, count(cell).to_string())]));
+                return submit(session, "Change the size of a tick", changes, move || {
+                    session.say("The clock went back to the start, because the ticks so far had another size.");
+                });
+            }
+            ("Change the size of a tick", changes)
+        }
         Turn::Stop(text) => {
             let text = if text.trim().is_empty() { "FALSE".into() } else { entry(&text) };
             ("Change when the clock stops", vec![enter(own(clock.stop, "a condition to stop")?, text)])

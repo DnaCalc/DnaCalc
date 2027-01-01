@@ -1,0 +1,84 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "tableparam-enter",
+ "shape": [
+  "namedrename"
+ ],
+ "source": {
+  "author": "DNA Calc",
+  "section": "excel-24",
+  "statement": "Enter formulas in which a parameter has the name of the table, with and without brackets after the table. F shows their text."
+ },
+ "description": "Enter formulas in which a parameter has the name of the table, with and without brackets after the table. F shows their text.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": "Qty",
+     "A2": 17,
+     "A3": 19
+    },
+    "tables": [
+     {
+      "name": "Orders",
+      "ref": "A1:A3"
+     }
+    ]
+   }
+  ]
+ },
+ "steps": [
+  [
+   "formula",
+   "Grid!D1",
+   "=LET(Orders,3,SUM(Orders[])+Orders)"
+  ],
+  [
+   "formula",
+   "Grid!D2",
+   "=LET(Orders,3,SUM(Orders)+Orders)"
+  ],
+  [
+   "formula",
+   "Grid!D3",
+   "=LAMBDA(Orders,SUM(Orders[])+Orders)(3)"
+  ],
+  [
+   "formula",
+   "Grid!D4",
+   "=LAMBDA(Orders,SUM(Orders)+Orders)(3)"
+  ],
+  [
+   "formula",
+   "Grid!F1",
+   "=FORMULATEXT(D1)"
+  ],
+  [
+   "formula",
+   "Grid!F3",
+   "=FORMULATEXT(D3)"
+  ],
+  [
+   "formula",
+   "Grid!D1",
+   "=LET(Orders,3,SUM(Orders)+Orders)"
+  ],
+  [
+   "formula",
+   "Grid!D3",
+   "=LAMBDA(Orders,SUM(Orders)+Orders)(3)"
+  ],
+  [
+   "set",
+   "Grid!A3",
+   31
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "calculate-rebuild"
+  ]
+ ]
+}

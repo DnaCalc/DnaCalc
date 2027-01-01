@@ -201,6 +201,15 @@ fn decimal_digit(c: char) -> Option<char> {
     char::from_digit(code - zero, 10)
 }
 
+/// `text` with the digits of those sets as ASCII digits, as Excel reads the rows and columns of a reference in a text
+/// (engine cases ms-refspell-dig*).
+pub fn with_ascii_digits(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.is_ascii() {
+        return text.into();
+    }
+    text.chars().map(|c| decimal_digit(c).unwrap_or(c)).collect::<String>().into()
+}
+
 /// Whether Excel's automatic percent entry completes `typed` in a percent cell: it starts with a digit, or a sign and
 /// a digit, and does not end in a percent sign. Full-width digits count, though the entry is then a text
 /// (docs/research/formula-bar-2026-12-23/typed-percent.tsv and typed-percent-editor.tsv, dc-r6b20).
@@ -244,7 +253,11 @@ pub(crate) fn read_entry(units: &[u16], context: &ReadContext<'_>) -> Result<(f6
     // " 1/2" is text, as a leading blank is a field of its own.
     let (reading, format) = read_text(units, context, units.first() == Some(&u16::from(b' ')))?;
     // A digit of another script brings a format of its own (Arabic digits give [$-2000401]0).
-    let format = if units.iter().all(|&unit| unit < 0x80 || unit == 0x20ac) { format } else { EntryFormat::Unmeasured };
+    // The letters of a month's name and the region's own currency symbol bring none ("3 février", "£5").
+    let plain = |c: char| {
+        c.is_ascii() || c == '€' || c.is_alphabetic() || context.profile.is_some_and(|profile| profile.currency_symbol.contains(c))
+    };
+    let format = if char::decode_utf16(units.iter().copied()).all(|c| c.is_ok_and(plain)) { format } else { EntryFormat::Unmeasured };
     Ok((reading.value(), format))
 }
 

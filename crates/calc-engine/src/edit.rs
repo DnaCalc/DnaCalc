@@ -827,7 +827,13 @@ pub fn prepare_edit_showing<'s, 'r>(
         .iter()
         .filter_map(|op| match op {
             WorkbookOp::SetFormat { at, .. } => Some(GridArea::cell(*at)),
-            WorkbookOp::Clear { area } => Some(*area),
+            // Clearing cells that are blank already changes nothing for their readers, so these aren't calculated:
+            // DCOUNT without a field keeps the count it has (Excel 16.0.20729, engine cases ms-dbedit-entered and
+            // -beside, where the cell is cleared a second time).
+            WorkbookOp::Clear { area } => (after.range(area.first()..=area.last()).any(|(at, _)| area.contains(*at))
+                || state.spills().any(|spill| spill.area().intersection(*area).is_some())
+                || inputs.definitions().arrays_meeting(*area).next().is_some())
+            .then_some(*area),
             WorkbookOp::SetArray { array, .. } => Some(array.area()),
             WorkbookOp::SetDataTable(table) => Some(table.area()),
             _ => None,
@@ -1105,7 +1111,8 @@ fn rows_shown_otherwise(state: &EngineState, inputs: &ModelRoot, change: &OpBatc
                     let (rows, columns) = (filtered(table), conditions(table));
                     rows.is_empty() && columns.is_empty()
                         || others.iter().any(|other| {
-                            other.sheet == table.sheet && filtered(other) == rows && conditions(other) == columns
+                            // Another table with the same filter says nothing about this one.
+                            other.part == table.part && other.sheet == table.sheet && filtered(other) == rows && conditions(other) == columns
                         })
                 };
                 now.iter().filter(|table| !same(table, next)).filter_map(|table| below_header(table.area)).for_each(&mut add);

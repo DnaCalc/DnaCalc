@@ -6,7 +6,7 @@ use calc_host::{
     PasteCellOptions, PasteMode, PasteOptionsRefusal, PasteSource, SeriesRefusal, SeriesStep, SortKey, SortOptions, EntryRoute, TypedEntry,
     prepare_column_visibility, prepare_fill_handle, prepare_fill_handle_choice, prepare_filter_toggle, prepare_paste,
     prepare_paste_column_widths,
-    prepare_numeric_series, prepare_paste_oriented, prepare_row_visibility, prepare_sort_rows,
+    prepare_numeric_series, prepare_paste_oriented, prepare_row_visibility, prepare_sort_rows_from,
     search::entry_text,
 };
 use calc_skin::grid::{Area, Key, Sheet};
@@ -103,7 +103,12 @@ fn new_row_filled(request: &Batch) -> bool {
 
 /// The last row of data of a table that gets a row under it: the new row takes its formats and its data validation,
 /// which an entry that comes in the same batch must meet as well.
-struct RowAbove(GridArea);
+struct RowAbove {
+    row: GridArea,
+    table: calc_doc_model::Table,
+    /// The new row stood empty under the table; otherwise it is inserted.
+    joined: bool,
+}
 
 impl RowAbove {
     fn of(request: &Batch, host: &calc_host::HostState) -> Option<Self> {
@@ -115,28 +120,39 @@ impl RowAbove {
         let table = host.model().definitions().tables().iter().find(|table| table.area.contains(at))?;
         let (first, last) = (table.area.first(), table.area.last());
         let end = |column| CellKey::new(first.sheet(), last.row() - table.totals_rows, column).ok();
-        GridArea::new(end(first.column())?, end(last.column())?).ok().map(Self)
+        let row = GridArea::new(end(first.column())?, end(last.column())?).ok()?;
+        Some(Self { row, table: table.clone(), joined: matches!(request.changes[0], Change::Model(ModelChange::ChangeTable { .. })) })
     }
 
     /// The cell above `at`, a cell of the new row.
     fn like(&self, at: CellKey) -> Option<CellKey> {
-        let like = CellKey::new(at.sheet(), self.0.first().row(), at.column()).ok()?;
-        (at.row() > like.row() && self.0.contains(like)).then_some(like)
+        let like = CellKey::new(at.sheet(), self.row.first().row(), at.column()).ok()?;
+        (at.row() > like.row() && self.row.contains(like)).then_some(like)
     }
+}
 
-    /// Whether the table's rules let the entries in. They are judged where they go, in the workbook with the new row, and
-    /// together, as the row they make: a limit `=C2` of the row above is `=C3` for them.
-    fn check(&self, host: &calc_host::HostState, after: &Arc<calc_doc_model::ModelRoot>, edits: &[CellEdit]) -> Result<(), Refusal> {
-        let entries: BTreeMap<_, _> = edits.iter().filter_map(|edit| match edit {
-            CellEdit::Set { at, input } => self.like(*at).map(|_| (*at, Some(input))),
-            _ => None,
-        }).collect();
-        let entries: Vec<_> = entries.into_iter().collect();
-        let refused = host.check_entries_in(after, &entries).into_iter().find(|(_, failure)| failure.style == calc_host::ErrorStyle::Stop);
-        match refused {
-            Some((at, failure)) => Err(Refusal::Validation { target: source_area(GridArea::cell(at)), reason: failure.to_string() }),
-            None => Ok(()),
-        }
+/// Whether the rules of data validation let in what the batch entered in `cells`. The entries are judged where they go, in
+/// the workbook as they make it: a limit in one field counts for the amount in another, and `=C2` of the row above is
+/// `=C3` in a table's new row.
+fn judge(host: &calc_host::HostState, after: &Arc<calc_doc_model::ModelRoot>, cells: &BTreeSet<CellKey>, warnings: &mut Vec<String>) -> Result<(), Refusal> {
+    let entries: Vec<_> = cells.iter().map(|&at| (at, after.cell(at))).collect();
+    host.check_entries_in(after, &entries).iter().try_for_each(|(at, failure)| answer(*at, failure, warnings))
+}
+
+/// What a rule says of the entry in `at`: no, or a question to the person.
+fn answer(at: CellKey, failure: &calc_host::ValidationFailure, warnings: &mut Vec<String>) -> Result<(), Refusal> {
+    if failure.style == calc_host::ErrorStyle::Stop {
+        return Err(Refusal::Validation { target: source_area(GridArea::cell(at)), reason: failure.to_string() });
+    }
+    warn(warnings, failure);
+    Ok(())
+}
+
+/// A rule that warns or informs lets the entry in once the person has read what it says.
+fn warn(warnings: &mut Vec<String>, alert: &calc_host::ValidationFailure) {
+    let alert = alert.to_string();
+    if !warnings.contains(&alert) {
+        warnings.push(alert);
     }
 }
 
@@ -215,6 +231,8 @@ pub(crate) struct Prepared {
     pub unconfirmed: bool,
     /// The cells that a paste on one worksheet writes over.
     pub pasted: Option<GridArea>,
+    /// Where the formulas of [`PreparedChange::Edits`] are copied, filled or sorted from.
+    pub shown_from: Vec<calc_host::ShownFrom>,
 }
 
 /// The sheet a page's tab command names. A very hidden sheet has no tab: only a macro reaches it.
@@ -470,13 +488,6 @@ fn require_current_model(request: &Batch, current: Revision) -> Result<(), Refus
 
 fn series_not_modelled(what: &str) -> Refusal {
     Refusal::NotModelled { owner: "dc-s2xup".into(), what: what.into() }
-}
-
-fn fill_plan(
-    host: &calc_host::HostState, from: GridArea, to: GridArea, down: bool, series: bool,
-) -> Result<calc_host::PastePlan, Refusal> {
-    prepare_paste_oriented(host, PasteSource::Fill { from, down, series }, to, PasteMode::All, false)
-        .map_err(|reason| Refusal::Excel { reason })
 }
 
 fn fill_axis(from: GridArea, to: GridArea) -> Result<bool, Refusal> {
@@ -766,8 +777,9 @@ fn check_paste_group(state: &State, request: &Batch, copied: &CopiedCells) -> Re
     if crate::cell_format::areas_per_sheet(&targets, request.selection_seq.map(|_| state))? != 1 {
         return Err(invalid("Select one paste destination per worksheet."));
     }
-    if copied.snapshots.len() > 1 && copied.snapshots.len() != targets.len() {
-        return Err(invalid("Select the worksheets you copied from."));
+    if copied.snapshots.len() > 1 {
+        let sheets: Vec<_> = targets.iter().map(|area| area.sheet()).collect();
+        calc_host::CopySnapshot::for_group(&copied.snapshots, state.session().host(), &sheets).map_err(|reason| Refusal::Excel { reason: reason.into() })?;
     }
     let expanded = first.target(targets[0]).map_err(|error| Refusal::Excel { reason: error.to_string() })?;
     check_group_size(expanded, targets.len())
@@ -851,16 +863,23 @@ fn prepare_grouped(
     let before = state.session().host().model().clone();
     let mut edits = Vec::new();
     let mut moves = Vec::new();
+    let mut shown_from = Vec::new();
     let mut preview = Preview {
         base, writes: Vec::new(), properties: Vec::new(), effects: Vec::new(),
         presentation: Vec::new(), warnings: Vec::new(), refusal: None,
     };
     let mut written = BTreeSet::new();
     let mut after = before.clone();
+    // Each worksheet gets the cells of one.
+    let layers: Option<Vec<std::rc::Rc<[calc_host::CopySnapshot]>>> = copied.filter(|copied| copied.snapshots.len() > 1).map(|copied| {
+        calc_host::CopySnapshot::for_group(&copied.snapshots, state.session().host(), sheets).map(|layers| layers.into_iter().map(|cells| std::rc::Rc::from([cells.clone()])).collect())
+    }).transpose().map_err(|reason| Refusal::Excel { reason: reason.into() })?;
     for (index, change) in request.changes.iter().enumerate() {
         let mut member = Batch { changes: vec![change.clone()], selection_seq: None, ..request.clone() };
+        let snapshots = copied.map(|copied| layers.as_ref().map_or_else(|| copied.snapshots.clone(), |layers| layers[index].clone()));
+        let layer = copied.zip(snapshots).map(|(copied, snapshots)| CopiedCells { snapshots, ..*copied });
         let next = if index == 0 {
-            prepare_one(state, &member, copied, true)?
+            prepare_one(state, &member, layer.as_ref(), true)?
         } else {
             let owner = crate::SkinHost::new(state.session().for_staged_edits(after.clone()));
             let mut staging = owner.state.borrow_mut();
@@ -872,9 +891,7 @@ fn prepare_grouped(
             }
             let stamp = staging.stamp();
             (member.workbook, member.base) = (Some(stamp.workbook), Some(stamp.model));
-            let copied = copied.map(|copied| CopiedCells {
-                workbook: stamp.workbook, id: copied.id, snapshots: copied.snapshots.clone(),
-            });
+            let copied = layer.map(|layer| CopiedCells { workbook: stamp.workbook, ..layer });
             prepare_one(&mut staging, &member, copied.as_ref(), true)?
         };
         match next.change {
@@ -882,6 +899,7 @@ fn prepare_grouped(
             PreparedChange::Paste(_, moved) => moves.push(moved),
             PreparedChange::Moves(_) => unreachable!("one sheet's plan"),
         }
+        shown_from.extend(next.shown_from);
         written.extend(next.preview.writes.iter().map(|write| write.at));
         preview.properties.extend(next.preview.properties);
         for warning in next.preview.warnings {
@@ -893,7 +911,7 @@ fn prepare_grouped(
     }
     preview.writes = crate::proposal::write_diffs(&before, &after, written.into_iter().filter_map(Key::cell));
     let change = if moves.is_empty() { PreparedChange::Edits(edits) } else { PreparedChange::Moves(moves) };
-    Ok(Prepared { change, preview, after, show: None, selection: None, copied: None, unconfirmed: false, pasted: None })
+    Ok(Prepared { change, preview, after, show: None, selection: None, copied: None, unconfirmed: false, pasted: None, shown_from })
 }
 
 /// The rectangle that holds `area` and `at`.
@@ -945,6 +963,7 @@ fn prepare_one(
     let mut warnings = Vec::new();
     let mut paste_plan = None;
     let mut pasted: Option<GridArea> = None;
+    let mut shown_from = Vec::new();
     let mut checked_copy = false;
     let mut names = Vec::new();
     let mut scenario_changes = Vec::new();
@@ -959,6 +978,10 @@ fn prepare_one(
     } else {
         None
     };
+    // Several entries of one batch are judged together, once the workbook with all of them stands.
+    let together = row_above.is_some() || request.changes.iter().filter(|change| matches!(change, Change::Model(
+        ModelChange::Enter { .. } | ModelChange::EnterLiteral { .. } | ModelChange::EnterBound { .. } | ModelChange::ShowScenario { .. }))).count() > 1;
+    let mut judged = BTreeSet::new();
     let mut styled = BTreeMap::new();
     let removes_anchor = request.changes.iter().any(|change| {
         matches!(change, Change::Presentation(PresentationChange::RemoveAnchor { .. }))
@@ -1320,22 +1343,25 @@ fn prepare_one(
                         ModelChange::Enter { .. } if like.is_some_and(|like| state.session().host().number_format(like) == Some("@"))
                             && !text.is_empty() && !text.starts_with('\'') =>
                         {
-                            prepare_typed(&state.session(), at, &format!("'{text}"))?
+                            prepare_typed(&state.session(), at, &format!("'{text}"), together)?
                         }
                         ModelChange::EnterStyled { style, .. }
                             if style.number_format.as_deref() == Some("@") && !text.is_empty() =>
                         {
-                            TypedEntry { route: EntryRoute::Pasted, ..prepare_typed(&state.session(), at, &format!("'{text}"))? }
+                            TypedEntry { route: EntryRoute::Pasted, ..prepare_typed(&state.session(), at, &format!("'{text}"), true)? }
                         }
                         ModelChange::EnterStyled { .. } | ModelChange::PasteText { .. } => {
                             state.session().prepare_pasted(at, text).map_err(|error| entry_refusal(at, error))?
                         }
                         ModelChange::Enter { over: true, .. } => {
                             let session = state.session();
-                            prepare_typed(&session, at, &session.typed_over(like.unwrap_or(at), text))?
+                            prepare_typed(&session, at, &session.typed_over(like.unwrap_or(at), text), together)?
                         }
-                        _ => prepare_typed(&state.session(), at, text)?,
+                        _ => prepare_typed(&state.session(), at, text, together)?,
                     };
+                    if together && matches!(change, ModelChange::Enter { .. }) {
+                        judged.insert(at);
+                    }
                     if let ModelChange::EnterStyled { style, .. } = change {
                         require_current_model(request, base.model)?;
                         if state.session().host().sheet_contents_protected(at.sheet()) {
@@ -1372,6 +1398,10 @@ fn prepare_one(
                                 typed.push(entry.clone());
                                 entry.edits
                             })
+                        }
+                        ModelChange::EnterLiteral { value, .. } if together && targets == [GridArea::cell(at)] => {
+                            judged.insert(at);
+                            state.session().prepare_literal_together(at, literal_input(value)?)
                         }
                         ModelChange::EnterLiteral { value, .. } => {
                             state.session().prepare_literal_entries(at, literal_input(value)?, &targets)
@@ -1421,13 +1451,14 @@ fn prepare_one(
                             require_current_model(request, base.model)?;
                             let held = state.session();
                             let written = crate::names::facts(held.host(), &scope, &name)?.definition.formula;
+                            let formula = crate::names::entered_formula(held.host(), &written, text);
                             drop(held);
                             // A page input changes a value somebody typed, never a formula.
                             if crate::names::constant_entry(&written).is_none() {
                                 return Err(Refusal::Protected(SourceRef::Name { scope, name }));
                             }
                             let change = NameChange::SetFormula {
-                                name, formula: crate::names::constant_formula(text)?, comment: None,
+                                name, formula: formula?, comment: None,
                             };
                             let (plan, prepared, _) = crate::names::prepare(state, scope, &change, &request.changes)?;
                             edits.extend(prepared);
@@ -1436,7 +1467,10 @@ fn prepare_one(
                         }
                     };
                     // The apostrophe of a list's choice keeps it a text; it is not the person's.
-                    let mut entry = prepare_literal(&state.session(), at, text)?;
+                    let mut entry = prepare_literal(&state.session(), at, text, together)?;
+                    if together {
+                        judged.insert(at);
+                    }
                     if text.starts_with('\'') {
                         entry.route = EntryRoute::Pasted;
                     }
@@ -1470,20 +1504,21 @@ fn prepare_one(
                         return Err(invalid("The control needs an incrementable nonnegative integer"));
                     }
                     let next = (count as u64 + 1).to_string();
-                    edits.extend(prepare_literal(&state.session(), at, &next)?.edits);
+                    edits.extend(prepare_literal(&state.session(), at, &next, false)?.edits);
                     areas.push(GridArea::cell(at));
                 }
                 ModelChange::ShowScenario { scenario } => {
                     require_current_model(request, base.model)?;
                     let held = state.session();
-                    let scenario = crate::inventory::worksheet_scenarios(
-                        held.host(), scenario.sheet,
-                    ).find(|entry| entry.name == scenario.name)
+                    let known: Vec<_> = crate::inventory::worksheet_scenarios(held.host(), scenario.sheet).collect();
+                    let scenario = scenario_place(known.iter().map(|entry| entry.name.as_str()), &scenario.name)
+                        .map(|place| &known[place])
                         .ok_or_else(|| invalid("The worksheet scenario is unavailable"))?;
                     for input in &scenario.inputs {
                         let text = String::from_utf16(input.value.utf16_code_units())
                             .map_err(|_| unavailable("dc-zh096", "This scenario’s input text"))?;
-                        edits.extend(prepare_literal(&state.session(), input.at, &text)?.edits);
+                        edits.extend(prepare_literal(&state.session(), input.at, &text, true)?.edits);
+                        judged.insert(input.at);
                         areas.push(GridArea::cell(input.at));
                     }
                 }
@@ -1509,21 +1544,23 @@ fn prepare_one(
                 ModelChange::ResetInputs { inputs } => {
                     require_current_model(request, base.model)?;
                     let held = state.session(); let host = held.host();
-                    let opening = host.loaded().model();
-                    let mut seen = BTreeSet::new();
+                    let mut cells = Vec::new();
                     for bound in inputs {
                         let at = crate::query::bound_cell(state, bound)?;
-                        if !seen.insert(at) {
-                            continue;
+                        if !cells.contains(&at) {
+                            rules(&held, at)?;
+                            cells.push(at);
                         }
-                        literal_target(&state.session(), at)?;
-                        let original = host.source_at_open(at);
-                        let input = original.and_then(|at| opening.cell(at));
-                        if matches!(input, Some(CellInput::Formula(_)))
-                            || original.is_some_and(|at| opening.definitions().not_available(at, input.is_some()))
-                        {
-                            return Err(invalid("This input's opening value was not a worksheet literal"));
-                        }
+                    }
+                    for (at, edit) in calc_host::reset_inputs(host, &cells).map_err(invalid)? {
+                        let input = match &edit {
+                            CellEdit::Set { input, .. } => Some(input),
+                            CellEdit::Clear { .. } => None,
+                            _ => {
+                                edits.push(edit);
+                                continue;
+                            }
+                        };
                         let area = GridArea::cell(at);
                         if let Err(failure) = host.check_entry(at, input)
                             && failure.style == calc_host::ErrorStyle::Stop
@@ -1533,11 +1570,9 @@ fn prepare_one(
                                 reason: failure.to_string(),
                             });
                         }
-                        edits.push(match input {
-                            Some(input) => CellEdit::Set { at, input: input.clone() },
-                            None => CellEdit::Clear { area },
-                        });
+                        edits.push(edit);
                         areas.push(area);
+                        ranges_with_metadata.push(area);
                     }
                 }
                 ModelChange::RewriteFormulaRun {
@@ -1597,8 +1632,11 @@ fn prepare_one(
                     let to = grid_area(*to)?;
                     let snapshot = match copied.snapshots.as_ref() {
                         [only] => only,
-                        layers => layers.iter().find(|layer| layer.area().sheet() == to.sheet())
-                            .ok_or_else(|| invalid("Select the worksheets you copied from."))?,
+                        layers => {
+                            let sheets = request.changes.iter().filter_map(grouped_sheet).collect::<Vec<_>>();
+                            let at = sheets.iter().position(|sheet| *sheet == to.sheet()).expect("the target of this change");
+                            calc_host::CopySnapshot::for_group(layers, state.session().host(), &sheets).map_err(|reason| Refusal::Excel { reason: reason.into() })?[at]
+                        }
                     };
                     let plain = PasteCellOptions::default();
                     let (mode, transpose, options) = match contents {
@@ -1677,6 +1715,7 @@ fn prepare_one(
                     if !ranges_with_metadata.contains(&target) {
                         ranges_with_metadata.push(target);
                     }
+                    shown_from.extend(plan.shown_from());
                     let pasted = plan.into_edits(host).map_err(excel)?;
                     // Format Painter brings the source's lock too (docs/research/protection-2026-12-22).
                     let painted = matches!(contents, PasteContents::Special { part: PastePart::Painted, .. });
@@ -1745,50 +1784,27 @@ fn prepare_one(
                     let selected = grid_area(*selected)?;
                     let first = selected.first();
                     let last = selected.last();
-                    let key = |row, column| {
-                        CellKey::new(selected.sheet(), row, column).expect("inside the selection")
-                    };
-                    let (seed, destination) = match direction {
-                        FillDirection::Down if first.row() < last.row() => (
-                            (first, key(first.row(), last.column())),
-                            (key(first.row() + 1, first.column()), last),
-                        ),
-                        FillDirection::Down if selected.cell_count() == 1 && first.row() > 1 => {
-                            let above = key(first.row() - 1, first.column());
-                            ((above, above), (first, last))
-                        }
-                        FillDirection::Right if first.column() < last.column() => (
-                            (first, key(last.row(), first.column())),
-                            (key(first.row(), first.column() + 1), last),
-                        ),
-                        FillDirection::Right if selected.cell_count() == 1 && first.column() > 1 => {
-                            let left = key(first.row(), first.column() - 1);
-                            ((left, left), (first, last))
-                        }
-                        FillDirection::Up if first.row() < last.row() => (
-                            (key(last.row(), first.column()), last),
-                            (first, key(last.row() - 1, last.column())),
-                        ),
-                        FillDirection::Left if first.column() < last.column() => (
-                            (key(first.row(), last.column()), last),
-                            (first, key(last.row(), last.column() - 1)),
-                        ),
+                    let (down, back) = match direction {
+                        FillDirection::Down if first.row() < last.row() || selected.cell_count() == 1 && first.row() > 1 => (true, false),
+                        FillDirection::Right if first.column() < last.column() || selected.cell_count() == 1 && first.column() > 1 => (false, false),
+                        FillDirection::Up if first.row() < last.row() => (true, true),
+                        FillDirection::Left if first.column() < last.column() => (false, true),
                         FillDirection::Down => return Err(invalid("Select at least two rows to fill down.")),
                         FillDirection::Right => return Err(invalid("Select at least two columns to fill right.")),
                         FillDirection::Up => return Err(invalid("Select at least two rows to fill up.")),
                         FillDirection::Left => return Err(invalid("Select at least two columns to fill left.")),
                     };
-                    let from = GridArea::new(seed.0, seed.1).expect("an ordered seed range");
-                    let target = GridArea::new(destination.0, destination.1).expect("an ordered fill range");
                     let held = state.session(); let host = held.host();
                     let excel = |reason| Refusal::Excel { reason };
-                    let plan = fill_plan(host, from, target,
-                        matches!(direction, FillDirection::Down | FillDirection::Up), false)?;
+                    let plan = calc_host::prepare_fill(host, selected, down, back).map_err(excel)?
+                        .ok_or_else(|| invalid("No row or column comes before this one."))?;
                     pasted = Some(selected);
+                    let target = plan.target();
                     areas.push(target);
                     if !ranges_with_metadata.contains(&target) {
                         ranges_with_metadata.push(target);
                     }
+                    shown_from.extend(plan.shown_from());
                     edits.extend(plan.into_edits(host).map_err(excel)?);
                 }
                 ModelChange::ExtendFill { from, to, .. } | ModelChange::ExtendFillWithChoice { from, to, .. } => {
@@ -1813,6 +1829,7 @@ fn prepare_one(
                     if !ranges_with_metadata.contains(&to) {
                         ranges_with_metadata.push(to);
                     }
+                    shown_from.extend(plan.shown_from());
                     edits.extend(plan.into_edits(host).map_err(|reason| Refusal::Excel { reason })?);
                 }
                 ModelChange::FillSeries { selected, options, lists } => {
@@ -2217,7 +2234,7 @@ fn prepare_one(
                     show = Some(id);
                     edits.extend(planned);
                 }
-                ModelChange::InsertChart { selected, chart, shown } => {
+                ModelChange::InsertChart { selected, chart, shown, by_rows } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
                         return Err(invalid("Insert a chart as one workbook change"));
@@ -2227,7 +2244,7 @@ fn prepare_one(
                         return Err(invalid("The chart's data and its place are on one worksheet"));
                     }
                     let kind = crate::chart_design::kind_name(*chart);
-                    let prepared = state.session().prepare_new_chart(selected, &kind, shown)
+                    let prepared = state.session().prepare_new_chart(selected, &kind, shown, *by_rows)
                         .map_err(|reason| Refusal::Excel { reason })?;
                     edits.extend(prepared);
                     areas.push(selected);
@@ -2253,12 +2270,12 @@ fn prepare_one(
                     let session = state.session();
                     let fields = session.split_fields(column, to, split, reads, *replace)
                         .map_err(|reason| Refusal::Excel { reason })?;
-                    for calc_host::SplitField { at, text, as_text } in fields {
+                    for calc_host::SplitField { at, text, as_text, .. } in fields {
                         rules(&session, at)?;
                         let entry = if as_text {
                             let style = calc_skin::clipboard::CellStyle { number_format: Some("@".into()), ..Default::default() };
                             styled.insert(at, style);
-                            TypedEntry { route: EntryRoute::Pasted, ..prepare_typed(&session, at, &format!("'{text}"))? }
+                            TypedEntry { route: EntryRoute::Pasted, ..prepare_typed(&session, at, &format!("'{text}"), true)? }
                         } else {
                             session.prepare_pasted(at, &text).map_err(|error| entry_refusal(at, error))?
                         };
@@ -2272,7 +2289,7 @@ fn prepare_one(
                     if request.changes.len() != 1 {
                         return Err(invalid("Remove duplicates as one workbook change"));
                     }
-                    let (prepared, found) = state.session()
+                    let (prepared, found, from) = state.session()
                         .prepare_remove_duplicates(grid_area(*selected)?, columns, *header)
                         .map_err(|reason| Refusal::Excel { reason })?;
                     if !prepared.is_empty() {
@@ -2284,6 +2301,7 @@ fn prepare_one(
                             _ => found.area,
                         };
                         edits.extend(prepared);
+                        shown_from.extend(from);
                         areas.push(changed);
                         ranges_with_metadata.push(changed);
                         filter_sheets.insert(changed.sheet());
@@ -2426,12 +2444,15 @@ fn prepare_one(
                     let at = cell(*at)?;
                     // The Data tab's Clear and Reapply stay grey even where "Use AutoFilter" is ticked (commands.tsv).
                     may_filter(state.session().host(), at, true)?;
-                    let prepare = match change {
-                        ModelChange::ClearFilter { .. } => calc_host::prepare_filter_clear,
-                        _ => calc_host::prepare_filter_reapply,
-                    };
-                    edits.extend(prepare(state.session().host(), at)
-                        .map_err(|reason| Refusal::Excel { reason })?);
+                    let held = state.session(); let host = held.host();
+                    let (filtered, from) = match change {
+                        ModelChange::ClearFilter { .. } => calc_host::prepare_filter_clear(host, at).map(|edits| (edits, None)),
+                        _ => calc_host::prepare_filter_reapply_from(host, at),
+                    }.map_err(|reason| Refusal::Excel { reason })?;
+                    edits.extend(filtered);
+                    // Reapply sorts the rows again.
+                    areas.extend(from.as_ref().map(calc_host::ShownFrom::target));
+                    shown_from.extend(from);
                     filter_sheets.insert(at.sheet());
                 }
                 ModelChange::FilterByCell { at, by } => {
@@ -3164,11 +3185,14 @@ fn prepare_one(
                         CellFilter::Font => calc_host::MarkKind::Font,
                         CellFilter::Icon => calc_host::MarkKind::Icon,
                     };
-                    let (sorted, area) =
+                    let (sorted, from, area) =
                         calc_host::prepare_sort_on_top(host, selected, at, by, base.model.0)
                             .map_err(|reason| Refusal::Excel { reason })?;
                     edits.extend(sorted);
+                    shown_from.push(from);
                     areas.push(area);
+                    // The list remembers its sort, also when every row stays.
+                    filter_sheets.insert(area.sheet());
                     if !ranges_with_metadata.contains(&area) {
                         ranges_with_metadata.push(area);
                     }
@@ -3196,9 +3220,12 @@ fn prepare_one(
                         })
                     }).collect::<Result<Vec<_>, _>>()?;
                     let options = SortOptions { case_sensitive: *case_sensitive, custom_orders: orders.clone(), ..SortOptions::default() };
-                    edits.extend(prepare_sort_rows(host, selected, &keys, *header, base.model.0, &options)
-                        .map_err(|reason| Refusal::Excel { reason })?);
+                    let (sorted, from) = prepare_sort_rows_from(host, selected, &keys, *header, base.model.0, &options)
+                        .map_err(|reason| Refusal::Excel { reason })?;
+                    edits.extend(sorted);
+                    shown_from.push(from);
                     areas.push(selected);
+                    filter_sheets.insert(selected.sheet());
                     if !ranges_with_metadata.contains(&selected) {
                         ranges_with_metadata.push(selected);
                     }
@@ -3421,6 +3448,9 @@ fn prepare_one(
     )) {
         return Err(invalid("Paste the table as one workbook change"));
     }
+    for alert in typed.iter().filter(|entry| entry.route == EntryRoute::Entered).filter_map(|entry| entry.alert.as_ref()) {
+        warn(&mut warnings, alert);
+    }
     // A batch that formats cells itself (an entry with a line break wraps its cell) keeps its own
     // formats: its style table is the one committed.
     if !typed.is_empty() && !edits.iter().any(|edit| matches!(edit, CellEdit::Styles(_))) {
@@ -3440,6 +3470,9 @@ fn prepare_one(
             }));
             edits.extend(formats);
         }
+    }
+    if let Some(new) = &row_above {
+        calc_host::new_row_follows(state.session().host(), &new.table, new.joined, &mut edits);
     }
     let merged = crate::cell_format::clipboard_merges(state.session().host(), &styled, &areas)?;
     for (block, merges) in merged {
@@ -3480,8 +3513,14 @@ fn prepare_one(
             Some((paste, ..)) => state.session_mut().preview_skin_paste(paste),
             None => state.session_mut().preview_edits(&edits),
         }.map_err(refusal)?;
-        if let Some(row) = &row_above {
-            row.check(state.session().host(), &after, &edits)?;
+        if !judged.is_empty() {
+            judge(state.session().host(), &after, &judged, &mut warnings)?;
+        }
+        if let [Change::Model(ModelChange::Enter { at, .. })] = request.changes[..] {
+            let at = cell(at)?;
+            if let Some(failure) = state.session().check_table_growth(&after, at) {
+                answer(at, &failure, &mut warnings)?;
+            }
         }
         if !ranges_with_metadata.is_empty() {
             properties.extend(range_properties(&before, &after, &ranges_with_metadata, &edits));
@@ -3644,15 +3683,17 @@ fn prepare_one(
         }
         None => PreparedChange::Edits(edits),
     };
-    Ok(Prepared { change, preview, after, show, selection, copied: sheet_copy, unconfirmed, pasted })
+    Ok(Prepared { change, preview, after, show, selection, copied: sheet_copy, unconfirmed, pasted, shown_from })
 }
 
 fn prepare_entry(session: &HostSession, at: CellKey, text: &str) -> Result<Vec<CellEdit>, Refusal> {
-    Ok(prepare_typed(session, at, text)?.edits)
+    Ok(prepare_typed(session, at, text, false)?.edits)
 }
 
-fn prepare_typed(session: &HostSession, at: CellKey, text: &str) -> Result<TypedEntry, Refusal> {
-    session.prepare_typed(at, text, &[GridArea::cell(at)]).map_err(|error| entry_refusal(at, error))
+/// `together`: with other entries of the batch, which [`judge`] asks the rules of data validation about.
+fn prepare_typed(session: &HostSession, at: CellKey, text: &str, together: bool) -> Result<TypedEntry, Refusal> {
+    let entry = if together { session.prepare_typed_together(at, text) } else { session.prepare_typed(at, text, &[GridArea::cell(at)]) };
+    entry.map_err(|error| entry_refusal(at, error))
 }
 
 fn entry_refusal(at: CellKey, error: IntentError) -> Refusal {
@@ -3676,9 +3717,9 @@ fn literal_input(value: &RawValue) -> Result<CellInput, Refusal> {
     }.ok_or_else(|| unavailable("dc-s2xup", "Copying this worksheet value into a draft"))
 }
 
-fn prepare_literal(session: &HostSession, at: CellKey, text: &str) -> Result<TypedEntry, Refusal> {
+fn prepare_literal(session: &HostSession, at: CellKey, text: &str, together: bool) -> Result<TypedEntry, Refusal> {
     literal_target(session, at)?;
-    let entry = prepare_typed(session, at, text)?;
+    let entry = prepare_typed(session, at, text, together)?;
     if entry.edits.iter().any(|edit| match edit {
         CellEdit::Clear { .. } => false,
         CellEdit::Set { input, .. } => matches!(input, CellInput::Formula(_)),
@@ -3720,12 +3761,20 @@ fn scenario_name(name: &str) -> Result<String, Refusal> {
     Ok(calc_doc_model::value::fold_workbook_name(name))
 }
 
+/// The place of the scenario of this name among those of a worksheet. Capitals don't make another name, but a file may
+/// have two that differ only in them.
+fn scenario_place<'a>(mut names: impl Iterator<Item = &'a str> + Clone, name: &str) -> Option<usize> {
+    let folded = calc_doc_model::value::fold_workbook_name(name);
+    names.clone().position(|known| known == name)
+        .or_else(|| names.position(|known| calc_doc_model::value::fold_workbook_name(known) == folded))
+}
+
 fn edit_scenario(state: &State, scenario: &ScenarioRef, change: &ScenarioChange, edits: &mut Vec<CellEdit>) -> Result<Option<ModelPropertyDiff>, Refusal> {
     let (id, mut records) = scenario_records(state, scenario.sheet, edits)?;
     if records.unread != 0 {
         return Err(unavailable("dc-s2xup", "Editing unread Scenario Manager records"));
     }
-    let i = records.entries.iter().position(|record| record.name == scenario.name)
+    let i = scenario_place(records.entries.iter().map(|record| record.name.as_str()), &scenario.name)
         .ok_or_else(|| invalid("The worksheet scenario is unavailable"))?;
     // Anyone may add a scenario to a protected sheet; "Edit scenarios" is for those that prevent changes.
     if records.entries[i].locked && crate::inventory::scenarios_protected(state.session().host(), id) {
@@ -3733,7 +3782,7 @@ fn edit_scenario(state: &State, scenario: &ScenarioRef, change: &ScenarioChange,
     }
     match change {
         ScenarioChange::Rename { to } => {
-            if to == &scenario.name {
+            if *to == records.entries[i].name {
                 return Ok(None);
             }
             let folded = scenario_name(to)?;
@@ -3748,7 +3797,31 @@ fn edit_scenario(state: &State, scenario: &ScenarioRef, change: &ScenarioChange,
             records.entries.remove(i);
         }
         ScenarioChange::Values { values } => {
-            records.entries[i].inputs = scenario_inputs(state, id, given_values(values)?)?.0;
+            // A value that stays as it was is not judged again: a rule made since then is for entering it in the cell.
+            let held = state.session();
+            let mut kept = Vec::new();
+            let mut fresh = Vec::new();
+            for (at, value) in values {
+                let own = cell(*at)?;
+                let same = records.entries[i].inputs.iter().find(|input| {
+                    input.at == own && !input.deleted
+                        && String::from_utf16(input.value.utf16_code_units()).ok()
+                            .and_then(|text| scenario_value(&held, own, &text)).as_ref() == Some(value)
+                });
+                match same {
+                    Some(input) => kept.push(input.clone()),
+                    None => fresh.push((*at, value.clone())),
+                }
+            }
+            if !fresh.is_empty() || kept.is_empty() {
+                kept.extend(scenario_inputs(state, id, given_values(&fresh)?)?.0);
+            }
+            if kept.len() > 32 {
+                return Err(invalid("Choose 1–32 changing cells on the worksheet"));
+            }
+            kept.sort_by_key(|input| input.at);
+            kept.dedup_by_key(|input| input.at);
+            records.entries[i].inputs = kept;
         }
     }
     let records = (!records.entries.is_empty()).then_some(records);
@@ -3813,6 +3886,7 @@ fn save_scenario(
         // Prevent changes is on for a new scenario (Scenarios.Add: Locked is True when omitted).
         locked: true,
         inputs: changing,
+        serial: Default::default(),
     });
     edits.push(CellEdit::Scenarios { sheet: id, records: Some(records) });
     Ok(ModelPropertyDiff::AddedScenario { scenario: scenario.clone(), values })
@@ -3842,7 +3916,7 @@ fn scenario_inputs(
             }
             _ => display.clone(),
         };
-        let replay = prepare_literal(&state.session(), at, &text)?;
+        let replay = prepare_literal(&state.session(), at, &text, false)?;
         let same = match replay.edits.as_slice() {
             [CellEdit::Set { input, .. }] => Some(input) == wanted,
             [CellEdit::Clear { .. }] => wanted.is_none(),
@@ -3871,9 +3945,10 @@ fn given_values(values: &[(Key, RawValue)]) -> Result<BTreeMap<CellKey, Option<C
     }).collect()
 }
 
-/// The value that a scenario's text gives its changing cell.
+/// The value that a scenario's text gives its changing cell, also when the cell's data validation takes it no more:
+/// Excel keeps such a value in the scenario.
 pub(crate) fn scenario_value(session: &HostSession, at: CellKey, text: &str) -> Option<RawValue> {
-    match prepare_typed(session, at, text).ok()?.edits.as_slice() {
+    match prepare_typed(session, at, text, true).ok()?.edits.as_slice() {
         [CellEdit::Set { input, .. }] => Some(match input {
             CellInput::Number(number) => RawValue::Number { bits: number.get().to_bits() },
             CellInput::Text(text) => RawValue::Text(text.text().utf16_code_units().to_vec()),

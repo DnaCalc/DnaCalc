@@ -1496,11 +1496,12 @@ impl WorkbookAutomation {
         let (_, sheet, _) = Self::report_key(target)?;
         // The file has no cells for an object that moves with none, and Excel 16.0.20729 counts the cell its edge touches.
         let free = matches!(self.invoke_named(target, "Placement", Get, &[]), Ok(AutoValue::I4(3)));
+        let moved = self.moved_control(&shape)?;
         self.with_target(target, |access, _| {
             let Access::Session(session, _) = access else {
                 return Err(AutoError::not_modelled("Shape.BottomRightCell inside a worksheet invocation", SHAPES));
             };
-            let [left, top, width, height] = Self::shape_rectangle(session, sheet, &shape)?;
+            let [left, top, width, height] = moved.map_or_else(|| Self::shape_rectangle(session, sheet, &shape), Ok)?;
             if left + width < 0.0 || top + height < 0.0 {
                 return Err(AutoError::not_modelled("Shape.BottomRightCell outside the worksheet", SHAPES));
             }
@@ -2465,8 +2466,8 @@ impl WorkbookAutomation {
                 "ListIndex" if list && control.list.choice.is_some() => return Err(refused()),
                 "ListIndex" if list => whole(selected),
                 "ListCount" if list => whole(shown.map_or(0, |shown| shown.view.items.len() as i64)),
-                "LinkedCell" => AutoValue::text(&control.link.as_deref().map_or_else(String::new, |text| session.host().current_reference(text, sheet))),
-                "ListFillRange" if list => AutoValue::text(&control.range.as_deref().map_or_else(String::new, |text| session.host().current_reference(text, sheet))),
+                "LinkedCell" => AutoValue::text(&control.link.as_deref().map_or_else(String::new, |text| session.host().shown_control_reference(text, sheet))),
+                "ListFillRange" if list => AutoValue::text(&control.range.as_deref().map_or_else(String::new, |text| session.host().shown_control_reference(text, sheet))),
                 "Min" => whole(control.min.unwrap_or(0)),
                 "Max" => whole(control.max.unwrap_or(100)),
                 "SmallChange" => whole(control.increment.unwrap_or(1)),
@@ -2557,6 +2558,7 @@ impl WorkbookAutomation {
             };
             // A locked cell of a protected sheet stays as it is, without an error.
             let mut edits = host.set_form_control(sheet, id, used).ok_or_else(gone)?;
+            session.write_to_linked(&mut edits, crate::Editor::Program);
             edits.retain(|edit| !matches!(edit, CellEdit::Set { at, .. } if self.guard_locked(session, &ReferenceLike::cell(*at)).is_err()));
             Ok(edits)
         })

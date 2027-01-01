@@ -63,6 +63,10 @@ pub fn define(engine: &Engine, name: &str, function: Rc<dyn UserFunction>) -> Do
     CallableTable::new()
         .register(name, function.clone())
         .map_err(refused)?;
+    let built_in = calc_func::catalogue().resolve_surface(calc_func::Notation::Call, &name.to_uppercase());
+    if built_in.is_ok() {
+        return Err(bad(format!("{name} is a worksheet function of Excel, which a formula would call instead: give yours another name")));
+    }
     if engine.calculating() {
         return Err(bad("the engine is calculating"));
     }
@@ -81,8 +85,8 @@ pub fn define(engine: &Engine, name: &str, function: Rc<dyn UserFunction>) -> Do
     })
 }
 
-/// Put values in a session's cells, row by row from `first`.
-pub fn set(session: &mut Session, first: CellKey, columns: u32, cells: &[Value]) -> Done<()> {
+/// Put values in a session's cells, row by row from `first`. Dates count from 1904 if `date_1904`, or from 1900.
+pub fn set(session: &mut Session, date_1904: bool, first: CellKey, columns: u32, cells: &[Value]) -> Done<()> {
     for (index, cell) in cells.iter().enumerate() {
         let index = index as u32;
         let at = CellKey::new(
@@ -92,7 +96,7 @@ pub fn set(session: &mut Session, first: CellKey, columns: u32, cells: &[Value])
         );
         let at = at.map_err(|_| bad("the cells do not fit on a sheet"))?;
         // SAFETY: the caller of the C function vouches for its values.
-        let value = unsafe { cell.cell() }.map_err(bad)?;
+        let value = unsafe { cell.cell_from(date_1904) }.map_err(bad)?;
         let input = match value.core_ref() {
             CoreRef::Number(number) => InputValue::number(number),
             CoreRef::Logical(value) => Ok(InputValue::logical(value)),

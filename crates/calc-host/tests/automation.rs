@@ -406,6 +406,48 @@ impl UserFunction for CallerProbe {
     }
 }
 
+/// What an add-in's function reads about the formula it is in: GET.FORMULA, and `Range.FormulaR1C1` of the caller. It counts its calls.
+#[derive(Debug)]
+struct OwnFormula(Rc<Cell<u32>>);
+impl UserFunction for OwnFormula {
+    fn call(&self, _: &[CalcValue]) -> Result<CalcValue, String> {
+        panic!("invocation required")
+    }
+    fn call_with_context(&self, _: &[CalcValue], context: &mut dyn UserFunctionContext) -> Result<CalcValue, String> {
+        self.0.set(self.0.get() + 1);
+        let at = context.caller().unwrap();
+        let own = CalcValue::reference(calc_value::ReferenceLike::cell(at));
+        context.information(calc_xll_values::XLF_GET_FORMULA, &[own], Some(at.sheet())).map_err(|(_, why)| why)
+    }
+}
+
+/// The example workbook of Jinx, saved by Excel: `=@jinx.multiplyAndAdd(R[-3]C,R[-2]C,R[-1]C)` in an ordinary formula, and
+/// `=jinx.transpose(R[-4]C:R[-2]C[1])` in an array formula. In manual calculation `Range.Dirty` waits for the next one.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_add_ins_function_reads_its_own_formula_and_dirty_calls_it_again() {
+    let (host, model, _) = blank_report();
+    let calls = Rc::new(Cell::new(0));
+    let mut functions = CallableTable::new();
+    for name in ["Own.Formula", "_xll.Own.Formula"] {
+        functions.register_provider(calc_fml::CallableProvider::Xll, None, name, Rc::new(OwnFormula(Rc::clone(&calls))), None).unwrap();
+    }
+    host.session.borrow_mut().set_user_functions(functions);
+    model.context_changed(&host.session.borrow());
+    invoke_kind(&model, &range(&model, "B4"), "Formula", InvokeKind::Put, vec![AutoValue::text("=Own.Formula(B1,C2)")]).unwrap();
+    invoke_kind(&model, &range(&model, "D4:E4"), "FormulaArray", InvokeKind::Put, vec![AutoValue::text("=Own.Formula(D1:D2)")]).unwrap();
+    assert_eq!(text(&model, &range(&model, "B4"), "Value2"), "=@Own.Formula(R[-3]C,R[-2]C[1])");
+    assert_eq!(text(&model, &range(&model, "E4"), "Value2"), "=Own.Formula(R[-3]C:R[-2]C)");
+
+    let app = model.application();
+    invoke_kind(&model, &app, "Calculation", InvokeKind::Put, vec![AutoValue::I4(-4135)]).unwrap();
+    let before = calls.get();
+    invoke_kind(&model, &range(&model, "B2:B9"), "Dirty", InvokeKind::Method, vec![]).unwrap();
+    assert_eq!(calls.get(), before);
+    invoke_kind(&model, &app, "Calculate", InvokeKind::Method, vec![]).unwrap();
+    assert_eq!(calls.get(), before + 1);
+}
+
 /// A function in an array formula is called from all cells of the array (Microsoft's reference on Application.Caller).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -615,6 +657,93 @@ fn dc_17spk_12_formula2_shows_intersection_in_legacy_readback() {
             Ok(Some("=@A1:A1".into())),
         ]
     );
+}
+
+// INDEX gives a whole column or row for a 0, so Excel shows an `@` unless the row and column are sure to select one
+// (docs/reviews/codex/index-total.md). Measured in Excel 16.0 (capture dc_l10u): `=INDEX(B:B,MATCH("k3",A:A,0))/7`
+// shows none, `=@INDEX(A1:C3,INDEX(A1:C3,1,2),1)` does.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_shown_formula_with_index_keeps_its_value_when_written_back() {
+    let (host, model, _) = blank_report();
+    fill(&host, (101, 1), &[&["7", "13", "1"], &["19", "23", "2"], &["29", "37", "3"]]);
+    // An `@` where `true`. Z1 holds the row or column.
+    let calls = [
+        ("INDEX(A101:A103,Z1)", true),
+        ("INDEX(A101:A103,Z1+0)", true),
+        ("INDEX(A101:A103,0+0)", true),
+        ("INDEX(A101:A103,(0))", true),
+        ("INDEX(A101:A103,0)", true),
+        ("INDEX(A101:B103,Z1,1)", true),
+        ("INDEX(A101:B103,,1)", true),
+        ("INDEX(A101:B103,2,Z1)", true),
+        ("INDEX(A101:C103,INDEX(A101:C103,1,3),1)", true),
+        ("INDEX((A101:A103,B101:B103),Z1,1,2)", true),
+        ("INDEX(A101:A103,2)", false),
+        ("INDEX(A101:A103,(2))", false),
+        ("INDEX(A101:B103,2,2)", false),
+        ("INDEX(A101:A103,MATCH(2,C101:C103,0))", false),
+        ("INDEX((A101:A103,B101:B103),2,1,Z2)", false),
+    ];
+    let settings = [
+        ("=#", "=@#"),
+        ("=#*2", "=@#*2"),
+        ("=SUM(#+1)", "=SUM(@#+1)"),
+        ("=MAX(ABS(#))", "=MAX(ABS(@#))"),
+        ("=TYPE(#)", "=TYPE(@#)"),
+        ("=SUM(#)", "=SUM(#)"),
+        ("=ROWS(#)", "=ROWS(#)"),
+        ("=SUMPRODUCT(#*2)", "=SUMPRODUCT(#*2)"),
+    ];
+    let mut formulas: Vec<_> = calls
+        .iter()
+        .flat_map(|(call, several)| {
+            settings.map(|(source, shown)| {
+                let expected = if *several { shown.replace('#', call) } else { source.replace('#', call) };
+                (source.replace('#', call), Some(expected))
+            })
+        })
+        .collect();
+    // What Excel shows here is not measured; the value stays all the same.
+    formulas.extend(
+        [
+            "=LET(k,2,SUM(INDEX(A101:A103,k)+1))",
+            "=SUM(INDEX((A101:A103),Z1)+1)",
+            "=SUM(INDEX(A101:B103*2,Z1,1)+1)",
+            "=SUM(INDEX({1,2;4,8},Z1,1)+1)",
+            "=SUM(INDEX({1;2;4},Z1)+1)",
+            "=SUM(INDEX(A102,Z1)+1)",
+        ]
+        .map(|source| (source.to_owned(), None)),
+    );
+    let put = |target: &ObjectRef, member: &str, text: &str| {
+        invoke_kind(&model, target, member, InvokeKind::Put, vec![AutoValue::text(text)]).unwrap();
+    };
+    put(&range(&model, "Z2"), "Formula", "2");
+    let mut failures = Vec::new();
+    for selected in ["0", "2"] {
+        put(&range(&model, "Z1"), "Formula", selected);
+        for row in [102, 3] {
+            let target = range(&model, &format!("H{row}"));
+            for (source, expected) in &formulas {
+                let value = || format!("{:?}", invoke(&model, &target, "Value2", vec![]));
+                invoke_kind(&model, &target, "ClearContents", InvokeKind::Method, vec![]).unwrap();
+                put(&target, "Formula", source);
+                let before = value();
+                let shown = invoke(&model, &target, "Formula2", vec![]).ok().and_then(|value| value.as_text());
+                let Some(shown) = shown else {
+                    failures.push(format!("{source}: not shown"));
+                    continue;
+                };
+                put(&target, "Formula2", &shown);
+                let after = value();
+                if before.starts_with("Err") || before != after || expected.as_ref().is_some_and(|expected| *expected != shown) {
+                    failures.push(format!("row {row}, {selected}: {source}: shows {shown}, {before} then {after}"));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 // All legacy-entry rows in the ww36 COM readback, repeated through Touchstone FormulaLocal.
@@ -1956,6 +2085,59 @@ fn break_link_leaves_values_and_the_other_links() {
     };
     assert_eq!(formula, "[1]!AddFunc(2)");
     assert_eq!(input(&again, first), input(&host, first));
+}
+
+/// A broken link leaves nothing of the other workbook's path in the file, also when it was made since the last save.
+#[test]
+fn break_link_leaves_no_part_of_a_new_link() {
+    let open = |bytes: Vec<u8>| {
+        setup_session(HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap())
+    };
+    let save = |host: &Rc<Host>| {
+        let mut saved = Vec::new();
+        host.session.borrow_mut().save(&SavePolicy::default(), &mut saved).unwrap();
+        saved
+    };
+    // Which links are made before a save and reopening, which ones after it, and which ones are broken.
+    for (before, after, broken) in [
+        ("", "1", "1"),
+        ("", "12", "1"),
+        ("", "12", "2"),
+        ("", "12", "12"),
+        ("1", "2", "1"),
+        ("1", "2", "2"),
+        ("1", "2", "12"),
+        ("12", "", "1"),
+    ] {
+        let case = format!("{before}|{after}|{broken}");
+        let enter = |host: &Rc<Host>, link: char| {
+            let row = link.to_digit(10).unwrap();
+            let entry = calc_host::SkinIntent::EnterCell { at: at(host, row, 1), text: format!(r"='C:\Data\[prices{link}.xlsx]Sheet1'!A1*2") };
+            assert!(host.session.borrow_mut().dispatch(entry).accepted(), "{case}");
+        };
+        let (mut host, mut model) = open(calc_host::blank_package());
+        before.chars().for_each(|link| enter(&host, link));
+        if !before.is_empty() {
+            (host, model) = open(save(&host));
+        }
+        after.chars().for_each(|link| enter(&host, link));
+        model.context_changed(&host.session.borrow());
+        let book = model.workbook_object().unwrap();
+        for link in broken.chars() {
+            let source = AutoValue::text(&format!(r"C:\Data\prices{link}.xlsx"));
+            invoke_kind(&model, &book, "BreakLink", InvokeKind::Method, vec![source, AutoValue::I4(1)]).unwrap();
+        }
+        let saved = save(&host);
+        let left: Vec<char> = "12".chars().filter(|link| (before.contains(*link) || after.contains(*link)) && !broken.contains(*link)).collect();
+        // The file opens again, and the other link still leads to its own workbook.
+        let (again, _) = open(save(&host));
+        let session = again.session.borrow();
+        let loaded = session.host().loaded().snapshot(session.host().model());
+        let parts: Vec<_> = loaded.package().parts().iter().map(|part| part.name()).filter(|name| name.contains("externalLink")).collect();
+        assert_eq!(parts.len(), 2 * left.len(), "{case}: {parts:?}");
+        let names: Vec<_> = session.host().model().definitions().external_books().map(|(_, book)| book.file_name.clone().unwrap()).collect();
+        assert_eq!(names, left.iter().map(|link| format!("prices{link}.xlsx")).collect::<Vec<_>>(), "{case}");
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -3463,6 +3645,47 @@ fn name_r1c1_formula_uses_the_stored_definition_origin() {
         for property in ["RefersToR1C1", "RefersToR1C1Local"] {
             assert_eq!(text(&model, &mixed, property), "=R[2]C2:R4C[3]");
             assert_eq!(text(&model, &absolute, property), "=R3C2");
+        }
+    }
+}
+
+/// A name's formula has the functions, spills and table references as a cell's `Formula2` has them, not as a file does,
+/// and it can be given back.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_names_formula_reads_as_people_write_it() {
+    let source = crate::round_trip::package_with_names(concat!(
+        r#"<definedName name="Twice">_xlfn.LET(_xlpm.Cost,Sheet1!$A$1,_xlpm.Cost*2)</definedName>"#,
+        r#"<definedName name="Next">_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1)</definedName>"#,
+        r#"<definedName name="Spilt">SUM(_xlfn.ANCHORARRAY(Sheet1!$B$2))</definedName>"#,
+        r#"<definedName name="Said">"_xlfn.LET("</definedName>"#,
+    ));
+    let (_, model) = setup_session(HostSession::open(
+        Arc::new(MemorySource::new(source)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    ).unwrap());
+    let workbook = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
+    let names = obj(invoke(&model, &workbook, "Names", vec![]).unwrap());
+    for (name, a1, r1c1) in [
+        ("Twice", "=LET(Cost,Sheet1!$A$1,Cost*2)", "=LET(Cost,Sheet1!R1C1,Cost*2)"),
+        ("Next", "=LAMBDA(x,x+1)", "=LAMBDA(x,x+1)"),
+        ("Spilt", "=SUM(Sheet1!$B$2#)", "=SUM(Sheet1!R2C2#)"),
+        ("Said", "=\"_xlfn.LET(\"", "=\"_xlfn.LET(\""),
+    ] {
+        let name = obj(invoke_kind(&model, &names, "Item", InvokeKind::Method, vec![AutoValue::text(name)]).unwrap());
+        let reads = || {
+            for member in ["RefersTo", "RefersToLocal", "Value", "_Default"] {
+                assert_eq!(text(&model, &name, member), a1, "{member}");
+            }
+            for member in ["RefersToR1C1", "RefersToR1C1Local"] {
+                assert_eq!(text(&model, &name, member), r1c1, "{member}");
+            }
+        };
+        reads();
+        for (member, formula) in [("RefersTo", a1), ("RefersToR1C1", r1c1)] {
+            invoke_kind(&model, &name, member, InvokeKind::Put, vec![AutoValue::text(formula)]).unwrap();
+            reads();
         }
     }
 }
@@ -14811,6 +15034,79 @@ fn dc_jtl4m__paste_special_operation_skip_blanks_and_worksheet_paste_special() {
     assert!(matches!(link, Err(AutoError::NotModelled { .. })));
 }
 
+/// Paste Special with an operation counts every pasted cell with what it held, or is refused before anything changes: a fixed
+/// array formula took the cell's place and lost the amount in it (paste-add of the reviewer's findings).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_operation_combines_an_amount_with_a_copied_array_formula_or_leaves_it() {
+    let (host, model) = setup_session(
+        HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions::default()).unwrap(),
+    );
+    fill(&host, (1, 1), &[&["3", "=5+2"], &["4", ""], &["", ""], &["", ""]]);
+    for (area, formula) in [("B2", "=5+2"), ("B3:B4", "=$A$1:$A$2")] {
+        invoke_kind(&model, &range(&model, area), "FormulaArray", InvokeKind::Put, vec![AutoValue::text(formula)]).unwrap();
+    }
+    let call = |address: &str, name: &str, args: Vec<AutoValue>| {
+        invoke_kind(&model, &range(&model, address), name, InvokeKind::Method, args)
+    };
+    let held = || ["C1", "C2", "C3", "C4", "D1"].map(|address| text(&model, &range(&model, address), "Formula"));
+    let (all, formulas, values) = (-4104, -4123, -4163);
+    // One array alone, one with an ordinary formula above it, a whole array that gives each cell its own value, and all of them.
+    for from in ["B2", "B1:B2", "B3:B4", "B1:B4"] {
+        for part in [all, formulas] {
+            for operation in 2..=5 {
+                for old in [["40", "42", "60", "80"], ["", "", "", ""], ["=A1*2", "=A1*2", "=A1*2", "=A1*2"]] {
+                    fill(&host, (1, 3), &old.each_ref().map(std::slice::from_ref));
+                    let before = held();
+                    call(from, "Copy", vec![]).unwrap();
+                    let told = call("C1", "PasteSpecial", vec![AutoValue::I4(part), AutoValue::I4(operation)]);
+                    if old[0] == "40" {
+                        // Excel 16.0.20729, 1 January 2027.
+                        told.unwrap();
+                        let sign = ["+", "-", "*", "/"][operation as usize - 2];
+                        let amounts = ["40", "42", "60", "80"];
+                        let parts = match from {
+                            "B2" => vec!["5+2"],
+                            "B1:B2" => vec!["5+2"; 2],
+                            "B3:B4" => vec!["$A$1:$A$2"; 2],
+                            _ => vec!["5+2", "5+2", "$A$1:$A$2", "$A$1:$A$2"],
+                        };
+                        let mut wanted = amounts.map(str::to_owned).to_vec();
+                        for (cell, part) in wanted.iter_mut().zip(parts) {
+                            *cell = format!("={cell}{sign}({part})");
+                        }
+                        wanted.push(String::new());
+                        assert_eq!(held().to_vec(), wanted);
+                        continue;
+                    }
+                    assert!(matches!(told, Err(AutoError::NotModelled { .. })), "{from} {part} {operation} {old:?}: {told:?}");
+                    assert_eq!(held(), before, "{from} {part} {operation}");
+                }
+            }
+        }
+    }
+    // Their values are ordinary amounts, and without an operation the array itself is pasted.
+    fill(&host, (1, 3), &[&["40"], &["42"], &["60"], &["80"]]);
+    call("B1:B4", "Copy", vec![]).unwrap();
+    call("C1", "PasteSpecial", vec![AutoValue::I4(values), AutoValue::I4(2)]).unwrap();
+    assert_eq!(held(), ["47", "49", "63", "84", ""]);
+    call("C1", "PasteSpecial", vec![AutoValue::I4(all)]).unwrap();
+    assert_eq!(held(), ["=5+2", "=5+2", "=$A$1:$A$2", "=$A$1:$A$2", ""]);
+    // One over two cells gives each of them an ordinary formula.
+    invoke_kind(&model, &range(&model, "E3:E4"), "FormulaArray", InvokeKind::Put, vec![AutoValue::text("=5+2")]).unwrap();
+    fill(&host, (1, 6), &[&["60"], &["80"]]);
+    call("E3:E4", "Copy", vec![]).unwrap();
+    call("F1", "PasteSpecial", vec![AutoValue::I4(all), AutoValue::I4(2)]).unwrap();
+    assert_eq!(["F1", "F2"].map(|address| text(&model, &range(&model, address), "Formula")), ["=60+(5+2)", "=80+(5+2)"]);
+    // Relative references go along from cell to cell (Excel 16.0.20729, 1 January 2027).
+    invoke_kind(&model, &range(&model, "M1:M2"), "FormulaArray", InvokeKind::Put, vec![AutoValue::text("=Q1:Q2*2")]).unwrap();
+    fill(&host, (1, 15), &[&["60"], &["80"]]);
+    call("M1:M2", "Copy", vec![]).unwrap();
+    call("O1", "PasteSpecial", vec![AutoValue::I4(all), AutoValue::I4(2)]).unwrap();
+    assert_eq!(["O1", "O2"].map(|address| text(&model, &range(&model, address), "Formula")), ["=60+(S1:S2*2)", "=80+(S2:S3*2)"]);
+    assert_eq!(["O1", "O2"].map(|address| text(&model, &range(&model, address), "Text")), ["60", "80"]);
+}
+
 /// dc-jtl4m: Worksheets.Add Count, worksheet-scoped Names.Add and a Sort of one cell (its current region).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -21454,6 +21750,40 @@ fn dc_oxh8w_43__range_auto_filter_sets_criteria() {
     ));
 }
 
+/// A sort from a header's arrow takes the place of the sort field that a macro set or read before, and `Range.Sort` leaves it
+/// (Excel 16.0.20729, 1 January 2027).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_40__sort_fields_follow_a_sort_from_the_arrow() {
+    let (host, model) = setup_session(
+        HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions::default()).unwrap(),
+    );
+    fill(&host, (1, 1), &[&["A", "B"], &["1", "9"], &["2", "8"], &["3", "7"]]);
+    invoke_kind(&model, &range(&model, "A1:B4"), "AutoFilter", InvokeKind::Method, vec![]).unwrap();
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let sort = obj(invoke(&model, &obj(invoke(&model, &sheet, "AutoFilter", vec![]).unwrap()), "Sort", vec![]).unwrap());
+    let fields = obj(invoke(&model, &sort, "SortFields", vec![]).unwrap());
+    let key = || {
+        let field = obj(invoke(&model, &fields, "Item", vec![AutoValue::I4(1)]).unwrap());
+        let key = obj(invoke(&model, &field, "Key", vec![]).unwrap());
+        (format!("{:?}", invoke(&model, &fields, "Count", vec![]).unwrap()), format!("{:?}", invoke(&model, &key, "Column", vec![]).unwrap()))
+    };
+    let only = |column: i32| (format!("{:?}", AutoValue::I4(1)), format!("{:?}", AutoValue::I4(column)));
+    invoke_kind(&model, &fields, "Add", InvokeKind::Method, vec![AutoValue::Object(range(&model, "A2:A4"))]).unwrap();
+    invoke_kind(&model, &sort, "Apply", InvokeKind::Method, vec![]).unwrap();
+    assert_eq!(key(), only(1));
+    invoke_kind(&model, &range(&model, "A1:B4"), "Sort", InvokeKind::Method, vec![AutoValue::Object(range(&model, "B1"))]).unwrap();
+    assert_eq!(key(), only(1));
+    let area = calc_host::value::GridArea::new(at(&host, 1, 1), at(&host, 4, 2)).unwrap();
+    let edits = {
+        let session = host.session.borrow();
+        let keys = [calc_host::SortKey { column: 2, descending: true }];
+        calc_host::prepare_sort_rows(session.host(), area, &keys, true, session.host().revision().get(), &Default::default()).unwrap()
+    };
+    assert!(host.session.borrow_mut().dispatch(SkinIntent::Edit { edits }).accepted());
+    assert_eq!(key(), only(2));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_43__paste_special_column_widths_and_source_theme() {
@@ -27359,4 +27689,74 @@ fn dc_3zb90_formats_made_one_by_one_share_their_records() {
     let other = table.cell_formats.len() as u32 - 1;
     let made = patched_style(&mut table, other, &bold(true)).unwrap();
     assert_ne!(table.cell_formats[made as usize].font_id, table.cell_formats[first as usize].font_id);
+}
+
+// What a cell shows as Formula2, written back, keeps its value: OFFSET and INDIRECT give cells, so the `@` stands
+// right before them (docs/reviews/codex/offset-price.md). Excel 16.0.20527 wrote back `TYPE(@OFFSET(A101,0,0,3,1))`
+// and `=SUM(TRANSPOSE(@OFFSET(A101,0,0,3,1)))`.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_shown_formula_with_offset_or_indirect_keeps_its_value_when_written_back() {
+    let (host, model, _) = blank_report();
+    fill(&host, (101, 1), &[&["7"], &["19"], &["29"]]);
+    let cells = ["OFFSET(A101,0,0,3,1)", "OFFSET(A101,0,0,3)", "OFFSET(A101:A103,0,0)", "INDIRECT(\"A101:A103\")"];
+    let shown = [
+        ("=TYPE(#)", "=TYPE(@#)"),
+        ("=SUM(#*2)", "=SUM(@#*2)"),
+        ("=SUM(2*(#+1))", "=SUM(2*(@#+1))"),
+        ("=MAX(ABS(#))", "=MAX(ABS(@#))"),
+        ("=SUM(TRANSPOSE(#))", "=SUM(TRANSPOSE(@#))"),
+        ("=SUM(IF(TRUE,#*1))", "=SUM(IF(TRUE,@#*1))"),
+        ("=#", "=@#"),
+        ("=#*2", "=@#*2"),
+        ("=SUM(#)", "=SUM(#)"),
+        ("=SUMPRODUCT(#*2)", "=SUMPRODUCT(#*2)"),
+        ("=ROWS(#)", "=ROWS(#)"),
+        ("=TYPE((#))", ""),
+        ("=SUM((#)*2)", ""),
+    ];
+    let mut failures = Vec::new();
+    // In row 102 one of the cells is taken; row 3 is beside none of them.
+    for row in [102, 3] {
+        for (i, reference) in cells.iter().enumerate() {
+            for (j, (source, expected)) in shown.iter().enumerate() {
+                let source = source.replace('#', reference);
+                let target = range(&model, "A1");
+                let target = obj(
+                    invoke(&model, &target, "Offset", vec![AutoValue::I4(row - 1), AutoValue::I4((3 + i * shown.len() + j) as i32)])
+                        .unwrap(),
+                );
+                let value = || format!("{:?}", invoke(&model, &target, "Value2", vec![]).unwrap());
+                let put = |member: &str, text: &str| {
+                    invoke_kind(&model, &target, member, InvokeKind::Put, vec![AutoValue::text(text)]).unwrap();
+                };
+                put("Formula", &source);
+                let before = value();
+                let text = text(&model, &target, "Formula2");
+                put("Formula2", &text);
+                let after = value();
+                if before != after || !expected.is_empty() && text != expected.replace('#', reference) {
+                    failures.push(format!("row {row} {source}: shows {text}, {before} then {after}"));
+                }
+            }
+        }
+    }
+    // A height and a width written as 1 give one cell, which takes no `@`.
+    for (i, (source, expected)) in [
+        ("=SUM(OFFSET(A101,1,0,1,1)*2)", "=SUM(OFFSET(A101,1,0,1,1)*2)"),
+        ("=SUM(OFFSET(A101:A103,1,0,1,(1))*2)", "=SUM(OFFSET(A101:A103,1,0,1,(1))*2)"),
+        ("=OFFSET(A101,1,0)*2", "=OFFSET(A101,1,0)*2"),
+        ("=SUM(OFFSET(A101,1,0,0+1,1)*2)", "=SUM(@OFFSET(A101,1,0,0+1,1)*2)"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let target = range(&model, &format!("B{}", 102 + i * 100));
+        invoke_kind(&model, &target, "Formula", InvokeKind::Put, vec![AutoValue::text(source)]).unwrap();
+        let shown = text(&model, &target, "Formula2");
+        if shown != expected {
+            failures.push(format!("{source}: shows {shown}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

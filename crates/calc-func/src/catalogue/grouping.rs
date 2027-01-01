@@ -508,35 +508,6 @@ fn same(site: &Site<'_>, x: &CalcValue, y: &CalcValue) -> Step<bool> {
     }
 }
 
-/// `keys` with each field shown as the first spelling met of the values equal to it in its
-/// column (`east` shown as `East` where `East` comes first), as Excel shows a group's fields.
-fn canonical(
-    site: &Site<'_>,
-    keys: &[Vec<CalcValue>],
-    rows: &[usize],
-) -> Step<Vec<Vec<CalcValue>>> {
-    let mut out = keys.to_vec();
-    let width = keys.first().map_or(0, Vec::len);
-    for column in 0..width {
-        let mut seen: Vec<CalcValue> = Vec::new();
-        for &row in rows {
-            let value = &keys[row][column];
-            let mut shown = None;
-            for first in &seen {
-                if same(site, first, value)? {
-                    shown = Some(first.clone());
-                    break;
-                }
-            }
-            match shown {
-                Some(first) => out[row][column] = first,
-                None => seen.push(value.clone()),
-            }
-        }
-    }
-    Ok(out)
-}
-
 /// The groups of `keys` (one key row per data row, among `rows`): each the first key met and the
 /// rows that share it, in the order first met.
 fn group(
@@ -567,6 +538,49 @@ fn group(
         }
     }
     Ok(groups)
+}
+
+/// Spells the fields above the last of a table's `groups`, which stand beside each other and not in one another, as the
+/// first row of the list with that value does: `East`, `East` and `East` for `East a`, `East b` and `east c` (Excel
+/// 16.0.20527, sheet dch9u_functions of the function captures). The last field keeps its own row's spelling, as in
+/// [`spell_as_first`] (engine case ms-groupedit-table).
+fn spell_as_first_row(site: &Site<'_>, groups: &mut [Group]) -> Step<()> {
+    let mut by_row: Vec<usize> = (0..groups.len()).collect();
+    by_row.sort_unstable_by_key(|&at| groups[at].1.first().copied());
+    for level in 0..groups.first().map_or(0, |group| group.0.len().saturating_sub(1)) {
+        let mut spelled: Vec<CalcValue> = Vec::new();
+        for &at in &by_row {
+            let mut first = None;
+            for value in &spelled {
+                if same(site, value, &groups[at].0[level])? {
+                    first = Some(value.clone());
+                    break;
+                }
+            }
+            match first {
+                Some(value) => groups[at].0[level] = value,
+                None => spelled.push(groups[at].0[level].clone()),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Spells the fields above the last of `groups`, in the order of their fields, as the first group under them does,
+/// wherever a sort by value shows it. A group's last field is spelled as in its own first row, so `x` under one parent
+/// and `X` under another both stay (Excel 16.0.20729, engine cases ms-groupedit-parent, -child, -sort and -rank).
+fn spell_as_first(site: &Site<'_>, groups: &mut [Group]) -> Step<()> {
+    for at in 1..groups.len() {
+        let (before, from_here) = groups.split_at_mut(at);
+        let (above, fields) = (&before[at - 1].0, &mut from_here[0].0);
+        for level in 0..fields.len().saturating_sub(1) {
+            if !same(site, &above[level], &fields[level])? {
+                break;
+            }
+            fields[level] = above[level].clone();
+        }
+    }
+    Ok(())
 }
 
 /// Replay completed callback values before asking the invoker for the next callback.
@@ -801,6 +815,8 @@ enum Key {
     Total(usize),
     /// The group's own value in the value column.
     Own,
+    /// The group's place among those that share every field but the last.
+    Place,
 }
 
 /// The groups sorted: each row field ascending unless `entries` turn it, with the hierarchy kept
@@ -838,6 +854,9 @@ fn sort_groups(
             let column = (e.unsigned_abs() - 1) as usize;
             let key = if column < fields { Key::Field(column) } else { Key::Own };
             keys.push((key, *e < 0));
+            if column >= fields && fields > 1 {
+                keys.push((Key::Place, false));
+            }
         }
         for c in 0..fields {
             if !keys.iter().any(|(k, _)| matches!(k, Key::Field(f) if *f == c)) {
@@ -852,24 +871,62 @@ fn sort_groups(
             keys.push((Key::Field(c), direction(c)));
         }
     }
-    let mut refused: Option<Exit> = None;
+    // Groups of a table whose amounts tie: first the first group of every parent, then the second of every parent that
+    // has one, each round in the fields' order (docs/reviews/smart-fuzzer/group-tied-amounts.md, Excel 16.0.20729, 62
+    // formulas: East has Pad and Pen and West only Pen, so West's Pen comes before East's).
+    let mut places = vec![0; groups.len()];
+    if keys.iter().any(|(key, _)| matches!(key, Key::Place)) {
+        let mut in_order: Vec<usize> = (0..groups.len()).collect();
+        let by_fields: Vec<(Key, bool)> = (0..fields).map(|field| (Key::Field(field), false)).collect();
+        sort_by_keys(site, groups, &mut in_order, &by_fields, tabular, levels, &places)?;
+        for pair in in_order.windows(2) {
+            let (before, group) = (&groups[pair[0]].0, &groups[pair[1]].0);
+            let mut same = true;
+            for field in 0..fields - 1 {
+                same = same && matches!(order(site, &before[field], &group[field]), Ok(Ordering::Equal));
+            }
+            places[pair[1]] = if same { places[pair[0]] + 1 } else { 0 };
+        }
+    }
     let mut sorted: Vec<usize> = (0..groups.len()).collect();
+    sort_by_keys(site, groups, &mut sorted, &keys, tabular, levels, &places)?;
+    let order: Vec<_> = sorted.iter().map(|&at| groups[at].clone()).collect();
+    groups.clone_from_slice(&order);
+    Ok(())
+}
+
+/// Sorts `sorted`, indexes of `groups`, by `keys` as [`sort_groups`] builds them.
+fn sort_by_keys(
+    site: &Site<'_>,
+    groups: &[Group],
+    sorted: &mut [usize],
+    keys: &[(Key, bool)],
+    tabular: bool,
+    levels: &[Vec<CalcValue>],
+    places: &[usize],
+) -> Step<()> {
+    let mut refused: Option<Exit> = None;
     sorted.sort_by(|&x, &y| {
         if refused.is_some() {
             return Ordering::Equal;
         }
-        for &(key, descending) in &keys {
+        for &(key, descending) in keys {
             let (u, v) = match key {
                 Key::Field(column) => (&groups[x].0[column], &groups[y].0[column]),
                 Key::Total(level) => (&levels[x][level], &levels[y][level]),
                 Key::Own => (levels[x].last().expect("a value"), levels[y].last().expect("a value")),
+                Key::Place => match places[x].cmp(&places[y]) {
+                    Ordering::Equal => continue,
+                    order => return order,
+                },
             };
             // A blank key comes last in either direction, as SORT places it (lookup r12 A13:
-            // `=GROUPBY(A2:A6,C2:C6,SUM,0,0,-1)` gives q, p, the empty text, then the blank).
+            // `=GROUPBY(A2:A6,C2:C6,SUM,0,0,-1)` gives q, p, the empty text, then the blank). In a table it counts as
+            // after the others and turns with the sort (docs/reviews/smart-fuzzer/group-blank-first.md, Excel 16.0.20729).
             let blank = |value: &CalcValue| kind(value) == BLANK;
             match (blank(u), blank(v)) {
-                (true, false) => return Ordering::Greater,
-                (false, true) => return Ordering::Less,
+                (true, false) => return if tabular && descending { Ordering::Less } else { Ordering::Greater },
+                (false, true) => return if tabular && descending { Ordering::Greater } else { Ordering::Less },
                 _ => {}
             }
             match order(site, u, v) {
@@ -883,12 +940,7 @@ fn sort_groups(
         }
         Ordering::Equal
     });
-    if let Some(exit) = refused {
-        return Err(exit);
-    }
-    let order: Vec<_> = sorted.iter().map(|&at| groups[at].clone()).collect();
-    groups.clone_from_slice(&order);
-    Ok(())
+    refused.map_or(Ok(()), Err)
 }
 
 /// The value column `entries` sort by, as an index into the `pairs` pairs, if any.
@@ -1005,13 +1057,17 @@ fn groupby(
             grand.push(aggregate(site, sv, calls, &functions.list[f], &values, v, &rows, &rows)?);
         }
     }
-    let keys = canonical(site, &fields.rows, &rows)?;
     let mut groups: Vec<Group> =
-        group(site, &keys, &rows)?.into_iter().map(|(key, members)| (key, members, Vec::new())).collect();
+        group(site, &fields.rows, &rows)?.into_iter().map(|(key, members)| (key, members, Vec::new())).collect();
     // A table's groups are worked in the ascending order of their fields, whatever order they are
     // shown in (eval1 q5: `..,SUM,0,0,-1,,1)` is 20;30;40;#NUM!, a's sum the first).
     let shown_as_worked = by_value.is_none() && !tabular;
     sort_groups(site, &mut groups, k, if shown_as_worked { &entries } else { &[] }, false, &[], k)?;
+    if tabular {
+        spell_as_first_row(site, &mut groups)?;
+    } else {
+        spell_as_first(site, &mut groups)?;
+    }
     for (_, members, aggregates) in &mut groups {
         for &(v, f) in &pairs {
             aggregates.push(aggregate(site, sv, calls, &functions.list[f], &values, v, members, &rows)?);
@@ -1216,6 +1272,8 @@ fn parent(
         }
         rows.extend_from_slice(&g.1);
     }
+    // In the order of the data, not of the groups (Excel 16.0.20729, engine case ms-groupedit-trace).
+    rows.sort_unstable();
     Ok(rows)
 }
 
@@ -1254,9 +1312,12 @@ fn subtotalled(
         let run = &groups[at..end];
         let mut labels = vec![text(""); fields];
         labels[..=level].clone_from_slice(&run[0].0[..=level]);
+        // A subtotal takes its rows in the order of the data, as the grand total does.
+        let mut members: Vec<usize> = run.iter().flat_map(|g| g.1.iter().copied()).collect();
+        members.sort_unstable();
         let subtotal = Line {
             labels,
-            members: run.iter().flat_map(|g| g.1.iter().copied()).collect(),
+            members,
             named: level + 1,
             grand: false,
             subtotal: true,
@@ -1354,15 +1415,13 @@ fn pivotby(
     let rows: Vec<usize> = (start..values.height())
         .filter(|r| keep[r - start])
         .collect();
-    let row_keys = canonical(site, &row_fields.rows, &rows)?;
-    let col_keys = canonical(site, &col_fields.rows, &rows)?;
     let mut row_groups: Vec<Group> =
-        group(site, &row_keys, &rows)?
+        group(site, &row_fields.rows, &rows)?
             .into_iter()
             .map(|(k, m)| (k, m, Vec::new()))
             .collect();
     let mut col_groups: Vec<Group> =
-        group(site, &col_keys, &rows)?
+        group(site, &col_fields.rows, &rows)?
             .into_iter()
             .map(|(k, m)| (k, m, Vec::new()))
             .collect();
@@ -1432,6 +1491,7 @@ fn pivotby(
         let by_value = named.filter(|_| !across || total_column);
         let by_fields: &[i64] = if named.is_some() { &[] } else { entries };
         sort_groups(site, groups, fields, by_fields, false, &[], 0)?;
+        spell_as_first(site, groups)?;
         if !across {
             named_first = groups.first().map(|g| g.1[0]);
         }

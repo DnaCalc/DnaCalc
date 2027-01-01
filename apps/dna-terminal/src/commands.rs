@@ -3,11 +3,12 @@
 //! known all the same, and says that the terminal cannot do it yet.
 
 use crate::window::{TabRun, Window};
+use calc_skin::address::address;
 use calc_skin::grid::{Area, Direction, Key, Sheet, expand_for_merges};
 use calc_skin::{
-    CellFormatting, Coverage, DeleteShift, FindLookIn, FindOptions, FindOrder, FindScope, FindWithin,
-    InsertShift, Interest, LimitedKey, ModelChange, Operation, PasteContents, Provenance, RawValue, RowSort, Selection,
-    SheetBoundary, SpecialCells, Target, query,
+    CellFormatting, CheckboxChange, Coverage, DeleteShift, FindLookIn, FindOptions, FindOrder, FindScope, FindWithin,
+    InsertShift, Interest, LimitedKey, ModelChange, Operation, PasteArithmetic, PasteContents, PastePart, Provenance, RawValue, RowSort, Selection,
+    SheetBoundary, SpecialCells, Target, ValueKinds, query,
 };
 use dna_skin_runtime::client::{Changes, Client, Seam};
 use dna_skin_runtime::commands::{About, CommandId, CommandSpec, CommandTable, Keymap, Layer, When};
@@ -84,13 +85,7 @@ fn shared(id: &str, label: String) -> Option<Edits> {
         }));
     }
     let run: Run = if let Some(kind) = edits::special_cells(id) {
-        Box::new(move |window| {
-            let active = window.active().ok_or(NO_CELL)?;
-            window.ask(query::SpecialCellsOf { areas: window.areas(), active, kind: kind.clone() }, |window, found| {
-                window.select(found.body.active, found.body.areas);
-            });
-            Ok(())
-        })
+        Box::new(move |window| window.select_special(kind.clone()))
     } else if let Some(function) = totals::function(id) {
         Box::new(move |window| window.total(function))
     } else if let Some(contents) = edits::pasted(id) {
@@ -212,9 +207,34 @@ fn moving(add: &mut dyn FnMut(&'static str, Run)) {
                     client.go_to_typed(address);
                     Changes::default()
                 });
+                window.tell_hidden();
             }
             Ok(())
         });
+        Ok(())
+    }));
+    add("classic.go-to-special", Box::new(|window| {
+        const ALL: ValueKinds = ValueKinds { numbers: true, text: true, logicals: true, errors: true };
+        let errors = ValueKinds { numbers: false, text: false, logicals: false, errors: true };
+        let kinds = [
+            ("Blanks", SpecialCells::Blanks),
+            ("Constants", SpecialCells::Constants(ALL)),
+            ("Formulas", SpecialCells::Formulas(ALL)),
+            ("Formulas with errors", SpecialCells::Formulas(errors)),
+            ("Notes", SpecialCells::Notes),
+            ("Current region", SpecialCells::CurrentRegion),
+            ("Current array", SpecialCells::CurrentArray),
+            ("Row differences", SpecialCells::RowDifferences),
+            ("Column differences", SpecialCells::ColumnDifferences),
+            ("Precedents", SpecialCells::Precedents { all_levels: false }),
+            ("Dependents", SpecialCells::Dependents { all_levels: false }),
+            ("Last cell", SpecialCells::LastCell),
+            ("Visible cells only", SpecialCells::VisibleCellsOnly),
+            ("Conditional formats", SpecialCells::ConditionalFormats { same: false }),
+            ("Data validation", SpecialCells::DataValidation { same: false }),
+        ];
+        let labels = kinds.each_ref().map(|(label, _)| *label);
+        window.ask_item("Go To Special: Enter selects", &labels, 0, None, move |window, chosen| window.select_special(kinds[chosen].1.clone()));
         Ok(())
     }));
     add("classic.find", Box::new(|window| {
@@ -248,6 +268,7 @@ fn editing(add: &mut dyn FnMut(&'static str, Run)) {
     add("grid.insert-line-break", Box::new(|window| told(window.line_break())));
     add("grid.delete-line-end", Box::new(|window| told(window.delete_to_line_end())));
     add("grid.anchor-reference", Box::new(|window| told(window.cycle_reference())));
+    add("grid.toggle-checkboxes", Box::new(Window::tick_checkboxes));
     add("grid.copy-formula-above", Box::new(|window| window.copy_from_above(false)));
     add("grid.copy-value-above", Box::new(|window| window.copy_from_above(true)));
     add("classic.copy-cells", Box::new(Window::copy));
@@ -264,8 +285,24 @@ fn editing(add: &mut dyn FnMut(&'static str, Run)) {
             ("All except borders", "classic.paste-no-borders"),
             ("Transpose", "classic.paste-transpose"),
         ];
-        window.ask_choice("Paste Special", &CHOICES.map(|(label, _)| label), 1, |window, chosen| {
-            window.paste_part("Paste Special", edits::pasted(CHOICES[chosen].1).expect("a command that pastes"))
+        /// The values of the dialog's other boxes, each for the values alone.
+        const MORE: [(&str, bool, Option<PasteArithmetic>); 5] = [
+            ("Values, but nothing where the copied cell is blank", true, None),
+            ("Add the values to what is there", false, Some(PasteArithmetic::Add)),
+            ("Subtract the values from what is there", false, Some(PasteArithmetic::Subtract)),
+            ("Multiply what is there by the values", false, Some(PasteArithmetic::Multiply)),
+            ("Divide what is there by the values", false, Some(PasteArithmetic::Divide)),
+        ];
+        let labels: Vec<&str> = CHOICES.iter().map(|(label, _)| *label).chain(MORE.iter().map(|(label, ..)| *label)).collect();
+        window.ask_choice("Paste Special", &labels, 1, |window, chosen| {
+            let contents = match CHOICES.get(chosen) {
+                Some((_, command)) => edits::pasted(command).expect("a command that pastes"),
+                None => {
+                    let (_, skip_blanks, arithmetic) = MORE[chosen - CHOICES.len()];
+                    PasteContents::Special { part: PastePart::Values, transpose: false, skip_blanks, arithmetic }
+                }
+            };
+            window.paste_part("Paste Special", contents)
         });
         Ok(())
     }));
@@ -337,7 +374,7 @@ fn workbook(add: &mut dyn FnMut(&'static str, Run)) {
     add(PALETTE, Box::new(|window| told(window.open(crate::ask::Ask::Palette { text: String::new(), selected: 0 }))));
     add("shell.help", Box::new(|window| told(window.open(crate::ask::Ask::Help { from: 0 }))));
     add("file.save", Box::new(|window| match window.host(|host| host.location()) {
-        Some(path) => window.save_to(&path).map(drop),
+        Some(path) => window.save_in_place(&path, |_| {}),
         None => window.command_result("file.save-as"),
     }));
     add("file.save-as", Box::new(|window| {
@@ -365,6 +402,8 @@ fn workbook(add: &mut dyn FnMut(&'static str, Run)) {
     add("file.close", Box::new(|window| told(window.leaving(|window| window.view(|view| view.quit = true)))));
 }
 
+/// How long a save waits for the calculation.
+const CALCULATES_FIRST: std::time::Duration = std::time::Duration::from_secs(30);
 const NO_CELL: &str = "No worksheet cell is selected.";
 const LOADING: &str = "The worksheet is still loading.";
 
@@ -472,6 +511,48 @@ impl Window {
         Ok(())
     }
 
+    /// Selects the cells of one kind: in the selection, or on the sheet when one cell is selected.
+    fn select_special(&self, kind: SpecialCells) -> Done {
+        let active = self.active().ok_or(NO_CELL)?;
+        self.ask(query::SpecialCellsOf { areas: self.areas(), active, kind }, |window, found| {
+            window.select(found.body.active, found.body.areas);
+        });
+        Ok(())
+    }
+
+    /// Ticks the checkboxes of the selection, or clears them: the opposite of what the active cell has.
+    fn tick_checkboxes(&self) -> Done {
+        let (at, areas) = (self.active().ok_or(NO_CELL)?, self.some_areas()?);
+        self.ask(query::Cells { interest: Interest::Area(Area(at, at)) }, move |window, answer| {
+            let ticked = answer.body.cells.iter().find(|cell| cell.at == at).and_then(|cell| cell.mark.as_ref()?.checkbox);
+            let done = match ticked {
+                Some(ticked) => window.submit("Checkbox", vec![ModelChange::Checkboxes {
+                    areas, change: if ticked { CheckboxChange::Untick } else { CheckboxChange::Tick },
+                }]),
+                None => Err("Select a cell with a checkbox.".into()),
+            };
+            if let Err(reason) = done {
+                window.say(reason);
+            }
+        });
+        Ok(())
+    }
+
+    /// Says where the active cell is when the screen can't show it: in a hidden row or column, or on a hidden sheet.
+    pub(crate) fn tell_hidden(&self) {
+        let (Some(at), Some(layout), Some(book)) = (self.active(), self.layout(), self.summary()) else { return };
+        let sheet = Sheet(at.0, at.1);
+        let hidden = book.sheets.iter().find(|each| each.sheet == sheet && !each.visible);
+        let place = address(at.2, at.3);
+        if let Some(hidden) = hidden {
+            self.say(format!("{place} is on the hidden sheet {}.", hidden.name));
+        } else if layout.sheet == sheet && layout.metrics.height(at.2) <= 0. {
+            self.say(format!("{place} is in a hidden row."));
+        } else if layout.sheet == sheet && layout.metrics.width(at.3) <= 0. {
+            self.say(format!("{place} is in a hidden column."));
+        }
+    }
+
     fn end_mode(&self) -> bool {
         let end = self.peek(Client::end_mode);
         if end {
@@ -572,7 +653,7 @@ impl Window {
 
     fn walk_on(&self, walk: Walk) {
         let (Some(mut selection), Some(layout)) = (self.selection(), self.layout()) else { return };
-        if walk.in_selection(&mut selection, &layout.merges) {
+        if walk.in_selection(&mut selection, &layout.metrics, &layout.merges) {
             return self.update(|client| client.select(selection));
         }
         if self.limited() {
@@ -658,6 +739,7 @@ impl Window {
         self.ask(query::FindNext { scope, options, active }, move |window, step| match step.body.next {
             Some(at) => {
                 window.select(at, if window.areas().iter().any(|area| area.0 != area.1) { window.areas() } else { vec![Area(at, at)] });
+                window.tell_hidden();
             }
             None => window.say(format!("\"{text}\" is not on this sheet.")),
         });
@@ -708,13 +790,15 @@ impl Window {
                 }
                 self.ask(query::Cells { interest: Interest::Areas(areas) }, move |window, answer| {
                     let count = |vertical| totals::count(at, vertical, &answer.body.cells);
-                    window.begin(Some(totals::formula(function, at, count(true), count(false))));
+                    let above = count(true);
+                    let function = if above > 0 { totals::below_filter(function, at, window.geometry().as_ref()) } else { function };
+                    window.begin(Some(totals::formula(function, at, above, count(false))));
                 });
             }
             Place::Line(line) => {
                 self.ask(query::Cells { interest: Interest::Area(line.reads()) }, move |window, answer| {
                     let totals = if answer.coverage == Coverage::Complete {
-                        line.totals(function, &answer.body.cells)
+                        line.totals(function, window.geometry().as_ref(), &answer.body.cells)
                     } else {
                         Err("AutoSum over so many cells")
                     };
@@ -745,8 +829,20 @@ impl Window {
         let ask = move |window: &Self, selected: Area| {
             window.ask_choice("Does the first row hold headings?", &["Yes", "No"], 0, move |window, chosen| by(window, selected, chosen == 0));
         };
+        if areas.len() > 1 {
+            return Err("A sort takes one range. Select it as one block.".into());
+        }
+        // One cell of a list with a filter: the filter's range, and no row under or beside it.
+        let listed = self.geometry().and_then(|shown| {
+            shown.auto_filter_areas.into_iter().find(|Area(first, last)| {
+                (first.2..=last.2).contains(&active.2) && (first.3..=last.3).contains(&active.3)
+            })
+        });
         if let [selected] = areas[..] && selected.0 != selected.1 {
             ask(self, selected);
+        } else if let Some(selected) = listed {
+            self.select(active, vec![selected]);
+            by(self, selected, true)?;
         } else {
             self.ask(query::SpecialCellsOf { areas, active, kind: SpecialCells::CurrentRegion }, move |window, found| {
                 if let [selected] = found.body.areas[..] {
@@ -768,14 +864,41 @@ impl Window {
         if !path.rsplit(['/', '\\']).next().is_some_and(|name| name.contains('.')) {
             path.push_str(".xlsx");
         }
-        let its_own = self.host(|host| host.location()).as_deref() == Some(path.as_str());
-        if its_own || !self.host(|host| host.exists(&path)) {
+        if self.host(|host| host.location()).as_deref() == Some(path.as_str()) {
+            return self.save_in_place(&path, |_| {});
+        }
+        if !self.host(|host| host.exists(&path)) {
             return self.save_to(&path).map(drop);
         }
         // The name alone: a whole path is often longer than the line.
         let name = path.rsplit(['/', '\\']).next().unwrap_or(&path);
         self.ask_choice(&format!("{name} exists. Replace it?"), &["Cancel", "Replace"], 0, move |window, chosen| {
             if chosen == 1 { window.save_to(&path).map(drop) } else { Ok(()) }
+        });
+        Ok(())
+    }
+
+    /// Saves to the workbook's own file and then does `then`. When another window or program saved there since, the
+    /// person decides, because what that one saved would be lost.
+    fn save_in_place(&self, path: &str, then: impl Fn(&Self) + 'static) -> Done {
+        if !self.host(|host| host.changed_elsewhere(path)) {
+            if self.save_to(path)? {
+                then(self);
+            }
+            return Ok(());
+        }
+        let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+        let place = path.to_owned();
+        let choices = ["Cancel", "Save as another file", "Replace what was saved there"];
+        self.ask_choice(&format!("{name} was changed by another program since it was opened here."), &choices, 0, move |window, chosen| match chosen {
+            0 => Ok(()),
+            1 => window.command_result("file.save-as"),
+            _ => {
+                if window.save_to(&place)? {
+                    then(window);
+                }
+                Ok(())
+            }
         });
         Ok(())
     }
@@ -794,11 +917,27 @@ impl Window {
     }
 
     fn write_to(&self, path: &str, drop_macros: bool) -> Result<bool, String> {
+        // The file is to hold the results of what was entered, so the calculation finishes first.
+        let begun = std::time::Instant::now();
+        while self.calculating() && begun.elapsed() < CALCULATES_FIRST {
+            let step = std::time::Instant::now();
+            if !self.tick(std::time::Duration::from_millis(5)) {
+                // It waits for something outside, not for the processor.
+                std::thread::sleep(std::time::Duration::from_millis(5).saturating_sub(step.elapsed()));
+            }
+        }
+        let unfinished = self.calculating();
         let saved = self.host(|host| host.save(path, drop_macros))?;
         if saved {
             let place = self.host(|host| host.location()).unwrap_or_else(|| path.to_owned());
             self.tick(std::time::Duration::ZERO);
-            self.say(format!("Saved {place}"));
+            self.say(if unfinished {
+                format!("Saved before the calculation ended, so some results are missing in {place}. Save again when it is done.")
+            } else if self.app_waits() {
+                format!("Saved, without what you typed in the App: that waits for Apply. {place}")
+            } else {
+                format!("Saved {place}")
+            });
         }
         Ok(saved)
     }
@@ -845,16 +984,32 @@ impl Window {
 
     /// Does `then` once the workbook on show may go: at once when nothing changed, or when the person says so.
     fn leaving(&self, then: impl Fn(&Self) + 'static) {
+        self.leave(std::rc::Rc::new(then));
+    }
+
+    fn leave(&self, then: std::rc::Rc<dyn Fn(&Self)>) {
+        if self.app_waits() {
+            self.ask_choice("What you typed in the App waits for Apply.", &["Apply it", "Leave it out", "Cancel"], 0, move |window, chosen| {
+                match chosen {
+                    0 => window.open_app(false).and_then(|()| window.apply_app())?,
+                    1 => window.discard_app(),
+                    _ => return Ok(()),
+                }
+                if !window.app_waits() {
+                    window.leave(then.clone());
+                }
+                Ok(())
+            });
+            return;
+        }
         if !self.summary().is_some_and(|book| book.edited || book.layout_edited) {
             return then(self);
         }
         self.ask_choice("Save the changes to this workbook?", &["Save", "Don't save", "Cancel"], 0, move |window, chosen| {
             match (chosen, window.host(|host| host.location())) {
                 (0, Some(path)) => {
-                    if window.save_to(&path)? {
-                        then(window);
-                    }
-                    Ok(())
+                    let then = then.clone();
+                    window.save_in_place(&path, move |window| then(window))
                 }
                 (0, None) => window.command_result("file.save-as"),
                 (1, _) => {

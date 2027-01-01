@@ -2,13 +2,13 @@
 //! changes; entering a case puts its values in the cells. Each is one step that Undo takes back.
 
 use crate::asking::Values;
-use crate::reading::Case;
+use crate::reading::{Case, Reading, address, same_name};
 use crate::state::State;
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{Change, ModelChange, RawValue, ScenarioChange, ScenarioRef};
 use dna_kit::Session;
 use dna_kit::changes::{enter, submit};
-use leptos::prelude::untrack;
+use leptos::prelude::{WithUntracked, untrack};
 
 pub(crate) fn writable(session: Session) -> bool {
     !untrack(|| session.summary()).is_some_and(|summary| summary.capabilities.read_only)
@@ -32,19 +32,25 @@ pub(crate) fn keep(session: Session, state: State, name: &str, values: &Values, 
     if name.is_empty() {
         return Err("Type a name for the case.".into());
     }
-    let held = cases.iter().find(|case| case.name.eq_ignore_ascii_case(&name));
+    let held = cases.iter().find(|case| same_name(&case.name, &name));
     if held.is_some_and(|case| case.fixed) {
         return Err(format!("The worksheet is protected against changes of the case {name}."));
     }
     let name = held.map_or(name, |case| case.name.clone());
-    let changes = by_sheet(values).into_iter().map(|(sheet, values)| {
+    let values = by_sheet(values);
+    // Where the case has no value any more, the cells have their own again.
+    let gone: Vec<_> = held.iter().flat_map(|case| &case.sheets).filter(|sheet| !values.iter().any(|(own, _)| own == *sheet))
+        .map(|sheet| Change::Model(ModelChange::EditScenario {
+            scenario: ScenarioRef { sheet: *sheet, name: name.clone() }, change: ScenarioChange::Remove,
+        })).collect();
+    let changes = values.into_iter().map(|(sheet, values)| {
         let scenario = ScenarioRef { sheet, name: name.clone() };
         Change::Model(if held.is_some_and(|case| case.sheets.contains(&sheet)) {
             ModelChange::EditScenario { scenario, change: ScenarioChange::Values { values } }
         } else {
             ModelChange::SaveScenarioValues { scenario, values }
         })
-    }).collect();
+    }).chain(gone).collect();
     let label = format!("Keep the case {name}");
     submit(session, &label, changes, move || state.go(Some(name)))
 }
@@ -57,7 +63,12 @@ pub(crate) fn remove(session: Session, state: State, case: &Case) -> Result<(), 
 }
 
 /// Puts the values in their cells, so that the worksheet is this case from now on.
-pub(crate) fn enter_case(session: Session, state: State, name: &str, values: &Values) -> Result<(), String> {
+pub(crate) fn enter_case(session: Session, state: State, reading: Reading, name: &str, values: &Values) -> Result<(), String> {
+    let formulas = reading.formulas.with_untracked(|formulas| values.iter().map(|(at, _)| *at).filter(|at| formulas.contains(at)).map(address).collect::<Vec<_>>());
+    if !formulas.is_empty() {
+        let (holds, it) = if formulas.len() == 1 { ("holds a formula", "it") } else { ("hold formulas", "them") };
+        return Err(format!("{} {holds} now, and these values would take the place of {it}. Nothing was entered. The Scenario Manager can change which cells a case has.", formulas.join(", ")));
+    }
     let changes = values.iter().map(|(at, value)| value_in(*at, value)).collect();
     submit(session, &format!("Enter {name}"), changes, move || state.go(None))
 }

@@ -126,6 +126,35 @@ fn a_kink_a_jump_and_what_is_no_number_are_told() {
     assert!(matches!(&ask(8)[0], Slope::None(_)), "{:?}", ask(8));
 }
 
+/// A number that is zero decides as `<>0` does: the smallest move takes the other branch.
+#[test]
+fn a_number_as_a_condition_jumps_at_zero() {
+    let book = typed(&[
+        ("A1", "0"), ("A2", "0"), ("A3", "1"), ("B1", "=IF(A1<>0,12,A1*7+4)"), ("B2", "=IF(A1,12,A1*7+4)"), ("B3", "=IF(A3-1,12,A3)"), ("B4", "=IF(A1*A2,12,A1)"),
+        ("B5", "=IF(A1+A2,12,4)"), ("B6", "=IF(MIN(A1,A3),12,A1)"), ("C1", "=IF(A3,A1*7,4)"), ("C2", "=IF((A1>1)*(A3>0),12,A1*7)"), ("C3", "=IF(IF(A1>1,1,0)*A3,12,A1*7)"),
+        ("C4", "=IF(A4,12,A1*7)"),
+    ]);
+    let results = ["B1", "B2", "B3", "B4", "B5", "B6", "C1", "C2", "C3", "C4"];
+    let inputs = [("A1", 0.0), ("A2", 0.0), ("A3", 1.0)];
+    point(&book, &inputs, &results, |point| {
+        for (result, cell) in results.iter().enumerate() {
+            let mut weights = vec![0.0; results.len()];
+            weights[result] = 1.0;
+            let input = usize::from(*cell == "B3") * 2;
+            let mut direction = [0.0; 3];
+            direction[input] = 1.0;
+            for slope in [point.backward(&weights).swap_remove(input), point.forward(&direction).swap_remove(result)] {
+                if cell.starts_with('B') {
+                    assert!(matches!(slope, Slope::Doubtful { at: found, .. } if found == at(&book, cell)), "{cell} {slope:?}");
+                } else {
+                    // Here a small move leaves the condition as it is.
+                    assert!(matches!(slope, Slope::By { slope: 7.0, .. }), "{cell} {slope:?}");
+                }
+            }
+        }
+    });
+}
+
 #[test]
 fn whole_numbers_and_choices_have_changes() {
     let mut book = typed(&[("A1", "2"), ("A2", "10"), ("B1", "=A1*A2"), ("B2", "=IF(ISBLANK(A3),0,LEN(A3))"), ("B3", "=B1+B2")]);
@@ -154,6 +183,36 @@ fn whole_numbers_and_choices_have_changes() {
 }
 
 /// A search that goes down the slopes finds the least squares of a line through points.
+/// What is multiplied by zero has no slope just there, but its jump counts as soon as the other factor moves.
+#[test]
+fn a_jump_is_told_where_the_other_factor_is_zero() {
+    let book = typed(&[
+        ("A1", "0"), ("A2", "3"), ("A3", "0"), ("A4", "1"), ("B1", "=IF(A1<>0,20,-3)"), ("B2", "7"), ("B3", "=IF(A4<>1,20,-3)"), ("D1", "20"), ("E1", "0"),
+        ("C1", "=A1*B1"), ("C2", "=SUMPRODUCT(A1:A2,B1:B2)"), ("C3", "=A1/B1"), ("C4", "=PRODUCT(A1,B1)"), ("C5", "=2+A1*(B1+1)"), ("C6", "=MAX(5,B1)"),
+        ("C7", "=A4^B3"), ("C8", "=C1+1"), ("C9", "=LET(x,A1,x*B1)"),
+        ("F1", "=A1*D1"), ("F2", "=SUMPRODUCT(A1:A2,D1:D2)"), ("F3", "=E1*B1+A1*20"),
+    ]);
+    let results = ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "F1", "F2", "F3"];
+    let inputs = [("A1", 0.0), ("A2", 3.0), ("A3", 0.0), ("A4", 1.0)];
+    point(&book, &inputs, &results, |point| {
+        for (result, cell) in results.iter().enumerate() {
+            let mut weights = vec![0.0; results.len()];
+            weights[result] = 1.0;
+            let (input, jumps) = if *cell == "C7" { (3, "B3") } else { (0, "B1") };
+            let mut direction = [0.0; 4];
+            direction[input] = 1.0;
+            for slope in [point.backward(&weights).swap_remove(input), point.forward(&direction).swap_remove(result)] {
+                if cell.starts_with('C') {
+                    assert!(matches!(slope, Slope::Doubtful { at: found, .. } if found == at(&book, jumps)), "{cell} {slope:?}");
+                } else {
+                    // Here the other factor stays zero, or nothing jumps.
+                    assert!(matches!(slope, Slope::By { slope: 20.0, .. }), "{cell} {slope:?}");
+                }
+            }
+        }
+    });
+}
+
 #[test]
 fn a_search_by_slopes_finds_a_known_answer() {
     let mut cells: Vec<(String, String)> = vec![("A1".into(), "0".into()), ("A2".into(), "0".into())];
@@ -178,6 +237,34 @@ fn a_search_by_slopes_finds_a_known_answer() {
         }
     }).unwrap();
     assert!(near(x[0], 3.15, 1e-9) && near(x[1], 1.94, 1e-9), "{x:?}");
+}
+
+/// A jump that is as high to both sides looks like a steep line to one step, and is steeper still to a smaller one.
+#[test]
+fn a_jump_as_high_to_both_sides_is_told() {
+    let book = typed(&[
+        ("A1", "0"), ("A2", "0"), ("A3", "5"), ("B1", "=SIGN(A1)"), ("B2", "=IFS(A1<0,-1,A1>0,1,TRUE,0)"), ("B3", "=SIGN(A1)+A3*A1"), ("B4", "=SIGN(A3-5)/1000+100"),
+        ("B20", "=SIGN(A1:A2)"), ("D1", "=A1*10"), ("B6", "=SIGN(D1)"), ("B7", "=CHOOSE(2+SIGN(A1),7,8,9)"),
+        ("C1", "=SIGN(A1+1)+A1*7"), ("C2", "=SINH(A1*7)"), ("C3", "=TANH(A1*7000)/1000"), ("C4", "=ATAN(A1*7)+1000000"), ("C5", "=SUM(A1:A2*7)"), ("C6", "=PV(0,1,-7*A1)"),
+    ]);
+    let results = ["B1", "B2", "B3", "B4", "B20", "B6", "B7", "C1", "C2", "C3", "C4", "C5", "C6"];
+    let inputs = [("A1", 0.0), ("A2", 0.0), ("A3", 5.0)];
+    point(&book, &inputs, &results, |point| {
+        for (result, cell) in results.iter().enumerate() {
+            let mut weights = vec![0.0; results.len()];
+            weights[result] = 1.0;
+            let input = usize::from(*cell == "B4") * 2;
+            let mut direction = [0.0; 3];
+            direction[input] = 1.0;
+            for slope in [point.backward(&weights).swap_remove(input), point.forward(&direction).swap_remove(result)] {
+                if cell.starts_with('B') {
+                    assert!(matches!(slope, Slope::Doubtful { at: found, .. } if found == at(&book, cell)), "{cell} {slope:?}");
+                } else {
+                    assert!(matches!(slope, Slope::By { slope, .. } if near(slope, 7.0, 1e-3)), "{cell} {slope:?}");
+                }
+            }
+        }
+    });
 }
 
 /// In made and real workbooks every slope agrees with whole trials or is marked. `GRADIENT_FOLDER` takes another folder,

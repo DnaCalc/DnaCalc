@@ -113,7 +113,7 @@ pub(crate) fn enter(session: Session, draft: Option<DraftInsertion>, function: &
             let units: Vec<u16> = text.encode_utf16().collect();
             let part = |units: &[u16]| String::from_utf16_lossy(units);
             let before = if text.is_empty() { "=".to_owned() } else { part(&units[..from]) };
-            let call = Call { name: name.clone(), before, after: part(&units[to..]), arguments: Vec::new() };
+            let call = Call { name: name.clone(), before, after: part(&units[to..]), ..Call::default() };
             function_arguments::open(session, at, call, Some(text))?;
         }
         (None, _) if asks => {

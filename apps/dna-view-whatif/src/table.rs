@@ -200,7 +200,7 @@ fn of_case(session: Session, state: State, reading: Reading, name: &str, at: Key
 fn matters(session: Session, drawn: Picture) -> impl IntoView {
     let rows = Memo::new(move |_| drawn.with(|drawn| drawn.as_ref().map(|drawn| {
         let rows = answers::ranked(drawn).into_iter().map(|at| (&drawn.about.inputs[at], &drawn.curves[at])).map(|(input, curves)| {
-            let ends = curves.first().and_then(|curve| curve.0.first().zip(curve.0.last())).map(|(low, high)| format!("{} to {}", low.1.text, high.1.text));
+            let ends = curves.first().and_then(|curve| curve.0.first().zip(curve.0.last())).map(|(low, high)| format!("{} to {}", model::exact(&low.1), model::exact(&high.1)));
             (input.at, input.label.clone(), ends.unwrap_or_default(), curves.iter().map(|curve| if curve.moves() { answers::moved(curve).unwrap_or_default().trim_start_matches("from ").to_owned() } else if curve.tips().is_none() { curve.0.first().map(|(_, _, shown)| shown.text.clone()).unwrap_or_default() } else { "no effect".into() }).collect::<Vec<_>>())
         }).collect::<Vec<_>>();
         (drawn.about.results.iter().map(|result| result.label.clone()).collect::<Vec<_>>(), rows)
@@ -282,7 +282,7 @@ fn sure(session: Session, state: State, reading: Reading) -> impl IntoView {
             let spreads = answers::spreads(drawn, &which)?;
             let name = match which { Which::Now => "Now".into(), Which::Case(name) => name, Which::Trial => "You try".into() };
             Some((name, spreads.iter().enumerate().map(|(at, spread)| {
-                let band = spread.most().filter(|_| spread.moves()).map_or_else(|| "does not vary".into(), |[low, high]| format!("{} to {}", low.1, high.1));
+                let band = spread.most().filter(|_| spread.moves()).map_or_else(|| "does not vary".into(), |[low, high]| format!("{} to {}{}", low.1, high.1, if spread.without > 0 { ", of the runs with a number" } else { "" }));
                 (band, drawn.about.targets.get(at).copied().flatten().filter(|_| spread.moves()).and_then(|target| spread.reaching(target)))
             }).collect::<Vec<_>>()))
         }).collect();
@@ -306,7 +306,7 @@ fn sure(session: Session, state: State, reading: Reading) -> impl IntoView {
         })}
         {move || faults.get().into_iter().map(|fault| view! { <p class="fault" role="alert">{fault}</p> }).collect_view()}
         {move || if table.get() { ranges_of(session, state, reading, writable).into_any() } else if writable { view! {
-            <button type="button" data-what-if="unsure-all" on:click=move |_| told(session, ranges::make(session, reading.plan.with_untracked(|plan| plan.as_ref().map(|plan| plan.inputs.clone())).unwrap_or_default()))>"Give each input a range"</button>
+            <button type="button" data-what-if="unsure-all" on:click=move |_| told(session, ranges::make(session, reading.ranges.get_untracked().as_ref(), reading.plan.with_untracked(|plan| plan.as_ref().map(|plan| plan.inputs.clone())).unwrap_or_default()))>"Give each input a range"</button>
             <small class="dna-whatif-hint">"It makes an ordinary table on a new worksheet, Uncertainty. You can change it here or there."</small>
         }.into_any() } else { ().into_any() }}
     }
@@ -375,3 +375,7 @@ fn change(session: Session, ranges: &Ranges, input: Option<Input>, at: Key, side
     };
     ranges::set(session, ranges, at, &[(side, value)])
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "reviewed.rs"]
+mod reviewed;

@@ -2,6 +2,7 @@
 //! links (dc-jiaqa). Each prepares the edit the command of the same name prepares for a person.
 use super::range_facts::{RANGES, failed};
 use super::*;
+use crate::search::ReplacedBy;
 use crate::{CellEdit, ClearWhat, FillHandleChoice, OutlineChange, SessionCommand, SpecialKind, WorkbookCommand};
 use calc_doc_model::Axis;
 
@@ -299,7 +300,8 @@ impl WorkbookAutomation {
         Ok(AutoValue::Bool(true))
     }
 
-    /// `Range.Replace(What, Replacement, LookAt, SearchOrder, MatchCase, MatchByte, SearchFormat, ReplaceFormat)`. It
+    /// `Range.Replace(What, Replacement, LookAt, SearchOrder, MatchCase, MatchByte, SearchFormat, ReplaceFormat,
+    /// FormulaVersion)`. It
     /// shares LookAt, SearchOrder and MatchCase with Find, as the dialog does.
     fn range_replace(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.len() > 9 || call.args.len() < 2 {
@@ -322,6 +324,11 @@ impl WorkbookAutomation {
             2 => true,
             _ => return Err(failed("Range", "Replace")),
         };
+        let by = match optional_number(call.arg(8), 0)? {
+            0 => ReplacedBy::Formula,
+            1 => ReplacedBy::Formula2,
+            _ => return Err(failed("Range", "Replace")),
+        };
         settings.match_case = optional_bool(call.arg(4), false)?;
         settings.what = Some(text.clone());
         // On a protected sheet it replaces nothing and says True, in open cells and with UserInterfaceOnly too (Excel
@@ -341,7 +348,7 @@ impl WorkbookAutomation {
             if text.is_empty() && !with_format {
                 return Err(AutoError::not_modelled("Range.Replace of cells with a format by a text", RANGES));
             }
-            let cells = self.sought_cells(target, &settings, with_format)?;
+            let cells = self.sought_cells(target, &settings, by == ReplacedBy::Formula2, with_format)?;
             let areas: Vec<_> = joined(&cells);
             // Without a text every cell with the format is found, and gets the new text whole (Excel 16.0.20729).
             if text.is_empty() && !replacement.is_empty() && !cells.is_empty() {
@@ -364,7 +371,7 @@ impl WorkbookAutomation {
                         formulas: true,
                         scope: crate::search::SearchScope::Selection,
                     };
-                    crate::search::replace_edits(session.host(), &options, &replacement, None, true)
+                    crate::search::replace_edits(session.host(), &options, &replacement, None, by)
                         .map_err(|why| AutoError::not_modelled(format!("Range.Replace: {why}"), RANGES))
                 })?;
             }
@@ -385,7 +392,8 @@ impl WorkbookAutomation {
                 let mut blanks = match within.first() {
                     None => Vec::new(),
                     Some(area) => match Self::special_areas(session, &within, area.first(), SpecialKind::Blanks) {
-                        Ok(blanks) => blanks,
+                        // Of one cell it searches the whole used range, which Replace does not.
+                        Ok(blanks) => blanks.iter().flat_map(|blank| within.iter().filter_map(|area| area.intersection(*blank))).collect(),
                         Err(AutoError::Excel { .. }) => Vec::new(),
                         Err(other) => return Err(other),
                     },
@@ -407,7 +415,7 @@ impl WorkbookAutomation {
                 formulas: true,
                 scope: crate::search::SearchScope::Selection,
             };
-            crate::search::replace_edits(host, &options, &replacement, None, true)
+            crate::search::replace_edits(host, &options, &replacement, None, by)
                 .map_err(|why| AutoError::not_modelled(format!("Range.Replace: {why}"), RANGES))
         })?;
         self.runtime().remember_find(settings);
@@ -421,29 +429,11 @@ impl WorkbookAutomation {
         no_args(call)?;
         let down = matches!(direction, Fill::Down | Fill::Up);
         self.mutate_range_with_owner(target, call, RANGES, |session, range| {
-            let area = range.areas()[0];
-            let sheet = area.sheet();
-            let span = |rows: (u32, u32), columns: (u32, u32)| {
-                let cell = |row, column| CellKey::new(sheet, row, column).map_err(|_| failed("Range", &call.member.name));
-                GridArea::new(cell(rows.0, columns.0)?, cell(rows.1, columns.1)?).map_err(|_| failed("Range", &call.member.name))
-            };
-            let (rows, columns) = ((area.first().row(), area.last().row()), (area.first().column(), area.last().column()));
-            let along = if down { rows } else { columns };
-            // The band that is copied, and the bands it is copied to.
-            let (from, to) = match direction {
-                Fill::Down | Fill::Right if along.0 < along.1 => (along.0, (along.0 + 1, along.1)),
-                Fill::Down | Fill::Right => (along.0.saturating_sub(1), along),
-                Fill::Up | Fill::Left if along.0 < along.1 => (along.1, (along.0, along.1 - 1)),
-                Fill::Up | Fill::Left => (along.1 + 1, along),
-            };
-            let (from, to) = if down {
-                (span((from, from), columns)?, span(to, columns)?)
-            } else {
-                (span(rows, (from, from))?, span(rows, to)?)
-            };
-            crate::prepare_fill_handle_choice(session.host(), from, to, down, FillHandleChoice::Copy, &[])
+            let back = matches!(direction, Fill::Up | Fill::Left);
+            crate::prepare_fill(session.host(), range.areas()[0], down, back)
+                .map_err(|why| AutoError::not_modelled(format!("{}: {why}", call.label()), RANGES))?
                 .map(|plan| SessionCommand::Command(WorkbookCommand::Paste(plan)))
-                .map_err(|why| AutoError::not_modelled(format!("{}: {why}", call.label()), RANGES))
+                .ok_or_else(|| failed("Range", &call.member.name))
         })?;
         Ok(AutoValue::Bool(true))
     }
@@ -748,16 +738,22 @@ impl WorkbookAutomation {
         })
     }
 
-    /// `Range.Dirty`: the range's formulas are calculated again. In automatic mode that is at once.
+    /// `Range.Dirty`: the range's formulas are calculated again. In automatic mode that is at once, else with the next
+    /// calculation. Jinx and PyXLL do it for the functions that a workbook wants called again when it opens.
     fn range_dirty(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        self.with_range(target, |access, _, _, _| {
-            if Self::session_of(access, call)?.host().calc_mode() == crate::CalcMode::Manual {
-                return Err(AutoError::not_modelled("Range.Dirty in manual calculation", RANGES));
-            }
+        let mut waits = None;
+        self.with_range(target, |access, _, range, _| {
+            let manual = Self::session_of(access, call)?.host().calc_mode() == crate::CalcMode::Manual;
+            waits = manual.then(|| range.areas().to_vec());
             Ok(AutoValue::Empty)
         })?;
-        self.calculate_range(target, call)
+        let Some(areas) = waits else { return self.calculate_range(target, call) };
+        self.with_write(|session| {
+            let model = std::sync::Arc::clone(session.host.model());
+            session.host.engine.mark_areas_pending(&model, &areas);
+            Ok(AutoValue::Empty)
+        })
     }
 
     fn standard_size(&self, target: &ObjectRef, call: &Call<'_>, axis: Axis) -> Reply {

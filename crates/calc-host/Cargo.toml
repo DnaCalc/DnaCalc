@@ -35,9 +35,9 @@ sxd-document = "0.3.2"
 sxd-xpath = "0.4.2"
 calc-doc = { path = "../calc-doc" }
 # Reads and writes the VBA project for macros that change macro code (`Workbook.VBProject`).
-calcvba-office = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5d7083fb84148762dcb0fcd52b08416243b6150e", default-features = false }
-calcforms-designer = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "2412f0719694451dfb3897c79a1ce4f6a87b0d87" }
-calcforms-formfile = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "2412f0719694451dfb3897c79a1ce4f6a87b0d87" }
+calcvba-office = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "2321260734656993e0aa537a3bcb9f29c20e1169", default-features = false }
+calcforms-designer = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "fcad85a4fe7981b1355d9293cbd6adf77536b262" }
+calcforms-formfile = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "fcad85a4fe7981b1355d9293cbd6adf77536b262" }
 calc-doc-model = { path = "../calc-doc-model" }
 calc-engine = { path = "../calc-engine" }
 calc-fml = { path = "../calc-fml" }

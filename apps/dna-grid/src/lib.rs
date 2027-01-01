@@ -697,7 +697,7 @@ struct TabRun {
 /// `stamp` is the workbook's newest revision, which the page may not show yet after an entry.
 fn walk_on(direction: Walk, session: Session, stamp: Option<Stamp>, tab_run: StoredValue<Option<TabRun>>, layout: &GridMetrics, merges: &[Area]) {
     if let Some(mut selection) = session.selection() {
-        if direction.in_selection(&mut selection, merges) {
+        if direction.in_selection(&mut selection, layout, merges) {
             tab_run.set_value(None);
             session.select(selection);
         } else if protection::selecting_limited(session) {
@@ -1675,6 +1675,17 @@ fn formula_bar_pointing(
             && (bridge.point_sheet().is_some() || bridge.point_span().is_some()) {
             bridge.show_point_sheet(None, None);
         }
+    });
+    // The caret of a long entry scrolls the window along with it. Once the entry is given up, its cell is what the
+    // person looks at, and what a saved copy opens on.
+    Effect::new(move |before: Option<Option<Key>>| {
+        let open = session.edit().filter(|draft| draft.surface == EditSurface::Cell).map(|draft| draft.at);
+        if let (None, Some(at)) = (open, before.flatten())
+            && untrack(|| session.active()) == Some(at)
+        {
+            request_animation_frame(move || if untrack(|| session.edit().is_none() && session.active() == Some(at)) { paging::bring(session, at) });
+        }
+        open
     });
     Effect::new(move |previous: Option<Option<(Sheet, Sheet)>>| {
         let span = bridge.point_span();
@@ -2715,6 +2726,9 @@ fn worksheet(
         HeadingDragState::default()
     };
     let press = RwSignal::new(None::<Press>);
+    // Where on the screen the button went down. A view that takes the keyboard can get a ribbon above it then, and the
+    // cells move away under a pointer that stands still: that is no drag.
+    let pressed_at = StoredValue::new(None::<(i32, i32)>);
     let presses = StoredValue::new(0_u64);
     let held_down = session.mounted::<SelectingHeld>().0;
     let end_drag = move |_: leptos::ev::PointerEvent| {
@@ -3859,6 +3873,7 @@ fn worksheet(
                         on:pointerdown=move |event: leptos::ev::PointerEvent| {
                             // The click after this belongs to this press, and to no earlier one.
                             press.set(None);
+                            pressed_at.set_value(Some((event.client_x(), event.client_y())));
                             if let Some((row, column)) = waiting_cell(&event) {
                                 // A press right after a scroll, before the row has its cells: it selects at once, because the
                                 // click would find another element there.
@@ -3943,7 +3958,7 @@ fn worksheet(
                             if let (Some(desk), Some((row, _))) = (desk, waiting_cell(&event)) {
                                 desk.point_at(row);
                             }
-                            if event.buttons() & 1 == 0 {
+                            if event.buttons() & 1 == 0 || pressed_at.get_value() == Some((event.client_x(), event.client_y())) {
                                 return;
                             }
                             let Some(CellHit { key, element, merge, .. }) = hit(&event) else { return };

@@ -1,0 +1,47 @@
+{
+  "case": "reviewed-endless-array-lambda",
+  "description": "Ctrl+Shift+Enter arrays whose LAMBDA reads the array's own cells, entered and calculated in parts. Each ends, with the same values as in one part.",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "fuzz": {
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "arm": "review",
+    "case": "reviewed-endless-array-lambda",
+    "property": "slices",
+    "detail": "An array formula whose LAMBDA reads the array itself is calculated for ever when the calculation is done in parts",
+    "engine": "",
+    "seed": 0,
+    "signature": "slices | no end | array"
+  },
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Data",
+        "cells": {
+          "B1": 1,
+          "B2": 2
+        }
+      }
+    ]
+  },
+  "steps": [
+    [
+      "array",
+      "Data!A1:A2",
+      "=IFERROR(MAP(B1:B2,LAMBDA(v,v+A2)),2)"
+    ],
+    [
+      "array",
+      "Data!C1:C2",
+      "=ABS(BYROW(B1:B2,LAMBDA(v,v+C2)))"
+    ],
+    [
+      "set",
+      "Data!B1",
+      5
+    ]
+  ]
+}

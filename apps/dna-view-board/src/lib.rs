@@ -62,10 +62,14 @@ fn commands(id: &dna_kit::view::Scope, _: Session, state: State) -> Vec<ViewComm
             if state.source.with_untracked(|name| name.as_deref().is_none_or(str::is_empty)) {
                 return Err("Choose or make a list first.".into());
             }
+            let here = state.here.get_untracked().unwrap_or_default();
+            if [&here.0, &here.1].iter().any(|name| *name == reading::OTHER) {
+                return Err("The card you chose stands under more values, and a new card needs one value. Use + Card at the end of a lane.".into());
+            }
             state.overview.set(false);
             state.draft.set(String::new());
             // Without a card that has the keyboard, the first lane takes it.
-            state.adding.set(Some(state.here.get_untracked().unwrap_or_default()));
+            state.adding.set(Some(here));
             Ok(())
         }).when("writable"),
         ViewCommand::new(id, "board.find", "Find cards", &["/"], move |_| {
@@ -120,8 +124,9 @@ fn board(part: PartContext) -> impl IntoView {
     let reading = reading::follow(session, state);
     let empty = Memo::new(move |_| reading.lists.with(|lists| lists.as_ref().map(|lists| lists.all.is_empty())));
     let making = Memo::new(move |_| empty.get() == Some(true) || state.source.with(|name| name.as_deref() == Some("")));
-    let over = Memo::new(move |_| state.overview.get() || reading.plan.with(Option::is_none));
-    let ready = Memo::new(move |_| reading.read.with(Option::is_some));
+    let over = Memo::new(move |_| reading.gone.with(Option::is_none) && (state.overview.get() || reading.plan.with(Option::is_none)));
+    let ready = Memo::new(move |_| reading.read.with(Option::is_some) || reading.gone.with(Option::is_some));
+    let waits = session.waits_for_f9();
     view! {
         <section class="dna-board" data-dnacalc="board" aria-label=part.label tabindex="-1"
             on:focusin=move |event| {
@@ -135,6 +140,7 @@ fn board(part: PartContext) -> impl IntoView {
                 (_, true) => start::page(session, state, reading).into_any(),
                 _ => view! {
                     {tools::bar(session, state, reading)}
+                    {move || waits.get().then(|| view! { <p class="dna-board-waits" data-board="waits" role="status">"This workbook calculates when you press F9, and it changed since. Until then the lanes and totals can be old."</p> })}
                     {move || match (ready.get(), over.get()) {
                         (false, _) => reading_note("Reading the list"),
                         (_, true) => overview::page(session, state, reading).into_any(),
@@ -149,3 +155,9 @@ fn board(part: PartContext) -> impl IntoView {
 fn reading_note(text: &'static str) -> AnyView {
     view! { <p class="dna-board-note" role="status" aria-busy="true">{text}</p> }.into_any()
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "../../dna-shell/tests/page/mod.rs"]
+mod page;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod reviewed;

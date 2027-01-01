@@ -523,6 +523,8 @@ pub struct EngineState {
     /// The spills of formulas an edit took away: their cells are empty at once, and the next
     /// calculation reports the change.
     pub(crate) released_spills: BTreeMap<CellKey, Spill>,
+    /// The spills that the last move of cells brought onto others and left without a place.
+    pub(crate) crowded_spills: Vec<Spill>,
     /// Complete imported array images, by the anchor of the original formula instance.
     /// They are never calculated spills or producing invocations.
     pub(crate) cached_arrays: SpillIndex,
@@ -563,6 +565,9 @@ pub struct EngineState {
     pub(crate) entry_log: Vec<CellKey>,
     /// The cell a host names as the circular reference ([`EngineState::circular_reported`]).
     pub(crate) circular_reported: Option<CellKey>,
+    /// The circular cells before the entries since the last command that calculated more than its own entry. Excel names
+    /// no circular reference for such an entry until then.
+    pub(crate) circular_before_entries: Option<Vec<CellKey>>,
     /// The formula nodes a cell edit added or replaced since their last published result
     /// (dc-10y): with iteration off, such a formula on a circular reference shows 0, where one
     /// that was not entered again keeps its value.
@@ -943,6 +948,7 @@ impl EngineState {
             filter_reach: self.filter_reach,
             spills: self.spills.clone(),
             released_spills: self.released_spills.clone(),
+            crowded_spills: self.crowded_spills.clone(),
             cached_arrays: self.cached_arrays.clone(),
             blocked_spills: self.blocked_spills.clone(),
             random_seed: self.random_seed,
@@ -958,6 +964,7 @@ impl EngineState {
             calc_chain: self.calc_chain.clone(),
             entry_log: self.entry_log.clone(),
             circular_reported: self.circular_reported,
+            circular_before_entries: self.circular_before_entries.clone(),
             entered: self.entered.clone(),
             tables_deferred: self.tables_deferred,
             table_waits: self.table_waits.clone(),
@@ -1161,6 +1168,7 @@ impl EngineState {
             filter_reach: None,
             spills: SpillIndex::default(),
             released_spills: BTreeMap::new(),
+            crowded_spills: Vec::new(),
             cached_arrays: SpillIndex::default(),
             blocked_spills: BTreeMap::new(),
             random_seed: 0,
@@ -1176,6 +1184,7 @@ impl EngineState {
             calc_chain: None,
             entry_log: Vec::new(),
             circular_reported: None,
+            circular_before_entries: None,
             tables_deferred: false,
             table_waits: Default::default(),
             spill_epoch: 0,
@@ -1661,6 +1670,11 @@ impl EngineState {
         self.cached_arrays.get(anchor)
     }
 
+    /// The spills that the last move of cells brought onto others and left without a place, where they would stand.
+    pub fn crowded_spills(&self) -> impl Iterator<Item = &Spill> {
+        self.crowded_spills.iter()
+    }
+
     /// Every array formula's values the file held, as [`Self::cached_array`].
     pub fn cached_arrays(&self) -> impl Iterator<Item = &Spill> {
         self.cached_arrays.iter()
@@ -1995,7 +2009,7 @@ impl EngineState {
                 state.cached_arrays.insert(spill);
             }
         }
-        state.spills.insert_apart(spills);
+        state.crowded_spills = state.spills.insert_apart(spills);
         state
     }
 
@@ -2257,6 +2271,7 @@ impl EngineState {
         // F1 B1 A1 ...) but the name stays J1 on dc_y2o (Q19 a3, a4). The rebuilt order is not derived; the
         // saved chain stands, which gives J1 there (dc-y2o.1).
         self.circular_reported = None;
+        self.circular_before_entries = None;
         // Every binding is discarded together. Removing its edges individually
         // would repeatedly search and mutate indexes that are about to be empty.
         self.index.clear();
@@ -2397,6 +2412,20 @@ impl EngineState {
         let nodes: Vec<NodeId> = self.by_anchor.values().copied().filter(valueless).collect();
         self.contract.invalidate(nodes.iter().copied());
         self.pending.extend(nodes);
+    }
+
+    /// Makes the formulas in `areas` pending with all that read them, as Excel's `Range.Dirty` does: the next
+    /// recalculation calculates them.
+    pub fn mark_areas_pending(&mut self, inputs: &ModelRoot, areas: &[GridArea]) {
+        let roots: BTreeSet<NodeId> = areas.iter()
+            .flat_map(|area| self.by_anchor.range(area.first()..=area.last()).filter(|(at, _)| area.contains(**at)))
+            .map(|(_, node)| *node)
+            .collect();
+        let dirty = crate::recalc::dirty_closure(self, inputs, roots.clone(), &|node| crate::recalc::invalidation_areas(self, inputs, node))
+            .members()
+            .to_vec();
+        self.pending.extend(roots);
+        self.contract.invalidate(dirty);
     }
 
     /// Makes every formula node pending, so that the next recalculation calculates every formula,
@@ -2803,7 +2832,7 @@ impl EngineState {
         self.retired.clear();
         self.released_spills.clear();
         self.spills = SpillIndex::default();
-        self.spills.insert_apart(held_spills);
+        self.crowded_spills = self.spills.insert_apart(held_spills);
         self.cached_arrays = cached_arrays;
         self.blocked_spills.clear();
         self.spill_epoch = self

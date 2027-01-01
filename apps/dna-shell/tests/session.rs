@@ -1678,7 +1678,7 @@ fn classic_horizontal_border_presets_change_the_matching_neighbors_in_one_undo()
 
 /// Native-only: drives workbook clipboard commands through the real host.
 #[test]
-fn classic_paste_values_keeps_the_copied_result_and_pastes_as_one_edit() {
+fn classic_paste_values_gives_the_result_at_the_paste_as_one_edit() {
     let page = Page::open();
     let session = page.session;
     session.begin_edit(page.at(1, 1), Some("=21*2".into()));
@@ -1706,9 +1706,10 @@ fn classic_paste_values_keeps_the_copied_result_and_pastes_as_one_edit() {
     for key in ["F10", "h", "v", "v"] {
         assert!(page.press(key, Focus::Stage), "{key}");
     }
-    assert_eq!(page.shown(page.at(2, 2)), "42");
+    // The copied cell as it is now (Excel 16.0.20729, 1 January 2027).
+    assert_eq!(page.shown(page.at(2, 2)), "40");
     assert_eq!(page.shown(page.at(2, 3)), "001");
-    assert_eq!(session.entry(), "42");
+    assert_eq!(session.entry(), "40");
     assert!(page.press("Ctrl+z", Focus::Stage));
     assert_eq!(page.shown(page.at(2, 2)), "");
     assert_eq!(page.shown(page.at(2, 3)), "");
@@ -1717,7 +1718,7 @@ fn classic_paste_values_keeps_the_copied_result_and_pastes_as_one_edit() {
     for key in ["F10", "e", "s", "v", "Enter"] {
         assert!(page.press(key, Focus::Stage), "{key}");
     }
-    assert_eq!(session.entry(), "42");
+    assert_eq!(session.entry(), "40");
 }
 
 /// Native-only: drives workbook clipboard commands through the real host.
@@ -3772,6 +3773,155 @@ fn notebook_names_a_spill_renames_its_callers_and_defines_a_lambda() {
     assert_eq!(page.shown(page.at(1, 2)), "42");
 }
 
+/// Native-only: a result keeps the name that Name Manager gave it, and leaves its old name to what has it now.
+#[test]
+fn notebook_result_goes_by_its_name_in_the_workbook() {
+    use calc_skin::{NameChange, NameScope};
+
+    let page = Page::open();
+    let session = page.session;
+    let run = |command, args| {
+        session.run(&dna_kit::Invocation { command: dna_kit::commands::CommandId::new(command), args }).unwrap();
+        page.settle();
+    };
+    let command = |name| {
+        session.command(name).unwrap();
+        page.settle();
+    };
+    let renamed = |changes: Vec<NameChange>| {
+        command("view.classic");
+        assert!(page.press("Ctrl+F3", Focus::Stage));
+        for change in changes {
+            run("classic.change-name", serde_json::json!((session.stamp().unwrap().model, NameScope::Workbook, change)));
+        }
+        assert!(page.press("Escape", Focus::ActionField));
+    };
+    let edit = |at: Key, text: &str| {
+        command("view.notebook");
+        session.select_cell(at);
+        page.settle();
+        assert!(page.press("Enter", Focus::Stage));
+        assert_eq!(session.edit().unwrap().at, at);
+        session.edit_text(text.into());
+        assert!(page.press("Ctrl+Enter", Focus::Editor));
+        page.settle();
+        assert!(session.edit().is_none(), "{}", session.notice());
+    };
+    let rename = || NameChange::Rename { name: "Retail".into(), to: "RetailNew".into() };
+    let reuse = || NameChange::Define { name: "Retail".into(), formula: "=99".into(), comment: None };
+
+    let (a, b) = (page.at(1, 1), page.at(1, 2));
+    let sums = || [page.shown(a), page.shown(b)];
+    command("view.notebook");
+    command("notebook.new-formula");
+    run("notebook.author", serde_json::json!("Retail = 7*6"));
+    let first = session.active().unwrap();
+    assert_eq!(page.shown(first), "42");
+    let stamp = session.stamp().unwrap();
+    session.submit(calc_skin::Batch {
+        id: String::new(),
+        workbook: Some(stamp.workbook),
+        base: Some(stamp.model),
+        expects: vec![],
+        selection_seq: None,
+        label: None,
+        changes: vec![calc_skin::Change::Model(calc_skin::ModelChange::RenameSheet {
+            sheet: calc_skin::grid::Sheet(first.0, first.1), name: "Bob's shop".into(),
+        })],
+    });
+    page.settle();
+    renamed(vec![rename(), reuse()]);
+    for (at, text) in [(a, "=SUM(Retail)"), (b, "=SUM(RetailNew)")] {
+        session.select_cell(at);
+        page.settle();
+        session.edit_text(text.into());
+        session.commit_edit();
+        page.settle();
+    }
+    assert_eq!(sums(), ["99", "42"]);
+
+    // In place, to another place, and back to one value.
+    for (text, sum) in [("=7*8", "56"), ("=SEQUENCE(2)", "3"), ("=7*9", "63")] {
+        let at = if text == "=7*9" { Key(first.0, first.1, 10, 1) } else { first };
+        edit(at, text);
+        assert_eq!(sums(), ["99", sum], "{text}");
+        command("edit.undo");
+        command("edit.redo");
+        assert_eq!(sums(), ["99", sum], "{text} after Undo and Redo");
+    }
+
+    // A name typed in the Notebook goes to the result, and so does the removal of its name.
+    command("view.notebook");
+    run("notebook.name-output", serde_json::json!("Shop"));
+    assert_eq!(sums(), ["99", "63"]);
+    session.select_cell(b);
+    page.settle();
+    assert_eq!(session.entry(), "=SUM(Shop)");
+    renamed(vec![NameChange::Rename { name: "Shop".into(), to: "Store".into() },
+        NameChange::Define { name: "Shop".into(), formula: "=7".into(), comment: None }]);
+    session.select_cell(a);
+    page.settle();
+    session.edit_text("=SUM(Shop)".into());
+    session.commit_edit();
+    page.settle();
+    command("view.notebook");
+    command("notebook.delete");
+    if matches!(session.seam(), Seam::Review(_)) {
+        command("edit.apply-review");
+    }
+    assert_eq!(sums(), ["7", "#NAME?"]);
+    command("edit.undo");
+    assert_eq!(sums(), ["7", "63"]);
+}
+
+/// Native-only: the cell of a function takes its name away with it, but not one that has become something else.
+#[test]
+fn notebook_function_leaves_a_name_that_is_no_longer_its_own() {
+    use calc_skin::{NameChange, NameScope};
+
+    for (reused, left) in [(None, "#NAME?"), (Some("=99"), "100"), (Some("=LAMBDA(x,x*3)"), "43")] {
+        let page = Page::open();
+        let session = page.session;
+        let run = |command, args| {
+            session.run(&dna_kit::Invocation { command: dna_kit::commands::CommandId::new(command), args }).unwrap();
+            page.settle();
+        };
+        session.command("view.notebook").unwrap();
+        page.settle();
+        run("notebook.author-lambda", serde_json::json!(("DoubleIt", "= lambda(x, x * 2)")));
+        session.command("view.classic").unwrap();
+        page.settle();
+        if let Some(formula) = reused {
+            assert!(page.press("Ctrl+F3", Focus::Stage));
+            for change in [
+                NameChange::Rename { name: "DoubleIt".into(), to: "Twice".into() },
+                NameChange::Define { name: "DoubleIt".into(), formula: formula.into(), comment: None },
+            ] {
+                run("classic.change-name", serde_json::json!((session.stamp().unwrap().model, NameScope::Workbook, change)));
+            }
+            assert!(page.press("Escape", Focus::ActionField));
+        }
+        let call = if reused == Some("=99") { "=DoubleIt+1" } else { "=DoubleIt(14)+1" };
+        for (at, text) in [(page.at(1, 1), call), (page.at(1, 2), "=Twice(21)")] {
+            session.select_cell(at);
+            page.settle();
+            session.edit_text(text.into());
+            session.commit_edit();
+            page.settle();
+        }
+        session.command("view.notebook").unwrap();
+        page.settle();
+        session.command("notebook.delete").unwrap();
+        page.settle();
+        if matches!(session.seam(), Seam::Review(_)) {
+            session.command("edit.apply-review").unwrap();
+            page.settle();
+        }
+        assert_eq!(page.shown(page.at(1, 1)), left, "{reused:?}");
+        assert_eq!(page.shown(page.at(1, 2)), if reused.is_some() { "42" } else { "#NAME?" });
+    }
+}
+
 /// Native-only: exercises a named spill obstruction through the preview and undo route.
 #[test]
 fn notebook_preview_moves_a_named_spill_obstruction_without_overwriting() {
@@ -3864,6 +4014,76 @@ fn notebook_preview_moves_a_named_spill_obstruction_without_overwriting() {
     assert_eq!(page.shown(anchor), "#SPILL!");
     assert_eq!(page.shown(obstruction), "Review with Sam");
     assert!(has_note("$A$12"));
+}
+
+/// Native-only: a result that moves because its shape changed takes its label along, and no other cell. The cell to its left
+/// need not be the label: a column can have been inserted, or the name given later (notebook-column of the reviewer's
+/// findings).
+#[test]
+fn notebook_a_result_that_moves_clears_its_label_and_no_other_cell() {
+    let run = |page: &Page, command, args| {
+        page.session.run(&dna_kit::Invocation { command: dna_kit::commands::CommandId::new(command), args }).unwrap();
+        page.settle();
+    };
+    let write = |page: &Page, at: Key, text: &str| {
+        page.session.select_cell(at);
+        page.settle();
+        page.session.begin_edit(at, Some(text.into()));
+        page.session.commit_edit();
+        page.settle();
+    };
+    // What is authored, the name given to it later, whether a column is inserted before it, what is then typed to its left,
+    // and what stands there after the move.
+    for (typed, name, inserted, left, stays) in [
+        ("Quotes = 7*6", None, false, None, ""),
+        ("Unit  price = 7*6", None, false, None, ""),
+        ("Quotes = 7*6", None, true, Some("=17+8"), "25"),
+        ("Quotes = 7*6", None, true, Some("Offers"), "Offers"),
+        ("Quotes = 7*6", None, true, None, ""),
+        ("=7*6", Some("Quotes"), false, Some("=17+8"), "25"),
+        ("=7*6", Some("Quotes"), false, Some("Offers"), "Offers"),
+        ("=7*6", None, false, Some("Quotes"), "Quotes"),
+        // A formula that shows the name is no label either.
+        ("=7*6", Some("Quotes"), false, Some("=\"Quo\"&\"tes\""), "Quotes"),
+    ] {
+        let case = format!("{typed}, {name:?}, {inserted}, {left:?}");
+        let page = Page::open();
+        let session = page.session;
+        run(&page, "view.notebook", serde_json::Value::Null);
+        run(&page, "notebook.new-formula", serde_json::Value::Null);
+        run(&page, "notebook.author", serde_json::json!(typed));
+        let mut at = session.active().unwrap();
+        assert_eq!(page.shown(at), "42", "{case}");
+        if let Some(name) = name {
+            run(&page, "notebook.name-output", serde_json::json!(name));
+        }
+        run(&page, "notebook.show-sheet", serde_json::Value::Null);
+        run(&page, "view.classic", serde_json::Value::Null);
+        if inserted {
+            session.select_cell(at);
+            page.settle();
+            run(&page, "classic.insert-columns", serde_json::Value::Null);
+            at.3 += 1;
+        }
+        let beside = Key(at.0, at.1, at.2, at.3 - 1);
+        if let Some(left) = left {
+            write(&page, beside, left);
+        }
+        let before = page.shown(beside);
+        run(&page, "view.notebook", serde_json::Value::Null);
+        assert!(page.press("Enter", Focus::Stage));
+        assert_eq!(session.edit().unwrap().at, at, "{case}");
+        session.edit_text("=SEQUENCE(2)".into());
+        assert!(page.press("Ctrl+Enter", Focus::Editor));
+        page.settle();
+        assert!(session.edit().is_none(), "{case}: {}", session.notice());
+        assert_eq!([at, Key(at.0, at.1, 10, 1), Key(at.0, at.1, 11, 1)].map(|at| page.shown(at)), ["", "1", "2"], "{case}");
+        assert_eq!(page.shown(beside), stays, "{case}");
+        run(&page, "edit.undo", serde_json::Value::Null);
+        assert_eq!([page.shown(beside), page.shown(at)], [before, "42".into()], "{case}: one Undo");
+        run(&page, "edit.redo", serde_json::Value::Null);
+        assert_eq!(page.shown(beside), stays, "{case}: Redo");
+    }
 }
 
 /// Native-only: verifies a moved spill's name, backing anchor and Undo through the workbook packets.
@@ -4029,6 +4249,107 @@ fn notebook_cut_and_paste_keeps_the_owned_cell_and_its_name() {
     page.settle();
     assert_eq!(page.shown(at), "42");
     assert_eq!(cells()[0]["output_name"], "reportTotal");
+}
+
+/// Native-only: Undo brought a cut formula back, so what is pasted in another Notebook is a formula of its own.
+#[test]
+fn notebook_pastes_a_second_formula_after_the_cut_was_undone() {
+    let page = Page::open();
+    let session = page.session;
+    session.command("view.notebook").unwrap();
+    session.command("notebook.new-formula").unwrap();
+    page.settle();
+    let run = |command, args| {
+        session.run(&dna_kit::Invocation { command: dna_kit::commands::CommandId::new(command), args }).unwrap();
+        page.settle();
+    };
+    run("notebook.author", serde_json::json!("Deposit = 7*350"));
+    let deposit = session.active().unwrap();
+    assert!(page.press("X", Focus::Stage));
+    session.command("edit.undo").unwrap();
+    page.settle();
+    dna_view_notebook::NOTEBOOKS.add(session, None).unwrap();
+    page.settle();
+    run("notebook.new-formula", serde_json::json!(null));
+    run("notebook.author", serde_json::json!("Freight = 9"));
+    assert!(page.press("V", Focus::Stage));
+    let pasted = session.active().unwrap();
+    assert_ne!(pasted, deposit);
+    assert_eq!((page.shown(pasted), page.shown(deposit)), ("2450".into(), "2450".into()));
+    session.select_cell(pasted);
+    page.settle();
+    session.edit_text("=12*20".into());
+    session.commit_edit();
+    page.settle();
+    assert_eq!((page.shown(pasted), page.shown(deposit)), ("240".into(), "2450".into()));
+}
+
+/// Native-only: the label beside a formula, the sentences that show its name, and the cells that a sentence shows follow
+/// a new name of the result and of the worksheet.
+#[test]
+fn notebook_labels_and_sentences_follow_new_names() {
+    let page = Page::open();
+    let session = page.session;
+    let run = |command, args| {
+        session.run(&dna_kit::Invocation { command: dna_kit::commands::CommandId::new(command), args }).unwrap();
+        page.settle();
+    };
+    let first = page.at(1, 1);
+    session.select_cell(first);
+    session.edit_text("100".into());
+    session.commit_edit();
+    page.settle();
+    session.command("view.notebook").unwrap();
+    session.command("notebook.new-formula").unwrap();
+    page.settle();
+    run("notebook.author", serde_json::json!("East = 7*125.5"));
+    let east = session.active().unwrap();
+    let label = Key(east.0, east.1, east.2, east.3 - 1);
+    assert_eq!(page.shown(label), "East");
+    let part = session.watch(query::ViewPartOf);
+    page.settle();
+    let text = || {
+        let Live::Ready(answer) = session.read(part) else { panic!("the Notebook's document") };
+        let doc = answer.body.documents.iter().find(|doc| doc.view.0 == dna_view_notebook::ID).unwrap();
+        let cell = doc.body["cells"].as_array().unwrap().iter().find(|cell| cell["kind"] == "prose").unwrap().clone();
+        let links = cell["links"].as_array().cloned().unwrap_or_default();
+        let anchors = links.iter().map(|link| {
+            let id: calc_skin::AnchorId = serde_json::from_value(link["anchor"].clone()).unwrap();
+            answer.body.anchors.iter().find(|anchor| anchor.id == id).and_then(|anchor| anchor.source.clone())
+        }).collect::<Vec<_>>();
+        (cell["id"].clone(), cell["markdown"].as_str().unwrap().to_owned(), anchors)
+    };
+    session.command("notebook.prose-below").unwrap();
+    page.settle();
+    run("notebook.save-prose", serde_json::json!([text().0, "We had {=Sheet1!A1} visits, {=east} due.", "Stay"]));
+    let cells = calc_skin::SourceRef::Cells {
+        sheet: calc_skin::grid::Sheet(first.0, first.1), areas: vec![calc_skin::grid::Area(first, first)],
+    };
+    assert_eq!(text().2, [Some(cells.clone())]);
+
+    session.select_cell(east);
+    page.settle();
+    run("notebook.previous", serde_json::json!(null));
+    run("notebook.name-output", serde_json::json!("West"));
+    assert_eq!(page.shown(label), "West");
+    assert_eq!(text().1, "We had {=Sheet1!A1} visits, {=West} due.");
+    session.command("edit.undo").unwrap();
+    page.settle();
+    assert_eq!(page.shown(label), "East", "one step of Undo");
+
+    // Another worksheet that takes the old name does not take over the sentence.
+    for changes in [
+        calc_skin::ModelChange::RenameSheet { sheet: calc_skin::grid::Sheet(first.0, first.1), name: "North visits".into() },
+        calc_skin::ModelChange::RenameSheet { sheet: calc_skin::grid::Sheet(east.0, east.1), name: "Sheet1".into() },
+    ] {
+        let stamp = session.stamp().unwrap();
+        session.submit(calc_skin::Batch {
+            id: String::new(), workbook: Some(stamp.workbook), base: Some(stamp.model), expects: vec![],
+            selection_seq: None, label: None, changes: vec![calc_skin::Change::Model(changes)],
+        });
+        page.settle();
+    }
+    assert_eq!(text().2, [Some(cells)]);
 }
 
 /// Native-only: the Alt+Enter command keeps multiline formula text in the draft.

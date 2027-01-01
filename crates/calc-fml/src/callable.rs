@@ -459,6 +459,10 @@ impl CallableTable {
         let registration = self.entries.get(&Self::key(None, name))?;
         (registration.kind == Some(CallableProvider::Xll)).then_some(registration.spelling.as_str())
     }
+    /// The names of all functions of the loaded XLLs, as [`xll_function`](Self::xll_function) gives them.
+    pub fn xll_functions(&self) -> impl Iterator<Item = &str> {
+        self.entries.values().map(|own| own.spelling.as_str()).filter(|name| self.xll_function(name).is_some())
+    }
     /// The runtime that provides a registered function and where its provider said it comes from
     /// (`xll Name.xll`), for people. `None` when no provider registered the name.
     pub fn provided_by(

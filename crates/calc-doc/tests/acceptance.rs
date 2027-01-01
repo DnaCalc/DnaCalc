@@ -7619,7 +7619,11 @@ fn cdoc_m1_3__formula_authoring() {
     let held = items(&sst_before, &source_strings);
     let now = items(&sst_after, &saved_strings);
     assert_eq!(held.len(), 4);
-    assert_eq!(&now[..4], &held[..], "the held items keep their bytes");
+    for (index, (now, held)) in now.iter().zip(&held).enumerate() {
+        // The third was in the cells that were written over, and in no other.
+        let expected = if index == 2 { "<si><t/></si>" } else { held };
+        assert_eq!(now, expected, "the held items that a cell still shows keep their bytes");
+    }
     assert_eq!(
         &now[4..],
         ["<si><t>boldplain</t></si>", "<si><t>new text</t></si>"],

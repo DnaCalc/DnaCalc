@@ -182,6 +182,8 @@ pub(crate) struct AppState {
     pub find: RefCell<find::FindState>,
     /// What the last Range.Copy or Range.Cut without a Destination left (dc-oxh8w.15): the marked copy.
     pub clipboard: RefCell<Option<clipboard::Clip>>,
+    /// What a page put on the system clipboard last. `None` from a new Copy or Cut until its page has written it.
+    pub written: RefCell<Option<super::feed::WrittenCopy>>,
     /// What the last Copy or Cut of a drawing object left, until cells are copied.
     pub copied_objects: RefCell<Option<object_clipboard::CopiedObjects>>,
     /// The areas the last `Application.Goto` selected, with the workbook that holds them: `Goto` without a Reference
@@ -264,6 +266,7 @@ impl Default for AppState {
             separators: RefCell::default(),
             find: RefCell::default(),
             clipboard: RefCell::new(None),
+            written: RefCell::new(None),
             copied_objects: RefCell::new(None),
             last_goto: RefCell::new(None),
             previous: RefCell::new(Vec::new()),

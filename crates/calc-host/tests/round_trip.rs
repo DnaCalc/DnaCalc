@@ -14043,6 +14043,7 @@ fn dc_971p__transpose_paste_preserves_formula_offsets_formats_history_and_xlsx()
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p__transpose_modes_keep_captured_values_and_refuse_unsupported_arrays() {
     use calc_host::{
+        ArrayFormula, ArrayKind,
         CopySnapshot, FormatPatch, PasteMode, PasteSource, WorkbookCommand as C,
         prepare_paste_oriented,
     };
@@ -14063,6 +14064,12 @@ fn dc_971p__transpose_modes_keep_captured_values_and_refuse_unsupported_arrays()
     );
     let snapshot = CopySnapshot::capture(book.host(), from).unwrap();
     assert!(book.dispatch(SkinIntent::Undo).accepted());
+    let fixed_area = GridArea::new(at(sheet, "A10"), at(sheet, "C11")).unwrap();
+    let CellInput::Formula(formula) = formula("SEQUENCE(2,3)") else { unreachable!() };
+    let edits = vec![CellEdit::SetArray { array: ArrayFormula::new(fixed_area, ArrayKind::Legacy), formula }];
+    assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
+    let fixed = CopySnapshot::capture(book.host(), fixed_area).unwrap();
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
     assert!(
         book.dispatch(SkinIntent::Command(C::FormatCells {
             areas: vec![GridArea::cell(at(sheet, "A1"))],
@@ -14075,18 +14082,20 @@ fn dc_971p__transpose_modes_keep_captured_values_and_refuse_unsupported_arrays()
         .accepted()
     );
     let original = (book.host().revision(), book.history_depth());
-    for cut in [false, true] {
-        let reason = prepare_paste_oriented(
+    // A formula that spills is turned as any other when it is copied (Excel 16.0.20729, engine case
+    // ms-pastegrid-rotate), an array entered with Ctrl+Shift+Enter isn't, and nothing that was cut is.
+    let turned = |snapshot: &CopySnapshot, cut: bool| {
+        prepare_paste_oriented(
             book.host(),
-            PasteSource::Snapshot {
-                snapshot: &snapshot,
-                cut,
-            },
+            PasteSource::Snapshot { snapshot, cut },
             GridArea::cell(at(sheet, "E1")),
             PasteMode::All,
             true,
         )
-        .unwrap_err();
+    };
+    assert!(turned(&snapshot, false).is_ok());
+    for (snapshot, cut) in [(&snapshot, true), (&fixed, false), (&fixed, true)] {
+        let reason = turned(snapshot, cut).unwrap_err();
         assert!(
             reason.contains("not modelled") && reason.contains("dc-971p"),
             "{reason}"
@@ -15799,7 +15808,9 @@ fn dc_971p_64__sort_around_a_stationary_blocked_spill_keeps_the_blocker() {
             }
         };
         let before = book.host().revision();
-        for last in ["B4", "C3"] {
+        // A blocked spill of one row moves with what blocks it (Excel 16.0.20729, engine case ms-sortkeys-block).
+        let refused: &[_] = if blocker == "C2" { &["B4"] } else { &["B4", "C3"] };
+        for &last in refused {
             assert!(!sort(&mut book, last, 1).accepted(), "partial or displaced spill at {last}");
             assert_eq!(book.host().revision(), before);
             check(book.host(), sheet, 4.);
@@ -16472,6 +16483,45 @@ fn dc_971p_64__sort_under_an_active_table_filter_keeps_filtered_rows_in_place() 
     assert_eq!(rows(&book), before);
 }
 
+/// A name of the workbook is meant after the name of any sheet that has none of its own: where a formula is entered, in a
+/// name's own formula, and for a name made in the same step.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_name_of_the_workbook_is_found_after_another_sheets_name() {
+    use calc_doc_model::NameScope;
+    use calc_host::{NameEdit, SheetChange, WorkbookCommand};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    let other = SheetChange::Add { name: "Other".into() };
+    assert!(book.dispatch(SkinIntent::Command(WorkbookCommand::Sheet { sheet: None, change: other })).accepted());
+    let other = book.host().sheets().iter().map(|sheet| sheet.id()).find(|id| *id != s).unwrap();
+    let name = |book: &mut HostSession, scope, name: &str, formula: &str| {
+        let edit = NameEdit { id: None, version: None, scope, name: name.into(), formula: Some(formula.into()) };
+        assert!(book.dispatch(SkinIntent::Command(WorkbookCommand::Name(edit))).accepted(), "{name}");
+    };
+    name(&mut book, NameScope::Workbook, "Lot", "=5");
+    name(&mut book, NameScope::Workbook, "Hour", "=7");
+    name(&mut book, NameScope::Workbook, "Size", "=5");
+    name(&mut book, NameScope::Sheet(other), "Size", "=Sheet1!$C$1:$C$3");
+    name(&mut book, NameScope::Workbook, "Twice", "=Other!Lot*2+Other!Hour");
+    for (cell, formula, array) in [
+        ("A1", "=Lot*2", false),
+        ("A2", "=Other!Lot*2", false),
+        ("A3", "=OTHER!lot*2", false),
+        ("A4", "=Size*2", false),
+        ("A5", "=Other!Twice", true),
+        // The sheet's own name comes first.
+        ("E1", "=Other!Size*2", true),
+        // A name that is not there may be several cells.
+        ("A6", "=Other!Lost*2", true),
+    ] {
+        enter(&mut book, at(s, cell), formula);
+        assert_eq!(book.host().model().array_containing(at(s, cell)).is_some(), array, "{formula}");
+    }
+    assert_eq!(session_calculated(&book, at(s, "A2")), Some(CalcValue::number(10.0)));
+    assert_eq!(session_calculated(&book, at(s, "A5")), Some(CalcValue::number(17.0)));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p__numeric_sort_refusals_preserve_inputs_styles_and_revision() {
@@ -16505,6 +16555,15 @@ fn dc_971p__numeric_sort_refusals_preserve_inputs_styles_and_revision() {
         }
         r
     };
+    let rev = book.host().revision().get();
+    let r = refuse(&mut book, 1, rev);
+    assert!(r.error.unwrap().to_string().contains("a formula that names a span of sheets"));
+    // In quotes, as a name with a space needs them, it is a run of sheets too.
+    let second = book.host().sheets()[1].id();
+    let renamed = SheetChange::Rename { name: "East End".into() };
+    assert!(book.dispatch(SkinIntent::Command(WorkbookCommand::Sheet { sheet: Some(second), change: renamed })).accepted());
+    let held = calc_host::shown_formula(book.host().model(), at(s, "B1")).unwrap();
+    assert_eq!(held, "=SUM('Sheet1:East End'!A1)");
     let rev = book.host().revision().get();
     let r = refuse(&mut book, 1, rev);
     assert!(r.error.unwrap().to_string().contains("a formula that names a span of sheets"));
@@ -24447,12 +24506,12 @@ fn dc_p1ef1_16__a_table_with_a_calculated_column_is_sorted_and_the_file_says_how
     assert!(xml.contains(r#"ref="A2:B3"><sortCondition descending="1" ref="B2:B3"/></sortState><tableColumns"#), "{xml}");
     let mut again = session(&saved);
     let table = again.host().model().definitions().tables()[0].clone();
-    assert_eq!(table.sorted, [(1, true)]);
+    assert_eq!(table.sorted, [calc_doc_model::SortedKey::values(1, true)]);
     assert_eq!(table.column_formulas[0].as_deref(), Some("Sales[[#This Row],[Amount]]*2"));
     // A column in front of the key moves the record along, a longer table holds more rows, and another sort takes its place.
     let s2 = again.host().sheets()[0].id();
     assert!(again.dispatch(SkinIntent::EditAxis(AxisEdit::new(s2, Axis::Columns, AxisChange::Insert, 2, 1).unwrap())).accepted());
-    assert_eq!(again.host().model().definitions().tables()[0].sorted, [(2, true)]);
+    assert_eq!(again.host().model().definitions().tables()[0].sorted, [calc_doc_model::SortedKey::values(2, true)]);
     assert!(again.dispatch(SkinIntent::Undo).accepted());
     let longer = calc_host::TableChange::Resize { part: part.clone(), area: GridArea::new(at(s2, "A1"), at(s2, "B4")).unwrap() };
     assert!(table_action(&mut again, longer).accepted());
@@ -24460,7 +24519,7 @@ fn dc_p1ef1_16__a_table_with_a_calculated_column_is_sorted_and_the_file_says_how
     again.save(&SavePolicy::default(), &mut longer).unwrap();
     assert!(part_text(&longer, &part).contains(r#"ref="A2:B4"><sortCondition descending="1" ref="B2:B4"/>"#), "{}", part_text(&longer, &part));
     sort(&mut book, false);
-    assert_eq!(book.host().model().definitions().tables()[0].sorted, [(1, false)]);
+    assert_eq!(book.host().model().definitions().tables()[0].sorted, [calc_doc_model::SortedKey::values(1, false)]);
     assert!(book.dispatch(SkinIntent::Undo).accepted());
     assert!(book.dispatch(SkinIntent::Undo).accepted());
     assert!(book.host().model().definitions().tables()[0].sorted.is_empty());
@@ -26594,7 +26653,7 @@ fn dc_971p_38__complete_table_data_sort_keeps_headers_totals_and_saved_definitio
     assert_eq!(book.host().model().cell(at(s, "B2")), Some(&number(9.)));
     // The table is as before, with its last sort (dc-p1ef1.16).
     let mut remembered = tables.clone();
-    remembered[0].sorted = vec![(1, true)];
+    remembered[0].sorted = vec![calc_doc_model::SortedKey::values(1, true)];
     assert_eq!(book.host().model().definitions().tables(), remembered);
     assert_eq!(
         calculated(book.host(), at(s, "B4")),
@@ -26634,7 +26693,7 @@ fn dc_971p_38__complete_table_data_sort_keeps_headers_totals_and_saved_definitio
         assert!(!bad.accepted(), "{bad:?}");
         assert_eq!(held, (reopened.host().revision(), reopened.history_depth()));
         assert_eq!(reopened.host().model().cell(at(r, "B2")), Some(&number(5.)));
-        remembered[0].sorted = vec![(1, false)];
+        remembered[0].sorted = vec![calc_doc_model::SortedKey::values(1, false)];
         assert_eq!(reopened.host().model().definitions().tables(), remembered);
     }
     let mut twice = Vec::new();
@@ -26812,7 +26871,7 @@ fn dc_971p_38__existing_excel_table_revision_identities_survive_sorting() {
         );
     }
     let mut remembered = tables.clone();
-    remembered[0].sorted = vec![(1, false)];
+    remembered[0].sorted = vec![calc_doc_model::SortedKey::values(1, false)];
     assert_eq!(book.host().model().definitions().tables(), remembered);
     let mut kept = Vec::new();
     book.save(&SavePolicy::default(), &mut kept).unwrap();
@@ -37316,5 +37375,55 @@ fn dc_5mava__notes_and_comments_go_to_another_workbook() {
             assert!(target.dispatch(SkinIntent::Undo).accepted());
         }
         assert!(expected.iter().all(|(cell, _)| read(&target, *cell).is_empty()));
+    }
+}
+
+/// A sort moves a shape that stands within one row and leaves a taller one, whether its place is written as two corners or as an
+/// origin and a size (docs/reviews/codex, shape-sort.md).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_sort_moves_shapes_alike_however_their_place_is_written() {
+    use calc_host::{ChartAnchor, Shape, ShapeKind, SortKey, WorkbookCommand};
+    let tops = |height: i64, sized: bool| {
+        let mut book = session(&calc_host::blank_package());
+        let sheet = book.host().sheets()[0].id();
+        enter(&mut book, at(sheet, "A1"), "2");
+        enter(&mut book, at(sheet, "A2"), "1");
+        let corners = book.host().rectangle_anchor(sheet, (2., 2., 8., height as f64).into());
+        let ChartAnchor::TwoCell { from, .. } = corners else { panic!("{corners:?}") };
+        let mut shape = Shape::new(2, "Box".into(), ShapeKind::Shape, corners);
+        shape.geometry = Some("rect".into());
+        shape.made = true;
+        if sized {
+            shape.anchor = ChartAnchor::OneCell { from, width: 8 * 12700, height: height * 12700 };
+        } else {
+            shape.edit_as = Some("oneCell".into());
+        }
+        let edits = vec![CellEdit::Shapes { sheet, shapes: vec![shape] }];
+        assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
+        let mut book = saved_and_reopened(&mut book);
+        let sheet = book.host().sheets()[0].id();
+        let top = |book: &HostSession| {
+            let host = book.host();
+            let sheet = host.sheets()[0].id();
+            let (left, top, width, tall) = host.shape_rectangle(sheet, &host.shapes(sheet)[0]);
+            assert_eq!((left, width, tall), (2., 8., height as f64));
+            top
+        };
+        let mut tops = vec![top(&book)];
+        let area = GridArea::new(at(sheet, "A1"), at(sheet, "A2")).unwrap();
+        let revision = book.host().revision().get();
+        let keys = vec![SortKey { column: 1, descending: false }];
+        for step in [SkinIntent::Command(WorkbookCommand::SortRows { area, keys, header: false, revision }), SkinIntent::Undo, SkinIntent::Redo] {
+            assert!(book.dispatch(step).accepted());
+            tops.push(top(&book));
+        }
+        assert_eq!(top(&saved_and_reopened(&mut book)), tops[3]);
+        tops
+    };
+    for height in [8, 20] {
+        let tops_of_corners = tops(height, false);
+        assert_eq!((tops_of_corners[0], tops_of_corners[2]), (2., 2.));
+        assert_eq!(tops_of_corners, tops(height, true), "{height}");
     }
 }

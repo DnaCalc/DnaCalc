@@ -118,7 +118,10 @@ pub fn restore(session: Session) -> Result<(), String> {
         && matches!(session.seam(), Seam::Idle)
         && stamp.is_some_and(|stamp| stamp.model == Revision(0) || !recovered.books.iter().any(|book| book.base == Base::Blank));
     let Some(stamp) = stamp.filter(|_| untouched) else {
-        let _ = store.set_text(Slot::Current, None);
+        // Beside workbooks that an earlier restore could not open, what this session has done comes back too.
+        if !recovered.waits() {
+            let _ = store.set_text(Slot::Current, None);
+        }
         if store.restart() {
             return Ok(());
         }
@@ -254,7 +257,7 @@ impl Restore {
             } else if front.stopped.is_none()
                 && let Some(selection) = front.book.selection.clone()
             {
-                session.select(selection);
+                select_in_view(session, selection);
             }
         }
         let (restored, lost): (Vec<_>, Vec<_>) = done.into_iter().partition(|one| one.now.is_some());
@@ -263,19 +266,35 @@ impl Restore {
                 store.restored();
             }
             // The restored session's journal is the steps as they were replayed, so that it can be recovered in its
-            // turn. The set-aside copy has done its work, but for a workbook that did not open.
+            // turn.
             let text: String =
                 restored.iter().filter_map(|one| Some(one.book.rewritten(one.now?, one.replayed))).collect();
             let _ = store.set_text(Slot::Current, Some(&text));
             session.adopt_journal();
-            let kept: String = lost.iter().map(|one| one.book.unchanged()).collect();
-            let _ = store.set_text(Slot::Recovered, (!lost.is_empty()).then_some(&kept));
-            let books: Vec<_> = lost.into_iter().map(|one| one.book).collect();
-            state.recovered.set((!books.is_empty()).then_some(Recovery { books }));
         }
+        // The set-aside copy has done its work, but for a workbook that did not open.
+        let books: Vec<_> = lost.into_iter().map(|one| Recovered { waits: true, ..one.book }).collect();
+        let kept: String = books.iter().map(Recovered::unchanged).collect();
+        let _ = store.set_text(Slot::Recovered, (!books.is_empty()).then_some(&kept));
+        state.recovered.set((!books.is_empty()).then_some(Recovery { books }));
         state.outcome.set(Some(outcome.text()));
         state.busy.set(false);
     }
+}
+
+/// Goes back to what was selected. Work in a Notebook can leave the selection on its hidden sheet, where the next entry
+/// would replace a formula that nobody sees: then it is the first sheet that has a tab.
+fn select_in_view(session: Session, selection: calc_skin::Selection) {
+    session.ask_once(calc_skin::query::Summary, move |answer| {
+        let hidden = |at: &calc_skin::grid::Key| answer.as_ref().is_ok_and(|answer| {
+            answer.body.sheets.iter().any(|own| !own.visible && own.sheet == calc_skin::grid::Sheet(at.0, at.1))
+        });
+        let first = answer.as_ref().ok().and_then(|answer| answer.body.sheets.iter().find(|own| own.visible)).map(|own| own.sheet);
+        match (selection.active.as_ref().is_some_and(hidden), first) {
+            (true, Some(sheet)) => session.select_cell(calc_skin::grid::Key(sheet.0, sheet.1, 1, 1)),
+            _ => session.select(selection),
+        }
+    });
 }
 
 /// Forgets the recovered work.

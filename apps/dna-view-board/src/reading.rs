@@ -3,7 +3,7 @@
 
 use crate::model::{self, Ask, Axis, Card, Fact, Group, Kind, Only, Place, Source};
 use crate::sources::{Asked, BUDGET, Lists, lists};
-use crate::state::{Setting, State};
+use crate::state::{Named, Setting, State};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{Interest, query};
 use dna_kit::{Following, Live, Session};
@@ -65,13 +65,25 @@ impl Drawn {
     }
 
     pub(crate) fn formula(&self, axis: Axis) -> bool {
-        axis.month || self.cards.values().any(|card| card.fields[axis.column].formula)
+        let held = |card: &Card| card.fields[axis.column].formula;
+        axis.month || match self.source.kind {
+            Kind::Named => self.cards.values().any(held),
+            // A formula in one row says nothing of the others.
+            Kind::Table | Kind::Plain => self.source.calculated.get(axis.column).copied().unwrap_or(false) || !self.cards.is_empty() && self.cards.values().all(held),
+        }
+    }
+
+    /// The lane and the band that a row stands in, by their places.
+    pub(crate) fn spot(&self, row: u32) -> Option<(usize, usize)> {
+        self.places.iter().enumerate().find_map(|(lane, bands)| Some((lane, bands.iter().position(|place| place.rows.contains(&row))?)))
     }
 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct Reading {
     pub lists: Memo<Option<Lists>>,
+    /// The list of this board when the workbook has it no more, or has no rows in it.
+    pub gone: Memo<Option<String>>,
     pub read: Memo<Option<Read>>,
     pub plan: Memo<Option<Plan>>,
     pub drawn: Memo<Option<Drawn>>,
@@ -110,16 +122,16 @@ fn groups(session: Session, state: State, read: Memo<Option<Read>>, axis: Memo<O
         let same = seen.with_value(|seen| seen.as_ref().is_some_and(|(own, _)| *own == key));
         let Live::Ready(counted) = counted else { return if same { before.cloned().flatten() } else { None } };
         let mut known = match allowed {
-            Live::Ready(answer) if answer.body.validation && !axis.month => answer.body.entries.iter().map(calc_skin::RawValue::display).collect(),
+            Live::Ready(answer) if answer.body.validation && !axis.month => answer.body.entries.iter().filter(|value| **value != calc_skin::RawValue::Blank).map(calc_skin::RawValue::display).collect(),
             _ => Vec::new(),
         };
         known.extend(added);
         let now = model::counted(&counted);
         let mut all: Vec<Group> = if same { seen.with_value(|seen| seen.as_ref().map(|(_, seen)| seen.clone())).unwrap_or_default() } else { Vec::new() };
         for group in &mut all {
-            group.count = now.iter().find(|own| model::same(&own.text, &group.text)).map_or(0, |own| own.count);
+            group.count = now.iter().find(|own| own.is(group)).map_or(0, |own| own.count);
         }
-        let new: Vec<_> = now.into_iter().filter(|own| !all.iter().any(|group| model::same(&own.text, &group.text))).collect();
+        let new: Vec<_> = now.into_iter().filter(|own| !all.iter().any(|group| own.is(group))).collect();
         all.extend(new);
         // An empty cell is no step that waits for its next card.
         all.retain(|group| group.count > 0 || !group.text.is_empty());
@@ -133,10 +145,12 @@ fn written(facts: &[Fact]) -> bool {
     !facts.is_empty() && facts.iter().all(|fact| fact.blanks > 0)
 }
 
-fn plan(read: &Read, setting: &Setting) -> Option<Plan> {
+fn plan(read: &Read, setting: &Setting, settled: Option<&Named>) -> Option<Plan> {
     let (source, facts) = (&read.source, &read.facts);
     let usable = |axis: &Axis| facts.get(axis.column).is_some_and(|fact| if axis.month { fact.date } else { fact.different <= model::VALUES });
+    // The column that was proposed first stays: when the last card leaves a lane, another column could look better.
     let lanes = setting.lanes.as_ref().and_then(|named| named.axis(source)).filter(usable)
+        .or_else(|| settled?.axis(source).filter(usable))
         .or_else(|| Some(Axis { column: model::suggested(source, facts)?, month: false }))?;
     let bands = setting.bands.as_ref().and_then(|named| named.axis(source)).filter(usable).filter(|axis| axis.column != lanes.column);
     let named = |name: &String| source.column(name).filter(|column| *column < facts.len());
@@ -158,12 +172,17 @@ fn plan(read: &Read, setting: &Setting) -> Option<Plan> {
 
 pub(crate) fn follow(session: Session, state: State) -> Reading {
     let lists = lists(session);
+    // A board stays with its list, also while that has no rows.
+    let gone = Memo::new(move |_| {
+        let chosen = state.list.get().filter(|name| !name.is_empty() && state.source.with(|source| source.as_ref() == Some(name)))?;
+        lists.with(|lists| lists.as_ref().is_some_and(|lists| !lists.all.iter().any(|list| list.name.eq_ignore_ascii_case(&chosen)))).then_some(chosen)
+    });
     // The chosen list, else the one on the active sheet, else the first.
     let source = Memo::new(move |_| {
         let lists = lists.get()?.all;
         let sheet = session.active_sheet();
         let chosen = state.source.get();
-        if chosen.as_deref() == Some("") {
+        if chosen.as_deref() == Some("") || gone.with(Option::is_some) {
             return None;
         }
         lists.iter().find(|list| chosen.as_ref().is_some_and(|name| name.eq_ignore_ascii_case(&list.name)))
@@ -188,7 +207,7 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
         let body = source.as_ref().and_then(Source::body).filter(|_| !settled);
         let top = first.at(body.map(|Area(first, last)| {
             let right = last.3.min(first.3 + model::COLUMNS as u32 - 1);
-            let under = Area(Key(last.0, last.1, last.2 + 1, first.3), Key(last.0, last.1, last.2 + 1, right));
+            let under = Area(Key(last.0, last.1, last.2 + 1, first.3), Key(last.0, last.1, last.2 + 2, right));
             let sample = Area(first, Key(last.0, last.1, last.2.min(first.2 + 11), right));
             query::Cells { interest: Interest::Areas(vec![sample, under]) }
         }));
@@ -206,9 +225,23 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
             Live::Refused(_) => Vec::new(),
             _ => return held,
         };
-        Some(Read { facts, sample, blocked: source.kind == Kind::Table && under.iter().any(|cell| !cell.input.is_empty()), source })
+        // The row under a list of plain cells is empty, or it would be a row of it. A card there must not join it to what comes next.
+        let next = body.1.2 + if source.kind == Kind::Plain { 2 } else { 1 };
+        Some(Read { facts, sample, blocked: source.kind != Kind::Named && under.iter().any(|cell| cell.at.2 == next && !cell.input.is_empty()), source })
     });
-    let plan = Memo::new(move |_| read.with(|read| read.as_ref().and_then(|read| plan(read, &state.setting(&read.source)))));
+    let plan = Memo::new(move |_| read.with(|read| read.as_ref().and_then(|read| {
+        let settled = state.settled.with(|settled| settled.get(&read.source.name).cloned());
+        plan(read, &state.setting(&read.source), settled.as_ref())
+    })));
+    Effect::new(move |_| {
+        let chosen = read.with(|read| read.as_ref().map(|read| read.source.clone())).zip(plan.with(|plan| plan.as_ref().map(|plan| plan.lanes)));
+        if let Some((source, lanes)) = chosen && let Some(column) = source.columns.get(lanes.column) {
+            let named = Named { column: column.clone(), month: lanes.month };
+            if state.settled.with_untracked(|settled| settled.get(&source.name) != Some(&named)) {
+                state.settled.update(|settled| { settled.insert(source.name.clone(), named); });
+            }
+        }
+    });
     let shown = Memo::new(move |_| plan.get().filter(|_| !state.overview.get()));
     let axis = move |of: fn(&Plan) -> Option<Axis>| Memo::new(move |_| {
         let (plan, source) = shown.get().zip(read.with(|read| read.as_ref().map(|read| read.source.clone())))?;
@@ -287,7 +320,17 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
     let refused = Memo::new(move |_| answer.get().and_then(Result::err).or_else(|| {
         read.with(|read| read.as_ref().is_some_and(|read| read.facts.is_empty())).then(|| "The columns of this list could not be read.".into())
     }));
-    Reading { lists, read, plan, drawn, refused }
+    // The Row panel goes from card to card of what a filter leaves.
+    Effect::new(move |_| {
+        let rows = state.only.with(|only| !only.all()).then(|| drawn.with(|drawn| drawn.as_ref().map(|drawn| {
+            (drawn.source.name.clone(), drawn.cards.keys().copied().collect::<Vec<_>>())
+        }))).flatten();
+        if state.filtered.with_untracked(|own| *own != rows) {
+            state.filtered.set(rows);
+        }
+    });
+    on_cleanup(move || { state.filtered.try_set(None); });
+    Reading { lists, gone, read, plan, drawn, refused }
 }
 
 /// What the lane of all other values is called in the settings of the window.
