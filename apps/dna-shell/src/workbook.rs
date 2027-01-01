@@ -443,7 +443,7 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         }
         // A menu over the worksheet goes before a side panel that was open when it came.
         let in_menu = cfg!(target_arch = "wasm32") && dna_kit::session::focused_in(".dna-worksheet-menu").is_some();
-        if in_menu && chrome.views.with_value(|views| views.iter().any(|view| view.cancel_interaction(session))) {
+        if in_menu && session.cancel_stage() {
             return Ok(());
         }
         if chrome.search.get_untracked() {
