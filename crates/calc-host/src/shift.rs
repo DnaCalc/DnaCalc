@@ -653,6 +653,20 @@ pub(crate) fn sorted_objects(
     if charts != definitions.charts(sheet) {
         edits.push(CellEdit::Charts { sheet, charts });
     }
+    // What a scenario changes goes with its row (Excel 16.0.20729, 1 January 2027).
+    if let Some(held) = definitions.scenarios(sheet) {
+        let mut records = held.clone();
+        for input in records.entries.iter_mut().flat_map(|entry| &mut entry.inputs).filter(|input| data.contains(input.at)) {
+            let (row, column) = (input.at.row(), input.at.column());
+            if let Some(now) = lines.get(if across { &column } else { &row }) {
+                let (row, column) = if across { (row, *now) } else { (*now, column) };
+                input.at = CellKey::new(sheet, row, column).map_err(|error| format!("{error:?}"))?;
+            }
+        }
+        if records != *held {
+            edits.push(CellEdit::Scenarios { sheet, records: Some(records) });
+        }
+    }
     Ok(edits)
 }
 

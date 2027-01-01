@@ -1281,6 +1281,11 @@ impl WorkbookAutomation {
             let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
             let layouts = host.chart_source_layouts(chart.plot_visible_only);
             let read = |data: &Option<ChartData>| data.as_ref().map(|data| host.chart_data_values(data, origin, layouts.as_ref()).0);
+            // As Range.Value2 does: a program must not take a result that is missing for an empty cell.
+            let own = if values { &series.values } else { &series.categories };
+            if let Some(formula) = own.as_ref().and_then(|data| data.formula.as_deref()) && host.chart_reads_refused(formula, origin) {
+                return Err(AutoError::not_modelled("a chart series over a cell whose formula DNA Calc could not calculate", "dc-oxh8w.3"));
+            }
             if values {
                 return Ok(read(&series.values));
             }
@@ -1298,7 +1303,11 @@ impl WorkbookAutomation {
                 let data = series.categories.as_ref().filter(|data| data.formula.is_none() && data.numeric)?;
                 Some(data.cache.iter().map(|point| point.as_ref().map(|point| CalcValue::text(calc_value::ExcelText::from_interop_assignment(point)))).collect())
             };
-            Ok(Some(written().or_else(|| read(&series.categories)).or_else(shared).unwrap_or_else(counted)))
+            let joined = || {
+                let texts = host.joined_names(series, origin, layouts.as_ref()).filter(|_| !along)?;
+                Some(texts.into_iter().map(|text| text.map(|text| CalcValue::text(calc_value::ExcelText::from_interop_assignment(&text)))).collect())
+            };
+            Ok(Some(written().or_else(joined).or_else(|| read(&series.categories)).or_else(shared).unwrap_or_else(counted)))
         })??;
         let points = result.unwrap_or_default();
         let values = points

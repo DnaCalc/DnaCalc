@@ -254,7 +254,7 @@ mod tests {
             name("Rate", false, None),
             name("Sales", false, Some(area(data))),
             name("_filter", true, Some(area(data))),
-            InventoryItem::Table(TableInfo { name: "Orders".into(), area: area(data), headers: 1, totals: 0, columns: Vec::new() }),
+            InventoryItem::Table(TableInfo { name: "Orders".into(), area: area(data), headers: 1, totals: 0, columns: Vec::new(), id: 0, column_ids: Vec::new(), calculated: Vec::new(), empty: false }),
         ];
         let all = sections(items);
         let seen = |sections: &[Section]| sections.iter().map(|section| {

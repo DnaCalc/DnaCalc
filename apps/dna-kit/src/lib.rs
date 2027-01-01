@@ -31,6 +31,7 @@ pub mod excel_version;
 pub mod processor;
 pub mod report;
 pub mod table_typing;
+pub mod unsent;
 pub mod workbook_open;
 pub mod worksheet_menu;
 pub mod focus_cell;

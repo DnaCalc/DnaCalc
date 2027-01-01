@@ -608,8 +608,10 @@ pub(crate) fn invalidated(
         {
             return authored;
         }
+        // Under Manual calculation nothing follows that would tell of the formulas further on: they too are old now.
+        let manual = pending && state.session().host().calc_mode() == calc_host::CalcMode::Manual;
         touches.any(|touch| {
-            touch.areas.as_ref().is_none_or(|writes| {
+            manual && !touch.pending.is_empty() || touch.areas.as_ref().is_none_or(|writes| {
                 writes
                     .iter()
                     .any(|write| areas.iter().any(|area| area.intersection(*write).is_some()))
@@ -2266,6 +2268,8 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             };
             query::Rules::encode(&query::CellRules {
                 refusal,
+                required: validation.as_ref().is_some_and(|rule| !rule.allow_blank),
+                hint: validation.as_ref().and_then(|rule| rule.prompt.as_ref()).map(|(_, text)| text.clone()).filter(|text| !text.is_empty()),
                 validation: validation.map(|rule| format!("{rule:?}")),
                 input_editor,
             })?

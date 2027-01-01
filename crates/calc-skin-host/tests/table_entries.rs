@@ -557,6 +557,181 @@ fn a_link_gets_its_whole_range_back_when_the_other_workbook_undoes_a_deletion() 
     assert_eq!(results, [(true, true); 4]);
 }
 
+type Commit<'a> = Box<dyn FnMut(Vec<Change>) -> Result<(), Refusal> + 'a>;
+
+/// What a form gives a new row under a table that ends in row `last`.
+fn new_row(sheet: Sheet, table: Area, entries: &[(u32, &str)]) -> Vec<Change> {
+    let row = table.1.2 + 1;
+    let grown = Area(table.0, Key(sheet.0, sheet.1, row, table.1.3));
+    let mut changes = vec![Change::Model(ModelChange::ChangeTable { at: table.0, change: TableEdit::Resize(grown) })];
+    changes.extend(entries.iter().map(|(column, text)| Change::Model(ModelChange::Enter {
+        at: Key(sheet.0, sheet.1, row, *column), text: (*text).into(), over: true,
+    })));
+    changes
+}
+
+/// A row that a form adds goes on as the rows above it do, also where the table itself records nothing: the formula that a
+/// column repeats, the number format, and a rule that covers only the last cell of the column. The next row does so too
+/// (docs/reviews/codex: uncharged-sale.md, merged-lots.md, rebate.md, closed-school.md).
+#[test]
+fn a_new_row_goes_on_as_the_rows_above_it() {
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(blank_package())),
+        &Default::default(),
+        calc_host::HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..Default::default() },
+    ).unwrap();
+    let sheet = Sheet::of(session.host().sheets()[0].id());
+    let host = SkinHost::new(session);
+    let port = host.connect(Origin::User { view: ViewId("app".into()) }, WritePolicy::Commit);
+    let mut commit: Commit = Box::new(edits(&host, &port));
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let enter = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+    commit(vec![
+        enter(1, 1, "Lot"), enter(1, 2, "Rate"), enter(1, 3, "Doubled"), enter(1, 4, "Open"),
+        enter(2, 1, "'0041"), enter(2, 2, "0.05"), enter(2, 3, "=B2*2"), enter(2, 4, "Yes"),
+        enter(3, 1, "'0042"), enter(3, 2, "0.07"), enter(3, 3, "=B3*2"), enter(3, 4, "No"),
+    ]).unwrap();
+    let format = |column, code: &str| Change::Model(ModelChange::FormatCells {
+        areas: vec![Area(at(2, column), at(3, column))],
+        format: Box::new(CellFormatting { number_format: Some(code.into()), ..Default::default() }),
+    });
+    commit(vec![format(1, "@")]).unwrap();
+    commit(vec![format(2, "0%")]).unwrap();
+    for row in [2, 3] {
+        commit(vec![Change::Model(ModelChange::SetValidationRule {
+            selected: Area(at(row, 4), at(row, 4)),
+            rule: Box::new(ValidationRule {
+                allow: ValidationAllow::List,
+                first: if row == 2 { "Yes" } else { "Yes,No" }.into(),
+                ..Default::default()
+            }),
+        })]).unwrap();
+    }
+    commit(vec![Change::Model(ModelChange::CreateTable {
+        selected: Area(at(1, 1), at(3, 4)), headers: true, style: None, name: None,
+    })]).unwrap();
+    for last in [3, 4] {
+        let table = Area(at(1, 1), at(last, 4));
+        assert!(matches!(commit(new_row(sheet, table, &[(1, "0043"), (2, "5"), (4, "Maybe")])), Err(Refusal::Validation { .. })));
+        commit(new_row(sheet, table, &[(1, "0043"), (2, "5"), (4, "No")])).unwrap();
+        host.read_session(|book| {
+            let host = book.host();
+            let key = |column| CellKey::new(host.sheets()[0].id(), last + 1, column).unwrap();
+            let held = |column| calc_host::search::entry_text(host.model().cell(key(column)));
+            assert_eq!([held(1), held(2), held(3)], ["'0043".to_owned(), "0.05".into(), format!("=B{}*2", last + 1)]);
+            assert_eq!([host.number_format(key(1)), host.number_format(key(2))], [Some("@"), Some("0%")]);
+        }).unwrap();
+    }
+}
+
+/// Reset gives an input its opening entry with what decides how the next entry is read: the apostrophe of a text and the
+/// number format. An input that calculates by now stays, and the others are reset. After a sort Reset refuses, because the
+/// cell has another row (docs/reviews/codex: depot-reset.md, reset-deposit.md, patron-credit.md).
+#[test]
+fn reset_restores_what_the_inputs_were_and_no_other_row() {
+    use calc_skin::query::Query;
+    use std::num::NonZeroU128;
+    let (host, sheet) = blank();
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let enter = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+    {
+        let port = host.connect(Origin::User { view: ViewId("app".into()) }, WritePolicy::Commit);
+        let mut commit = edits(&host, &port);
+        commit(vec![
+            enter(1, 1, "Pass"), enter(1, 2, "Price"), enter(2, 1, "Student"), enter(2, 2, "45"), enter(3, 1, "Patron"), enter(3, 2, "775"),
+            enter(1, 4, "'007"), enter(2, 4, "8"), enter(3, 4, "0.1"),
+        ]).unwrap();
+        commit(vec![Change::Model(ModelChange::CreateTable {
+            selected: Area(at(1, 1), at(3, 2)), headers: true, style: None, name: None,
+        })]).unwrap();
+    }
+    let saved = host.with_session(SelectionCause::Open, |session| {
+        let mut bytes = Vec::new();
+        session.save(&Default::default(), &mut bytes).unwrap();
+        bytes
+    });
+    let host = SkinHost::new(HostSession::open(Arc::new(MemorySource::new(saved)), &Default::default(), Default::default()).unwrap());
+    let sheet = host.read_session(|book| Sheet::of(book.host().sheets()[0].id())).unwrap();
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let enter = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+    let port = host.connect(Origin::User { view: ViewId("app".into()) }, WritePolicy::Commit);
+    let mut commit = edits(&host, &port);
+    let mut bind = |number: u128, address: &str| {
+        let anchor = AnchorId(NonZeroU128::new(number).unwrap());
+        let source = query::Resolve::decode(port.ask(query::Resolve { address: address.into() }.request(), BUDGET).unwrap()).unwrap().body;
+        commit(vec![Change::Presentation(PresentationChange::Bind { anchor, source })]).unwrap();
+        Bound { anchor, address: address.into() }
+    };
+    let inputs = [bind(1, "Sheet1!D1"), bind(2, "Sheet1!D2"), bind(3, "Sheet1!D3")];
+    let price = bind(4, "Sheet1!B2");
+    let reset = |inputs: &[Bound]| vec![Change::Model(ModelChange::ResetInputs { inputs: inputs.to_vec() })];
+    commit(vec![Change::Model(ModelChange::FormatCells {
+        areas: vec![Area(at(2, 4), at(2, 4))],
+        format: Box::new(CellFormatting { number_format: Some("0%".into()), ..Default::default() }),
+    })]).unwrap();
+    commit(vec![enter(1, 4, "7"), enter(2, 4, "0.1")]).unwrap();
+    commit(vec![enter(3, 4, "=1/8")]).unwrap();
+    commit(reset(&inputs)).unwrap();
+    host.read_session(|book| {
+        let host = book.host();
+        let key = |row| CellKey::new(host.sheets()[0].id(), row, 4).unwrap();
+        let held = |row| calc_host::search::entry_text(host.model().cell(key(row)));
+        assert_eq!([held(1), held(2), held(3)], ["'007", "8", "=1/8"]);
+        assert!(host.quote_prefix(key(1)));
+        assert_eq!(host.number_format(key(2)), Some("General"));
+    }).unwrap();
+    commit(vec![enter(2, 1, "Patron"), enter(2, 2, "775"), enter(3, 1, "Student"), enter(3, 2, "45")]).unwrap();
+    let refused = commit(reset(&[price])).unwrap_err();
+    assert!(format!("{refused:?}").contains("another row"), "{refused:?}");
+}
+
+/// A table that becomes a range leaves the form without a table, also when another table takes its name, and Undo brings it
+/// back (docs/reviews/codex, deposit-refund.md). A formula that the table keeps for its new rows follows the cells it reads
+/// when they are cut and pasted elsewhere (free-january.md).
+#[test]
+fn a_form_keeps_its_own_table_and_a_new_row_reads_where_cells_went() {
+    use calc_skin::query::Query;
+    use std::num::NonZeroU128;
+    let (host, sheet) = blank();
+    let port = host.connect(Origin::User { view: ViewId("app".into()) }, WritePolicy::Commit);
+    let mut commit = edits(&host, &port);
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let enter = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+    let create = |r, c, name: &str| Change::Model(ModelChange::CreateTable {
+        selected: Area(at(r, c), at(r + 1, c + 1)), headers: true, style: None, name: Some(name.into()),
+    });
+    commit(vec![
+        enter(1, 1, "Nights"), enter(1, 2, "Due"), enter(2, 1, "2"), enter(1, 7, "90"),
+        enter(1, 4, "Guest"), enter(1, 5, "Paid"), enter(2, 4, "Ada"), enter(2, 5, "50"),
+    ]).unwrap();
+    commit(vec![create(1, 1, "Stays")]).unwrap();
+    commit(vec![enter(2, 2, "=A2*$G$1")]).unwrap();
+    commit(vec![Change::Model(ModelChange::MoveRange {
+        from: Area(at(1, 7), at(1, 7)), to: Area(at(1, 9), at(1, 9)), alert_before_overwriting: false,
+    })]).unwrap();
+    commit(new_row(sheet, Area(at(1, 1), at(2, 2)), &[(1, "3")])).unwrap();
+    host.read_session(|book| {
+        let host = book.host();
+        let key = CellKey::new(host.sheets()[0].id(), 3, 2).unwrap();
+        assert_eq!(calc_host::search::entry_text(host.model().cell(key)), "=A3*$I$1");
+    }).unwrap();
+
+    let anchor = AnchorId(NonZeroU128::new(1).unwrap());
+    let source = SourceRef::Table { name: "Stays".into(), part: TablePart::All };
+    commit(vec![Change::Presentation(PresentationChange::Bind { anchor, source })]).unwrap();
+    let bound = || port.ask(query::ResolveBound { bound: Bound { anchor, address: "Stays[#All]".into() } }.request(), BUDGET).is_ok();
+    assert!(bound());
+    commit(vec![Change::Model(ModelChange::ChangeTable { at: at(1, 1), change: TableEdit::ConvertToRange })]).unwrap();
+    assert!(!bound());
+    commit(vec![create(1, 4, "Stays")]).unwrap();
+    assert!(!bound());
+    for _ in 0..2 {
+        port.run(Operation::Undo).unwrap();
+        while host.advance() {}
+    }
+    assert!(bound());
+}
+
 /// A total over two other workbooks, and one that moved in its own workbook, get their whole ranges back with each Undo there.
 #[test]
 fn a_total_over_two_workbooks_comes_back_with_each_undo_also_after_it_moved() {

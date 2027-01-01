@@ -475,6 +475,63 @@ impl ViewPart {
         (changed || read).then_some(next)
     }
 
+    /// This part after a table is no more, `None` when nothing in it stands on the table. What stood on it has lost its
+    /// place: another table may get the same name, and must not be taken for this one.
+    pub fn with_table_gone(&self, name: &str) -> Option<Self> {
+        let mut next = self.clone();
+        let mut changed = false;
+        for anchor in next.anchors.values_mut() {
+            if matches!(&anchor.named, Some(NamedTarget::Table { name: own }) if same_name(own, name)) {
+                *anchor = ViewAnchor::orphan(anchor.id, false);
+                changed = true;
+            }
+        }
+        changed.then_some(next)
+    }
+
+    /// This part after the charts of some sheets became those `after`, `None` when nothing in it stood on them. What stood
+    /// on a chart follows its new name or sheet. Once the chart is deleted it has lost its place: the next chart gets the
+    /// same name, "Chart 1" say, and must not be taken for this one.
+    pub(crate) fn following_charts(&self, sheets: &[SheetEntry], before: &crate::Definitions, after: &[(SheetId, Vec<crate::Chart>)]) -> Option<Self> {
+        let mut next: Option<Self> = None;
+        let mut moved = BTreeMap::new();
+        for anchor in self.anchors() {
+            let Some((key, name)) = anchor.object_target() else { continue };
+            let Some(sheet) = sheets.iter().find(|sheet| sheet.key() == key) else { continue };
+            let Some(chart) = before.charts(sheet.id()).iter().find(|chart| same_name(&chart.name, name)) else { continue };
+            let Some((_, kept)) = after.iter().rev().find(|(own, _)| *own == sheet.id()) else { continue };
+            if kept.iter().any(|new| same_name(&new.name, name)) {
+                continue;
+            }
+            let to = after.iter().rev().filter(|_| !chart.part.is_empty())
+                .find_map(|(sheet, charts)| charts.iter().find(|new| new.part == chart.part).map(|new| (*sheet, new.name.clone())))
+                .and_then(|(id, name)| Some((sheets.iter().find(|sheet| sheet.id() == id)?, name)));
+            let changed = match to {
+                Some((sheet, name)) => {
+                    moved.insert(anchor.id, format!("{}!\"{}\"", quoted_sheet(&sheet.name().text().to_string_lossy()), name.replace('"', "\"\"")));
+                    ViewAnchor::object(anchor.id, sheet.key(), name)
+                }
+                None => ViewAnchor::orphan(anchor.id, false),
+            };
+            next.get_or_insert_with(|| self.clone()).anchors.insert(anchor.id, changed);
+        }
+        let mut next = next?;
+        next.readdress(|id, _| moved.get(&id).cloned());
+        Some(next)
+    }
+
+    /// This part after an edit that left the tables `after` of those `before`: a table is known by its part of the file, and
+    /// one that moved to another worksheet by its name.
+    pub(crate) fn without_gone_tables(&self, before: &[crate::Table], after: &[crate::Table]) -> Option<Self> {
+        let mut next: Option<Self> = None;
+        for old in before.iter().filter(|old| !after.iter().any(|new| new.part == old.part || same_name(&new.display_name, &old.display_name))) {
+            if let Some(part) = next.as_ref().unwrap_or(self).with_table_gone(&old.display_name) {
+                next = Some(part);
+            }
+        }
+        next
+    }
+
     /// Give the addresses that the documents keep beside one of this part's anchors (`{"anchor": …, "address": …}`, or
     /// `"id"` where the item has the anchor's own ID) as `change` says. Whether any changed.
     fn readdress(&mut self, change: impl Fn(AnchorId, &str) -> Option<String>) -> bool {

@@ -22,6 +22,7 @@ pub const REVIEW_MACRO: &str = "macro.review";
 pub const GO_TO_PAGE: &str = "app.go-to-page";
 mod editor;
 mod entry;
+pub use entry::pending as form_pending;
 pub mod input;
 mod extension;
 mod reader;
@@ -950,6 +951,12 @@ fn schedule(session: Session, source: SourceRef, summary: Option<Bound>) -> AnyV
                 }.into_any();
             }
             match reading.get() {
+                // Rows went away: the last page that is left.
+                Live::Ready(page) if page.rows.is_empty() && page.matched_rows > 0 => {
+                    let last = (page.matched_rows - 1) / PAGE * PAGE;
+                    leptos::task::spawn_local(async move { offset.try_set(last); });
+                    view! { <p aria-busy="true">"Reading rows…"</p> }.into_any()
+                }
                 Live::Ready(page) => {
                     let start = page.offset;
                     let end = start + page.rows.len() as u32;
@@ -985,7 +992,11 @@ fn row_caption(page: &RowPage) -> String {
     }
     let start = page.offset + 1;
     let end = page.offset + page.rows.len() as u32;
-    format!("Rows {start}–{end} of {}", page.matched_rows)
+    let rows = format!("Rows {start}–{end} of {}", page.matched_rows);
+    match page.hidden_rows {
+        0 => rows,
+        hidden => format!("{rows}. The worksheet hides {hidden} of them, shown here in gray. A total can leave them out."),
+    }
 }
 
 fn rows_table(page: RowPage, caption: String) -> impl IntoView {
@@ -1011,7 +1022,7 @@ fn rows_table(page: RowPage, caption: String) -> impl IntoView {
             <caption>{caption}</caption>
             {headings}
             <tbody>{page.rows.into_iter().map(|row| view! {
-                <tr>{row.cells.into_iter().enumerate().map(|(column, cell)| view! {
+                <tr class:dna-page-hidden-row=row.hidden>{row.cells.into_iter().enumerate().map(|(column, cell)| view! {
                     <td class:dna-page-words=word(column)>{cell.text}</td>
                 }).collect_view()}</tr>
             }).collect_view()}</tbody>

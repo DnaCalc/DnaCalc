@@ -100,6 +100,8 @@ pub(crate) struct State {
     /// A board that was added and has no list yet.
     pub unset: RwSignal<bool>,
     pub boards: RwSignal<BTreeMap<String, Setting>>,
+    /// The workbook whose settings these are. The window can go to another workbook while the Board isn't shown.
+    pub of: RwSignal<Option<WorkbookId>>,
     /// The table or the first cell of each list of the workbook.
     pub places: RwSignal<BTreeMap<String, SourceRef>>,
     pub only: RwSignal<Only>,
@@ -120,6 +122,10 @@ pub(crate) struct State {
     pub follow: RwSignal<Option<u32>>,
     /// The search field takes the keyboard.
     pub find: RwSignal<u32>,
+    /// The column that made the lanes of each list when nobody had chosen one.
+    pub settled: RwSignal<BTreeMap<String, Named>>,
+    /// While a filter is on: the list and the rows whose cards are there.
+    pub filtered: RwSignal<Option<(String, Vec<u32>)>>,
 }
 
 impl Default for State {
@@ -130,6 +136,7 @@ impl Default for State {
             list: RwSignal::new(None),
             unset: RwSignal::new(false),
             boards: RwSignal::new(BTreeMap::new()),
+            of: RwSignal::new(None),
             places: RwSignal::new(BTreeMap::new()),
             only: RwSignal::new(Only::default()),
             overview: RwSignal::new(false),
@@ -142,6 +149,8 @@ impl Default for State {
             dragging: RwSignal::new(None),
             follow: RwSignal::new(None),
             find: RwSignal::new(0),
+            settled: RwSignal::new(BTreeMap::new()),
+            filtered: RwSignal::new(None),
         }
     }
 }
@@ -216,6 +225,9 @@ pub(crate) fn follow(session: Session, state: State) {
         let doc = kept.as_ref().map(|(doc, _)| *doc);
         // The first choice in a workbook makes the document. That is no other board.
         let other = before.is_some_and(|(own, open)| own != workbook || open != doc && (open.is_some() || added.get()));
+        let held = state.of.get_untracked();
+        let other = other || held.is_some() && held != workbook;
+        state.of.set(workbook);
         let had = kept.is_some();
         let board = kept.map(|(_, board)| board).unwrap_or_default();
         // A workbook that never kept a board leaves what the window shows.

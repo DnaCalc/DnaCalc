@@ -251,6 +251,8 @@ pub struct PastePlan {
     select_target: bool,
     /// The cells of this workbook whose formulas the paste copies.
     copied: Option<crate::copy::Copied>,
+    /// The cells that a pasted formula fills, its own first.
+    spilled: Vec<Vec<CellKey>>,
     edits: Vec<CellEdit>,
 }
 impl PastePlan {
@@ -323,6 +325,7 @@ impl PastePlan {
         if let Some(arithmetic) = options.arithmetic {
             // Its formulas are others than those copied.
             self.copied = None;
+            arrays_apart(host, &mut self.edits, &std::mem::take(&mut self.spilled))?;
             apply_paste_arithmetic(host, &mut self.edits, arithmetic)?;
         }
         Ok(self)
@@ -509,33 +512,57 @@ impl HostSession {
     }
 }
 
-fn apply_paste_arithmetic(
-    host: &HostState,
-    edits: &mut Vec<CellEdit>,
-    operation: PasteArithmetic,
-) -> Result<(), PasteOptionsRefusal> {
-    let refuse = PasteOptionsRefusal::NotModelled;
-    // Each cell of an array formula gets an ordinary one, `=60+(5+2)` and `=80+(5+2)` (Excel 16.0.20729, 1 January 2027).
-    // What becomes of references that differ from cell to cell, or of a list for the cells, is not recorded.
+/// The formula at `anchor` as an ordinary one in each of `cells`, with its relative references moved along.
+fn in_each(host: &HostState, formula: &calc_doc_model::FormulaText, anchor: CellKey, cells: impl IntoIterator<Item = CellKey>) -> Result<Vec<CellEdit>, PasteOptionsRefusal> {
+    let refused = || PasteOptionsRefusal::NotModelled("with a formula that cannot be copied from cell to cell");
+    let each = |at: CellKey| {
+        let moved = if at == anchor { formula.clone() } else { calc_engine::relocate_formula(host.model(), formula, anchor, at).ok_or_else(refused)? };
+        let ordinary = calc_doc_model::FormulaText::with_form(moved.text().clone(), calc_doc_model::FormulaForm::Legacy).map_err(|_| refused())?;
+        Ok(CellEdit::Set { at, input: CellInput::Formula(ordinary) })
+    };
+    cells.into_iter().map(each).collect()
+}
+
+/// An operation leaves no array and no spill, but an ordinary formula in each cell: `=60+(SEQUENCE(2))` and
+/// `=80+(SEQUENCE(2))`, `=60+(G1:G2*2)` and `=80+(G2:G3*2)` (Excel 16.0.20729, 1 January 2027). Excel shows 0 for the
+/// spilled ones until they are entered again; here they give what such formulas give in a file, the first value.
+fn arrays_apart(host: &HostState, edits: &mut Vec<CellEdit>, spilled: &[Vec<CellKey>]) -> Result<(), PasteOptionsRefusal> {
     let mut apart = Vec::with_capacity(edits.len());
     for edit in edits.drain(..) {
         let CellEdit::SetArray { array, formula } = edit else {
             apart.push(edit);
             continue;
         };
-        let (anchor, area) = (array.anchor(), array.area());
-        if area.cell_count() > 1 && formula.text().utf16_code_units().iter().any(|unit| [b':', b'{'].map(u16::from).contains(unit)) {
-            return Err(refuse("with an array formula that gives several cells their own values"));
-        }
-        for (row, column) in (area.first().row()..=area.last().row()).flat_map(|row| (area.first().column()..=area.last().column()).map(move |column| (row, column))) {
-            let at = CellKey::new(area.sheet(), row, column).expect("a cell of the array");
-            if at != anchor && calc_engine::relocate_formula(host.model(), &formula, anchor, at).is_none_or(|moved| moved.text() != formula.text()) {
-                return Err(refuse("with an array formula over several cells that has relative references"));
-            }
-            apart.push(CellEdit::Set { at, input: CellInput::Formula(formula.clone()) });
-        }
+        let area = array.area();
+        let cells = (area.first().row()..=area.last().row()).flat_map(|row| (area.first().column()..=area.last().column()).map(move |column| (row, column)));
+        let cells = cells.map(|(row, column)| CellKey::new(area.sheet(), row, column).expect("a cell of the array"));
+        apart.extend(in_each(host, &formula, array.anchor(), cells)?);
     }
     *edits = apart;
+    for cells in spilled {
+        let Some(anchor) = cells.first().copied() else { continue };
+        let Some(formula) = edits.iter().find_map(|edit| match edit {
+            CellEdit::Set { at, input: CellInput::Formula(formula) } if *at == anchor => Some(formula.clone()),
+            _ => None,
+        }) else {
+            continue;
+        };
+        edits.retain(|edit| match edit {
+            CellEdit::Set { at, .. } => !cells.contains(at),
+            CellEdit::Clear { area } => !cells.contains(&area.first()),
+            _ => true,
+        });
+        edits.extend(in_each(host, &formula, anchor, cells.iter().copied())?);
+    }
+    Ok(())
+}
+
+fn apply_paste_arithmetic(
+    host: &HostState,
+    edits: &mut Vec<CellEdit>,
+    operation: PasteArithmetic,
+) -> Result<(), PasteOptionsRefusal> {
+    let refuse = PasteOptionsRefusal::NotModelled;
     let cells = edits
         .iter()
         .filter_map(|edit| match edit {
@@ -773,7 +800,7 @@ pub fn prepare_fill(host: &HostState, selected: GridArea, down: bool, back: bool
 
 /// The rows of `area` that a filter hides: one entry, copied cell or fill over them goes into those that show. None when all
 /// are hidden, and then all are written.
-fn rows_left_out(host: &HostState, area: GridArea) -> HashSet<u32> {
+pub(crate) fn rows_left_out(host: &HostState, area: GridArea) -> HashSet<u32> {
     let (sheet, rows) = (area.sheet(), (area.first().row(), area.last().row()));
     let definitions = host.model().definitions();
     if rows.0 == rows.1 || !definitions.hidden_rows_count_as_filtered(sheet) {
@@ -934,6 +961,10 @@ fn prepare_paste_plan(
         PasteSource::Fill { .. } | PasteSource::Link(_) | PasteSource::FlashFill => false,
     };
     let from = from.filter(|_| matches!(mode.base(), PasteMode::All | PasteMode::Formulas));
+    let spilling = match &source {
+        PasteSource::Snapshot { snapshot, cut: false } if !transpose && matches!(mode.base(), PasteMode::All | PasteMode::Formulas) => Some(*snapshot),
+        _ => None,
+    };
     let (mut edits, target) = match source {
         PasteSource::Snapshot { snapshot, cut } => {
             if cut && mode.base() != PasteMode::All {
@@ -1062,6 +1093,7 @@ fn prepare_paste_plan(
             start: start.unwrap_or(target.first()),
             transposed: transpose,
         }),
+        spilled: spilling.map(|snapshot| snapshot.spilled_in(target)).unwrap_or_default(),
         edits,
     })
 }

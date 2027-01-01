@@ -114,21 +114,24 @@ pub(crate) fn prepare(
     selected: GridArea,
     columns: &[u32],
     header: Option<bool>,
-) -> Result<(Vec<CellEdit>, Duplicates), String> {
+) -> Result<(Vec<CellEdit>, Duplicates, Option<crate::ShownFrom>), String> {
     let host = session.host();
     let found = find_duplicates(host, selected, columns, header)?;
     if found.removed() == 0 {
-        return Ok((Vec::new(), found));
+        return Ok((Vec::new(), found, None));
     }
     let sheet = found.area.sheet();
     if host.protection_refuses(sheet, crate::ProtectedEdit::Sort(found.area)).unwrap_or(true) {
         return Err("The cells are on a protected sheet.".into());
     }
-    let mut edits = crate::actions::prepare_row_order(host, found.area, found.header, &found.order)?;
+    let (mut edits, mut rows) = crate::actions::prepare_row_order(host, found.area, found.header, &found.order)?;
     let corner = |row, column| CellKey::new(sheet, row, column).expect("inside the range");
     let last = found.area.last();
     let tail = GridArea::new(corner(last.row() + 1 - found.removed() as u32, found.area.first().column()), last)
         .expect("the last rows of the range");
+    // The rows that stay show what they showed, in Manual too (Excel 16.0.20729, 1 January 2027).
+    rows.retain(|_, target| *target < tail.first().row());
+    let from = Some(crate::ShownFrom::moved(found.area, rows));
     // The notes and links of the duplicates go with them.
     let definitions = host.model().definitions();
     let mut notes = definitions.review_notes(sheet).to_vec();
@@ -154,7 +157,7 @@ pub(crate) fn prepare(
         let gone = calc_value::ReferenceLike::area(tail);
         edits.extend(crate::copy_metadata::prepare_clear_validations(host, &gone).map_err(|error| error.to_string())?);
         edits.extend(crate::copy_metadata::prepare_clear_conditional_rules(host, &gone).map_err(|error| error.to_string())?);
-        return Ok((edits, found));
+        return Ok((edits, found, from));
     };
     // The table ends higher, and what lies below it stays. A totals row moves up with the cells below, so there it
     // must be the last thing in its columns.
@@ -183,12 +186,12 @@ pub(crate) fn prepare(
         Ok::<_, String>(edits)
     };
     if edits.is_empty() {
-        return Ok((shorter(session)?, found));
+        return Ok((shorter(session)?, found, None));
     }
     let sorted = session
         .for_staged_edits(host.model().clone())
         .preview_edits(&edits)
         .map_err(|error| error.to_string())?;
     edits.extend(shorter(&session.for_staged_edits(sorted))?);
-    Ok((edits, found))
+    Ok((edits, found, from))
 }

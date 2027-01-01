@@ -21,7 +21,7 @@ pub(crate) fn structure(
             .any(|area| area.intersection(table.area).is_some())
         {
             meter.work(0, 1, 0)?;
-            tables.push(table_info(table));
+            tables.push(table_info(host, table));
         }
     }
 

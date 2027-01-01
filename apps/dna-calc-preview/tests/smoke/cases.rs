@@ -3040,6 +3040,18 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "document.querySelectorAll('[data-dnacalc=app-print-schedule-page]').length === 10",
             ),
             Check::TextContains("[data-dnacalc='app-print-schedule-page']:last-child caption", "Rows 325–360 of 360"),
+            Check::Js(
+                "the paper has the report and nothing that stands beside it",
+                "(() => { \
+                    const report = document.querySelector('.dna-page-print-report'); \
+                    const gone = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]) \
+                        .filter(rule => rule.media?.mediaText === 'print').flatMap(rule => [...rule.cssRules]) \
+                        .filter(rule => rule.style?.display === 'none').map(rule => rule.selectorText); \
+                    const printed = at => !gone.some(selector => at.matches(selector)); \
+                    return printed(report) && [...document.body.querySelectorAll('*')] \
+                        .every(at => at.contains(report) || report.contains(at) || !printed(at) || !printed(at.parentElement)); \
+                })()",
+            ),
         ],
     },
     Case {
@@ -19171,33 +19183,35 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::ExternalClipboard(
                 concat!(
                     "<table><tr><td data-copy-style='font-weight:bold;color:#126'>7</td><td data-copy-style='font-style:italic'>=A1*2</td></tr>",
-                    "<tr><td>Top &amp; bottom<br>line two</td><td data-copy-style='background-color:rgb(255, 204, 102)'></td></tr></table>"
+                    // Safari leaves out the last cell of a table when it is empty, and its fill with it.
+                    "<tr><td data-copy-style='background-color:rgb(255, 204, 102)'></td><td>Top &amp; bottom<br>line two</td></tr></table>"
                 ),
                 true,
             ),
             Action::Keys("grid", "\u{e009}v\u{e000}"),
             Action::Wait(Check::Text("[data-cell=A1]", "7")),
             Action::Wait(Check::Text("[data-cell=B1]", "14")),
-            Action::Wait(Check::Js("the break stays in A2", r#"document.querySelector('[data-cell=A2]').textContent === 'Top & bottom\nline two'"#)),
-            Action::Wait(Check::Text("[data-cell=B2]", "")),
+            Action::Wait(Check::Js("the break stays in B2", r#"document.querySelector('[data-cell=B2]').textContent === 'Top & bottom\nline two'"#)),
+            Action::Wait(Check::Text("[data-cell=A2]", "")),
             Action::Wait(Check::Text("[data-cell=A3]", "")),
             Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
             Action::Wait(Check::Js("one paste edit", "__dnaProbe().stamp.model === 1")),
-            // The selection tints B2. Inspect the authored fill outside the selection.
+            // The selection tints A2. Inspect the authored fill outside the selection.
             Action::Click("[data-cell=C3]"),
             Action::Wait(Check::Value("name-box", "C3")),
             Action::Wait(Check::Js("cell formats follow the number, formula and blank", r#"(() => {
                 const style = at => getComputedStyle(document.querySelector('[data-cell='+at+']'));
                 return style('A1').fontWeight === '700' && style('A1').color === 'rgb(17, 34, 102)'
                     && style('B1').fontStyle === 'italic' && style('B1').fontWeight === '400'
-                    && style('B2').backgroundColor === 'rgb(255, 204, 102)';
+                    && style('A2').backgroundColor === 'rgb(255, 204, 102)';
             })()"#)),
             Action::Print(false),
             Action::Wait(Check::Js("the preview shows the same text and fill colors", r#"(() => {
+                // Two rows. The long text may reach into a column of its own.
                 const cells = document.querySelectorAll('[data-print-page] td');
-                return cells.length === 4 && cells[0].textContent === '7' && cells[1].textContent === '14'
+                return cells.length % 2 === 0 && cells[0].textContent === '7' && cells[1].textContent === '14'
                     && getComputedStyle(cells[0]).color === 'rgb(17, 34, 102)'
-                    && getComputedStyle(cells[3]).backgroundColor === 'rgb(255, 204, 102)';
+                    && getComputedStyle(cells[cells.length / 2]).backgroundColor === 'rgb(255, 204, 102)';
             })()"#)),
             Action::Click("[data-dnacalc='classic-print-preview'] button:first-child"),
             Action::Wait(Check::Absent("classic-print-preview")),
@@ -19206,11 +19220,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[
             Check::Text("[data-cell=A1]", ""),
             Check::Text("[data-cell=B1]", ""),
-            Check::Text("[data-cell=A2]", ""),
+            Check::Text("[data-cell=B2]", ""),
             Check::Js("Undo also removes the formatting", r#"(() => {
                 const style = at => getComputedStyle(document.querySelector('[data-cell='+at+']'));
                 return style('A1').fontWeight === '400' && style('B1').fontStyle === 'normal'
-                    && style('B2').backgroundColor !== 'rgb(255, 204, 102)';
+                    && style('A2').backgroundColor !== 'rgb(255, 204, 102)';
             })()"#),
             Check::Js("one Undo", "__dnaProbe().stamp.model === 2"),
         ],
@@ -29014,6 +29028,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "An empty Notebook takes =SEQUENCE(10) in its first cell, shows it while typed, and is worked with Jupyter's keys",
         actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Click("[data-command='view.notebook']"),
             Action::Wait(Check::Js("the first cell is open and has the keyboard, and there is no formula bar",
                 "!!document.activeElement.closest('[data-notebook-new]') && !document.querySelector('[data-dnacalc=formula-bar]') \
@@ -29839,6 +29854,23 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=A1]", "Region"), Check::Text("[data-cell=A2]", "West"), Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "A second tab keeps its unsaved work in a place of its own",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Wait(Check::Js(
+                "the first tab holds the first place",
+                "(navigator.locks.query().then(all => window.__places = all.held.map(lock => lock.name)), window.__places?.includes('dna-journal-0'))",
+            )),
+            Action::Wait(Check::Js(
+                "a page that starts in the same browser takes the next place",
+                "(window.__second ??= document.body.appendChild(Object.assign(document.createElement('iframe'), { src: location.href + '?second' })), \
+                 navigator.locks.query().then(all => window.__places = all.held.map(lock => lock.name)), \
+                 ['dna-journal-0', 'dna-journal-1'].every(name => window.__places?.includes(name)))",
+            )),
+        ],
+        checks: &[Check::Rendered("[data-cell=B2]", true)],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -29851,7 +29883,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 756;
+const DIALOG_CASES: usize = 757;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -34638,4 +34670,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("app-pages", 753),
     dialog_single_case("views-follow", 754),
     dialog_single_case("filter-keys-behind", 755),
+    dialog_single_case("recovery-two-tabs", 756),
 ];

@@ -759,6 +759,26 @@ impl CopySnapshot {
         &self.shape
     }
 
+    /// The cells of `target` that take a copied formula which fills more than its own cell, each such formula's own first.
+    pub(crate) fn spilled_in(&self, target: GridArea) -> Vec<Vec<CellKey>> {
+        let (rows, columns) = self.shape.size();
+        let mut found = Vec::new();
+        for spill in self.spills.iter().filter(|area| area.cell_count() > 1 && area.sheet() == self.area().sheet()) {
+            let places = || (0..rows).flat_map(|row| (0..columns).map(move |column| (row, column)));
+            if !places().any(|(row, column)| self.shape.source(row, column) == spill.first()) {
+                continue;
+            }
+            let parts: Vec<_> = places().filter(|&(row, column)| spill.contains(self.shape.source(row, column))).collect();
+            for down in (0..target.row_count()).step_by(rows as usize) {
+                for along in (0..target.column_count()).step_by(columns as usize) {
+                    let at = |&(row, column): &(u32, u32)| CellKey::new(target.sheet(), target.first().row() + down + row, target.first().column() + along + column).ok();
+                    found.push(parts.iter().filter_map(at).collect());
+                }
+            }
+        }
+        found
+    }
+
     /// The bounds of the cells that were copied, whole columns and rows included.
     pub(crate) fn named_area(&self) -> GridArea {
         self.named.as_ref().unwrap_or(&self.shape).bounds

@@ -492,6 +492,13 @@ fn an_app_takes_its_inputs_and_shows_its_results() {
     assert!(window.screen().contains("300000"), "{}", window.screen());
     press(&window, "Tab");
     assert!(window.screen().contains("300,000") && window.screen().contains("1,610.46"), "{}", window.screen());
+    // Undo takes back what is being typed and never the amount that was entered before it.
+    window.type_keys("0.085");
+    press(&window, "Ctrl+Z");
+    assert!(window.screen().contains("0.08 ") && window.screen().contains("300,000"), "{}", window.screen());
+    press(&window, "Ctrl+Z Ctrl+Z Ctrl+Z Ctrl+Z Ctrl+Z Ctrl+Z Ctrl+Y");
+    assert!(window.screen().contains("300,000"), "{}", window.screen());
+    press(&window, "Escape");
     // Enter edits what is there, Esc leaves it as it was, and Esc does not leave an App that stands alone.
     press(&window, "Enter Backspace Escape Escape");
     assert!(window.screen().contains("5.00%") && window.screen().contains("Loan calculator"), "{}", window.screen());
@@ -696,12 +703,13 @@ fn an_app_shows_no_part_of_a_number_and_all_of_a_table() {
         let cell = |row, column| calc_skin::grid::Key(sheet.0, sheet.1, row, column);
         vec![calc_skin::ModelChange::InsertCells {
             selected: calc_skin::grid::Area(cell(12, 1), cell(311, 4)), shift: calc_skin::InsertShift::EntireRow,
-        }]
+        }, calc_skin::ModelChange::SetRowsHidden { sheet, bands: vec![(11, 11)], hidden: true }]
     });
     let window = open(Some(&path), Some("en-US")).unwrap();
     window.open_app(true).unwrap();
     settle(&window);
     press(&window, "End");
+    assert!(window.screen().contains("Rows in gray (1) are hidden on the sheet"), "{}", window.screen());
     assert!(window.screen().contains("more rows: Enter shows more"), "{}", window.screen());
     press(&window, "Enter End");
     assert!(!window.screen().contains("more rows") && window.screen().contains("11"), "{}", window.screen());
@@ -738,6 +746,59 @@ fn a_copy_of_the_visible_cells_leaves_out_the_hidden_ones() {
     press(&window, "Ctrl+G");
     enter(&window, &["A2"]);
     assert!(status(&window).contains("hidden"), "{}", status(&window));
+}
+
+/// Excel 16.0.20729: Enter in a selection and the arrow keys in a formula pass hidden rows and columns.
+#[test]
+fn enter_and_pointing_pass_hidden_cells() {
+    let window = window();
+    enter(&window, &["1", "2", "3"]);
+    press(&window, "Ctrl+Home ArrowDown Ctrl+9 Ctrl+Home Shift+ArrowDown Enter");
+    assert_eq!(at(&window).0, "A3", "{}", window.screen());
+    press(&window, "Enter");
+    assert_eq!(at(&window).0, "A1");
+    press(&window, "Shift+Enter");
+    assert_eq!(at(&window).0, "A3");
+    press(&window, "ArrowDown");
+    window.type_keys("=");
+    press(&window, "ArrowUp ArrowUp");
+    assert_eq!(at(&window).1, "=A1");
+    press(&window, "Escape Ctrl+Home ArrowRight Ctrl+0 ArrowRight");
+    window.type_keys("=");
+    press(&window, "ArrowLeft");
+    assert_eq!(at(&window).1, "=A1", "{}", window.screen());
+}
+
+/// Excel 16.0.20729: totals of one line take the same cells, over a gap too, and stop at a hidden column.
+#[test]
+fn totals_of_a_line_take_the_same_cells() {
+    let window = window();
+    enter(&window, &["1", "2", "3"]);
+    press(&window, "Ctrl+Home ArrowRight");
+    enter(&window, &["4"]);
+    press(&window, "ArrowDown");
+    enter(&window, &["6"]);
+    press(&window, "ArrowLeft Shift+ArrowRight Alt+=");
+    assert_eq!(row(&window, 4), ["6", "10"], "{}", window.screen());
+    press(&window, "Ctrl+Home ArrowDown ArrowRight");
+    assert_eq!(at(&window).1, "");
+    enter(&window, &["5"]);
+    assert_eq!(row(&window, 4), ["6", "15"]);
+    press(&window, "Ctrl+Home Ctrl+0 ArrowRight ArrowRight Shift+ArrowDown Shift+ArrowDown Alt+= Ctrl+Home ArrowRight ArrowRight");
+    assert_eq!(at(&window), ("C1".into(), "=SUM(B1)".into()), "{}", window.screen());
+}
+
+/// Excel 16.0.20729: a name on a hidden sheet leads nowhere.
+#[test]
+fn go_to_stays_where_it_is_when_the_sheet_is_hidden() {
+    let window = window();
+    press(&window, "Shift+F11");
+    assert!(line(&window, 22).contains("Sheet2"), "{}", line(&window, 22));
+    palette(&window, "hide sheet");
+    press(&window, "Ctrl+G");
+    enter(&window, &["Sheet2!C4"]);
+    assert!(status(&window).contains("hidden sheet Sheet2"), "{}", status(&window));
+    assert_eq!(at(&window).0, "A1");
 }
 
 #[test]
