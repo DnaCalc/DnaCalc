@@ -598,3 +598,25 @@ fn precision_as_displayed_under_manual_calculation_rounds_what_shows() {
     go(&mut book, SkinIntent::Recalculate);
     assert_eq!(shown(&book, "B2 D1 G2"), "0.29 0.29 0.3");
 }
+
+/// undo-iteration: a formula that has not been calculated yet starts at zero, also after Undo of a row inserted elsewhere.
+/// What the cell held before, or that it held nothing, doesn't count.
+#[test]
+fn a_counter_that_waits_starts_at_zero_after_an_undone_row() {
+    for before in [None, Some("=23+50")] {
+        let mut book = blank();
+        mode(&mut book, Manual);
+        iterate(&mut book, 1);
+        enter(&mut book, &before.map(|text| ("A1", text)).into_iter().collect::<Vec<_>>());
+        let at = key(&book, "A1");
+        let edits = book.prepare_cell_entry(at, "=IFERROR(A1+7,100)").unwrap();
+        go(&mut book, SkinIntent::Edit { edits });
+        insert_row(&mut book, 10);
+        go(&mut book, SkinIntent::Undo);
+        for wanted in ["7", "14"] {
+            go(&mut book, SkinIntent::Recalculate);
+            drain(&mut book);
+            assert_eq!(shown(&book, "A1"), wanted, "before: {before:?}");
+        }
+    }
+}
