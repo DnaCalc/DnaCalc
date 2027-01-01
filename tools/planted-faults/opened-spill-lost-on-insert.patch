@@ -4,7 +4,7 @@ Fault: Under manual calculation a spill of an opened workbook loses its values w
 diff --git a/crates/calc-engine/src/state.rs b/crates/calc-engine/src/state.rs
 --- a/crates/calc-engine/src/state.rs
 +++ b/crates/calc-engine/src/state.rs
-@@ -2106,8 +2106,8 @@ impl EngineState {
+@@ -2777,8 +2777,8 @@ impl EngineState {
                          held_spills.extend(spill.moved_to(at));
                      }
                      let cached = was.and_then(|was| self.cached_arrays.get(was));
@@ -13,5 +13,5 @@ diff --git a/crates/calc-engine/src/state.rs b/crates/calc-engine/src/state.rs
 +                    if cached.is_some() {
 +                        PLANTED_FAULT_REACHED!();
                      }
-                     self.unbind_node(node);
-                     anchors.insert(node, at);
+                     // The formula stays the same one, so a value of the file that a save keeps goes with it.
+                     let from_file = self.refused_file_caches.remove(&node);

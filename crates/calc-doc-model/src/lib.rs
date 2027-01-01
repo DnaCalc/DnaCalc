@@ -87,7 +87,7 @@ pub use shared::Shared;
 mod definitions;
 mod filter;
 pub use conditional::ConditionalRuleSource;
-pub use filter::{AutoFilter, CALENDAR_PERIODS, FilterCriteria, FilterOperator, FilterPredicate};
+pub use filter::{AutoFilter, CALENDAR_PERIODS, FilterCriteria, FilterOperator, FilterPredicate, SortMark, SortedKey};
 mod formula_block;
 mod input;
 pub use calc_syntax::{AnchorId, DocId, FormulaForm, NoteId, SemanticTemplateKey, TemplatePlacement};

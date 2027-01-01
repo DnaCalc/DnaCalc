@@ -196,3 +196,29 @@ what it was improved on, the ten no longer measure it fairly; the next measureme
 `undone-macro-without-values` is found after 31 s. `automatic-again-keeps-the-cancellation` is not reached, as before,
 since the fuzzer has no step for a person's Cancel; the calc-host test
 `automatic_calculation_chosen_again_calculates_what_was_cancelled` fails with it.
+
+**The tests against the planted faults, 1 January 2027.** Each of these four faults now fails a test of the quick group:
+
+| Fault | Test |
+|---|---|
+| released-reader-not-waited-for | calc-host `threads::a_formula_released_from_waiting_is_calculated_before_its_readers` |
+| table-grows-only-when-calculated | calc-host `manual_calculation::a_table_grows_for_a_header_formula_while_the_workbook_calculates` |
+| lost-name-makes-an-ordinary-formula | calc-host `round_trip::dc_v3ikr_35__a_name_that_lost_its_sheet_makes_the_formula_its_area_did` |
+| sheet-back-without-its-spill | calc-host `round_trip::dc_v3ikr_37__undoing_a_deletion_under_manual_calculation_brings_the_values_back` |
+
+- **`threads-skip-released-formulas` no longer shows by itself.** The repair of released-reader-not-waited-for came after
+  it: a formula taken too early now waits for the released one and is evaluated again. About 6,000 random workbooks of 3
+  to 8 formulas gave the same values and the same circular references on one thread and on four with the fault in place.
+  With both faults in place the stored case `circular-reference-on-threads` fails again on four threads, and the first
+  test above holds that workbook. So a fuzzer that misses this fault has missed nothing.
+- **Seven patches fit today's code again**, and with each something fails: `automatic-again-keeps-the-cancellation`
+  (`automatic_calculation_chosen_again_calculates_what_was_cancelled`), `displayed-precision-keeps-old-rounding`
+  (`dc_c9oeh__precision_as_displayed_follows_the_format_and_the_save`), `merge-lets-a-spill-through`
+  (`dc_0hs9q__an_imported_merge_blocks_a_spill`), `opened-spill-lost-on-insert`
+  (`dc_v3ikr_32__a_spill_under_manual_calculation_after_an_entry_and_a_deleted_row`), `undone-macro-without-values`
+  (`dc_v3ikr_40__undoing_a_macro_under_manual_calculation_brings_the_values_back`), `unmet-work-hidden` (calc-engine
+  `g2__work_left_outside_the_scope_is_reported_until_it_is_done`) and `invalid-readers-forgotten` (the stored case
+  `manual-entry-keeps-readers`).
+- **`resized-table-waits` is not written again.** Leaving out the line it left out changes no test and no stored case,
+  because every formula that an edit enters under manual calculation is now calculated in `edit_with_history`. It needs
+  another way to bring the fault back.

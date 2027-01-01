@@ -699,6 +699,8 @@ impl ModelRoot {
                 let Some(area) = moved_area(edit, filter.area) else {
                     continue;
                 };
+                let given = moved_area(edit, filter.given_area());
+                filter.taken_in = given.map_or(0, |given| area.last().row().saturating_sub(given.last().row()));
                 filter.area = area;
                 if edit.axis() == Axis::Rows {
                     filter.filtered_rows = filter
@@ -1336,9 +1338,9 @@ fn edit_table_columns(
             cut(&mut table.column_formats, a, b);
             cut(&mut table.column_ids, a, b);
             cut(&mut table.totals_formulas, a, b);
-            table.sorted.retain(|(column, _)| !(a as u32..=b as u32).contains(column));
-            for (column, _) in table.sorted.iter_mut().filter(|(column, _)| *column > b as u32) {
-                *column -= (b - a + 1) as u32;
+            table.sorted.retain(|key| !(a as u32..=b as u32).contains(&key.column));
+            for key in table.sorted.iter_mut().filter(|key| key.column > b as u32) {
+                key.column -= (b - a + 1) as u32;
             }
         }
         crate::op::AxisChange::Insert => {
@@ -1346,8 +1348,8 @@ fn edit_table_columns(
                 return inserted;
             }
             let at = (edit.first() - left) as usize;
-            for (column, _) in table.sorted.iter_mut().filter(|(column, _)| *column >= at as u32) {
-                *column += edit.count();
+            for key in table.sorted.iter_mut().filter(|key| key.column >= at as u32) {
+                key.column += edit.count();
             }
             for k in 0..edit.count() as usize {
                 // Excel names a new table column after the column on its left (measured, m7-names).

@@ -1627,13 +1627,13 @@ pub(crate) fn prepare(
                             table.totals_functions.insert(index, None);
                             table.totals_labels.insert(index, None);
                         }
-                        for (column, _) in table.sorted.iter_mut().filter(|(column, _)| *column >= start as u32) {
-                            *column += count;
+                        for key in table.sorted.iter_mut().filter(|key| key.column >= start as u32) {
+                            key.column += count;
                         }
                     } else {
-                        table.sorted.retain(|(column, _)| !gone.contains(&(*column as usize)));
-                        for (column, _) in table.sorted.iter_mut().filter(|(column, _)| *column as usize >= gone.end) {
-                            *column -= count;
+                        table.sorted.retain(|key| !gone.contains(&(key.column as usize)));
+                        for key in table.sorted.iter_mut().filter(|key| key.column as usize >= gone.end) {
+                            key.column -= count;
                         }
                         table.columns.drain(gone.clone());
                         table.column_formulas.drain(gone.clone());
@@ -1719,8 +1719,9 @@ pub(crate) fn prepare(
                     }).map(Option::transpose).collect::<Result<_, _>>()?;
                     table.totals_functions = replaced(&places, &old.totals_functions, Clone::clone);
                     table.totals_labels = replaced(&places, &old.totals_labels, Clone::clone);
-                    table.sorted = old.sorted.iter().filter_map(|(column, down)| {
-                        Some((places.iter().position(|place| *place == Some(*column as usize))? as u32, *down))
+                    table.sorted = old.sorted.iter().filter_map(|key| {
+                        let column = places.iter().position(|place| *place == Some(key.column as usize))? as u32;
+                        Some(calc_doc_model::SortedKey { column, ..key.clone() })
                     }).collect();
                     table.opaque = table.column_formulas.iter().any(Option::is_some);
                     // What stands beside the total row is the total of a new column.

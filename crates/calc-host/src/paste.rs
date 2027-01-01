@@ -763,6 +763,16 @@ pub fn prepare_fill(host: &HostState, selected: GridArea, down: bool, back: bool
         plan => plan,
     }?;
     leave_rows(&mut plan.edits, &hidden);
+    // The rules, notes and links of hidden cells stay too.
+    let mut runs: Vec<(u32, u32)> = Vec::new();
+    for row in (to.first().row()..=to.last().row()).filter(|row| hidden.contains(row)) {
+        match runs.last_mut() {
+            Some((_, last)) if *last + 1 == row => *last = row,
+            _ => runs.push((row, row)),
+        }
+    }
+    let skipped: Vec<GridArea> = runs.into_iter().filter_map(|rows| area(rows, (to.first().column(), to.last().column()))).collect();
+    crate::copy_metadata::keep_attached(host, to, &skipped, &mut plan.edits).map_err(|why| why.to_string())?;
     Ok(Some(plan))
 }
 

@@ -201,6 +201,14 @@ pub enum SkinIntent {
         /// Authored model edits in application order.
         edits: Vec<CellEdit>,
     },
+    /// [`Self::Edit`] with formulas that come from the cells of `sources`: under Manual calculation they show the values
+    /// of those cells.
+    EditFrom {
+        /// Authored model edits in application order.
+        edits: Vec<CellEdit>,
+        /// Where their formulas come from.
+        sources: Vec<crate::ShownFrom>,
+    },
     /// Inserts or deletes rows or columns of a sheet, as one transaction and one undo step: the
     /// cells and what moves with them shift, and references adjust as Excel's do (a reference
     /// to a deleted cell becomes #REF!). Undo brings back the revision before it.
@@ -537,7 +545,7 @@ fn carried_view_part(
 enum SkinHistory {
     Single(calc_session_types::HistoryEntry),
     /// One entry whose formulas come from other cells.
-    From { entry: calc_session_types::HistoryEntry, sources: Vec<crate::ShownFrom> },
+    From { entry: Option<calc_session_types::HistoryEntry>, sources: Vec<crate::ShownFrom> },
     /// One entry whose edits show `sheet`, a sheet they insert or unhide, with these cells selected or those
     /// it last had.
     Showing {
@@ -559,7 +567,8 @@ enum SkinHistory {
 impl SkinHistory {
     fn single(self) -> Option<calc_session_types::HistoryEntry> {
         match self {
-            Self::Single(entry) | Self::From { entry, .. } | Self::Showing { entry, .. } | Self::Moves { entry, .. } => Some(entry),
+            Self::Single(entry) | Self::Showing { entry, .. } | Self::Moves { entry, .. } => Some(entry),
+            Self::From { entry, .. } => entry,
             Self::Group { .. } => None,
         }
     }
@@ -2119,7 +2128,7 @@ impl HostSession {
         sources: Vec<crate::ShownFrom>,
         entry: calc_session_types::HistoryEntry,
     ) -> IntentReceipt {
-        self.dispatch_with_history(CommandIngress::UserInterface, SkinIntent::Edit { edits }, Some(SkinHistory::From { entry, sources }))
+        self.dispatch_with_history(CommandIngress::UserInterface, SkinIntent::EditFrom { edits, sources }, Some(SkinHistory::Single(entry)))
     }
 
     /// Let the table beside `entered` take in the rows or columns of those cells, which held nothing before they were
@@ -2400,6 +2409,10 @@ impl HostSession {
         intent: SkinIntent,
         history: Option<SkinHistory>,
     ) -> IntentReceipt {
+        if let SkinIntent::EditFrom { edits, sources } = intent {
+            let entry = history.and_then(SkinHistory::single);
+            return self.dispatch_with_history(ingress, SkinIntent::Edit { edits }, Some(SkinHistory::From { entry, sources }));
+        }
         if let SkinIntent::EnterValues { edits, entered } = intent {
             // No table grows around an array formula.
             let array = edits.iter().any(|edit| matches!(edit, CellEdit::SetArray { .. }));
@@ -2424,13 +2437,14 @@ impl HostSession {
             .next_seq
             .checked_add(1)
             .expect("host command identity exhausted");
+        let unrecorded = matches!(history, None | Some(SkinHistory::From { entry: None, .. }));
         let parent_command = self.active_command.replace(Some(ActiveCommand {
             seq,
             cell_entry: ingress == CommandIngress::UserInterface
                 && match intent {
                     SkinIntent::EnterCell { .. } => true,
                     // A page's own edit. Only one that is a single cell's entry can be undone.
-                    SkinIntent::Edit { .. } => history.is_some(),
+                    SkinIntent::Edit { .. } => !unrecorded,
                     _ => false,
                 },
         }));
@@ -2453,7 +2467,7 @@ impl HostSession {
             deltas: 0,
         };
         let previous_source = self.host.calculation_source;
-        let plain = matches!(intent, SkinIntent::Edit { .. }) && history.is_none();
+        let plain = matches!(intent, SkinIntent::Edit { .. }) && unrecorded;
         if !matches!(
             intent,
             SkinIntent::Select(_) | SkinIntent::SetInterest { .. }
@@ -2714,7 +2728,7 @@ impl HostSession {
                     }),
                 None => Err(IntentError::EmptySelection),
             },
-            SkinIntent::EnterValues { .. } => unreachable!("entered above"),
+            SkinIntent::EnterValues { .. } | SkinIntent::EditFrom { .. } => unreachable!("entered above"),
             SkinIntent::Edit { edits } => match history {
                 Some(SkinHistory::Moves { entry, coordinates }) => {
                     self.record_edit(edits, coordinates, None, Some(entry), &mut receipt)
