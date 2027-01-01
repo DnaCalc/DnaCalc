@@ -171,7 +171,10 @@ pub fn db_kernel(
     period: f64,
     month: f64,
 ) -> Result<f64, WorksheetErrorCode> {
-    validate_finite(&[cost, salvage, life, period, month])?;
+    // A salvage past the double range (a NaN) is no error: its ratio to the cost is stored as 0, so
+    // the rate is 1 (Excel 16.0.20729, engine cases ms-dep-first and -months:
+    // DB(100,ROUND(8E+307*2,-308),5,1) is 100, with month 6 it is 50 and then 50).
+    validate_finite(&[cost, life, period, month])?;
     // The period is truncated and the month takes the tolerant floor of the date slots (live Excel,
     // dc-j9k.308), but life remains fractional. Original
     // positive periods below one still request the initial depreciation.

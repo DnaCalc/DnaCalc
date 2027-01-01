@@ -1,0 +1,3 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"fuzz-20270101T1223-27 0000":{"names":{},"sheets":[{"cells":{"B1":"0x3ff0000000000000","C1":"0x0000000000000000","D1":"0xc0821e147ae147ae","E1":"0x40aa99dc28f5c28f","F1":"0xc0ab0628f5c28f5c","G1":"text:pending","H1":"0x4000000000000000","I1":"0xc000000000000000","J1":"0x3ff0000000000000","K1":"0x4000000000000000","L1":"0xbff0000000000000"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=ROUNDUP(B1:G1,H1:L1)","function":"ROUNDUP","id":"fuzz-20270101T1223-27 0000","layout":"fuzz-20270101T1223-27 0000","layout_sha":"9a733e4866869d05b253d2434cf6429783aa3eca077f3118e055a514aa0ff2f9"}
+]}

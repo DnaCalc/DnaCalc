@@ -1674,13 +1674,26 @@ impl<'c> Lowering<'c> {
                                     && super::legacy::fills_from_cell(argument))
                     })
                 {
-                    let one = self.form == FormulaForm::Legacy
-                        && calc_catalogue::arguments::takes_one_choice(spelled, index)
-                        && super::legacy::gives_a_choice(argument);
+                    let takes_one =
+                        self.form == FormulaForm::Legacy && calc_catalogue::arguments::takes_one_choice(spelled, index);
+                    let one = takes_one && super::legacy::gives_a_choice(argument);
                     tasks.push(Task::Emit {
                         block,
                         instruction: if one { Instruction::Implicit } else { Instruction::ImplicitReference },
                     });
+                    if takes_one {
+                        tasks.push(Task::NamedOperand { block });
+                    }
+                }
+                // In a name OFFSET takes of a range of offsets the one in the row of the formula's cell, as an
+                // ordinary formula does: `=OFFSET($B$1,$A$2:$A$3,0,2)` is #VALUE! in row 1 (Excel 16.0.20729, engine
+                // cases ms-lastrows-aligned and -location).
+                if self.in_name
+                    && index > 0
+                    && target.0.id() == calc_catalogue::offset::OFFSET
+                    && matches!(argument.kind(), SyntaxKind::RangeExpr | SyntaxKind::QualifiedReferenceExpr)
+                {
+                    tasks.push(Task::Emit { block, instruction: Instruction::Implicit });
                 }
                 let class = target.0.parameter_class(index);
                 let under = place.argument(spelled, index, class, false);
@@ -2128,10 +2141,11 @@ impl<'c> Lowering<'c> {
         // as a dynamic array LET's calculation is at a place of its own, as the formula's root is, also
         // below a place that takes an array (Excel 16.0.20625, eval1 q15, q16, B the array {3;9;4} a
         // group's cell holds: `=LET(b,B,SUMPRODUCT(TYPE(b)))` 64, `=SUMPRODUCT(LET(b,B,TYPE(b)))` 1).
-        let place = match (self.form, place) {
-            (FormulaForm::Legacy, place) => place,
-            (FormulaForm::Dynamic, Place::Lambda) => Place::Lambda,
-            (FormulaForm::Dynamic, _) => Place::Value,
+        let (given, place) = match (self.form, place) {
+            // What a name is given stands there too: `=LET(t,WRAPCOLS(C1#,2,(B1,B2)),SUM(t))` (ms-delimgrid-unionlet).
+            (FormulaForm::Legacy, _) => (place, place),
+            (FormulaForm::Dynamic, Place::Lambda) => (Place::Unknown, Place::Lambda),
+            (FormulaForm::Dynamic, _) => (Place::Unknown, Place::Value),
         };
         let pairs = argc / 2;
         tasks.push(Task::Unbind(pairs));
@@ -2154,10 +2168,7 @@ impl<'c> Lowering<'c> {
             // A value left out is an omitted argument, as a LAMBDA's left-out argument is
             // (sweep280 money r17 NM1, Excel 16.0.20625: `=LET(x,,ISOMITTED(x))` is TRUE, and
             // `x` reads as blank: `=LET(x,,x+1)` 1, `=LET(x,,ISBLANK(x))` TRUE).
-            // An ordinary formula reads it as its own part: `=LET(x,B2:B4,y,@x*2,SUM(y))` (Excel 16.0.20729, engine case
-            // shown-lambda-helpers).
-            let held = if self.form == FormulaForm::Legacy && place != Place::Lambda { Place::Value } else { Place::Unknown };
-            self.lower_given_value(arguments[2 * pair + 1], block, held, tasks);
+            self.lower_given_value(arguments[2 * pair + 1], block, given, tasks);
         }
         Ok(())
     }
@@ -2547,6 +2558,10 @@ impl<'c> Lowering<'c> {
             });
             return;
         }
+        // A name that gives several references gives its first one here: `=SUM(B1:Parts)` with Parts
+        // `=OFFSET(B1,{0;1},0,2)` adds B1:B2, and so in a union and an intersection (Excel 16.0.20729, engine cases
+        // ms-lastrows-*). Written in the formula itself the same call is #VALUE!.
+        tasks.push(Task::NamedOperand { block });
         tasks.push(Task::Lower {
             node: operand,
             tail: false,
