@@ -121,7 +121,7 @@ pub fn prepare_block_merges(
         return Err("The merged cells of the table overlap or leave it".into());
     }
     let definitions = host.model().definitions();
-    if rects.iter().any(|rect| definitions.arrays_meeting(*rect).next().is_some()) {
+    if rects.iter().any(|rect| definitions.arrays_meeting(*rect).any(|array| meets(host.array_extent(array), *rect))) {
         return Err("Cannot merge part of an array formula".into());
     }
     if definitions.tables().iter().any(|t| t.sheet == sheet && rects.iter().any(|rect| meets(t.area, *rect))) {

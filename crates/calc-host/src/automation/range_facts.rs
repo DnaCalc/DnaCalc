@@ -45,7 +45,7 @@ impl WorkbookAutomation {
             m.found_range(t, c, |model, session, range| {
                 let at = range.areas()[0].first();
                 model.guard_edit_as(session, at.sheet(), crate::ProtectedEdit::Sheet, super::protection::protected_command)?;
-                Ok(ReferenceLike::area(crate::filter::current_region_of(session.host(), at)))
+                Ok(ReferenceLike::area(crate::filter::current_region(session.host(), at)))
             })
         });
         handlers.on("Range", "CurrentArray", Get, |m, t, c| {

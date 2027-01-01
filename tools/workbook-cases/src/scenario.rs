@@ -1807,7 +1807,7 @@ pub(crate) fn apply(
             // The key is the range's own column, also where one cell stands for the region around it.
             let column = area.first().column() + key.saturating_sub(1);
             if area.cell_count() == 1 {
-                area = current_region(host.model(), area.first());
+                area = current_region(host, area.first());
                 if area.cell_count() == 1 {
                     return Err("a sort of one cell with nothing around it".to_owned());
                 }

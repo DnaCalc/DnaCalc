@@ -20,16 +20,26 @@ pub(crate) fn source_layout(
     let first = area.first();
     let held: Vec<_> = model.cells(area).into_iter().flatten().collect();
     // A formula is read as what it gives: a text is a label, as a typed one is.
-    let formulas = held.iter().filter(|(_, input)| matches!(input, crate::CellInput::Formula(_))).map(|(at, _)| *at).collect();
+    let mut formulas: Vec<_> = held.iter().filter(|(_, input)| matches!(input, crate::CellInput::Formula(_))).map(|(at, _)| *at).collect();
+    // So is what a formula elsewhere puts into these cells.
+    let fixed = model.definitions().arrays_meeting(area).filter(|array| array.kind() == calc_doc_model::ArrayKind::Legacy);
+    let filling = host.engine.standing_spills().map(|spill| spill.area()).chain(fixed.map(|array| array.area()))
+        .chain(model.definitions().data_tables().iter().map(|table| table.area()));
+    let filled: std::collections::BTreeSet<_> = filling.filter(|other| other.sheet() == area.sheet())
+        .filter_map(|other| other.intersection(area)).flat_map(calc_func::area_cells)
+        .filter(|at| model.cell(*at).is_none()).collect();
+    formulas.extend(&filled);
     let given = crate::conditional::cell_values(host, formulas);
     let cells: SourceCells = held
         .into_iter()
+        .map(|(at, input)| (at, Some(input)))
+        .chain(filled.iter().map(|at| (*at, None)))
         .map(|(at, input)| {
             let date = || host.number_format(at).is_some_and(crate::copy::date_format);
             let kind = match (input, given.get(&at)) {
-                (crate::CellInput::Text(_), _) => SourceCell::Text,
+                (Some(crate::CellInput::Text(_)), _) => SourceCell::Text,
                 (_, Some(value)) if value.as_text().is_some() => SourceCell::Text,
-                (crate::CellInput::Number(_), _) if date() => SourceCell::Date,
+                (Some(crate::CellInput::Number(_)), _) if date() => SourceCell::Date,
                 (_, Some(value)) if value.as_number().is_some() && date() => SourceCell::Date,
                 _ => SourceCell::Other,
             };
@@ -62,62 +72,17 @@ pub(crate) fn source_layout(
 /// The data a chart made over `area` plots: a single cell with a value stands for its current region; a range stands
 /// for itself when it holds a value.
 pub(crate) fn data_region(host: &HostState, area: GridArea) -> Option<GridArea> {
-    let sheet = area.sheet();
+    let at = area.first();
+    if area.cell_count() == 1 {
+        return crate::filter::has_content(host, at).then(|| crate::filter::current_region(host, at));
+    }
+    let meets = |other: GridArea| other.sheet() == area.sheet() && other.intersection(area).is_some();
     let model = host.model();
-    let filled = |row: u32, column: u32| {
-        CellKey::new(sheet, row, column)
-            .ok()
-            .and_then(|at| model.cell(at))
-            .is_some()
-    };
-    let any = |top: u32, left: u32, bottom: u32, right: u32| {
-        (top..=bottom).any(|r| (left..=right).any(|c| filled(r, c)))
-    };
-    let (mut top, mut left) = (area.first().row(), area.first().column());
-    let (mut bottom, mut right) = (area.last().row(), area.last().column());
-    if area.cell_count() > 1 {
-        return any(top, left, bottom, right).then_some(area);
-    }
-    if !filled(top, left) {
-        return None;
-    }
-    // The current region: grow the rectangle while a ring of cells around it holds a value.
-    loop {
-        let (t, l) = (top.saturating_sub(1).max(1), left.saturating_sub(1).max(1));
-        let (b, r) = ((bottom + 1).min(1_048_576), (right + 1).min(16_384));
-        let grown = (t, l, b, r) != (top, left, bottom, right) && {
-            // Only the new ring needs a look.
-            any(t, l, t, r) && t != top
-                || any(b, l, b, r) && b != bottom
-                || any(t, l, b, l) && l != left
-                || any(t, r, b, r) && r != right
-        };
-        if !grown {
-            break;
-        }
-        let (nt, nl, nb, nr) = (
-            if t != top && any(t, l, t, r) { t } else { top },
-            if l != left && any(t, l, b, l) {
-                l
-            } else {
-                left
-            },
-            if b != bottom && any(b, l, b, r) {
-                b
-            } else {
-                bottom
-            },
-            if r != right && any(t, r, b, r) {
-                r
-            } else {
-                right
-            },
-        );
-        (top, left, bottom, right) = (nt, nl, nb, nr);
-    }
-    let first = CellKey::new(sheet, top, left).ok()?;
-    let last = CellKey::new(sheet, bottom, right).ok()?;
-    GridArea::new(first, last).ok()
+    let filled = model.cells(area).into_iter().flatten().next().is_some()
+        || host.engine.standing_spills().any(|spill| meets(spill.area()))
+        || model.definitions().arrays_meeting(area).any(|array| array.kind() == calc_doc_model::ArrayKind::Legacy)
+        || model.definitions().data_tables().iter().any(|table| meets(table.area()));
+    filled.then_some(area)
 }
 
 /// How `Chart.SetSourceData` reads a range: along rows or columns, with series names and
