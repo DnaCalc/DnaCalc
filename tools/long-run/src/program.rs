@@ -43,6 +43,8 @@ pub struct Program {
     child: Child,
     port: u16,
     pub folder: PathBuf,
+    /// What the Add-ins window calls the add-in of this run: its file's name.
+    pub addin: String,
     client: Option<Client>,
     pages: Vec<Page>,
     watched: Arc<Mutex<Watched>>,
@@ -125,7 +127,8 @@ impl Program {
         command.stdin(Stdio::null()).stdout(log.try_clone().map_err(|why| why.to_string())?).stderr(log);
         let child = command.spawn().map_err(|why| format!("{}: {why}", options.program.display()))?;
         let watched = Arc::new(Mutex::new(Watched { doing: "the start".into(), since: Instant::now(), over: false, stuck: None }));
-        let mut program = Program { child, port, folder: folder.to_owned(), client: None, pages: Vec::new(), watched };
+        let addin = options.addin.as_ref().and_then(|path| path.file_stem()).unwrap_or_default().to_string_lossy().into_owned();
+        let mut program = Program { child, port, folder: folder.to_owned(), addin, client: None, pages: Vec::new(), watched };
         program.watch();
         program.wait_for(1)?;
         let sheet = *windows_of(program.id(), "EXCEL7", true).first().ok_or("the program has no workbook window")?;

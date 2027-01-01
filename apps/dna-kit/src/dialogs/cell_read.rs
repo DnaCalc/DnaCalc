@@ -44,8 +44,7 @@ pub(super) fn cells(session: Session, target: &Target) -> Live<Vec<WorkbookCell>
     };
     match session.read(watch) {
         Live::Ready(answer)
-            if answer.stamp.workbook == target.workbook
-                && answer.stamp.model == target.revision =>
+            if target.opens_on(answer.stamp) =>
         {
             if answer.coverage != Coverage::Complete {
                 return Live::Refused(Refusal::Invalid {

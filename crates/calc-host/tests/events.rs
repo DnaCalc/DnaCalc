@@ -970,6 +970,7 @@ fn p22_recorded_com_change_observes_completed_automatic_values() {
         }
         for budget in [usize::MAX, 1, 0] {
             let mut book = book();
+            book.record_intents();
             enter(&mut book, 1, "1");
             enter(&mut book, 2, "=A1+1");
             enter(&mut book, 3, "=B1*2");

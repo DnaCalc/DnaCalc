@@ -18,7 +18,13 @@ struct Model {
     ticker: Ticker,
     lease: RtdLease,
     sequence: u64,
+    /// How long no formula has read it while the workbook was idle.
+    unread: Duration,
 }
+
+/// A model that no formula reads keeps its tick this long, as in Excel (calc-clock's server): its formula may be on its way
+/// back with other arguments.
+const HANDOVER: Duration = Duration::from_secs(1);
 
 impl Model {
     fn value(&self) -> CalcValue {
@@ -37,6 +43,8 @@ impl Model {
 struct State {
     last_lease: u64,
     models: BTreeMap<String, Model>,
+    /// The connections that a changed formula left for a new one.
+    left: Vec<(TopicKey, RtdLease)>,
 }
 
 /// A sequenced value ready for admission through the workbook RTD session.
@@ -134,7 +142,9 @@ impl ModelClock {
 
     /// Drop the models from a workbook that was replaced.
     pub fn reset(&self) {
-        self.state.borrow_mut().models.clear();
+        let mut state = self.state.borrow_mut();
+        state.models.clear();
+        state.left.clear();
     }
 
     /// The clock cell and tick backing a just-calculated, guarded balance.
@@ -206,6 +216,28 @@ impl ModelClock {
         (stamp == format!("{}:{}", model.ticker.resets(), model.ticker.tick())).then_some((*tick, model.ticker.tick()))
     }
 
+    /// Ends the models that no formula reads any more, which would tick on for as long as the workbook is open, and gives
+    /// every connection that is over, to be retired. For a workbook that is not calculating.
+    pub fn release(&self, elapsed: Duration, read: &dyn Fn(&TopicKey, RtdLease) -> bool) -> Vec<(TopicKey, RtdLease)> {
+        let mut state = self.state.borrow_mut();
+        let State { models, left, .. } = &mut *state;
+        let (kept, mut over): (Vec<_>, Vec<_>) = std::mem::take(left).into_iter().partition(|(topic, lease)| read(topic, *lease));
+        *left = kept;
+        models.retain(|_, model| {
+            if read(&model.topic, model.lease) {
+                model.unread = Duration::ZERO;
+                return true;
+            }
+            model.unread = model.unread.saturating_add(elapsed);
+            let stays = model.unread < HANDOVER;
+            if !stays {
+                over.push((model.topic.clone(), model.lease));
+            }
+            stays
+        });
+        over
+    }
+
     /// Hold elapsed time while the workbook is busy. Publish one due tick per model at a time.
     pub fn advance(&self, elapsed: Duration, workbook_idle: bool) -> Vec<ModelClockTick> {
         let mut state = self.state.borrow_mut();
@@ -267,9 +299,12 @@ impl RtdConnector for ModelClock {
             ticker,
             lease: RtdLease(state.last_lease),
             sequence: 1,
+            unread: Duration::ZERO,
         };
         let connection = model.connection();
-        state.models.insert(name.to_owned(), model);
+        if let Some(before) = state.models.insert(name.to_owned(), model) {
+            state.left.push((before.topic, before.lease));
+        }
         Ok(connection)
     }
 

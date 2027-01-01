@@ -106,69 +106,54 @@ impl RtdCut for RtdLedger {
 
 /// Admit one event. The returned ledger equals the argument unless the verdict is `Accepted`.
 pub fn admit(ledger: &RtdLedger, event: RtdEvent) -> (RtdLedger, RtdDisposition) {
-    match event {
-        RtdEvent::Update {
-            topic,
-            lease,
-            sequence,
-            value,
-        } => {
-            if value.is_missing() || sequence == 0 {
-                return (ledger.clone(), RtdDisposition::InvalidValue);
-            }
-            if ledger.is_retired(&topic, lease) {
-                return (ledger.clone(), RtdDisposition::Retired);
-            }
-            if let Some(held) = ledger.entries.get(&topic) {
-                if lease < held.lease {
-                    return (ledger.clone(), RtdDisposition::StaleSequence);
+    let mut next = ledger.clone();
+    let disposition = next.admit(event);
+    (next, disposition)
+}
+
+impl RtdLedger {
+    /// Admits one event in place; nothing changes unless the verdict is `Accepted`. The tables are copied only while
+    /// another ledger shares them, so a tick costs the same however many topics there are.
+    pub fn admit(&mut self, event: RtdEvent) -> RtdDisposition {
+        match event {
+            RtdEvent::Update { topic, lease, sequence, value } => {
+                if value.is_missing() || sequence == 0 {
+                    return RtdDisposition::InvalidValue;
                 }
-                if lease == held.lease {
-                    if sequence < held.sequence {
-                        return (ledger.clone(), RtdDisposition::StaleSequence);
+                if self.is_retired(&topic, lease) {
+                    return RtdDisposition::Retired;
+                }
+                if let Some(held) = self.entries.get(&topic) {
+                    if lease < held.lease || (lease == held.lease && sequence < held.sequence) {
+                        return RtdDisposition::StaleSequence;
                     }
-                    if sequence == held.sequence {
+                    if lease == held.lease && sequence == held.sequence {
                         // The same value in every qualification (representation equality,
                         // dc-hsa5.19), so a cube member of another identity or minus zero for
                         // zero is a conflict, not a retransmission.
-                        let verdict = if held.value.representation_eq(&value) {
+                        return if held.value.representation_eq(&value) {
                             RtdDisposition::Duplicate
                         } else {
                             RtdDisposition::ConflictingSequence
                         };
-                        return (ledger.clone(), verdict);
                     }
                 }
+                self.version = self.advanced();
+                Arc::make_mut(&mut self.entries).insert(topic, RtdEntry { lease, sequence, value });
             }
-            let mut next = ledger.clone();
-            next.version = ledger.advanced();
-            Arc::make_mut(&mut next.entries).insert(
-                topic,
-                RtdEntry {
-                    lease,
-                    sequence,
-                    value,
-                },
-            );
-            (next, RtdDisposition::Accepted)
+            RtdEvent::Retire { topic, lease } => {
+                if self.is_retired(&topic, lease) {
+                    return RtdDisposition::Retired;
+                }
+                self.version = self.advanced();
+                // A newer incarnation of the topic keeps its entry.
+                if self.entries.get(&topic).is_some_and(|held| held.lease == lease) {
+                    Arc::make_mut(&mut self.entries).remove(&topic);
+                }
+                Arc::make_mut(&mut self.retired).insert((topic, lease));
+            }
         }
-        RtdEvent::Retire { topic, lease } => {
-            if ledger.is_retired(&topic, lease) {
-                return (ledger.clone(), RtdDisposition::Retired);
-            }
-            let mut next = ledger.clone();
-            next.version = ledger.advanced();
-            // A newer incarnation of the topic keeps its entry.
-            if ledger
-                .entries
-                .get(&topic)
-                .is_some_and(|held| held.lease == lease)
-            {
-                Arc::make_mut(&mut next.entries).remove(&topic);
-            }
-            Arc::make_mut(&mut next.retired).insert((topic, lease));
-            (next, RtdDisposition::Accepted)
-        }
+        RtdDisposition::Accepted
     }
 }
 
@@ -256,6 +241,23 @@ pub fn read_topic(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// dc-9v55h: each tick copied the table of all topics.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_ledger_that_nobody_shares_admits_without_a_copy() {
+        let mut ledger = RtdLedger::default();
+        let mut admit = |sequence| {
+            let event = RtdEvent::Update { topic: topic("a"), lease: RtdLease(1), sequence, value: CalcValue::number(1.0) };
+            assert_eq!(ledger.admit(event), RtdDisposition::Accepted);
+            (Arc::as_ptr(&ledger.entries), ledger.clone())
+        };
+        let (first, shared) = admit(1);
+        let (copied, _) = admit(2);
+        assert_ne!(first, copied, "the older cut stays as it was");
+        assert_eq!(shared.entry(&topic("a")).unwrap().sequence, 1);
+        assert_eq!(admit(3).0, copied);
+    }
 
     fn topic(name: &str) -> TopicKey {
         TopicKey::new("Prog.Id", "", &[name.to_owned()])

@@ -2297,11 +2297,10 @@ fn opening_an_automatic_workbook_publishes_calculated_spills() {
     ));
     while host.advance() {}
     host.with_session(SelectionCause::Open, |session| {
-        assert!(
-            session
-                .intent_log()
-                .iter()
-                .all(|entry| !matches!(entry.intent, calc_host::SkinIntent::Recalculate)),
+        let selection = session.selection().clone();
+        assert_eq!(
+            session.dispatch(calc_host::SkinIntent::Select(selection)).seq,
+            1,
             "opening a file preserves its automatic scheduling and does not issue Calculate Now"
         );
     });
@@ -2397,6 +2396,46 @@ fn local_rtd_clock_starts_paused_with_the_calculated_opening_tick() {
     port.commit(batch(5, vec![enter(at(5), "1")])).unwrap();
     while host.advance() {}
     assert_eq!(tick(), value(0.0));
+}
+
+/// dc-9v55h: a clock whose formula was cleared ticked on for as long as the workbook was open, and its model belonged to that
+/// cell for good.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_clock_ends_soon_after_its_formula_is_cleared() {
+    use std::time::Duration;
+
+    let (host, sheet) = workbook();
+    host.enable_model_clock();
+    let port = port(&host);
+    let at = |column| Key(sheet.0, sheet.1, 1, column);
+    let clock = r#"=RTD("DnaCalc.Clock",,"stock","tick",10,TRUE)"#;
+    let second = Duration::from_secs(1);
+    let shown = |column| {
+        host.with_session(SelectionCause::Open, |session| {
+            let page = calc_host::project(session.host(), &calc_host::ProjectionRequest { cells: vec![at(column).cell().unwrap()] }).unwrap();
+            match page.cells().iter().next().unwrap().value() {
+                calc_host::ProjectedValue::Calculated { value, .. } => value.as_number(),
+                _ => None,
+            }
+        })
+    };
+    port.commit(batch(1, vec![enter(at(1), clock)])).unwrap();
+    while host.advance() {}
+    assert!(host.advance_model_clock(second));
+    while host.advance() {}
+    assert_eq!(shown(1), Some(1.0));
+
+    port.commit(batch(2, vec![enter(at(1), "")])).unwrap();
+    while host.advance() {}
+    host.advance_model_clock(second);
+    for _ in 0..3 {
+        assert!(!host.advance_model_clock(second), "nothing ticks any more");
+    }
+    port.commit(batch(3, vec![enter(at(2), clock)])).unwrap();
+    while host.advance() {}
+    assert_eq!(shown(2), Some(0.0), "another cell can have the model, which starts anew");
+    assert!(host.advance_model_clock(second));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
