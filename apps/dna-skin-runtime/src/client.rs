@@ -1294,7 +1294,7 @@ impl Client {
         self.resolve(address, Target::Source);
     }
 
-    /// Goes to what a person typed in the Name Box ([`Target::Typed`]).
+    /// Goes to what a person typed in the Name Box or in Go To ([`Target::Typed`]).
     pub fn go_to_typed(&mut self, address: String) {
         self.resolve(address, Target::Typed);
     }

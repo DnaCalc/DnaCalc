@@ -575,7 +575,7 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
         Commit::MacroSecurity(change) => crate::dialogs::macro_security::apply(session, change),
         Commit::TableTyping(typing) => crate::table_typing::choose(session, typing),
         Commit::Report { note, email, remember } => crate::dialogs::report::submit(session, note, email, remember),
-        Commit::GoTo(address) => session.go_to(address),
+        Commit::GoTo(address) => session.go_to_typed(address),
         Commit::InsertDraft(text) => {
             insertion.ok_or("Open a formula draft first.")?.insert(session, &text)?;
         }
