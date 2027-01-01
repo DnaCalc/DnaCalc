@@ -2,27 +2,43 @@
 [CmdletBinding()]
 param(
     [string]$Shapes='grid,spill,strips,resize,direct,index,hash',
-    [string]$Rows='256,1024,4096',
-    [string]$Columns='4',
+    [Alias('Readers')][string]$Rows='256,1024,4096',
+    [Alias('Inputs')][string]$Columns='4',
     [ValidateRange(1,64)][int]$Threads=1,
     [ValidateRange(1,30)][int]$Runs=3,
     [ValidateRange(1,600)][int]$Seconds=45,
     [ValidateRange(128,8192)][int]$PrivateMiB=1536,
     [string]$Out="target/scale-$([guid]::NewGuid().ToString('N'))",
     [string]$Runner='target/perf/xtask-harness.exe',
-    [switch]$Excel
+    [switch]$Excel,
+    [switch]$Aggregate
 )
 $ErrorActionPreference='Stop'
 if (!$IsWindows -or !(Test-Path tools/excel-session/submit.ps1)) {throw 'Use Windows pwsh at the repository root.'}
 $exe=(Resolve-Path -LiteralPath $Runner).Path
 $Out=[IO.Path]::GetFullPath($Out)
 if(Test-Path -LiteralPath $Out){throw 'Choose a new output folder.'}
+if($Aggregate){
+    . "$PSScriptRoot/aggregate.ps1"
+    if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='sum,zero,inside,split,average,extra-one'}
+    if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='128,512,2048'}
+    if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='128,512,2048'}
+}
 $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
-    if($shape -cnotin 'grid','spill','strips','resize','direct','index','hash'){throw "Unknown shape $shape"}
+    if($Aggregate){
+        if($shape -cnotin $AggregateShapes){throw "Unknown aggregate shape $shape"}
+    }elseif($shape -cnotin 'grid','spill','strips','resize','direct','index','hash'){throw "Unknown shape $shape"}
     foreach($c in ($Columns.Split(',')|ForEach-Object {[int]$_}|Sort-Object -Unique)){
         foreach($n in ($Rows.Split(',')|ForEach-Object {[int]$_}|Sort-Object -Unique)){
-            if($c -lt 1 -or $c -gt 1024 -or $n -lt 4 -or [long]$n*$c -gt 1000000){throw "Invalid dimensions $n x $c"}
-            if($shape -in 'direct','index','hash' -and $c -lt 2){throw "$shape needs at least two columns"}
+            if($Aggregate){
+                $limit=if($shape -match '-(aligned|below)$'){8192*8192}else{32000000}
+                if($c -lt 4 -or $c -gt 100000 -or $n -lt 4 -or $n -gt 100000 -or [long]$n*$c -gt $limit){
+                    throw "Invalid aggregate sizes, $n readers of $c inputs"
+                }
+            }else{
+                if($c -lt 1 -or $c -gt 1024 -or $n -lt 4 -or [long]$n*$c -gt 1000000){throw "Invalid dimensions $n x $c"}
+                if($shape -in 'direct','index','hash' -and $c -lt 2){throw "$shape needs at least two columns"}
+            }
             [pscustomobject]@{shape=$shape;rows=$n;cols=$c}
         }
     }
@@ -30,7 +46,7 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
 $null=New-Item -ItemType Directory -Path $Out
 $meta=[ordered]@{revision=(git rev-parse HEAD);exe_sha256=(Get-FileHash -LiteralPath $exe).Hash
     started=[datetime]::UtcNow.ToString('O');shapes=$Shapes;rows=$Rows;columns=$Columns
-    threads=$Threads;runs=$Runs;seconds=$Seconds;private_mib=$PrivateMiB;excel=[bool]$Excel
+    threads=$Threads;runs=$Runs;seconds=$Seconds;private_mib=$PrivateMiB;excel=[bool]$Excel;aggregate=[bool]$Aggregate
     cpu=$env:PROCESSOR_IDENTIFIER;logical_cores=[Environment]::ProcessorCount;units='microseconds'}
 $meta|ConvertTo-Json|Set-Content -LiteralPath "$Out/meta.json"
 $jobs=[Collections.Generic.List[object]]::new()
@@ -41,7 +57,13 @@ function Invoke-ScalePoint($Job){
     $psi.CreateNoWindow=$true
     $psi.RedirectStandardOutput=$true
     $psi.RedirectStandardError=$true
-    foreach($v in 'bench','--surface',$Job.shape,$Job.rows,$Job.cols,$Threads,$Job.path){$psi.ArgumentList.Add([string]$v)}
+    if($Aggregate){
+        New-AggregateBook $Job
+        $arguments='bench','--one-growth','--fixture',$Job.path,'--shape','fan','--rung',$Job.rows,'--threads',$Threads
+    }else{
+        $arguments='bench','--surface',$Job.shape,$Job.rows,$Job.cols,$Threads,$Job.path
+    }
+    foreach($v in $arguments){$psi.ArgumentList.Add([string]$v)}
     $clock=[Diagnostics.Stopwatch]::StartNew()
     $p=[Diagnostics.Process]::Start($psi)
     try {
@@ -54,6 +76,7 @@ function Invoke-ScalePoint($Job){
         }
         if($clock.Elapsed.TotalSeconds -gt $Seconds){throw "Exceeded $Seconds seconds"}
         if($p.ExitCode){throw "Exit $($p.ExitCode) $($stderr.Result)"}
+        if($Aggregate){return Read-AggregatePoint $Job $stdout.Result $Threads}
         $v=$stdout.Result|ConvertFrom-Json
         if($v.shape -ne $Job.shape -or $v.rows -ne $Job.rows -or $v.cols -ne $Job.cols){throw 'Unexpected runner output'}
         if($v.peak_private_bytes -gt $PrivateMiB*1MB){throw 'Peak exceeded memory budget'}
@@ -69,6 +92,7 @@ foreach($sample in 1..$Runs){
         $key="$($point.shape)-$($point.cols)"
         $stem="$key-$($point.rows)-$sample"
         $job=[ordered]@{shape=$point.shape;cols=$point.cols;rows=$point.rows;sample=$sample;path="$Out/$stem.xlsx"}
+        if($Aggregate){$job.aggregate=$true}
         if($blocked.ContainsKey($key) -and $point.rows -ge $blocked[$key]){
             $job.reason='Skipped after smaller or equal point failed'
             $job|ConvertTo-Json -Compress|Add-Content "$Out/failures.jsonl"

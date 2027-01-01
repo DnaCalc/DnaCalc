@@ -33,6 +33,8 @@ pub(super) struct Characters {
     alone: Cell<bool>,
     refused: Cell<bool>,
     lacking: Cell<bool>,
+    /// How often they were forgotten. An answer from before is none.
+    age: Cell<u32>,
 }
 
 impl Widths for Characters {
@@ -80,6 +82,18 @@ impl Characters {
         self.refused.get()
     }
 
+    /// The page draws in other fonts from now on.
+    pub fn forget(&self) {
+        self.age.set(self.age.get() + 1);
+        self.known.borrow_mut().clear();
+        self.wanted.borrow_mut().clear();
+    }
+
+    /// Whether the browser draws them.
+    pub fn alone(&self) -> bool {
+        self.alone.get()
+    }
+
     /// Asks for what is wanted by now, and calls `arrived` for each answer.
     pub fn fetch(self: &Rc<Self>, arrived: impl Fn() + Clone + 'static) {
         for (font, mut characters) in std::mem::take(&mut *self.wanted.borrow_mut()) {
@@ -103,7 +117,8 @@ impl Characters {
     }
 
     fn ask(self: &Rc<Self>, font: &Font, characters: &[char], arrived: impl Fn() + 'static) {
-        let wanted = Wanted { family: font.family.clone(), pixels: font.pixels, bold: font.bold, italic: font.italic, characters: characters.to_vec() };
+        let wanted = Wanted { family: font.family.clone(), pixels: font.pixels, bold: font.bold, italic: font.italic, characters: characters.to_vec(),
+            stand_in: dna_kit::fonts::own_for(&font.family).is_some() && untrack(dna_kit::fonts::prefers_own) };
         if self.alone.get() || !host_draws() {
             self.draw(font, &wanted);
             return queue_microtask(arrived);
@@ -118,8 +133,11 @@ impl Characters {
             self.draw(font, &wanted);
             return queue_microtask(arrived);
         };
-        let (here, font, answer) = (self.clone(), font.clone(), request.clone());
+        let (here, font, answer, age) = (self.clone(), font.clone(), request.clone(), self.age.get());
         let done = Closure::once_into_js(move || {
+            if here.age.get() != age {
+                return;
+            }
             let bytes = answer.response().ok().filter(|_| answer.status().is_ok_and(|status| status == 200))
                 .and_then(|body| body.dyn_into::<js_sys::ArrayBuffer>().ok()).map(|body| js_sys::Uint8Array::new(&body).to_vec());
             match bytes.as_deref().and_then(Set::read) {

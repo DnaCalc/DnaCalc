@@ -248,6 +248,15 @@ pub static APPS: [App; 2] = [
             "crates/calc-chart-render/fonts/Carlito-Italic.ttf",
             "crates/calc-chart-render/fonts/Carlito-BoldItalic.ttf",
             "crates/calc-chart-render/fonts/OFL-Carlito.txt",
+            "crates/calc-chart-render/fonts/MorrowSansNarrow-Regular.woff2",
+            "crates/calc-chart-render/fonts/MorrowSansNarrow-Bold.woff2",
+            "crates/calc-chart-render/fonts/MorrowSansNarrow-Italic.woff2",
+            "crates/calc-chart-render/fonts/MorrowSansNarrow-BoldItalic.woff2",
+            "crates/calc-chart-render/fonts/MorrowSans-Regular.woff2",
+            "crates/calc-chart-render/fonts/MorrowSans-Bold.woff2",
+            "crates/calc-chart-render/fonts/MorrowSansDisplay-Regular.woff2",
+            "crates/calc-chart-render/fonts/MorrowSansDisplay-Bold.woff2",
+            "crates/calc-chart-render/fonts/OFL-Morrow.txt",
         ],
         styles: &[
             "apps/dna-formula-ui/web/css/formula-field.css",
@@ -4767,10 +4776,15 @@ mod tests {
     fn the_bundle_has_the_font_files_its_page_loads() {
         let app = APPS.iter().find(|app| app.key == "classic-preview").unwrap();
         let boot = include_str!("../../../apps/dna-calc-preview/web/boot.js");
-        assert!(boot.contains("`./Carlito-${file}.ttf`"));
+        assert!(boot.contains("`Carlito-${file}.ttf`") && boot.contains("`${file}-${style}.woff2`"));
         for file in ["Regular", "Bold", "Italic", "BoldItalic"] {
             assert!(boot.contains(&format!("[\"{file}\", ")), "{file}");
             assert!(app.files.iter().any(|own| own.ends_with(&format!("/Carlito-{file}.ttf"))), "{file}");
+        }
+        for (name, styles) in [("MorrowSansNarrow", &["Regular", "Bold", "Italic", "BoldItalic"][..]), ("MorrowSans", &["Regular", "Bold"]), ("MorrowSansDisplay", &["Regular", "Bold"])] {
+            let list = styles.iter().map(|style| format!("\"{style}\"")).collect::<Vec<_>>().join(", ");
+            assert!(boot.contains(&format!("[\"{name}\", [{list}]]")), "{name}");
+            assert!(styles.iter().all(|style| app.files.iter().any(|own| own.ends_with(&format!("/{name}-{style}.woff2")))), "{name}");
         }
     }
 
