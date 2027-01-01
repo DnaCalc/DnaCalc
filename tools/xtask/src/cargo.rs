@@ -611,7 +611,8 @@ mod folder_tests {
         let plain = says("");
         let flags = without_builders_folders(&root, "-Copt-level=0").unwrap();
         let short = says(&flags);
-        std::fs::remove_dir_all(&root).unwrap();
+        // Windows may hold a program that has just ended for a moment; what stays is in the folder for temporary files.
+        let _ = std::fs::remove_dir_all(&root);
         assert!(plain.contains("builders-own-folder"), "{plain}");
         assert_eq!(short, "dnacalc/main.rs");
         assert!(flags.starts_with("-Copt-level=0 ") && flags.contains("=cargo"), "{flags}");

@@ -540,6 +540,32 @@ fn group(
     Ok(groups)
 }
 
+/// Spells the fields above the last of a table's `groups`, which stand beside each other and not in one another, as the
+/// first row of the list with that value does: `East`, `East` and `East` for `East a`, `East b` and `east c` (Excel
+/// 16.0.20527, sheet dch9u_functions of the function captures). The last field keeps its own row's spelling, as in
+/// [`spell_as_first`] (engine case ms-groupedit-table).
+fn spell_as_first_row(site: &Site<'_>, groups: &mut [Group]) -> Step<()> {
+    let mut by_row: Vec<usize> = (0..groups.len()).collect();
+    by_row.sort_unstable_by_key(|&at| groups[at].1.first().copied());
+    for level in 0..groups.first().map_or(0, |group| group.0.len().saturating_sub(1)) {
+        let mut spelled: Vec<CalcValue> = Vec::new();
+        for &at in &by_row {
+            let mut first = None;
+            for value in &spelled {
+                if same(site, value, &groups[at].0[level])? {
+                    first = Some(value.clone());
+                    break;
+                }
+            }
+            match first {
+                Some(value) => groups[at].0[level] = value,
+                None => spelled.push(groups[at].0[level].clone()),
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Spells the fields above the last of `groups`, in the order of their fields, as the first group under them does,
 /// wherever a sort by value shows it. A group's last field is spelled as in its own first row, so `x` under one parent
 /// and `X` under another both stay (Excel 16.0.20729, engine cases ms-groupedit-parent, -child, -sort and -rank).
@@ -1037,7 +1063,9 @@ fn groupby(
     // shown in (eval1 q5: `..,SUM,0,0,-1,,1)` is 20;30;40;#NUM!, a's sum the first).
     let shown_as_worked = by_value.is_none() && !tabular;
     sort_groups(site, &mut groups, k, if shown_as_worked { &entries } else { &[] }, false, &[], k)?;
-    if !tabular {
+    if tabular {
+        spell_as_first_row(site, &mut groups)?;
+    } else {
         spell_as_first(site, &mut groups)?;
     }
     for (_, members, aggregates) in &mut groups {

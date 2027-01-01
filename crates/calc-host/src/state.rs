@@ -340,6 +340,7 @@ pub struct HostState {
     pub(crate) calculation_source: Option<calc_engine::contract::CommandId>,
     pub(crate) calculation_cancelled: bool,
     pub(crate) calc_events: Vec<calc_engine::CalcEvent>,
+    pub(crate) called_values: std::cell::RefCell<crate::conditional::CalledValues>,
     /// The revision the last published generation calculated; `None` before the first.
     pub(crate) published: Option<AuthoredRevision>,
     /// The last edit changed only looks, so the formulas that call a volatile function wait for the next entry even
@@ -718,10 +719,11 @@ impl HostState {
             .set_callable_bindings(&self.model, self.functions.bindings());
     }
 
-    /// Let the defined names call Excel's information functions, once one of them does.
+    /// Let the defined names call Excel's information functions, once one of them does. They need no macros: only a
+    /// workbook with a project whose macros are off goes without them.
     pub(crate) fn refresh_macro_functions(&mut self) {
         let definitions = self.model.definitions();
-        if self.macros_disabled || self.macro_names_seen.as_ref().is_some_and(|seen| Arc::ptr_eq(seen, definitions)) {
+        if self.macros_disabled && self.has_vba_project() || self.macro_names_seen.as_ref().is_some_and(|seen| Arc::ptr_eq(seen, definitions)) {
             return;
         }
         self.macro_names_seen = Some(Arc::clone(definitions));
@@ -957,6 +959,7 @@ impl HostState {
             mode_followed: None,
             resume_requested: false,
             calc_events: Vec::new(),
+            called_values: Default::default(),
             published: None,
             volatile_rests: false,
             last_failure: None,

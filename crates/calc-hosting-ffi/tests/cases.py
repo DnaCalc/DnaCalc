@@ -284,6 +284,17 @@ def a_color_that_could_not_be_decided_is_not_given(engine):
     assert sheet.get("Range", "A2").DisplayFormat.Interior.Color == 255
 
 
+def a_conditional_format_calls_a_function_of_the_script(engine):
+    @engine.function
+    def LATE(days: float):
+        return days > 30
+    book = engine.new_workbook()
+    sheet = book.application
+    book["A1"], book["A2"] = 5.0, 40.0
+    sheet.get("Range", "A1:A2").FormatConditions.call("Add", 2, Missing, "=LATE($A1)").Interior.Color = 255
+    assert [sheet.get("Range", cell).DisplayFormat.Interior.Color for cell in ("A1", "A2")] == [16777215, 255]
+
+
 def a_shown_number_format_is_given_in_the_regions_own_words(_):
     with Engine(locale="de-DE") as german:
         book = german.new_workbook()

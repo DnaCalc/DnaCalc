@@ -1110,6 +1110,10 @@ fn function_fuzzer_findings_give_excels_answers() {
         ("=INDEX(GROUPBY(G1:G2,H1:H2,SUM,0,0,-1,,1),1,2)", "30"),
         ("=INDEX(GROUPBY(G1:G2,H1:H2,SUM,0,0,1,,1),1,2)", "10"),
         ("=INDEX(GROUPBY(G1:G2,H1:H2,SUM,0,0,-1),1,2)", "10"),
+        // A table's labels are spelled as in the first row with that value (16.0.20527, capture dch9u_functions, D449).
+        ("=INDEX(GROUPBY({\"East\",\"a\";\"West\",\"b\";\"East\",\"b\";\"north\",\"a\";\"West\",\"a\";\"east\",\"c\"},{1;2;3;4;5;6},SUM,,1,,,1),3,1)", "\"East\""),
+        // The last field keeps its own row's spelling (16.0.20729, engine case ms-groupedit-table).
+        ("=INDEX(GROUPBY({\"a\",\"x\";\"b\",\"X\"},{1;2},SUM,0,0,,,1),2,2)", "\"X\""),
         ("=TEXT(\"x\",\"A/P\")", "Value"),
         ("=TEXT(TRUE,\"A/P\")", "Value"),
         ("=TEXT(1,\"0;A/P\")", "Value"),

@@ -363,6 +363,21 @@ impl DetachedFormula {
         Self::compile_in(inputs, text, origin, FormulaForm::Dynamic, Some(functions))
     }
 
+    /// [`DetachedFormula::compile`] with the workbook's registered functions bound (a conditional format's formula).
+    pub fn compile_with_bindings(
+        inputs: &ModelRoot,
+        text: &str,
+        origin: CellKey,
+        functions: &calc_fml::CallableBindings,
+    ) -> Result<Self, NotModeled> {
+        Self::compile_in(inputs, text, origin, FormulaForm::Legacy, Some(functions))
+    }
+
+    /// Whether the formula calls a function of an add-in, of VBA or of the host.
+    pub fn has_user_calls(&self) -> bool {
+        self.plan.has_user_calls()
+    }
+
     fn compile_in(
         inputs: &ModelRoot,
         text: &str,

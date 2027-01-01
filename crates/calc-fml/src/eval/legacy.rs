@@ -459,7 +459,9 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             }
             PostfixExpr if node.text().ends_with('#') => {
                 spelled_reference_is_range(node.child_nodes().next()?)?;
-                Shape::Range
+                // Taken whole, without `@`: `=SUM(B2#*D2#)`, `=TYPE(B2#)`, `=SUM(TRANSPOSE(B2#))` (Excel 16.0.20729,
+                // engine cases ms-typehash-*). At the root it is a range, `=@B2#`.
+                if admission == Admission::IntersectReferences { Shape::Array } else { Shape::Range }
             }
             GroupingExpr if self.indirect => {
                 self.visit(node.child_nodes().next()?, place, admission, depth + 1)?

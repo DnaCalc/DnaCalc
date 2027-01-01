@@ -1689,6 +1689,20 @@ fn shape_text_questions() {
     }
 }
 
+/// A conditional format calls a function of the workbook's project, which reads the workbook. However often the cells are
+/// looked at, each asks it once until an entry or a calculation.
+#[test]
+fn a_conditional_format_calls_a_function_of_the_workbook() {
+    let parts = "Private Asked As Long\nPublic Function Late(ByVal days As Double) As Boolean\n Asked = Asked + 1\n Late = days > Range(\"D1\").Value\nEnd Function\n\
+        Private Function Shown() As String\n Dim c As Range\n For Each c In Range(\"A1:A3\")\n Shown = Shown & IIf(c.DisplayFormat.Interior.Color = 255, \"red \", \"- \")\n Next\nEnd Function\n";
+    let body = " Range(\"A1\").Value = 5: Range(\"A2\").Value = 40: Range(\"A3\").Value = 70: Range(\"D1\").Value = 30\n\
+        Range(\"A1:A3\").FormatConditions.Add(xlExpression, , \"=Late($A1)\").Interior.Color = 255\n\
+        r = Shown(): r = r & Shown() & Asked\n Range(\"D1\").Value = 60: r = r & \"/\" & Shown() & Asked\n Application.Calculate: r = r & \"/\" & Shown()";
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        assert_eq!(run_with(parts, body, backend), "- red red - red red 3/- - red 6/- - red ", "{backend:?}");
+    }
+}
+
 /// A chart of a saved and opened workbook keeps both names of a shop and its product, and a change of its axis or kind
 /// takes effect without an error. A series over a cell that could not be calculated is refused, as the cell is.
 #[test]
