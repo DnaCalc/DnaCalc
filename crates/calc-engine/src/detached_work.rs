@@ -307,6 +307,7 @@ impl NameCalculationWork {
             progress: &self.progress,
             spills: &self.spills,
             iterates: None,
+            sought: None,
             kept: None,
             own_cells: None,
         };
@@ -327,6 +328,7 @@ impl NameCalculationWork {
         let observation_reads = RefCell::new(std::mem::take(&mut self.observation_reads));
         let observation_facts = RefCell::new(Vec::new());
         let observation_blanks = RefCell::new(Vec::new());
+        let read_past = Cell::new(false);
         let mut silent = crate::Unobserved;
         let observer: RefCell<&mut dyn crate::ReadObserver> = RefCell::new(&mut silent);
         let mut observed = crate::recalc::Observed {
@@ -338,6 +340,7 @@ impl NameCalculationWork {
             facts: &facts,
             value_reads: &value_reads,
             blanks: &blanks,
+            read_past: &read_past,
             stopped: None,
         };
         let mut cached_observed = cached.as_mut().map(|cached| crate::recalc::Observed {
@@ -349,6 +352,7 @@ impl NameCalculationWork {
             facts: &observation_facts,
             value_reads: &observation_reads,
             blanks: &observation_blanks,
+            read_past: &read_past,
             stopped: None,
         });
         let catalog = SnapshotCatalog::new(inputs);

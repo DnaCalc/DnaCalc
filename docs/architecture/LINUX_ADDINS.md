@@ -80,7 +80,7 @@ cc -shared -fPIC -fshort-wchar -I../../../../../crates/calc-xll-abi/include \
 
 **Excel's objects in C++.** Code that writes `sheet->Range[L"A1"]->NumberFormat = L"0.00"`, with the classes that Visual C++ makes by `#import`, keeps that
 code. In place of the `#import` lines it includes our `excel_classes.h`: all of Excel's, Office's and the VBA editor's (`VBIDE`) classes and constants under the same names,
-with `_variant_t`, `_bstr_t`, `SAFEARRAY`, the `...Ptr` types and `_com_error`. The example fills a table, sorts it, adds a chart and reads it back:
+with `_variant_t`, `_bstr_t`, `SAFEARRAY`, the `...Ptr` types and `_com_error`. The example fills a table, sorts it, adds a chart of it and reads it back:
 [objects.cpp](../guide/linux/addins/cpp/objects.cpp).
 
 ```sh

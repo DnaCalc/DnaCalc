@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-weekmask-iftest",
+  "shape": [
+    "weekmask"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "WEEKNUM function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/weeknum-function",
+    "statement": "Microsoft specifies #NUM! for an out-of-range return type. Supply one after a valid call in the same formula and vary the calculation between them."
+  },
+  "description": "Select a two-cell column or a two-cell row with IF.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 44928,
+          "A2": 2,
+          "A3": 21,
+          "B1": 1,
+          "B2": 1,
+          "C1": 3,
+          "C2": 4,
+          "D1": 5,
+          "D2": 6,
+          "E1": 7,
+          "E2": 8,
+          "F1": "=0*WEEKNUM(A1,A2)+0*COUNTIF(IF(B1,C1:C2,C1:D1),\">0\")+WEEKNUM(A1,A3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3",99],
+    ["set","Grid!B1",0],
+    ["set","Grid!B1",1],
+    ["set","Grid!A3",21],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

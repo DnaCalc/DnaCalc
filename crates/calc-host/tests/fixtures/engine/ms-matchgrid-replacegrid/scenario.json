@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-matchgrid-replacegrid",
+  "shape": [
+    "matchgrid"
+  ],
+  "source": {
+    "author": "PCRE2 project",
+    "section": "pcre2api, Creating a new string with substitutions",
+    "url": "https://pcre.org/current/doc/html/pcre2api.html",
+    "statement": "PCRE2 extended replacement text accepts a group number or name in Python-style angle brackets after backslash g. Test which forms Excel and DNA Calc actually accept."
+  },
+  "description": "Calculate readers before the replacement spill, obstruct one of the matches and repair the template. One input never matches.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a2",
+          "A2": "b3",
+          "A3": "4",
+          "B1": "([a-z])([0-9])?",
+          "B2": "$1",
+          "D1": "=REGEXREPLACE(A1:A3,B1,B2)",
+          "H1": "=IFERROR(D1,7)",
+          "H2": "=SUM(IFERROR(LEN(D1#),0))",
+          "H3": "=IFERROR(ARRAYTOTEXT(D1#,1),0)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!B2","\\g<1>"],
+    ["calculate-range","Grid!H1:H3"],
+    ["calculate-range","Grid!D1"],
+    ["calculate-range","Grid!H1:H3"],
+    ["calculate"],
+    ["set","Grid!D2","stop"],
+    ["calculate-sheet","Grid"],
+    ["clear","Grid!D2"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["set","Grid!B2","$1"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

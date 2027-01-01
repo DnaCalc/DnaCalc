@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-inorder-branches",
+  "shape": [
+    "inorder"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "IF function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/if-function",
+    "statement": "IF selects a result based on a logical test. Check whether the selected result can still supply several sheets to another function."
+  },
+  "description": "Select the same cells in opposite branches and by index. Count the selected sheets.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUM(IF(North!B1,North:East!A1,0))",
+          "A2": "=SUM(IF(North!B1,0,North:East!A1))",
+          "A3": "=SUM(CHOOSE(North!B1+1,0,North:East!A1))",
+          "B1": "=SHEETS(IF(North!B1,North:East!A1,0))",
+          "B2": "=ISREF(IF(North!B1,North:East!A1,0))",
+          "B3": "=COUNT(IF(North!B1,North:East!A1,0))"
+        }
+      },
+      {
+        "name": "North",
+        "cells": {
+          "A1": 1,
+          "B1": 0
+        }
+      },
+      {
+        "name": "East",
+        "cells": {
+          "A1": 2
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","North!B1",1],
+    ["set","East!A1",5],
+    ["set","North!B1",0],
+    ["set","North!A1",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

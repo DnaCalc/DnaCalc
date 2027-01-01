@@ -305,6 +305,7 @@ mod provider_tests {
                 progress: &progress,
                 spills: &spills,
                 iterates: None,
+                sought: None,
                 kept: None,
                 own_cells: None,
             },
@@ -1274,6 +1275,8 @@ pub(crate) struct RecalcView<'a> {
     /// With iteration on, the formulas of the sweep (L3, dc-m3u): the caller reads one after it in
     /// cell order, or itself, as the sweep began, and never waits for it.
     pub(crate) iterates: Option<&'a crate::recalc::Sweep>,
+    /// With iteration on, the formulas that may be on a circle, while the recalculation finds out which are.
+    pub(crate) sought: Option<&'a BTreeSet<NodeId>>,
     /// With iteration off, the formulas a circular reference left uncalculated, and the flag a
     /// read of one sets (dc-10y): such a formula's staged value is what its cell holds, not a
     /// value this recalculation calculated, so a read of it gives no value and marks the reading
@@ -1640,6 +1643,31 @@ impl<'a> RecalcView<'a> {
             self.caller
                 .is_some_and(|caller| self.state.node_at(anchor) == Some(caller))
         };
+        // On a circle that is iterated it reads what it filled in the pass before (Excel 16.0.20729, engine cases
+        // ms-dotorder-add and -two).
+        if !self.cached_observation
+            && let Some(sweep) = self.iterates
+            && let Some(caller) = self.caller
+            && sweep.contains(caller)
+            && let Some(spill) = self.spills.covering(at).or_else(|| {
+                // A formula entered now has filled nothing, and one evaluated in an earlier pass what it filled there.
+                (!self.state.entered.contains(&caller) && self.progress.staged(caller).is_none())
+                    .then(|| self.state.spills.covering(at))?
+            })
+            && own(spill.anchor())
+        {
+            return Ok(Some(spill));
+        }
+        // It waits for itself until it is known to be on that circle.
+        if !self.cached_observation
+            && let Some(caller) = self.caller
+            && self.sought.is_some_and(|sought| sought.contains(&caller))
+            && !self.state.entered.contains(&caller)
+            && let Some(spill) = self.state.spills.covering(at)
+            && own(spill.anchor())
+        {
+            return Err((caller, spill.anchor()));
+        }
         match self.spill_at_any(at) {
             Ok(Some(spill)) if !self.cached_observation && own(spill.anchor()) => Ok(None),
             Err((node, _)) if !self.cached_observation && self.caller == Some(node) => Ok(None),
@@ -1764,6 +1792,8 @@ pub(crate) struct WorkbookReader<'a> {
     /// ISFORMULA is FALSE, FORMULATEXT #N/A, and SUBTOTAL counts a subtotal that stood there (Excel 16.0.20729,
     /// engine cases ms-trialinput-* and cw-trialinput-*).
     pub(crate) tried: Option<&'a BTreeMap<CellKey, CalcValue>>,
+    /// The values of `tried` count as entered: the sheet's cells and its last row take them in (fast-calc).
+    pub(crate) entered: bool,
 }
 
 /// What reading a cell leaves beside its value, each as it was before a read that an index makes.
@@ -1797,6 +1827,7 @@ impl<'a> WorkbookReader<'a> {
             iterative: None,
             lines: None,
             tried: None,
+            entered: false,
         }
     }
 
@@ -2663,12 +2694,14 @@ impl<'a> WorkbookReader<'a> {
             if !held.cached {
                 return sink(CellRun::Missing(count));
             }
-            if !held.refresh_error {
+            if !held.refresh_error && held.unsupported.is_empty() {
                 return sink(CellRun::Blank(count));
             }
             for index in from..from + count {
                 let at = (first.row() + (index / width) as u32, first.column() + (index % width) as u32);
-                if held.blanks.contains(&at) {
+                if held.unsupported.contains(&at) {
+                    sink(CellRun::Missing(1))?;
+                } else if !held.refresh_error || held.blanks.contains(&at) {
                     sink(CellRun::Blank(1))?;
                 } else {
                     sink(CellRun::Values(&ref_error))?;
@@ -2732,12 +2765,9 @@ impl ReferenceReader for WorkbookReader<'_> {
         // Where reading a spill's own anchor makes the formula wait on itself, the anchor is not
         // read as zero here: it stays a cell not read yet, read alone if an element that holds it
         // is used (`=INDEX(B2:E3*1,1,0)` in E3 spills B2:E2's values on a Manual calculation,
-        // batch c11 of 2026-12-17). On entry it reads as zero, as a used element would.
-        let anchor = if self.lazy_anchor {
-            self.spill_anchor_read.take()
-        } else {
-            None
-        };
+        // batch c11 of 2026-12-17). On entry too: a SUMIF copied into a row that its criteria leave out does not
+        // use its own cell.
+        let anchor = self.spill_anchor_read.take();
         self.read_area(request, area, sink);
         if anchor.is_some() {
             crate::work_count::add(|work| work.lazy_anchor_reads += 1);
@@ -2780,19 +2810,32 @@ impl ReferenceReader for WorkbookReader<'_> {
 
     fn read_fact(&mut self, _fact: calc_fml::FactRead) {}
 
-    /// Whether the workbook holds a cell, constant or formula, in these rows of `sheet` (dc-nvvb9:
-    /// COUNTBLANK's 16-row blocks). It reads no value and records no dependency, as Excel's own
-    /// count comes from its sheet storage, not from the formula's references.
-    fn rows_hold_a_cell(&mut self, sheet: SheetId, first_row: u32, last_row: u32) -> Option<bool> {
-        if self.external_sheet(sheet).is_some() {
+    /// Whether the workbook holds a cell in `area`: a constant, a formula or what an array fills, and over whole rows a
+    /// hidden row too (dc-nvvb9: COUNTBLANK's 16-row blocks). It reads no value and records no dependency, as Excel's
+    /// own count comes from its sheet storage, not from the formula's references (Excel 16.0.20729, engine cases
+    /// ms-fitpaths-minimal for what an array fills and -last for hidden rows).
+    fn holds_a_cell(&mut self, area: GridArea) -> Option<bool> {
+        if self.external_sheet(area.sheet()).is_some() {
             return None;
         }
-        let area = GridArea::new(
-            CellKey::new(sheet, first_row, 1).ok()?,
-            CellKey::new(sheet, last_row, calc_value::MAX_COLUMNS).ok()?,
+        let mut cells = self.view.inputs.cells(area)?;
+        let (first, last) = (area.first(), area.last());
+        let whole_rows = area.column_count() == calc_value::MAX_COLUMNS;
+        let definitions = self.view.inputs.definitions();
+        if whole_rows && definitions.hidden_rows(area.sheet(), first.row(), last.row()).next().is_some()
+            || !self.view.spills.meeting(area).is_empty()
+            || !self.view.state.spills.meeting(area).is_empty()
+            || definitions.arrays_meeting(area).next().is_some()
+        {
+            return Some(true);
+        }
+        let Some(tried) = self.tried.filter(|_| self.entered) else {
+            return Some(cells.next().is_some());
+        };
+        Some(
+            tried.iter().any(|(at, value)| area.contains(*at) && !value.is_empty())
+                || cells.any(|(at, _)| !tried.contains_key(&at)),
         )
-        .ok()?;
-        Some(self.view.inputs.cells(area)?.next().is_some())
     }
 
     fn read_cell(
@@ -3070,6 +3113,21 @@ impl ReferenceReader for WorkbookReader<'_> {
     /// SUBTOTAL or AGGREGATE and those it fills, and the rows the snapshot holds hidden, by hand or by a filter
     /// ([`calc_doc_model::Definitions::hidden_rows`]); a row the snapshot does not list is visible.
     fn subtotal_exclusions(&mut self, area: GridArea) -> Option<SubtotalExclusions> {
+        if let Some(held) = self.external_sheet(area.sheet()) {
+            let (rows, columns) = (area.first().row()..=area.last().row(), area.first().column()..=area.last().column());
+            let at = |&(row, column): &(u32, u32)| CellKey::new(area.sheet(), row, column).ok();
+            return Some(SubtotalExclusions {
+                nested_subtotals: held
+                    .left_out
+                    .subtotals
+                    .range((*rows.start(), 0)..=(*rows.end(), u32::MAX))
+                    .filter(|(_, column)| columns.contains(column))
+                    .filter_map(at)
+                    .collect(),
+                hidden_rows: held.left_out.hidden.range(rows.clone()).copied().collect(),
+                filtered_rows: held.left_out.filtered.range(rows).copied().collect(),
+            });
+        }
         let view = self.view;
         let mut exclusions = SubtotalExclusions {
             nested_subtotals: view
@@ -3117,6 +3175,11 @@ impl ReferenceReader for WorkbookReader<'_> {
             rows.retain(|row| !definitions.axis_layouts().lists_row(area.sheet(), *row));
             exclusions.hidden_rows.extend(rows);
         }
+        let filtering = definitions.hidden_rows_count_as_filtered(area.sheet()) || view.state.filter_left == Some((area.sheet(), true));
+        if !exclusions.hidden_rows.is_empty() && filtering {
+            exclusions.filtered_rows.append(&mut exclusions.hidden_rows);
+            exclusions.filtered_rows.sort_unstable();
+        }
         Some(exclusions)
     }
 
@@ -3126,6 +3189,7 @@ impl ReferenceReader for WorkbookReader<'_> {
             Binding::Placed(instance, ArrayRole::Cell | ArrayRole::Spill) => {
                 Some(instance.plan().is_indirect_spill_anchor())
             }
+            Binding::Placed(_, ArrayRole::LegacyCell | ArrayRole::LegacyFill(_)) => Some(false),
             _ => None,
         }
     }
@@ -3198,7 +3262,6 @@ impl ReferenceReader for WorkbookReader<'_> {
                     used.set(true);
                 }
                 return match pin.spills.get(anchor) {
-                    Some(spill) if spill.is_fixed() => SpillExtent::NotModelled,
                     Some(spill) => SpillExtent::Area(spill.area()),
                     None => SpillExtent::Area(GridArea::cell(anchor)),
                 };
@@ -3219,10 +3282,10 @@ impl ReferenceReader for WorkbookReader<'_> {
         // Excel 16.0, measured through COM on 2026-10-23: `=A1#` where A1 holds `=1+1` is 2 and
         // where A1 holds `={5}` is 5 (the anchor alone); where A4 holds `={1;2;3}` blocked by a
         // value in A5 it is #SPILL! and `=ROWS(A4#)` is 1 (the anchor alone); where A10 holds a
-        // number it is #REF!. What it gives for a legacy array formula's area is not measured.
+        // number it is #REF!. For an array formula over several cells it is their area, which INDIRECT("A1#") does not
+        // take (Excel 16.0.20729, engine cases ms-csefit-hash and -indirect).
         match result {
             Some(FormulaResult::Calculated { .. }) => match spill {
-                Some(spill) if spill.is_fixed() => SpillExtent::NotModelled,
                 Some(spill) => SpillExtent::Area(spill.area()),
                 None => SpillExtent::Area(GridArea::cell(anchor)),
             },
@@ -3358,20 +3421,8 @@ impl HostFacts for WorkbookReader<'_> {
     }
 
     fn sheet_named(&mut self, name: &str) -> Option<SheetId> {
-        let wanted: Vec<u16> = name.encode_utf16().collect();
-        let fold = |units: &[u16]| -> Vec<u16> {
-            units
-                .iter()
-                .map(|&u| u8::try_from(u).map_or(u, |b| u16::from(b.to_ascii_uppercase())))
-                .collect()
-        };
-        let wanted = fold(&wanted);
-        self.view
-            .inputs
-            .sheets()
-            .iter()
-            .find(|entry| fold(entry.name().text().utf16_code_units()) == wanted)
-            .map(|entry| entry.id())
+        // As a reference in a formula finds it: `=SHEET("MÄRZ")` is the sheet März.
+        SnapshotCatalog::new(self.view.inputs).sheet_named(name)
     }
 
     fn sheet_name(&mut self, sheet: SheetId) -> Option<String> {
@@ -3399,10 +3450,17 @@ impl HostFacts for WorkbookReader<'_> {
     /// The last row of `sheet` that holds an input, an array formula's or a spill's cell, an
     /// unloaded cell or a pivot table, or that the host's formatting reaches; 0 when none does.
     fn last_used_row(&mut self, sheet: SheetId) -> Option<u32> {
-        let mut last = 0;
+        let tried = self.tried.filter(|_| self.entered);
+        let cleared = |row, column| {
+            tried.is_some_and(|tried| {
+                CellKey::new(sheet, row, column).is_ok_and(|at| tried.get(&at).is_some_and(CalcValue::is_empty))
+            })
+        };
+        let filled = tried.into_iter().flatten().filter(|(at, value)| at.sheet() == sheet && !value.is_empty());
+        let mut last = filled.map(|(at, _)| at.row()).max().unwrap_or(0);
         for page in self.view.inputs.pages(sheet)? {
             if page.last_row() > last
-                && let Some((row, _, _)) = page.iter().last()
+                && let Some((row, _, _)) = page.iter().filter(|(row, column, _)| !cleared(*row, *column)).last()
             {
                 last = last.max(row);
             }
@@ -3797,6 +3855,7 @@ impl CachedReadLease {
             progress: &self.0.progress,
             spills: &self.0.spills,
             iterates: None,
+            sought: None,
             kept: None,
             own_cells: None,
         }

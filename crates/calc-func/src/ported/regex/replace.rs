@@ -9,7 +9,7 @@
 //!   the match inserts nothing. `$` before anything else is an error.
 //! - A backslash escapes as in a pattern: `\n \t \r \f \e \a`, `\b` a backspace, `\v` a vertical
 //!   tab, `\cX`, `\x..`, `\o{..}`, `\N{U+..}`, three octal digits, `\1` to `\99` a group, `\Q...\E`
-//!   quoting, and any other character but a letter or digit stands for itself; `\0`, other letters
+//!   quoting, `\g<1>` and `\g<name>` a group, and any other character but a letter or digit stands for itself; `\0`, other letters
 //!   and a trailing backslash are errors.
 //! - `\U` and `\L` force the case of every letter after them up to `\E`; `\u` and `\l` force the
 //!   next one, and with `\L` or `\U` after them the rest go the other way; `\u` after `\U` ends it
@@ -43,6 +43,8 @@ enum Piece {
     After,
     Subject,
     Mark,
+    /// A `$` before anything it may not stand before, inside `${n:...}`: an error only when that text is used.
+    Bad,
     /// `${n:-text}` and `${n:+set:unset}`.
     Choice { group: Group, set: Vec<Piece>, unset: Vec<Piece> },
     /// `\U` or `\L` from here on.
@@ -90,6 +92,16 @@ impl Reader<'_> {
             }
             self.i += 1;
             match ch {
+                // The text of a choice is read when it is used (Excel 16.0.20729, engine cases ms-matchgrid-branch and
+                // -fallback: "${2:+$!:N}" is N where group 2 is unset, while "${2:+\\q:N}" is #VALUE!).
+                '$' if self.depth > 0 && self.peek() != Some('{') => {
+                    let after = self.i;
+                    let piece = self.dollar().unwrap_or(Piece::Bad);
+                    if piece == Piece::Bad {
+                        self.i = after;
+                    }
+                    out.push(piece);
+                }
                 '$' => out.push(self.dollar()?),
                 '\\' => self.backslash(&mut out)?,
                 ch => out.push(Piece::Text(ch)),
@@ -310,6 +322,19 @@ impl Reader<'_> {
                     return Ok(());
                 }
             }
+            // `\g<1>` and `\g<name>` insert a group (engine cases ms-matchgrid-escape and -occurrence); "\g{1}" is
+            // an error.
+            'g' => {
+                if !self.eat('<') {
+                    return Err(Invalid);
+                }
+                let group = self.group().ok_or(Invalid)?;
+                if !self.eat('>') {
+                    return Err(Invalid);
+                }
+                out.push(Piece::Group(group));
+                return Ok(());
+            }
             'Q' => {
                 while let Some(ch) = self.peek() {
                     self.i += 1;
@@ -461,6 +486,7 @@ impl Context<'_> {
                     continue;
                 }
                 Piece::Group(group) => self.group_range(group)?,
+                Piece::Bad => return Err(Invalid),
                 Piece::Before => Some((0, self.found.whole.0)),
                 Piece::After => Some((self.found.whole.1, chars.len())),
                 Piece::Subject => Some((0, chars.len())),

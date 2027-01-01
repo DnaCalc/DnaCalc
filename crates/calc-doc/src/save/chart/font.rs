@@ -44,8 +44,8 @@ pub(super) fn fresh_labels(labels: &calc_doc_model::ChartLabels) -> Vec<u8> {
     }
     String::from_utf8(fresh(&labels.text)).expect("a text").replacen("<a:bodyPr", &body, 1).replacen("<a:pPr", &lines, 1).into_bytes()
 }
-/// `c:tx` or another holder of a text of its own, a paragraph for each line, in one font. With `fields` the names of
-/// fields that stand in brackets in it are fields.
+/// `c:tx` or another holder of a text of its own, a paragraph for each line, in one font. With `fields` it can have
+/// the characters that stand for fields.
 pub(super) fn words(holder: &str, text: &str, style: &ChartTextStyle, fields: bool) -> Vec<u8> {
     let mut out = format!("<c:{holder} xmlns:c=\"{C}\" xmlns:a=\"{A}\"><c:rich><a:bodyPr/><a:lstStyle/>").into_bytes();
     for line in text.split(['\n', '\r']) {
@@ -54,14 +54,14 @@ pub(super) fn words(holder: &str, text: &str, style: &ChartTextStyle, fields: bo
         out.extend(b"</a:pPr>");
         if !line.is_empty() {
             for (at, (piece, field)) in pieces(line, fields).into_iter().enumerate() {
-                let (open, close) = match field {
+                let (piece, open, close) = match field {
                     // Excel gives each field an id, which only has to differ from the others beside it.
-                    Some(kind) => (format!("<a:fld id=\"{{5D1C3A60-0000-4000-8000-{at:012X}}}\" type=\"{kind}\">"), "</a:fld>"),
-                    None => ("<a:r>".to_owned(), "</a:r>"),
+                    Some(kind) => (format!("[{kind}]"), format!("<a:fld id=\"{{5D1C3A60-0000-4000-8000-{at:012X}}}\" type=\"{kind}\">"), "</a:fld>"),
+                    None => (piece.to_owned(), "<a:r>".to_owned(), "</a:r>"),
                 };
                 out.extend(open.into_bytes());
                 out.extend(font_xml(style, "rPr"));
-                out.extend(format!("<a:t>{}</a:t>{close}", plain_text(piece)).into_bytes());
+                out.extend(format!("<a:t>{}</a:t>{close}", plain_text(&piece)).into_bytes());
             }
         }
         out.extend(b"</a:p>");
@@ -73,13 +73,13 @@ pub(super) fn words(holder: &str, text: &str, style: &ChartTextStyle, fields: bo
 fn pieces(line: &str, fields: bool) -> Vec<(&str, Option<&'static str>)> {
     let mut found = Vec::new();
     let mut rest = line;
-    while fields && let Some((at, kind)) = calc_doc_model::LABEL_FIELDS.iter()
-        .filter_map(|kind| rest.find(&format!("[{kind}]")).map(|at| (at, *kind))).min()
+    while fields && let Some((at, letter, kind)) = rest.char_indices()
+        .find_map(|(at, letter)| Some((at, letter, calc_doc_model::label_field_of(letter)?)))
     {
         if at > 0 {
             found.push((&rest[..at], None));
         }
-        let end = at + kind.len() + 2;
+        let end = at + letter.len_utf8();
         found.push((&rest[at..end], Some(kind)));
         rest = &rest[end..];
     }

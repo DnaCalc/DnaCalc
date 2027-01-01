@@ -368,10 +368,9 @@ query!(
     TrialFor { at: Key } => crate::Trial, |q: &TrialFor| WorkbookQuery::TrialFor { at: q.at });
 query!(
     /// Evaluate a selection from an uncommitted formula in its workbook context.
-    EvaluateDraftPart { at: Key, formula: String, start: usize, len: usize } => crate::parts::PartValue,
+    EvaluateDraftPart { at: Key, formula: String, start: usize, len: usize, calls: bool } => crate::parts::PartValue,
     |q: &EvaluateDraftPart| WorkbookQuery::EvaluateDraftPart {
-        at: q.at, formula: q.formula.clone(), start: q.start, len: q.len,
-    }
+        at: q.at, formula: q.formula.clone(), start: q.start, len: q.len, calls: q.calls }
 );
 query!(
     /// A structural view of the authored formula's expressions, in its workbook context.
@@ -411,8 +410,12 @@ query!(
     DriversOf { scope: SourceRef } => crate::Drivers, |q: &DriversOf| WorkbookQuery::Drivers { scope: q.scope.clone() });
 query!(
     /// What results would show if other cells held other values: for each state, an answer for each result.
-    TrialsOf { states: Vec<Vec<(Key, crate::RawValue)>>, results: Vec<Key> } => Vec<Vec<crate::TrialAnswer>>,
-    |q: &TrialsOf| WorkbookQuery::Trials { states: q.states.clone(), results: q.results.clone() });
+    TrialsOf { states: Vec<Vec<(Key, crate::RawValue)>>, results: Vec<Key>, calls: bool } => Vec<Vec<crate::TrialAnswer>>,
+    |q: &TrialsOf| WorkbookQuery::Trials { states: q.states.clone(), results: q.results.clone(), calls: q.calls });
+query!(
+    /// Whether trials can tell some results when other cells change, and which cells stand in the way.
+    FastCalcOf { inputs: Vec<Key>, results: Vec<Key> } => crate::FastCalcAnswer,
+    |q: &FastCalcOf| WorkbookQuery::FastCalc { inputs: q.inputs.clone(), results: q.results.clone() });
 query!(
     /// A worksheet's scenarios with their values.
     ScenarioCasesOf { sheet: Sheet } => Vec<crate::ScenarioCase>, |q: &ScenarioCasesOf| WorkbookQuery::ScenarioCases { sheet: q.sheet });
@@ -613,6 +616,12 @@ pub struct CellRules {
     pub validation: Option<String>,
     #[serde(default)]
     pub input_editor: InputEditor,
+    /// The cell's data validation doesn't allow it to stay empty ("Ignore blank" is off).
+    #[serde(default)]
+    pub required: bool,
+    /// The input message of the cell's data validation.
+    #[serde(default)]
+    pub hint: Option<String>,
 }
 
 /// A literal editor described by the workbook's validation or a linked form control.

@@ -19,10 +19,12 @@ int32_t DNA_API dna_formula_new(dna_engine *engine, const dna_char *text, dna_fo
 void DNA_API dna_formula_free(dna_formula *formula); /* dna_engine_free also frees the formulas that are left */
 int32_t DNA_API dna_formula_text(dna_formula *formula, const dna_char *text);     /* another text over the same cells */
 int32_t DNA_API dna_formula_place(dna_formula *formula, const dna_char *address); /* the cell it stands in, for ROW() and @ */
+/* As many values as the address has cells, row by row; or one dna_array, whose rows and columns must be those of the address. */
 int32_t DNA_API dna_formula_set(dna_formula *formula, const dna_char *address, const dna_value *cells, uint32_t count);
-int32_t DNA_API dna_formula_name(dna_formula *formula, const dna_char *name, const dna_char *text); /* u"Rate", u"=Rates!$B$2" */
+/* u"Rate", u"=Rates!$B$2". Not a name such as Q1, which is a cell's address: DNA_BAD_ARGUMENT. */
+int32_t DNA_API dna_formula_name(dna_formula *formula, const dna_char *name, const dna_char *text);
 
-/* The value. A text that is not a formula answers DNA_REFUSED; dna_formula_problems says where. */
+/* The value, calculated anew by each call. The steps and the cells read, below, are those of the last value. A text that is not a formula answers DNA_REFUSED; dna_formula_problems says where. */
 int32_t DNA_API dna_formula_value(dna_formula *formula, const dna_table **answer);
 /* The value as cells show it with a number format such as "0.00%" or "d mmm yyyy"; all texts. */
 int32_t DNA_API dna_formula_shown(dna_formula *formula, const dna_char *format, const dna_table **answer);
@@ -46,10 +48,17 @@ int32_t DNA_API dna_call_at(dna_engine *engine, const dna_char *text, uint32_t c
 int32_t DNA_API dna_highlight(dna_engine *engine, const dna_char *text, const dna_table **answer);
 
 /* A worksheet function of the program's own. The callback runs on the engine's thread while it calculates. It must
- * not call the engine, except dna_answer, which copies the value. A call that answers nothing gives #VALUE!. */
+ * not call the engine, except by dna_convert and by dna_answer, which copies the value. A call that answers nothing gives
+ * #VALUE!, and one that answers dna_empty() gives 0, as in Excel. A name that Excel has a function of is refused, because
+ * a formula would call Excel's. */
 typedef void (DNA_API *dna_function)(void *user, dna_call_context *call, const dna_value *arguments, uint32_t count);
 int32_t DNA_API dna_define(dna_engine *engine, const dna_char *name, dna_function function, void *user);
 void DNA_API dna_answer(dna_call_context *call, const dna_value *value);
+/* An argument as the number, text, date or logical value that Excel would give to a parameter of that kind (DNA_NUMBER,
+ * DNA_TEXT, DNA_DATE or DNA_BOOL): a text such as "1.200,50" is read in the engine's locale, and a date counts from
+ * 30 December 1899, whatever the calendar of the workbook that calls. A text lasts until the callback returns. DNA_REFUSED for
+ * an error, an array and a text that is no number. */
+int32_t DNA_API dna_convert(const dna_call_context *call, const dna_value *given, uint32_t kind, dna_value *converted);
 
 #ifdef __cplusplus
 }

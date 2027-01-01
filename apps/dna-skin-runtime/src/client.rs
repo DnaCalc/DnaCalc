@@ -22,7 +22,7 @@ use calc_skin::{
     Capability, Offer, SurfaceAnswer, SurfaceEnd, SurfaceFault, SurfaceId, SurfaceInput, SurfaceMessage, SurfaceRequest,
     Event, FormulaReply, Frame, LookOffer, Message, ModelChange, Operation, Packet, Preview, PreviewDepth, Refusal,
     RawValue, Revision, Selection, SourceRef, Stamp, Target, ViewRequest, WatchId, WorkbookId, WorkbookQuery, WorkbookReply,
-    WorkbookRequest,
+    WorkbookRequest, WrittenCopy,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::marker::PhantomData;
@@ -296,6 +296,7 @@ pub struct Client {
     look_offer: Option<LookOffer>,
     application_status: Option<String>,
     copy_mark: Option<CopyMarkArea>,
+    written_copy: Option<WrittenCopy>,
     macro_views: Vec<ViewRequest>,
     completions: Vec<Box<dyn FnOnce()>>,
     accepted: Vec<Accepted>,
@@ -738,6 +739,23 @@ impl Client {
         self.copy_mark
     }
 
+    /// What a page of the application put on the system clipboard last, as far as this page heard.
+    pub fn written_copy(&self) -> Option<&WrittenCopy> {
+        self.written_copy.as_ref()
+    }
+
+    /// Tell the application's other pages what this one put on the system clipboard.
+    pub fn wrote_copy(&mut self, written: WrittenCopy) {
+        if let Some(stamp) = self.stamp() {
+            self.mark(Operation::WroteCopy { workbook: stamp.workbook, written }, || {});
+        }
+    }
+
+    /// Another program has the system clipboard: what a page wrote there is gone.
+    pub fn forget_written_copy(&mut self) {
+        self.written_copy = None;
+    }
+
     /// Mark one rectangle as cut for macros and other faces. `complete` runs once the host holds the mark; a host
     /// that cannot hold it changes nothing on this page.
     pub fn cut_cells(&mut self, workbook: WorkbookId, copy: u64, from: Area, complete: impl FnOnce() + 'static) {
@@ -1073,6 +1091,7 @@ impl Client {
             changes.status = self.application_status.take().is_some();
             changes.copy_mark = true;
             self.copy_mark = None;
+            self.written_copy = None;
             changes.stamp = true;
             changes.selection = true;
         }
@@ -1275,7 +1294,7 @@ impl Client {
         self.resolve(address, Target::Source);
     }
 
-    /// Goes to what a person typed in the Name Box ([`Target::Typed`]).
+    /// Goes to what a person typed in the Name Box or in Go To ([`Target::Typed`]).
     pub fn go_to_typed(&mut self, address: String) {
         self.resolve(address, Target::Typed);
     }
@@ -1419,8 +1438,14 @@ impl Client {
             Some(edit) if edit.text != text => {
                 edit.text = text;
                 edit.copied_value = None;
+                // What the workbook asked was about the text before.
+                let seam = matches!(&self.seam, Some((Seam::Review(_), _, Submission::Draft)));
+                if seam {
+                    self.seam = None;
+                }
                 Changes {
                     edit: true,
+                    seam,
                     ..Changes::default()
                 }
             }
@@ -1595,6 +1620,10 @@ impl Client {
         let Some(edit) = self.edit.clone() else {
             return Changes::default();
         };
+        // The same entry once more accepts what its review says.
+        if matches!(&self.seam, Some((Seam::Review(_), _, Submission::Draft))) {
+            return self.apply_review();
+        }
         if !matches!(self.seam(), Seam::Idle | Seam::Queued) {
             return Changes::default();
         }
@@ -1967,6 +1996,10 @@ impl Client {
             Event::StatusBar { text } => Some(text.clone()),
             _ => None,
         });
+        let written = frame.events.iter().rev().find_map(|event| match event {
+            Event::ClipboardWritten { written } => Some(written.clone()),
+            _ => None,
+        });
         let copy_mark = frame.events.iter().rev().find_map(|event| match event {
             Event::CopyMark { mark } => Some(*mark),
             _ => None,
@@ -2042,6 +2075,9 @@ impl Client {
         if let Some(text) = status {
             changes.status = true;
             self.application_status = text;
+        }
+        if let Some(written) = written {
+            self.written_copy = written;
         }
         if let Some(mark) = copy_mark {
             changes.copy_mark = true;
@@ -2132,17 +2168,17 @@ impl Client {
             }
             (Pending::Preview, result) => self.previewed(result),
             (Pending::Commit { edit }, Ok(reply @ (WorkbookReply::Stamp(_) | WorkbookReply::Receipt(_)))) => {
-                let (stamp, selected) = match reply {
-                    WorkbookReply::Receipt(EditReceipt { stamp, selection, .. }) => {
-                        (stamp, self.store.adopt(stamp.workbook, selection))
+                let (stamp, selected, notice) = match reply {
+                    WorkbookReply::Receipt(EditReceipt { stamp, selection, notice, .. }) => {
+                        (stamp, self.store.adopt(stamp.workbook, selection), notice)
                     }
-                    WorkbookReply::Stamp(stamp) => (stamp, false),
+                    WorkbookReply::Stamp(stamp) => (stamp, false, None),
                     _ => unreachable!("the arm takes a stamp or a receipt"),
                 };
                 if let Some((_, batch, _)) = self.seam.take() {
                     self.accepted.push(Accepted::Committed(batch, stamp));
                 }
-                let mut changes = self.say("");
+                let mut changes = self.say(notice.as_deref().unwrap_or_default());
                 changes.selection = selected;
                 changes.seam = true;
                 changes.edit = edit && self.edit.take().is_some();
@@ -2994,7 +3030,13 @@ mod tests {
         client.deliver(reply(request, preview(&["Closes a cycle"], None)));
         assert!(matches!(client.seam(), Seam::Review(p) if p.warnings == ["Closes a cycle"]));
         assert!(sent(&mut client).is_empty(), "nothing commits unasked");
-        client.apply_review();
+        // Another text is another entry, with a preview of its own. The same one again is a yes.
+        client.edit_text("=A3".into());
+        assert_eq!(client.seam(), &Seam::Idle);
+        client.commit_edit();
+        let request = sent(&mut client).pop().unwrap().0;
+        client.deliver(reply(request, preview(&["Closes a cycle"], None)));
+        client.commit_edit();
         assert!(matches!(
             sent(&mut client).pop().unwrap().1,
             WorkbookRequest::Commit(_)

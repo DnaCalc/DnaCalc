@@ -26,7 +26,7 @@ impl Asked {
     pub(crate) fn at(self, asked: Option<(Key, String)>) -> Live<String> {
         let query = asked.map(|(at, formula)| {
             let len = formula.encode_utf16().count() - 1;
-            query::EvaluateDraftPart { at, formula, start: 1, len }
+            query::EvaluateDraftPart { at, formula, start: 1, len, calls: false }
         });
         match self.0.at(query) {
             Live::Ready(answer) => Live::Ready(answer.body.literal),
@@ -35,6 +35,9 @@ impl Asked {
         }
     }
 }
+
+/// What a list of a worksheet has after its name when a table has the same one.
+pub(crate) const WORKSHEET: &str = " (worksheet)";
 
 /// The lists, and which worksheets have nothing in them. `None` until the workbook is read.
 #[derive(Clone, Default, PartialEq)]
@@ -79,7 +82,7 @@ pub(crate) fn lists(session: Session) -> Memo<Option<Lists>> {
         match heads.at((!rows.is_empty()).then_some(query::Cells { interest: Interest::Areas(rows) })) {
             Live::Ready(answer) => all.extend(areas.into_iter().map(|(name, area)| Source {
                 name, kind: Kind::Named, sheet: String::new(), area, headers: 1, totals: 0,
-                columns: model::headers(area, &answer.body.cells),
+                columns: model::headers(area, &answer.body.cells), calculated: Vec::new(),
             })),
             _ if areas.is_empty() => {}
             _ => return before(),
@@ -119,7 +122,7 @@ pub(crate) fn lists(session: Session) -> Memo<Option<Lists>> {
             let own: Vec<_> = answer.iter().filter(|cell| (cell.at.0, cell.at.1) == (used.0.0, used.0.1)).cloned().collect();
             let (area, columns) = model::plain(*used, &own)?;
             let name = sheets.iter().find(|sheet| (sheet.sheet.0, sheet.sheet.1) == (used.0.0, used.0.1))?.name.clone();
-            Some(Source { sheet: model::sheet_prefix(&name), name, kind: Kind::Plain, area, headers: 1, totals: 0, columns })
+            Some(Source { sheet: model::sheet_prefix(&name), name, kind: Kind::Plain, area, headers: 1, totals: 0, columns, calculated: Vec::new() })
         }).collect())
     });
     Memo::new(move |before: Option<&Option<Lists>>| {
@@ -141,7 +144,7 @@ pub(crate) fn lists(session: Session) -> Memo<Option<Lists>> {
         // A table may have the name of the worksheet; then the list says that it is the worksheet's.
         for list in &mut found {
             if all.iter().any(|own| own.name.eq_ignore_ascii_case(&list.name)) {
-                list.name = format!("{} (worksheet)", list.name);
+                list.name = format!("{}{WORKSHEET}", list.name);
             }
         }
         all.extend(found);

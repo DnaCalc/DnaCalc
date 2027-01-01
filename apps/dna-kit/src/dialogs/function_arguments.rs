@@ -3,7 +3,8 @@
 
 use super::insert_function::{WHEN, facts, page_of};
 use crate::addin_menus::lasting;
-use crate::dialog::{self, Commit, Family, Field, FieldId, Kind, Own, Picks, Spec, State, Tab, Target, Value, piece::Piece};
+use crate::dialog::piece::{BOX, Piece, known};
+use crate::dialog::{self, Commit, Family, Field, FieldId, Kind, Own, Picks, Spec, State, Tab, Target, Value};
 use crate::formula_bar::FormulaBar;
 use crate::{Live, Session};
 use calc_catalogue::named;
@@ -16,12 +17,15 @@ use std::collections::BTreeMap;
 const ID: &str = "function-arguments";
 const PART: FieldId = "function-arguments.part";
 const HELP: FieldId = "function-arguments.help";
-/// Never shown: the function, the formula before and after its call, the first box on show, and whether the formula
-/// was being typed when the dialog opened.
+/// Never shown: the function, the formula before and after its call, how many arguments the call came with, the first box
+/// on show, and whether the formula was being typed when the dialog opened.
 const NAME: FieldId = "function-arguments.name";
+/// The bar at the bottom, about calling macros and add-in functions for the values in the dialog.
+const CALLS: FieldId = "function-arguments.calls";
 const FACTS: FieldId = "function-arguments.facts";
 const BEFORE: FieldId = "function-arguments.before";
 const AFTER: FieldId = "function-arguments.after";
+const GIVEN: FieldId = "function-arguments.given";
 const TOP: FieldId = "function-arguments.top";
 const TYPED: FieldId = "function-arguments.typed";
 
@@ -37,6 +41,8 @@ pub(crate) struct Call {
     pub before: String,
     pub after: String,
     pub arguments: Vec<String>,
+    /// Whether the call has its closing bracket. In one without it, an empty argument at the end is still to be typed.
+    pub closed: bool,
 }
 
 /// The call that the dialog opens on, its cell, and the text that was being typed there.
@@ -49,6 +55,13 @@ struct Asked(RwSignal<Option<Watch<query::FunctionsOf>>>);
 /// What parts of formulas have come to, or why the workbook gives no value for them.
 #[derive(Clone, Copy, Default)]
 struct Values(RwSignal<BTreeMap<String, Result<String, String>>>);
+
+/// Whether the person has suspended the calls, for as long as the page is there, and how many parts wait for an answer.
+#[derive(Clone, Copy, Default)]
+struct Calls {
+    suspended: RwSignal<bool>,
+    waiting: RwSignal<usize>,
+}
 
 pub static FAMILY: Family = Family {
     id: ID,
@@ -94,7 +107,7 @@ pub static FAMILY: Family = Family {
     enabled: |state, field| field != HELP || help_page(state).is_some(),
     shown: |state, field| match place(field) {
         Some(at) => (top(state)..top(state) + ROWS).contains(&at),
-        None => matches!(field, PART | HELP),
+        None => matches!(field, PART | HELP) || field == CALLS && !functions(&texts(state).whole).is_empty(),
     },
     changed: |state, field| {
         // The box after the last one comes when that has something in it.
@@ -118,6 +131,19 @@ pub static FAMILY: Family = Family {
 };
 
 static OWN: Own = Own { start, ..Own::drawn(draw) };
+static BAR: Own = Own {
+    hear: |session, event| {
+        if let dna_forms::Event::Pressed { .. } = event {
+            let calls = session.local::<Calls>();
+            calls.suspended.update(|suspended| *suspended = !*suspended);
+            if !calls.suspended.get_untracked() {
+                // What was asked meanwhile has no value for want of the calls.
+                session.local::<Values>().0.update(|values| values.retain(|_, value| value.is_ok()));
+            }
+        }
+    },
+    ..Own::drawn(draw_bar)
+};
 
 /// Opens the dialog on `call` in the cell `at`. `typed` is what is being typed there: it goes, and Cancel brings it back.
 pub(crate) fn open(session: Session, at: Key, call: Call, typed: Option<String>) -> Result<(), String> {
@@ -170,10 +196,12 @@ fn call(text: &str, caret: Option<usize>) -> Option<Call> {
     }?;
     let units: Vec<u16> = text.encode_utf16().collect();
     let part = |span: std::ops::Range<usize>| units.get(span).map(String::from_utf16_lossy).unwrap_or_default();
+    let end = site.call_span.end();
     Some(Call {
+        closed: assist::call_at(&tree, end).is_none_or(|at_end| at_end.call_span != site.call_span),
         name: site.target.map_or(site.callee, |function| function.spelling().to_owned()),
         before: part(0..site.call_span.start),
-        after: part(site.call_span.end()..units.len()),
+        after: part(end..units.len()),
         arguments: assist::argument_spans(&tree, site.call_span).into_iter()
             .map(|TextSpan { start, len }| part(start..start + len).trim().to_owned()).collect(),
     })
@@ -233,7 +261,8 @@ fn fields(facts: &FunctionFacts, count: usize) -> Vec<Field> {
     }).collect();
     fields.push(Field::new(PART, "", Kind::Own(&OWN)));
     fields.push(Field::new(HELP, "&Help on this function", Kind::Button));
-    fields.extend([NAME, FACTS, BEFORE, AFTER, TOP, TYPED].map(|id| Field::new(id, "", Kind::Edit { max_length: 0 })));
+    fields.push(Field::new(CALLS, "", Kind::Own(&BAR)));
+    fields.extend([NAME, FACTS, BEFORE, AFTER, GIVEN, TOP, TYPED].map(|id| Field::new(id, "", Kind::Edit { max_length: 0 })));
     fields
 }
 
@@ -253,6 +282,7 @@ fn fill(state: &mut State, call: &Call, typed: bool, own: &FunctionList) {
     state.set_text(FACTS, serde_json::to_string(&facts).unwrap_or_default());
     state.set_text(BEFORE, &call.before);
     state.set_text(AFTER, &call.after);
+    state.set_text(GIVEN, &if call.closed { given } else { 0 }.to_string());
     state.set_text(TOP, "0");
     state.set_text(TYPED, if typed { "yes" } else { "" });
 }
@@ -295,10 +325,12 @@ fn meant(state: &State, at: usize) -> String {
     if unknown || text.starts_with(['<', '>', '=', '*', '?', '~']) && !reads(text) { format!("\"{text}\"") } else { text.to_owned() }
 }
 
-/// The call with what the boxes hold.
+/// The call with what the boxes hold. The empty ones at the end are left out, except an argument that the call came with
+/// empty and that nobody cleared: `AVERAGE(2,)` is not `AVERAGE(2)`.
 fn built(state: &State, text: impl Fn(usize) -> String) -> String {
     let mut arguments: Vec<String> = (0..count(state)).map(text).collect();
-    while arguments.last().is_some_and(|last| last.is_empty()) {
+    let given = state.text(GIVEN).parse().unwrap_or(0);
+    while arguments.last().is_some_and(|last| last.is_empty()) && (arguments.len() > given || state.changed(argument_id(arguments.len() - 1))) {
         arguments.pop();
     }
     format!("{}({})", state.text(NAME), arguments.join(","))
@@ -363,12 +395,14 @@ fn start(session: Session) {
     Effect::new(move |_| bar.set_building(now.get().map(|now| now.whole)));
     // A value holds for one state of the workbook.
     let stamp = Memo::new(move |_| session.stamp().map(|stamp| (stamp.model, stamp.calc)));
+    let suspended = session.local::<Calls>().suspended;
     let turn = StoredValue::new(0_u32);
     Effect::new(move |seen: Option<_>| {
         let at = stamp.get();
         if seen.is_some_and(|seen| seen != at) {
             values.set(BTreeMap::new());
         }
+        suspended.track();
         let Some(now) = now.get() else { return at };
         turn.update_value(|turn| *turn += 1);
         let mine = turn.get_value();
@@ -418,18 +452,53 @@ fn evaluate(session: Session, now: &Texts) {
     parts.sort_unstable();
     parts.dedup();
     let stamp = session.stamp();
+    let calling = session.local::<Calls>();
+    let calls = !calling.suspended.get_untracked();
     for part in parts {
         if values.with_untracked(|values| values.contains_key(part)) {
             continue;
         }
         let part = part.to_owned();
-        let asked = query::EvaluateDraftPart { at: target.active, formula: format!("={part}"), start: 1, len: part.encode_utf16().count() };
+        let asked = query::EvaluateDraftPart { at: target.active, formula: format!("={part}"), start: 1, len: part.encode_utf16().count(), calls };
+        calling.waiting.update(|waiting| *waiting += 1);
         session.ask_once(asked, move |answer| {
+            calling.waiting.update(|waiting| *waiting = waiting.saturating_sub(1));
             if untrack(|| session.stamp()) == stamp {
                 values.update(|values| { values.insert(part, answer.map(|answer| answer.body.literal).map_err(crate::refusal_text)); });
             }
         });
     }
+}
+
+/// The macros and add-in functions that `formula` calls, each once.
+fn functions(formula: &str) -> Vec<String> {
+    let units: Vec<u16> = formula.encode_utf16().collect();
+    let mut names: Vec<String> = Vec::new();
+    for run in assist::highlight(formula).into_iter().filter(|run| run.role == assist::TokenRole::Function) {
+        let name = units.get(run.span.start..run.span.end()).map(String::from_utf16_lossy).unwrap_or_default();
+        if named(&name).is_none() && !names.iter().any(|own| own.eq_ignore_ascii_case(&name)) {
+            names.push(name);
+        }
+    }
+    names
+}
+
+/// The bar at the bottom: whether macros and add-in functions are called for the values above. A click changes it.
+fn draw_bar(session: Session) -> Piece {
+    let mut piece = Piece::default();
+    let Some(names) = dialog::read(session, |state| functions(&texts(state).whole)) else { return piece };
+    let calls = session.local::<Calls>();
+    let who = names.join(", ");
+    let (doing, tip) = match (calls.suspended.get(), calls.waiting.get()) {
+        (true, _) => ("suspended".to_owned(), format!("{who} isn't called for the values here. Click to go on.")),
+        (false, 0) => ("ready".to_owned(), format!("DNA Calc calls {who} for the values here. Click to suspend it.")),
+        (false, _) => (format!("calculating {who}"), format!("DNA Calc calls {who} for the values here. Click to suspend it.")),
+    };
+    let control = piece.put("calls", dna_forms::Kind::Button { default: false }, 0., 0., WIDTH, BOX);
+    control.caption = format!("Values: {doing}");
+    control.tip = tip;
+    control.marks = known("function-calls");
+    piece
 }
 
 /// What the function does, what the argument in hand is for, and the result.
@@ -575,6 +644,44 @@ mod tests {
             write(&mut state, 1, wrong);
             assert!(entered(&state).starts_with("Check "), "{wrong}");
         }
+    }
+
+    /// `AVERAGE(2,)` is not `AVERAGE(2)`, so OK leaves an empty argument that nobody cleared (empty-argument of the
+    /// reviewer's findings).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn an_empty_argument_at_the_end_stays_unless_it_is_cleared() {
+        let none = FunctionList::default();
+        for text in [
+            "=AVERAGE(2,)", "=IF(FALSE,1,)", "=VLOOKUP(2,{1,12;3,8},2,)", "=SUM(1,,)", "=1+IF(A1,,)*2", "=IF(TRUE,,19)", "=SUM()", "=NotDescribed(1,)",
+        ] {
+            assert_eq!(formula(&dialog(text, None, &none)), text);
+        }
+        // Also in a formula that is being typed, where the call itself is finished.
+        assert_eq!(formula(&dialog("=AVERAGE(2,)", Some(10), &none)), "=AVERAGE(2,)");
+        assert_eq!(formula(&dialog("=IF(A1,SUM(2,)", Some(12), &none)), "=IF(A1,SUM(2,)");
+        // Another argument changes, and the last one gets a value and loses it.
+        let mut state = dialog("=IF(FALSE,1,)", None, &none);
+        write(&mut state, 0, "A1>5");
+        assert_eq!(formula(&state), "=IF(A1>5,1,)");
+        write(&mut state, 2, "7");
+        assert_eq!(formula(&state), "=IF(A1>5,1,7)");
+        write(&mut state, 2, "");
+        assert_eq!(formula(&state), "=IF(A1>5,1,)");
+        write(&mut state, 1, "");
+        assert_eq!(formula(&state), "=IF(A1>5,,)");
+        // What the person clears goes, and so does the place of one that was still to be typed.
+        let mut state = dialog("=SUM(1,2,3)", None, &none);
+        write(&mut state, 2, "");
+        assert_eq!(formula(&state), "=SUM(1,2)");
+        assert_eq!(formula(&dialog("=IF(A1,2,", Some(9), &none)), "=IF(A1,2)");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_6wuz0__the_bar_names_the_macros_and_addin_functions_of_the_formula() {
+        assert_eq!(functions("=SUM(GetPrice(A1),getprice(B1))+Rate2(1)"), ["GetPrice", "Rate2"]);
+        assert!(functions("=SUM(A1:A3)+IF(B1,1,2)").is_empty());
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

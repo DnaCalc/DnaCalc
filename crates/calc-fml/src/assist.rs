@@ -144,7 +144,8 @@ fn display_formula_tokens(text: &str, normalize_sheet_qualifiers: bool) -> Strin
     };
     if !text.trim_start().starts_with('=')
         || !(calc_catalogue::FILE_NAME_PREFIXES.into_iter().any(has)
-            || (normalize_sheet_qualifiers && text.contains('\'')))
+            || (normalize_sheet_qualifiers
+                && (text.contains('\'') || text.contains('(') && bytes.iter().any(u8::is_ascii_lowercase))))
     {
         return text.to_owned();
     }
@@ -189,11 +190,14 @@ fn display_formula_tokens(text: &str, normalize_sheet_qualifiers: bool) -> Strin
             let friendly =
                 crate::eval::without_prefix(named, calc_catalogue::WORKSHEET_FUNCTION_PREFIX)
                     .unwrap_or(named);
+            // Excel holds its own functions' names in capitals, however they were typed (16.0.20729,
+            // docs/reviews/smart-fuzzer/formula-case.md: FORMULATEXT of `=sum(1)` is `=SUM(1)`).
+            let friendly = if normalize_sheet_qualifiers { friendly.to_ascii_uppercase() } else { friendly.to_owned() };
             if friendly != spelling
-                && (function_named(friendly).is_some()
-                    || crate::eval::binding_call(friendly).is_some())
+                && (function_named(&friendly).is_some()
+                    || crate::eval::binding_call(&friendly).is_some())
             {
-                changes.insert(token.span().start, friendly.to_owned());
+                changes.insert(token.span().start, friendly);
             }
         }
         pending.extend(node.child_nodes());
@@ -293,6 +297,7 @@ mod formula_display_tests {
             ("=SUM(Sales[#All])", "=SUM(Sales[#All])", "=SUM(Sales[#All])"),
             ("=Sales[[#Headers],[Qty]]", "=Sales[[#Headers],[Qty]]", "=Sales[[#Headers],[Qty]]"),
             ("=SUM(Sales[[Qty]:[Price]])", "=SUM(Sales[[Qty]:[Price]])", "=SUM(Sales[[Qty]:[Price]])"),
+            ("=LAMBDA([Qty],SUM(Sales[Qty]))()", "=LAMBDA([Qty],SUM(Sales[Qty]))()", "=LAMBDA([Qty],SUM(Sales[Qty]))()"),
         ] {
             assert_eq!(display_formula_in(stored, Some("SALES")), inside, "{stored}");
             assert_eq!(display_formula(stored), outside, "{stored}");
@@ -304,6 +309,9 @@ mod formula_display_tests {
                 assert_eq!(back, operators, "{shown}");
             }
         }
+        // Beside a parameter of the same name the table shows without brackets too, and entered again it is the parameter
+        // (Excel 16.0.20729, engine case tableparam-enter).
+        assert_eq!(display_formula("=LET(Sales,3,SUM(Sales[])+Sales)"), "=LET(Sales,3,SUM(Sales)+Sales)");
         // A parameter keeps its spelling, also where a table or a column has the name.
         for typed in ["=LAMBDA([Qty],Qty+1)(2)", "=LET(Sales,2,Sales+1)", "=Sales(1)", "='x'!Sales"] {
             assert_eq!(stored_table_references(typed, Some("Sales"), &|_| true), None, "{typed}");

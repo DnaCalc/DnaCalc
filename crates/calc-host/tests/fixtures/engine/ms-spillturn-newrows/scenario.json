@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-spillturn-newrows",
+  "shape": [
+    "spillturn"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.Calculate",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/excel-performance/excel-improving-calculation-performance",
+    "statement": "Microsoft says Range.Calculate resolves dependencies within its target. Test a reference that reaches a newly occupied spill cell."
+  },
+  "description": "Grow a single value to three rows. Repeat the same range calculation and compare with calculating the sheet.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "D3": "=SEQUENCE(A1,1,10)",
+          "H1": "=SUM(D4:D5)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",3],
+    ["calculate-range","Grid!D1:H5"],
+    ["calculate-range","Grid!D1:H5"],
+    ["set","Grid!A1",1],
+    ["calculate"],
+    ["set","Grid!A1",3],
+    ["calculate-sheet","Grid"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

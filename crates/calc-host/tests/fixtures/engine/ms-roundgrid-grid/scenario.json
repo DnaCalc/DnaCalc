@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-roundgrid-grid",
+  "shape": [
+    "roundgrid"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "section": "Pairwise lifting",
+    "url": "https://exceljet.net/glossary/pairwise-lifting",
+    "statement": "Exceljet describes combining the elements of arrays in pairs. Test what happens when an amount has no corresponding digit count."
+  },
+  "description": "Round two columns at once. Supply only two rows of places and change the missing row between text and a real error.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1.25,
+          "A2": 2.75,
+          "B1": 0,
+          "B2": 1,
+          "C1": 1.2,
+          "C2": 2.2,
+          "A3": "=\"bad\"",
+          "C3": "=1/0",
+          "D1": "=ROUNDUP(HSTACK(A1:A3,C1:C3),B1:B2)",
+          "G1": "=ERROR.TYPE(D3)",
+          "G2": "=ERROR.TYPE(E3)",
+          "G3": "=SUM(--ISNA(D1#))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A3","=1/0"],
+    ["formula","Grid!C3","=\"\""],
+    ["set","Grid!C3",5],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

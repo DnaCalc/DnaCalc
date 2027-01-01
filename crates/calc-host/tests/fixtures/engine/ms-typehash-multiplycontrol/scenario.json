@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-typehash-multiplycontrol",
+  "shape": [
+    "typehash"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Formula vs Formula2",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2",
+    "statement": "Formula and Formula2 use different evaluation rules. Compare the displayed formula and its value after entry through each property."
+  },
+  "description": "Repeat the product using SUMPRODUCT with the same two spills.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B2": "=SEQUENCE(A1)",
+          "D2": "=SEQUENCE(A1,,2,2)",
+          "H3": "=SUMPRODUCT(B2#*D2#)",
+          "J1": "=FORMULATEXT(H3)",
+          "J2": "=IFERROR(H3,999)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["type","Grid!H3","=SUMPRODUCT(B2#*D2#)"],
+    ["set","Grid!A1",3],
+    ["set","Grid!A1",4],
+    ["set","Grid!A1",1],
+    ["formula","Grid!H3","=SUMPRODUCT(B2#*D2#)"],
+    ["set","Grid!A1",3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-csefit-visible",
+  "shape": [
+    "csefit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "SUBTOTAL function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/subtotal-function",
+    "statement": "Codes 9 and 109 both exclude filtered rows. Only 109 excludes manually hidden rows. Test these rules with references selected inside a fixed array."
+  },
+  "description": "Compare fixed and dynamic subtotals over three INDEX selections. Hide, filter and reapply.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "B1": "Amount",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "H1": "=SUM(E2:E4)",
+          "H2": "=SUBTOTAL(9,E2:E4)",
+          "H3": "=SUBTOTAL(109,B2:B4)",
+          "J2": "=SUBTOTAL(109,INDEX(B2:B4,{1;2;3}))"
+        },
+        "arrays": [
+          [
+            "E2:E4",
+            "=SUBTOTAL(109,INDEX(B2:B4,{1;2;3}))"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",3,1],
+    ["show-rows","Grid",3,1],
+    ["filter","Grid!A1:B4",1,"=x"],
+    ["set","Grid!A3","x"],
+    ["filter-again","Grid"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

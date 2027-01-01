@@ -89,19 +89,17 @@ impl WorkbookAutomation {
             no_args(c)?;
             m.with_range(t, |access, _, range, _| {
                 let host = Self::session_of(access, c)?.host();
-                if range.areas().iter().map(|area| area.cell_count()).sum::<u64>() > 10_000 {
-                    return Err(AutoError::not_modelled("Validation.Value of more than 10,000 cells", RANGES));
-                }
-                let good = range.areas().iter().flat_map(cells_of)
-                    .all(|at| !matches!(host.validation_status(at), Some(crate::ValidationStatus::Invalid(_))));
-                Ok(AutoValue::Bool(good))
+                // Only the upper left cell counts, also where the others have another rule (Microsoft's remarks on
+                // Validation.Value).
+                let valid = range.areas().first().map_or(Ok(true), |area| host.shows_valid(area.first()));
+                valid.map(AutoValue::Bool).map_err(|why| AutoError::not_modelled(format!("Validation.Value: {why}"), RANGES))
             })
         });
         macro_rules! flags { ($($member:literal, $field:ident);*) => {$(
             handlers.on("Validation", $member, Get, |m, t, c| m.validation(t, c, |rule| AutoValue::Bool(rule.$field)));
             handlers.on("Validation", $member, Put, |m, t, c| {
                 let on = geometry::boolean(c.arg(0))?;
-                m.change_validation(t, c, |_, rule| { rule.$field = on; Ok(()) })
+                m.change_validation(t, c, |_, _, rule| { rule.$field = on; Ok(()) })
             });
         )*} }
         flags!("IgnoreBlank", allow_blank; "InCellDropdown", in_cell_dropdown; "ShowError", show_error; "ShowInput", show_input);
@@ -118,7 +116,7 @@ impl WorkbookAutomation {
                 if text.encode_utf16().count() > $most {
                     return Err(refused());
                 }
-                m.change_validation(t, c, |_, rule| { rule.$field = (!text.is_empty()).then(|| text.clone()); Ok(()) })
+                m.change_validation(t, c, |_, _, rule| { rule.$field = (!text.is_empty()).then(|| text.clone()); Ok(()) })
             });
         )*} }
         handlers.on("Validation", "IMEMode", Get, |m, t, c| {
@@ -127,7 +125,7 @@ impl WorkbookAutomation {
         handlers.on("Validation", "IMEMode", Put, |m, t, c| {
             let mode = usize::try_from(geometry::integer(c.arg(0))?).ok().and_then(|mode| INPUT_METHODS.get(mode));
             let Some(mode) = mode else { return Ok(AutoValue::Empty) };
-            m.change_validation(t, c, |_, rule| { rule.ime_mode = (*mode != "noControl").then(|| (*mode).to_owned()); Ok(()) })
+            m.change_validation(t, c, |_, _, rule| { rule.ime_mode = (*mode != "noControl").then(|| (*mode).to_owned()); Ok(()) })
         });
         texts!("ErrorTitle", error_title, 32; "ErrorMessage", error, 255; "InputTitle", prompt_title, 32; "InputMessage", prompt, 255);
 
@@ -303,7 +301,7 @@ impl WorkbookAutomation {
         &self,
         target: &ObjectRef,
         call: &Call<'_>,
-        change: impl Fn(&HostSession, &mut Validation) -> Result<(), AutoError>,
+        change: impl Fn(&HostSession, SheetId, &mut Validation) -> Result<(), AutoError>,
     ) -> Reply {
         self.edit_range(target, call, |_, session, range| {
             validation_open(session, range)?;
@@ -321,16 +319,17 @@ impl WorkbookAutomation {
             }
             let areas: Vec<_> = range.areas().iter().map(tuple).collect();
             let mut rule = rules[index].clone();
-            let whole = rule.areas == areas;
-            change(session, &mut rule)?;
-            if whole {
+            if rule.areas == areas {
+                change(session, sheet, &mut rule)?;
                 let mut rules = rules.to_vec();
                 rules[index] = rule;
                 return Ok(vec![CellEdit::Validations { sheet, rules }]);
             }
             let from = CellKey::new(sheet, rule.areas[0].0, rule.areas[0].1).map_err(|_| refused())?;
             rule.areas = areas;
+            // The formulas it keeps, before the change: those that the macro gives count from the range's first cell already.
             rebase(session.host(), &mut rule, from, range.areas()[0].first())?;
+            change(session, sheet, &mut rule)?;
             let rule = calc_doc::copied_validation_source(&rule)
                 .map_err(|_| AutoError::not_modelled("Changing part of this validation rule of the file", RANGES))?;
             validation_beside(session.host(), range, rule, call)
@@ -338,7 +337,7 @@ impl WorkbookAutomation {
     }
 
     /// The formula of `Validation.Add` as the file keeps it, relative to the first cell of the range.
-    fn validation_formula(session: &HostSession, value: &AutoValue, list: bool) -> Result<Option<String>, AutoError> {
+    fn validation_formula(session: &HostSession, sheet: SheetId, value: &AutoValue, list: bool) -> Result<Option<String>, AutoError> {
         let text = match value {
             AutoValue::Missing | AutoValue::Empty => return Ok(None),
             AutoValue::Text(_) => value.as_text().unwrap_or_default(),
@@ -352,7 +351,7 @@ impl WorkbookAutomation {
             return Err(refused());
         }
         if let Some(formula) = text.strip_prefix('=') {
-            return Ok(Some(formula.trim().to_owned()));
+            return Ok(Some(session.host().validation_formula_filed(sheet, formula)));
         }
         if list {
             return Ok(Some(format!("\"{}\"", text.replace('"', "\"\""))));
@@ -364,14 +363,19 @@ impl WorkbookAutomation {
         }))
     }
 
-    fn fill_validation(session: &HostSession, call: &Call<'_>, rule: &mut Validation) -> Result<(), AutoError> {
+    /// The rule as the call's arguments give it. A formula that is left out stays as `rule` has it.
+    fn fill_validation(session: &HostSession, sheet: SheetId, call: &Call<'_>, rule: &mut Validation) -> Result<(), AutoError> {
         rule.kind = choice(call.arg(0), &rule.kind, &KINDS, 0)?;
         rule.error_style = choice(call.arg(1), &rule.error_style, &ALERTS, 1)?;
         rule.operator = choice(call.arg(2), &rule.operator, &OPERATORS, 1)?;
         let list = rule.kind == "list";
         let two = matches!(rule.operator.as_str(), "between" | "notBetween") && !matches!(rule.kind.as_str(), "none" | "list" | "custom");
-        rule.formula1 = if rule.kind == "none" { None } else { Self::validation_formula(session, call.arg(3), list)? };
-        rule.formula2 = if two { Self::validation_formula(session, call.arg(4), false)? } else { None };
+        let formula = |index, held: Option<String>, list| match call.arg(index) {
+            given if given.is_missing() => Ok(held),
+            given => Self::validation_formula(session, sheet, given, list),
+        };
+        rule.formula1 = if rule.kind == "none" { None } else { formula(3, rule.formula1.take(), list)? };
+        rule.formula2 = if two { formula(4, rule.formula2.take(), false)? } else { None };
         if (rule.kind != "none" && rule.formula1.is_none()) || (two && rule.formula2.is_none()) {
             return Err(refused());
         }
@@ -418,7 +422,7 @@ impl WorkbookAutomation {
                 formula1: None,
                 formula2: None,
             };
-            Self::fill_validation(session, call, &mut rule)?;
+            Self::fill_validation(session, range.sheet(), call, &mut rule)?;
             if session.host().custom_rule_gives_an_error(&rule, range.areas()[0].first()) {
                 return Err(refused());
             }
@@ -430,16 +434,14 @@ impl WorkbookAutomation {
         if call.args.len() > 5 {
             return Err(geometry::bad_count());
         }
-        self.change_validation(target, call, |session, rule| {
-            let held = (rule.formula1.clone(), rule.formula2.clone());
-            if call.arg(3).is_missing() {
+        self.change_validation(target, call, |session, sheet, rule| {
+            if call.arg(3).is_missing() && call.arg(4).is_missing() {
                 rule.kind = choice(call.arg(0), &rule.kind, &KINDS, 0)?;
                 rule.error_style = choice(call.arg(1), &rule.error_style, &ALERTS, 1)?;
                 rule.operator = choice(call.arg(2), &rule.operator, &OPERATORS, 1)?;
-                (rule.formula1, rule.formula2) = held;
                 return Ok(());
             }
-            Self::fill_validation(session, call, rule)
+            Self::fill_validation(session, sheet, call, rule)
         })
     }
 
@@ -763,13 +765,6 @@ fn guard_links(model: &WorkbookAutomation, session: &HostSession, range: &Refere
     model.guard_edit_as(session, range.sheet(), crate::ProtectedEdit::Links, refused)
 }
 
-fn cells_of(area: &GridArea) -> impl Iterator<Item = CellKey> + use<> {
-    let (sheet, first, last) = (area.sheet(), area.first(), area.last());
-    (first.row()..=last.row()).flat_map(move |row| {
-        (first.column()..=last.column()).map(move |column| CellKey::new(sheet, row, column).expect("a cell of the area"))
-    })
-}
-
 fn comment_cells(host: &crate::HostState, sheet: SheetId) -> Vec<CellKey> {
     let mut cells: Vec<_> = host.model().definitions().review_notes(sheet).iter()
         .filter(|note| is_note(note)).map(|note| note.at).collect();
@@ -790,7 +785,7 @@ fn shown(rule: &Validation, formula: Option<&str>) -> AutoValue {
     {
         return AutoValue::text(&list.replace("\"\"", "\""));
     }
-    if formula.parse::<f64>().is_ok() { AutoValue::text(formula) } else { AutoValue::text(&format!("={formula}")) }
+    if formula.parse::<f64>().is_ok() { AutoValue::text(formula) } else { AutoValue::text(&crate::validation_formula_shown(formula)) }
 }
 
 fn rebase(host: &crate::HostState, rule: &mut Validation, from: CellKey, to: CellKey) -> Result<(), AutoError> {

@@ -252,7 +252,7 @@ End Function
 "#;
     // A load that names no engine uses the JIT where DNA Calc has one (dc-irxz8).
     let registrations = calc_vba::load_module("Grid", source, 1000).unwrap();
-    let usual = if cfg!(target_arch = "x86_64") { "backend: Jit" } else { "backend: Interpreter" };
+    let usual = if cfg!(any(target_arch = "x86_64", all(target_os = "macos", target_arch = "aarch64"))) { "backend: Jit" } else { "backend: Interpreter" };
     assert!(format!("{registrations:?}").contains(usual), "{registrations:?}");
     s.load_vba_module("Grid", source, 1000).unwrap();
     assert_eq!(
@@ -345,7 +345,7 @@ fn vba_warm_code_reloads_fresh_state_and_cache_clear_keeps_live_calls_valid() {
     assert_eq!(warm.hits, before.hits + 1);
     assert_eq!(warm.misses, before.misses + 1);
     // Only the JIT compiles, and the second load takes the first one's code.
-    let compiled = u64::from(cfg!(target_arch = "x86_64"));
+    let compiled = u64::from(cfg!(any(target_arch = "x86_64", all(target_os = "macos", target_arch = "aarch64"))));
     assert_eq!(warm.compilations, before.compilations + compiled);
     calc_vba::clear_code_cache();
     assert_eq!(result(&mut s, "=WarmCounter()"), CalcValue::number(2.0));

@@ -4,7 +4,7 @@ Fault: Choosing automatic calculation does not start the calculation that was ca
 diff --git a/crates/calc-host/src/session.rs b/crates/calc-host/src/session.rs
 --- a/crates/calc-host/src/session.rs
 +++ b/crates/calc-host/src/session.rs
-@@ -2597,7 +2597,9 @@ impl HostSession {
+@@ -2841,7 +2841,9 @@ impl HostSession {
                      self.host.mode_followed = Some(mode);
                  } else {
                      // What was cancelled, by an interrupt or a new file name, is calculated now (dc-v3ikr.18).
@@ -12,6 +12,6 @@ diff --git a/crates/calc-host/src/session.rs b/crates/calc-host/src/session.rs
 +                    if self.host.calculation_cancelled {
 +                        PLANTED_FAULT_REACHED!();
 +                    }
-                     self.recalculate(&mut receipt);
+                     // Choosing automatic again calculates once more (Excel 16.0.20729, engine case cw-settings-automatic).
+                     self.calculate_again(&mut receipt);
                  }
-                 Ok(())

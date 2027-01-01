@@ -132,6 +132,7 @@ mod tests {
         use super::super::{Selection, Sheet, SourceRef, Walk};
         let key = |(r, c)| Key(1, 0, r, c);
         let merges = [area((2, 2), (3, 4)), area((5, 1), (6, 2))];
+        let layout = calc_skin::metrics::GridMetrics::default();
         let mut selection = Selection {
             seq: 0,
             active: Some(key((2, 1))),
@@ -144,11 +145,11 @@ mod tests {
             (Walk::Down, Walk::Up, [(2, 1), (3, 1), (2, 2), (2, 5), (3, 5), (5, 1)]),
         ] {
             for next in stops.iter().cycle().skip(1).take(stops.len()) {
-                assert!(forward.in_selection(&mut selection, &merges));
+                assert!(forward.in_selection(&mut selection, &layout, &merges));
                 assert_eq!(selection.active, Some(key(*next)));
             }
             for next in stops.iter().rev() {
-                assert!(backward.in_selection(&mut selection, &merges));
+                assert!(backward.in_selection(&mut selection, &layout, &merges));
                 assert_eq!(selection.active, Some(key(*next)));
             }
         }

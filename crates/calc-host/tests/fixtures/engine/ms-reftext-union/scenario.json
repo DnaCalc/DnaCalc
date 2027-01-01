@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-reftext-union",
+  "shape": [
+    "reftext"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.Formula and Formula2",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2",
+    "statement": "Excel can translate between Formula and Formula2 by inserting the implicit intersection operator. Compare the spelling visible through FORMULATEXT."
+  },
+  "description": "Switch the same address formula from a saved union to Formula and then Formula2.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": 4,
+          "B1": 4,
+          "B2": 8,
+          "B3": 16,
+          "C1": 2,
+          "G1": "=FORMULATEXT(F1)",
+          "H1": "=LEN(G1)",
+          "F1": "=CELL(\"address\",(B1,B2))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!F1","=CELL(\"address\",(B1,B2))"],
+    ["calculate"],
+    ["calculate-full"],
+    ["formula","Grid!F1","=CELL(\"address\",(B1,B2))"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

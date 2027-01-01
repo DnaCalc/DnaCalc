@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-emptybranch-inputs",
+  "shape": [
+    "emptybranch"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "IFNA function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/ifna-function",
+    "statement": "Microsoft describes an empty input or fallback cell as empty text. Compare the selected value inside a formula and after it reaches a worksheet cell."
+  },
+  "description": "Compare a scalar error, a one-cell area, a computed input and a two-row input. Keep NA() as an independent error.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": "=NA()",
+          "B2": 4,
+          "F1": "=COUNT(IFNA(NA(),B1:B2))",
+          "F2": "=COUNT(IFNA(A1,B1:B2))",
+          "F3": "=COUNT(IFNA(A1:A1,B1:B2))",
+          "F4": "=COUNT(IFNA(A1+0,B1:B2))",
+          "F5": "=COUNT(IFNA(INDEX(A1:A2,1),B1:B2))",
+          "F6": "=COUNT(IFNA(A1:A2,B1:B2))",
+          "F7": "=COUNT(IFNA(A1:A2+0,B1:B2))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=NA()"],
+    ["type","Grid!B1","0"],
+    ["clear","Grid!B1"],
+    ["type","Grid!A1","2"],
+    ["type","Grid!B1","6"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

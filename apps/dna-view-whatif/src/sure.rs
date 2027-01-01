@@ -11,7 +11,7 @@ use calc_skin::grid::Key;
 use calc_skin::query;
 use dna_kit::{Live, Session};
 use leptos::prelude::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// How often the model is calculated for each line: three times each hundredth of every input's spread.
@@ -59,11 +59,6 @@ impl Spread {
         own
     }
 
-    /// What the part `share` of the runs stays below.
-    pub(crate) fn at(&self, share: f64) -> Option<&(f64, String, usize)> {
-        self.sorted.get(((self.sorted.len() as f64 * share) as usize).min(self.sorted.len().checked_sub(1)?))
-    }
-
     /// One run in ten is lower than the first, and one in ten is higher than the second.
     pub(crate) fn most(&self) -> Option<[&(f64, String, usize); 2]> {
         let tenth = self.sorted.len() / 10;
@@ -75,9 +70,11 @@ impl Spread {
         self.without > 0 && !self.sorted.is_empty() || self.sorted.first().zip(self.sorted.last()).is_some_and(|(low, high)| low.0 != high.0)
     }
 
-    /// The runs that stand for all: from the middle of each of so many equal parts.
+    /// The runs that stand for all: from the middle of each of so many equal parts. Runs without a number have no
+    /// place, so there are fewer dots then.
     pub(crate) fn dots(&self) -> Vec<&(f64, String, usize)> {
-        (0..DOTS).filter_map(|dot| self.at((dot as f64 + 0.5) / DOTS as f64)).collect()
+        let all = self.sorted.len() + self.without;
+        (0..DOTS).filter_map(|dot| self.sorted.get(((dot as f64 + 0.5) / DOTS as f64 * all as f64) as usize)).collect()
     }
 
     /// In how many of 100 runs the result is at least `target`. Runs without a number do not reach it.
@@ -136,7 +133,7 @@ pub(crate) struct Runs {
     pub refused: Memo<Option<String>>,
 }
 
-pub(crate) fn follow(session: Session, state: State, ranges: Memo<Option<Ranges>>, plan: Memo<Option<Plan>>, cases: Memo<Vec<Case>>) -> Runs {
+pub(crate) fn follow(session: Session, state: State, ranges: Memo<Option<Ranges>>, plan: Memo<Option<Plan>>, cases: Memo<Vec<Case>>, whole: Memo<BTreeSet<Key>>) -> Runs {
     let drawing = session.following_with_budget::<query::EvaluateDraftPart>(asking::BUDGET);
     let unsure = Memo::new(move |_| ranges.with(|ranges| ranges.as_ref().map(|ranges| (ranges.table, ranges.sound().cloned().collect::<Vec<_>>()))).unwrap_or_default());
     let failed = RwSignal::new(None::<String>);
@@ -147,7 +144,7 @@ pub(crate) fn follow(session: Session, state: State, ranges: Memo<Option<Ranges>
             return None;
         }
         let formula = ranges::draws(&inputs, RUNS);
-        let asked = query::EvaluateDraftPart { at: first, len: formula.encode_utf16().count() - 1, formula, start: 1 };
+        let asked = query::EvaluateDraftPart { at: first, len: formula.encode_utf16().count() - 1, formula, start: 1, calls: false };
         let literal = match drawing.at(Some(asked)) {
             Live::Ready(answer) => answer.body.literal,
             Live::Refused(reason) => { failed.set(Some(dna_kit::refusal_text(reason))); return None }
@@ -165,7 +162,15 @@ pub(crate) fn follow(session: Session, state: State, ranges: Memo<Option<Ranges>
         if state.dragging.get() {
             return before.cloned().flatten();
         }
-        let ((inputs, draws), plan) = (draws.get()?, plan.get()?);
+        let ((inputs, mut draws), plan) = (draws.get()?, plan.get()?);
+        // Half a guest is no future where the cell takes whole numbers alone.
+        whole.with(|whole| if inputs.iter().any(|input| whole.contains(&input.at)) {
+            for run in Arc::make_mut(&mut draws) {
+                for (value, _) in run.iter_mut().zip(&inputs).filter(|(_, input)| whole.contains(&input.at)) {
+                    *value = value.round();
+                }
+            }
+        });
         let (cases, case, trial) = (cases.get(), state.case.get(), state.trial.get());
         let mut lines: Vec<(Which, Values)> = vec![(Which::Now, vec![])];
         lines.extend(cases.iter().map(|case| (Which::Case(case.name.clone()), case.values.clone())));
@@ -193,7 +198,7 @@ mod tests {
     use super::*;
 
     fn spread(values: impl Iterator<Item = f64>) -> Spread {
-        Spread::of(values.map(|value| Shown { number: value.is_finite().then_some(value), text: value.to_string() }))
+        Spread::of(values.map(|value| Shown { number: value.is_finite().then_some(value), text: value.to_string(), why: None }))
     }
 
     #[test]
@@ -214,6 +219,7 @@ mod tests {
         // An error reaches nothing.
         let half = spread((0..300).map(|value| if value < 150 { f64::NAN } else { 7.0 }));
         assert_eq!((half.reaching(7.0), half.without, half.moves()), (Some(50), 150, true));
+        assert_eq!(half.dots().len(), DOTS / 2);
         assert_eq!(spread(std::iter::empty()).reaching(1.0), None);
     }
 

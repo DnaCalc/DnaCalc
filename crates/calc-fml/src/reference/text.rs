@@ -38,6 +38,8 @@
 //! whose endpoint B is no name). A line feed after the text reads as a space (`A1` and a line
 //! feed is A1).
 //!
+//! A name for a spill (`=Grid!$B$2#`) names the cells it covers, as `B2#` in the text does.
+//!
 //! A table's name (`Sales`, its data rows) and a structured reference that names its table
 //! (`Sales[Qty]`) name a reference as in a formula, the formula's own row (`Sales[@Qty]`) too, which
 //! is no reference in a row outside the table's data.
@@ -111,18 +113,20 @@ pub(crate) fn bind_text_with_spill(
 
 /// Where a text stands: in the names that led to it, the last of them `parent`.
 #[derive(Clone, Copy)]
-struct Within {
+struct Within<'a> {
     depth: usize,
     parent: Option<calc_func::value::NameId>,
     /// Whether the name of another name gives its reference, and one that works its reference out is left to the
     /// caller, as for Name.RefersToRange. INDIRECT gives #REF! for both (Excel 16.0.20729, engine case
     /// nametext-indirect, and calc-host-vba's fixture filters-and-sheets).
     follows: bool,
+    /// Set when the text is a name for a spill (`=Grid!$B$2#`), whose first cell is the outcome then.
+    spilled: Option<&'a std::cell::Cell<bool>>,
 }
 
-impl Within {
+impl Within<'_> {
     const fn outside(follows: bool) -> Self {
-        Self { depth: 0, parent: None, follows }
+        Self { depth: 0, parent: None, follows, spilled: None }
     }
 }
 
@@ -131,7 +135,7 @@ fn bind_from(
     notation: ReferenceNotation,
     anchor: FormulaAnchor,
     catalog: &dyn ReferenceCatalog,
-    within: Within,
+    within: Within<'_>,
     spill: impl FnOnce(CellKey) -> TextReference,
 ) -> TextReference {
     let Ok(text) = String::from_utf16(text) else {
@@ -143,7 +147,7 @@ fn bind_from(
     if let Some(cell) = text.strip_suffix('#') {
         // Even B2:B2# is invalid. Check the spelling before placing a
         // rectangle, which would erase the distinction from a single cell.
-        if cell.contains(':') {
+        if cell.contains(':') || cell.contains("..") {
             return TextReference::Invalid;
         }
         return match bind_str(cell, notation, anchor, anchor, catalog, within) {
@@ -152,7 +156,13 @@ fn bind_from(
             other => other,
         };
     }
-    bind_str(text, notation, anchor, anchor, catalog, within)
+    // `=Grid!$B$2#` under a name is the cells of that spill (Excel 16.0.20729, engine cases ms-typehash-named and
+    // -rebind: `=ROWS(INDIRECT("SourceCells"))`, with the name's sheet before it and in R1C1 too).
+    let spilled = std::cell::Cell::new(false);
+    match bind_str(text, notation, anchor, anchor, catalog, Within { spilled: Some(&spilled), ..within }) {
+        TextReference::Area(area) if spilled.get() => spill(area.first()),
+        bound => bound,
+    }
 }
 
 /// Reject unqualified reference text whose spelling cannot name a reference or defined name,
@@ -196,7 +206,7 @@ fn bind_str(
     base: FormulaAnchor,
     anchor: FormulaAnchor,
     catalog: &dyn ReferenceCatalog,
-    within: Within,
+    within: Within<'_>,
 ) -> TextReference {
     // A tab and a carriage return are characters no reference or name holds; a line feed and the
     // other control characters are not modelled (bead dc-m3u).
@@ -213,7 +223,7 @@ fn bind_str(
     if !cell && let Some(table) = table_part(text, anchor, catalog) {
         return table;
     }
-    let (qualifier, rest) = match split_qualifier(text, catalog) {
+    let (qualifier, rest) = match split_qualifier(text, notation, catalog) {
         Ok(split) => split,
         Err(outcome) => return outcome,
     };
@@ -319,7 +329,7 @@ fn bind_name(
     scope: NameScope,
     anchor: FormulaAnchor,
     catalog: &dyn ReferenceCatalog,
-    within: Within,
+    within: Within<'_>,
 ) -> TextReference {
     let binding = catalog
         .name_binding(name, scope, within.parent)
@@ -336,6 +346,10 @@ fn bind_name(
         NameDefinition::Formula(_) if within.depth >= MAX_NAME_DEPTH => TextReference::NotModelled,
         NameDefinition::Formula(formula) => {
             let text = formula.strip_prefix('=').unwrap_or(&formula);
+            let (text, spilled) = match (spill_anchor(text), within.spilled) {
+                (Some(cell), Some(spilled)) => (cell, Some(spilled)),
+                _ => (text, None),
+            };
             if is_value(text) || !within.follows && (within.depth > 0 || is_worked_out(text)) {
                 return TextReference::Invalid;
             }
@@ -357,13 +371,29 @@ fn bind_name(
             } else {
                 place
             };
-            let inside = Within { depth: within.depth + 1, parent: binding.map(|bound| bound.id), ..within };
+            let inside = Within { depth: within.depth + 1, parent: binding.map(|bound| bound.id), spilled: None, ..within };
             match bind_str(text, ReferenceNotation::A1, base, place, catalog, inside) {
                 TextReference::Invalid if within.follows => TextReference::NotModelled,
-                bound => bound,
+                TextReference::Area(area) if spilled.is_some() && area.cell_count() > 1 => TextReference::Invalid,
+                bound => {
+                    if let Some(spilled) = spilled {
+                        spilled.set(true);
+                    }
+                    bound
+                }
             }
         }
     }
+}
+
+/// The cell whose spill a name's formula text names, as entered (`Grid!$B$2#`) or as a file writes it
+/// (`_xlfn.ANCHORARRAY(Grid!$B$2)`).
+fn spill_anchor(text: &str) -> Option<&str> {
+    const WRITTEN: &str = "_xlfn.ANCHORARRAY(";
+    text.strip_suffix('#').or_else(|| {
+        let (head, rest) = text.split_at_checked(WRITTEN.len())?;
+        head.eq_ignore_ascii_case(WRITTEN).then_some(rest)?.strip_suffix(')')
+    })
 }
 
 /// Whether a name's formula text works its reference out instead of writing it.
@@ -466,6 +496,7 @@ enum Target {
 /// it.
 fn split_qualifier<'t>(
     text: &'t str,
+    notation: ReferenceNotation,
     catalog: &dyn ReferenceCatalog,
 ) -> Result<(Option<String>, &'t str), TextReference> {
     if let Some(bracketed) = text.strip_prefix('[') {
@@ -477,7 +508,7 @@ fn split_qualifier<'t>(
         if after.starts_with('\'') || after.starts_with('[') {
             return Err(TextReference::Invalid);
         }
-        return match split_qualifier(after, catalog)? {
+        return match split_qualifier(after, notation, catalog)? {
             (None, _) => Err(TextReference::Invalid),
             split => Ok(split),
         };
@@ -495,6 +526,9 @@ fn split_qualifier<'t>(
         return Ok((None, text));
     };
     let (name, rest) = (&text[..bang], &text[bang + 1..]);
+    if reads_as_axis(name, notation) {
+        return Err(TextReference::Invalid);
+    }
     if name.is_empty()
         || name.starts_with('.')
         || name.eq_ignore_ascii_case("TRUE")
@@ -511,6 +545,16 @@ fn split_qualifier<'t>(
         return Err(TextReference::NotModelled);
     }
     Ok((Some(name.to_owned()), rest.trim_start_matches(' ')))
+}
+
+/// Whether an unquoted sheet name begins like an R1C1 row or column and goes on: `R1foo` names no sheet without its
+/// quotes, and `R1.foo` only in A1 notation. A name that is a whole R1C1 reference does, `R1C1!A1` (Excel 16.0.20729,
+/// engine cases ms-refspell-names*).
+fn reads_as_axis(name: &str, notation: ReferenceNotation) -> bool {
+    let name = calc_func::with_ascii_digits(name).to_ascii_uppercase();
+    calc_func::after_leading_axis(&name).is_some_and(|tail| {
+        notation::r1c1(&name).is_none() && (notation == ReferenceNotation::R1C1 || !tail.starts_with('.'))
+    })
 }
 
 /// The workbook name inside `[...]` at the start of `text` (after its `[`), and the text after the
@@ -592,7 +636,9 @@ fn target(
     if text.starts_with(' ') {
         return Err(TextReference::Invalid);
     }
-    let spell = |token: &str| match notation {
+    let spell = |token: &str| {
+        let token = &*calc_func::with_ascii_digits(token);
+        match notation {
         ReferenceNotation::A1 => {
             match anchor {
                 Some(anchor) => {
@@ -602,8 +648,22 @@ fn target(
                 None => notation::a1_syntax(token),
             }
         }
-        ReferenceNotation::R1C1 => notation::r1c1(token),
+        ReferenceNotation::R1C1 => {
+            // Brackets with no number are an offset of 0, and so is a sign alone (engine cases ms-refspell-rc*).
+            let token = ["[]", "[+]", "[-]"].iter().fold(token.to_owned(), |token, empty| token.replace(empty, "[0]"));
+            notation::r1c1(&token)
+        }
+        }
     };
+    // Two periods between two cells are a colon in A1 notation, `A1..B2`; one and three are only so for the calculation
+    // while Excel opens a workbook (engine cases ms-refspell-dot*).
+    if notation == ReferenceNotation::A1
+        && let Some((first, last)) = text.split_once("..")
+        && let (Some(first @ Spelled::Cell(_)), Some(last @ Spelled::Cell(_))) =
+            (spell(first.trim_end_matches(' ')), spell(last.trim_start_matches(' ')))
+    {
+        return pair(first, last).map(Target::Shape).map_err(|_| TextReference::Invalid);
+    }
     let mut parts = text.split(':');
     let first = parts.next().unwrap_or_default().trim_matches(' ');
     let Some(last) = parts.next() else {

@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-digitkey-endearly",
+  "shape": [
+    "digitkey"
+  ],
+  "source": {
+    "author": "Contextures",
+    "section": "Number visible rows in Excel AutoFilter",
+    "url": "https://contexturesblog.com/archives/2010/03/19/number-the-visible-rows-in-excel-autofilter/",
+    "statement": "Contextures reports that a final row containing SUBTOTAL can stay visible when the filter should hide it. The article suggests adding a dummy record or applying two minus signs. Vary the formula, position and time of entry."
+  },
+  "description": "Hide the final record before filtering and observe removal.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "B1": "amt",
+          "C1": "calc",
+          "A2": "y",
+          "B2": 1,
+          "A3": "n",
+          "B3": 2,
+          "A4": "n",
+          "B4": 4,
+          "A5": "n",
+          "B5": 8,
+          "E1": "=SUBTOTAL(9,B2:B5)",
+          "F1": "=SUBTOTAL(109,B2:B5)",
+          "G1": "=SUM(B2:B5)",
+          "H1": "=E1+1",
+          "C5": "=SUBTOTAL(9,B2:B4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",5,1],
+    ["filter","Grid!A1:C5",1,"=y"],
+    ["filter-again","Grid"],
+    ["filter-off","Grid"],
+    ["show-rows","Grid",5,1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

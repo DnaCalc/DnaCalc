@@ -92,37 +92,25 @@ impl Fonts {
         text.chars().map(|character| self.advance(face, sample, digit, character)).sum::<f64>() + f64::from(sample.arrow.unwrap_or(0))
     }
 
-    /// The whole pixels a character takes on Excel's screen.
+    /// The whole pixels a character takes on Excel's screen ([`CellFace::screen_advance`]).
     fn advance(&self, face: &CellFace, sample: &AutoFitSample, digit: f64, character: char) -> f64 {
-        let pixels = face.pixels(1.);
-        if character.is_ascii_digit() {
-            return if sample.face.is_none() && sample.script.is_none() { digit } else { face.digit(pixels).unwrap_or(digit) };
-        }
+        let normal = sample.face.is_none() && sample.script.is_none();
         let plain = !sample.font.bold && !sample.font.italic;
-        let calibri = ["calibri", "aptos narrow"].iter().any(|name| face.name.eq_ignore_ascii_case(name));
-        if calibri && pixels == 15. {
-            let known = u8::try_from(character).ok().filter(|_| plain && face.name.eq_ignore_ascii_case("aptos narrow"));
-            if let Some(known) = known.and_then(calc_skin::normal_label_advance) {
-                return f64::from(known);
-            }
-            // The hinted letters that are wider than their outlines.
-            match character {
-                'i' | 'l' => return 4.,
-                'e' => return 8.,
-                _ => {}
-            }
-        }
+        face.screen_advance(character, plain, normal.then_some(digit), || self.outline_advance(face, sample, character))
+    }
+
+    /// The pixels of the letter that is drawn, from its outline.
+    fn outline_advance(&self, face: &CellFace, sample: &AutoFitSample, character: char) -> Option<f64> {
+        let pixels = face.pixels(1.);
         let outline = |drawn: &crate::list::Face| {
             let font = skrifa::FontRef::from_index(&drawn.data, drawn.index).ok()?;
             let glyph = font.charmap().map(character)?;
             let units = font.glyph_metrics(Size::unscaled(), LocationRef::default()).advance_width(glyph)?;
             Some(f64::from(units / drawn.units_per_em))
         };
-        let width = self.face(face, sample.font.bold, sample.font.italic)
+        self.face(face, sample.font.bold, sample.font.italic)
             .and_then(|own| Some(outline(&own)? * self.drawn_pixels(face, &own, pixels)))
-            .or_else(|| self.spare(character).and_then(|other| Some(outline(&other)? * pixels)));
-        // A character that no font here has is drawn as a square.
-        width.unwrap_or(pixels).round()
+            .or_else(|| self.spare(character).and_then(|other| Some(outline(&other)? * pixels)))
     }
 }
 

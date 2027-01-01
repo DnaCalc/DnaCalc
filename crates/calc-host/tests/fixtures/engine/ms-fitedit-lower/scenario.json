@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fitedit-lower",
+  "shape": [
+    "fitedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "FORECAST.ETS function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/forecast-ets-function",
+    "statement": "FORECAST.ETS supports automatic or explicit seasonality and can fill missing observations in a time series."
+  },
+  "description": "Cross the corresponding 90 percent boundary.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=4+D1*2^-49",
+          "A2": 13,
+          "A3": 23,
+          "A4": 43,
+          "A5": 53,
+          "B1": 1,
+          "B2": 2,
+          "B3": 3,
+          "B4": 5,
+          "B5": 6,
+          "C1": 98,
+          "C2": 1,
+          "D1": 0,
+          "E1": "=FORECAST.ETS(C1,B1:B5,A1:A5,0,C2)",
+          "E2": "=FORECAST.ETS.STAT(B1:B5,A1:A5,8,0,C2)",
+          "E3": "=FORECAST.ETS.CONFINT(C1,B1:B5,A1:A5,0.95,0,C2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!D1",1],
+    ["set","Grid!D1",-1],
+    ["set","Grid!D1",0],
+    ["set","Grid!C2",0],
+    ["set","Grid!C2",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

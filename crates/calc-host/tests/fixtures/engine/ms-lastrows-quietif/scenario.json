@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-quietif",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Iterative calculation",
+    "url": "https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel",
+    "statement": "Excel can calculate circular references by iteration. Check when a dependent sees the current value as a lookup starts and stops selecting its own cell."
+  },
+  "description": "Keep IF on the noncircular branch while its source changes.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": 10,
+          "C1": 1,
+          "B2": "=IF(C1=1,B1,B2)+1",
+          "D1": "=B2"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      1e-06
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",20],
+    ["set","Grid!B1",30],
+    ["calculate"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rollgrid-stackfirst",
+  "shape": [
+    "rollgrid"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "REDUCE function",
+    "url": "https://exceljet.net/functions/reduce-function",
+    "statement": "Bruns uses VSTACK to collect results and shows how IF can either extend the list or keep it. Compare cleared cells with zeros when stacking inside and outside that choice."
+  },
+  "description": "Compare an inline SCAN with a reference to the same spilled results.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 7,
+          "A2": 1,
+          "D1": "=SCAN(0,A1:A2,LAMBDA(p,v,VSTACK(v)))",
+          "F1": "=ISNUMBER(D1#)",
+          "H1": "=ISNUMBER(SCAN(0,A1:A2,LAMBDA(p,v,VSTACK(v))))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["clear","Grid!A1"],
+    ["set","Grid!A1",0],
+    ["formula","Grid!A1","=\"\""],
+    ["set","Grid!A1",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

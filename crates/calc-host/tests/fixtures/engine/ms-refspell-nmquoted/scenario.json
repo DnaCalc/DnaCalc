@@ -1,0 +1,54 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-refspell-nmquoted",
+  "shape": [
+    "refspell"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "INDIRECT function",
+    "url": "https://exceljet.net/functions/indirect-function",
+    "statement": "INDIRECT can build a reference from text assembled from several parts. Compare its result with a direct reference after editing the text or the target."
+  },
+  "description": "Use the ordinary sheet name Sales as a control.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "A2": 30,
+          "B1": "RateHere",
+          "D1": "=INDIRECT(B1,TRUE)",
+          "E1": "=IFERROR(D1*2,-1)",
+          "F1": "=ISREF(INDIRECT(B1,TRUE))"
+        }
+      },
+      {
+        "name": "Sales",
+        "cells": {
+          "A1": 7,
+          "A2": 70
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "RateHere",
+        "refers_to": "=Grid!$A$1"
+      },
+      {
+        "name": "Sales!RateHere",
+        "refers_to": "='Sales'!$A$1"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1","Sales!RateHere"],
+    ["set","Sales!A1",17],
+    ["set","Grid!B1","'Sales'!RateHere"],
+    ["set","Grid!A1",5],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

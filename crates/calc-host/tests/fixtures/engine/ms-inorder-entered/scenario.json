@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-inorder-entered",
+  "shape": [
+    "inorder"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "3-D references",
+    "url": "https://support.microsoft.com/en-us/excel/create-a-3-d-reference-to-the-same-cell-range-on-multiple-worksheets",
+    "statement": "A 3-D reference reads the same address across sheets. Test the order of those inputs when sheets move within the span."
+  },
+  "description": "Re-enter the grouped expression before defining North as a cell on East. Change the named cell and delete the name.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUM((North:East!A1))",
+          "A2": "=SUM(North:East!A1)",
+          "B1": "=FORMULATEXT(A1)",
+          "B2": "=FORMULATEXT(A2)",
+          "C1": "=IFERROR(A1,99)"
+        }
+      },
+      {
+        "name": "North",
+        "cells": {
+          "A1": 1,
+          "A2": 10
+        }
+      },
+      {
+        "name": "East",
+        "cells": {
+          "A1": 2,
+          "A2": 20
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=SUM((North:East!A1))"],
+    ["name","North","=East!$A$2"],
+    ["set","East!A2",8],
+    ["delete-name","North"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

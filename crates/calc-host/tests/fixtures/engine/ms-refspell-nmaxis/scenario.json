@@ -1,0 +1,54 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-refspell-nmaxis",
+  "shape": [
+    "refspell"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "INDIRECT function",
+    "url": "https://exceljet.net/functions/indirect-function",
+    "statement": "INDIRECT can build a reference from text assembled from several parts. Compare its result with a direct reference after editing the text or the target."
+  },
+  "description": "Resolve a sheet-local name on R1foo with and without quotes beside a workbook name.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "A2": 30,
+          "B1": "RateHere",
+          "D1": "=INDIRECT(B1,TRUE)",
+          "E1": "=IFERROR(D1*2,-1)",
+          "F1": "=ISREF(INDIRECT(B1,TRUE))"
+        }
+      },
+      {
+        "name": "R1foo",
+        "cells": {
+          "A1": 7,
+          "A2": 70
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "RateHere",
+        "refers_to": "=Grid!$A$1"
+      },
+      {
+        "name": "'R1foo'!RateHere",
+        "refers_to": "='R1foo'!$A$1"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1","R1foo!RateHere"],
+    ["set","R1foo!A1",17],
+    ["set","Grid!B1","'R1foo'!RateHere"],
+    ["set","Grid!A1",5],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

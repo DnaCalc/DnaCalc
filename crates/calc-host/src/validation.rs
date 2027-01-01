@@ -27,7 +27,7 @@ use crate::state::HostState;
 use crate::{ProjectionRequest, project};
 use calc_doc::Validation;
 use calc_doc_model::{CellInput, ModelRoot};
-use calc_doc_model::value::{CalcValue, CellKey, CoreRef, GridArea};
+use calc_doc_model::value::{CalcValue, CellKey, CoreRef, GridArea, SheetId};
 use calc_engine::{DetachedEvaluationContext, DetachedReadPolicy};
 use std::fmt;
 
@@ -115,6 +115,11 @@ fn literal_source(formula: &str) -> Option<String> {
 /// Whether a rule's fields can be rewritten without losing metadata of the workbook file.
 pub fn validation_editable(rule: &Validation) -> bool {
     calc_doc::validation_movement_supported(rule)
+}
+
+/// A validation rule's formula, as the file keeps it, in the form a person reads, with its `=`.
+pub fn validation_formula_shown(formula: &str) -> String {
+    calc_fml::assist::display_formula(&format!("={formula}"))
 }
 
 /// The source of a native validation list whose formula can be replaced without losing
@@ -315,6 +320,16 @@ impl HostState {
         )
     }
 
+    /// A formula that a person or a macro wrote for a validation rule on `sheet`, without its `=`, as the file keeps it: a
+    /// function newer than Excel 2007 takes the prefix without which it is an unknown name, and `A1#` is a call.
+    pub fn validation_formula_filed(&self, sheet: SheetId, formula: &str) -> String {
+        let formula = formula.trim();
+        let text = calc_doc_model::value::ExcelText::from_utf16_code_units(formula.encode_utf16().collect());
+        let form = calc_doc_model::FormulaText::new(text).ok()
+            .and_then(|text| calc_doc::file_form_on_sheet(&text, &self.model, sheet).ok());
+        form.and_then(|form| String::from_utf16(&form.text).ok()).unwrap_or_else(|| formula.to_owned())
+    }
+
     /// Whether `formula`, a bound of a rule about numbers, dates, times or lengths, names several cells, which Excel
     /// refuses; it takes a function that gives them (16.0.20625, 25 December 2026, dc-971p.40).
     pub fn names_several_cells(&self, formula: &str) -> bool {
@@ -393,6 +408,19 @@ impl HostState {
         Some((points, saved))
     }
 
+    /// Whether a cell that a chart's source reads has a formula that could not be calculated. Its point is no blank.
+    pub(crate) fn chart_reads_refused(&self, formula: &str, origin: CellKey) -> bool {
+        let Some(value) = self.chart_formula(formula, origin) else { return false };
+        let CoreRef::Reference(reference) = value.core_ref() else { return false };
+        reference.areas().iter().any(|area| {
+            let cells: Vec<_> = self.formula_cells(area.sheet()).into_iter().filter(|at| area.contains(*at)).collect();
+            cells.chunks(LIST_LIMIT).any(|cells| {
+                project(self, &ProjectionRequest { cells: cells.to_vec() })
+                    .is_ok_and(|page| page.cells().iter().any(|cell| matches!(cell.value(), crate::ProjectedValue::NotModeled { .. })))
+            })
+        })
+    }
+
     /// The values a formula gives at `at` (relative to `origin`), evaluated by the one evaluator
     /// ([`calc_engine::DetachedFormula`], in its dynamic-array form): a reference's cells in
     /// order, area by area and row by row (`None` for a blank cell or one without a value; at most
@@ -414,7 +442,7 @@ impl HostState {
                     DetachedEvaluationContext::new(
                         &self.engine,
                         &self.model,
-                        DetachedReadPolicy::PublishedValues,
+                        DetachedReadPolicy::DisplayedValues,
                     )
                 } else {
                     DetachedEvaluationContext::new_with_numeric_mode(
@@ -435,7 +463,8 @@ impl HostState {
                 calc_fml::FormulaForm::Dynamic,
             )
             .ok()?;
-        let value = compiled.evaluate_in(context, at).ok()?;
+        // A reference as itself: among its values a blank cell would read as 0, which the list does not have.
+        let value = compiled.with_reference_result().evaluate_in(context, at).ok()?;
         match value.core_ref() {
             CoreRef::Reference(reference) => {
                 if !caches
@@ -533,6 +562,67 @@ impl HostState {
         failures
     }
 
+    /// What the rules of `area` say of one array formula entered in all of it: each cell is checked by the value that it
+    /// will show.
+    pub(crate) fn check_array_entry(&self, area: GridArea, input: &CellInput) -> Vec<ValidationFailure> {
+        let cells = || (area.first().row()..=area.last().row())
+            .flat_map(|row| (area.first().column()..=area.last().column()).filter_map(move |column| CellKey::new(area.sheet(), row, column).ok()));
+        if !cells().any(|at| self.validation_of(at).is_some_and(|(rule, _)| rule.show_error)) {
+            return Vec::new();
+        }
+        let values = (area.cell_count() > 1).then(|| self.array_values(area, input)).flatten();
+        let failures = match &values {
+            Some(values) => {
+                let entries: Vec<_> = cells().zip(values.iter().map(Some)).collect();
+                self.check_entries(&entries, &[])
+            }
+            None => cells().filter_map(|at| Some((at, self.check_entry(at, Some(input)).err()?))).collect(),
+        };
+        failures.into_iter().map(|(_, failure)| failure).collect()
+    }
+
+    /// The values that an array formula gives the cells of `area`, row by row. One row or column repeats, and a cell past
+    /// the others has #N/A. `None` when the formula can't be calculated here.
+    fn array_values(&self, area: GridArea, input: &CellInput) -> Option<Vec<CellInput>> {
+        let CellInput::Formula(formula) = input else { return None };
+        let at = area.first();
+        let text = crate::session::HostSession::authored_formula(self, at, formula).text().to_string_lossy();
+        let context = DetachedEvaluationContext::new_with_numeric_mode(
+            &self.engine,
+            &self.model,
+            if self.shows_waiting_values() { DetachedReadPolicy::DisplayedValues } else { DetachedReadPolicy::CurrentValues },
+            &self.options.numeric,
+        )
+        .ok()?;
+        let value = context.compile(text.trim_start_matches('='), at, calc_fml::FormulaForm::Dynamic).ok()?.evaluate_in(&context, at).ok()?;
+        let (rows, columns) = extent_of(&value)?;
+        let mut values = Vec::new();
+        for row in 0..area.row_count() {
+            for column in 0..area.column_count() {
+                let (row, column) = (if rows == 1 { 0 } else { row }, if columns == 1 { 0 } else { column });
+                values.push(if row < rows && column < columns {
+                    shown_input(&context, &value, row, column)?
+                } else {
+                    CellInput::Error(calc_doc_model::value::WorksheetErrorCode::NA)
+                });
+            }
+        }
+        Some(values)
+    }
+
+    /// [`Self::check_entries`] in the workbook as `after` has it, a table with one more row and the entries in it.
+    pub fn check_entries_in(
+        &self,
+        after: &std::sync::Arc<calc_doc_model::ModelRoot>,
+        entries: &[(CellKey, Option<&CellInput>)],
+    ) -> Vec<(CellKey, ValidationFailure)> {
+        let mut host = self.isolated_at(after.clone());
+        // What stands where it stood keeps its value.
+        host.engine = self.engine.rebuilt_holding_results(after, &|at| (self.model.cell(at) == after.cell(at)).then_some(at)).into();
+        host.functions = self.functions.clone();
+        host.check_entries(entries, &[])
+    }
+
     /// Whether `input` is an item of the typed list of the cell at `at`, which is allowed in whatever form typing it
     /// gives: 50% is a number, 1/2 a date.
     fn is_typed_item(&self, at: CellKey, input: Option<&CellInput>) -> bool {
@@ -587,7 +677,18 @@ impl HostState {
             return Ok(());
         }
         let fail = || failure_of(validation);
-        let Some(input) = input else {
+        // The check of what a cell holds takes a blank as 0 where the rule does not ignore it, and as no length at all;
+        // in a list of cells it is right beside a 0 (Excel 16.0.20729, 1 January 2027). An entry form still asks for a value.
+        let blank = match validation.kind.as_str() {
+            _ if alerts || validation.allow_blank => None,
+            "whole" | "decimal" | "date" | "time" => calc_doc_model::FiniteNumber::new(0.).map(CellInput::Number),
+            "list" if validation.formula1.as_deref().is_some_and(|list| literal_items(list).is_none()) => {
+                calc_doc_model::FiniteNumber::new(0.).map(CellInput::Number)
+            }
+            "textLength" => calc_doc_model::CellText::new(calc_doc_model::value::ExcelText::from_interop_assignment("")).map(CellInput::Text),
+            _ => None,
+        };
+        let Some(input) = input.or(blank.as_ref()) else {
             return if validation.allow_blank {
                 Ok(())
             } else {
@@ -600,23 +701,7 @@ impl HostState {
         };
         let bound = |text: &Option<String>| self.validation_bound(text, origin, at, context);
         let meets = |value: f64| -> Option<bool> {
-            let one = bound(&validation.formula1)?;
-            Some(match validation.operator.as_str() {
-                "notBetween" => {
-                    let two = bound(&validation.formula2)?;
-                    value < one.min(two) || value > one.max(two)
-                }
-                "equal" => value == one,
-                "notEqual" => value != one,
-                "greaterThan" => value > one,
-                "lessThan" => value < one,
-                "greaterThanOrEqual" => value >= one,
-                "lessThanOrEqual" => value <= one,
-                _ => {
-                    let two = bound(&validation.formula2)?;
-                    value >= one.min(two) && value <= one.max(two)
-                }
-            })
+            meets(&validation.operator, value, bound(&validation.formula1)?, || bound(&validation.formula2), &self.options.numeric)
         };
         if matches!(input, CellInput::Formula(_)) {
             return Ok(());
@@ -663,20 +748,40 @@ impl HostState {
         cleared: &[GridArea],
         calculated: &[(CellKey, &Validation, CellKey)],
     ) -> Option<Vec<(CellKey, ValidationFailure)>> {
-        // A formula goes in as the value it gives.
+        // A formula goes in as the value it gives, or the values where it fills more cells.
         let context = DetachedEvaluationContext::new(&self.engine, &self.model, DetachedReadPolicy::PublishedValues).ok()?;
         let mut given = Vec::with_capacity(entries.len());
         for &(at, input) in entries {
-            given.push((at, match input {
-                Some(CellInput::Formula(formula)) => {
-                    let text = formula.text().to_string_lossy();
-                    let formula = context.compile(text.trim_start_matches('='), at, formula.form()).ok()?;
-                    Some(value_input(&formula.evaluate_in(&context, at).ok()?)?)
+            let Some(CellInput::Formula(formula)) = input else {
+                given.push((at, input.cloned()));
+                continue;
+            };
+            // In the form that the cell will hold it in: most typed formulas read whole ranges.
+            let formula = crate::session::HostSession::authored_formula(self, at, formula);
+            let text = formula.text().to_string_lossy();
+            let formula = context.compile(text.trim_start_matches('='), at, formula.form()).ok()?;
+            let value = formula.evaluate_in(&context, at).ok()?;
+            let (rows, columns) = extent_of(&value)?;
+            if u64::from(rows) * u64::from(columns) > LIST_LIMIT as u64 {
+                return None;
+            }
+            for (row, column) in (0..rows).flat_map(|row| (0..columns).map(move |column| (row, column))) {
+                let cell = CellKey::new(at.sheet(), at.row() + row, at.column() + column).ok()?;
+                // Cells in the way leave the formula with #SPILL!, which only a calculation finds.
+                let here = GridArea::cell(cell);
+                if cell != at
+                    && (self.merged_areas(at.sheet()).iter().any(|merged| merged.intersection(here).is_some())
+                        || self.model.definitions().tables().iter().any(|table| table.area.intersection(here).is_some())
+                        || self.model.cell(cell).is_some()
+                        || !matches!(context.read_cell(cell).ok()?.core_ref(), CoreRef::Empty)
+                        || entries.iter().any(|&(other, _)| other == cell))
+                {
+                    return None;
                 }
-                input => input.cloned(),
-            }));
+                given.push((cell, Some(shown_input(&context, &value, row, column)?)));
+            }
         }
-        let changed = entries.iter().map(|&(at, _)| GridArea::cell(at)).chain(cleared.iter().copied());
+        let changed = given.iter().map(|&(at, _)| GridArea::cell(at)).chain(cleared.iter().copied());
         let mut affected = std::collections::BTreeSet::new();
         let mut waiting: Vec<GridArea> = changed.collect();
         while let Some(area) = waiting.pop() {
@@ -764,7 +869,7 @@ impl HostState {
         use calc_doc_model::{ArrayFormula, ArrayKind, FormulaText, OpBatch, WorkbookOp};
         let operation = |(at, input): (CellKey, Option<&CellInput>)| Ok(match input {
             Some(CellInput::Formula(f)) => {
-                let file = calc_doc::file_form(f, self.model.definitions().names())
+                let file = calc_doc::file_form_on_sheet(f, &self.model, at.sheet())
                     .map_err(|_| unavailable("The candidate formula cannot be read."))?;
                 let f = FormulaText::with_form(
                     calc_value::ExcelText::from_utf16_code_units(file.text),
@@ -838,24 +943,7 @@ impl HostState {
             }
         };
         let meets = |v: f64| -> Option<bool> {
-            let one = bound(&rule.formula1)?;
-            Some(match rule.operator.as_str() {
-                "equal" => v == one,
-                "notEqual" => v != one,
-                "greaterThan" => v > one,
-                "lessThan" => v < one,
-                "greaterThanOrEqual" => v >= one,
-                "lessThanOrEqual" => v <= one,
-                "between" | "" => {
-                    let two = bound(&rule.formula2)?;
-                    v >= one.min(two) && v <= one.max(two)
-                }
-                "notBetween" => {
-                    let two = bound(&rule.formula2)?;
-                    v < one.min(two) || v > one.max(two)
-                }
-                _ => return None,
-            })
+            meets(&rule.operator, v, bound(&rule.formula1)?, || bound(&rule.formula2), &self.options.numeric)
         };
         match rule.kind.as_str() {
             "custom" => values
@@ -944,12 +1032,21 @@ impl HostState {
         if let Ok(n) = text.trim().parse::<f64>() {
             return n.is_finite().then_some(n);
         }
+        match self.criterion(text, origin, at, context)?.core_ref() {
+            CoreRef::Number(n) if n.is_finite() => Some(n),
+            _ => None,
+        }
+    }
+
+    /// The value of a rule's formula `text` for the cell `at`.
+    fn criterion(&self, text: &str, origin: CellKey, at: CellKey, context: Option<&DetachedEvaluationContext<'_>>) -> Option<CalcValue> {
+        let text = text.trim_start_matches('=');
         let owned;
         let context = match context {
             Some(context) => context,
             None => {
                 owned = if self.shows_waiting_values() {
-                    DetachedEvaluationContext::new(&self.engine, &self.model, DetachedReadPolicy::PublishedValues)
+                    DetachedEvaluationContext::new(&self.engine, &self.model, DetachedReadPolicy::DisplayedValues)
                 } else {
                     DetachedEvaluationContext::new_with_numeric_mode(
                         &self.engine,
@@ -965,10 +1062,7 @@ impl HostState {
         let formula = context
             .compile(text, origin, calc_fml::FormulaForm::Legacy)
             .ok()?;
-        match formula.evaluate_in(context, at).ok()?.core_ref() {
-            CoreRef::Number(n) if n.is_finite() => Some(n),
-            _ => None,
-        }
+        formula.evaluate_in(context, at).ok()
     }
 
     /// Inspect the current published cell, independent of whether its entry alert is enabled.
@@ -981,13 +1075,33 @@ impl HostState {
             &self.options.numeric,
         )
         .ok()?;
-        self.validation_status_in(at, &context)
+        self.validation_status_in(at, &context, false)
     }
 
+    /// Whether the cell `at` keeps its rule by the values that the sheets show, which are what a macro reads: in Manual
+    /// those that were calculated last, with which an entry is compared too, and those that the file saved. The error says
+    /// why the rule cannot be judged.
+    pub(crate) fn shows_valid(&self, at: CellKey) -> Result<bool, &'static str> {
+        let context = DetachedEvaluationContext::new_with_numeric_mode(
+            &self.engine,
+            &self.model,
+            DetachedReadPolicy::DisplayedValues,
+            &self.options.numeric,
+        )
+        .map_err(|_| "The workbook has no current values")?;
+        match self.validation_status_in(at, &context, true) {
+            Some(ValidationStatus::Invalid(_)) => Ok(false),
+            Some(ValidationStatus::Unavailable { reason, .. }) => Err(reason),
+            Some(ValidationStatus::Valid) | None => Ok(true),
+        }
+    }
+
+    /// With `calls`, a custom rule runs the workbook's own functions too.
     fn validation_status_in(
         &self,
         at: CellKey,
         context: &DetachedEvaluationContext<'_>,
+        calls: bool,
     ) -> Option<ValidationStatus> {
         let (rule, origin) = self.validation_of(at)?;
         if rule.kind == "none" {
@@ -1027,7 +1141,8 @@ impl HostState {
             }) else {
                 return unavailable("The custom validation formula is unavailable");
             };
-            let Some(value) = formula.evaluate_in(context, at).ok().and_then(|value| first_of(value, |at| context.read_cell(at).ok())) else {
+            let value = if calls { formula.evaluate_asked(context, at, &self.functions) } else { formula.evaluate_in(context, at) };
+            let Some(value) = value.ok().and_then(|value| first_of(value, |at| context.read_cell(at).ok())) else {
                 return unavailable("The custom validation formula has no current value");
             };
             let allowed = match value.core_ref() {
@@ -1043,8 +1158,17 @@ impl HostState {
                 ValidationStatus::Invalid(failure_of(rule))
             });
         }
+        // A bound that is an error, such as a cell that is gone, allows nothing (Excel 16.0.20729, 1 January 2027).
+        let is_error = |text: &Option<String>, only: Option<calc_value::WorksheetErrorCode>| {
+            let value = text.as_deref().and_then(|text| self.criterion(text, origin, at, Some(context)));
+            value.is_some_and(|value| matches!(value.core_ref(), CoreRef::Error(error) if only.is_none_or(|only| only == error)))
+        };
+        let two = matches!(rule.operator.as_str(), "between" | "notBetween" | "");
         match rule.kind.as_str() {
             "whole" | "decimal" | "date" | "time" | "textLength" => {
+                if is_error(&rule.formula1, None) || two && is_error(&rule.formula2, None) {
+                    return Some(ValidationStatus::Invalid(failure_of(rule)));
+                }
                 if !matches!(
                     rule.operator.as_str(),
                     "" | "between"
@@ -1061,7 +1185,7 @@ impl HostState {
                 if self
                     .validation_bound(&rule.formula1, origin, at, Some(context))
                     .is_none()
-                    || (matches!(rule.operator.as_str(), "between" | "notBetween" | "")
+                    || (two
                         && self
                             .validation_bound(&rule.formula2, origin, at, Some(context))
                             .is_none())
@@ -1071,6 +1195,10 @@ impl HostState {
             }
             "list" => {
                 if self.validation_list_in(at, false, Some(context)).is_none() {
+                    // Read as one cell, a range can give #VALUE!, which says nothing of the list.
+                    if is_error(&rule.formula1, Some(calc_value::WorksheetErrorCode::Ref)) {
+                        return Some(ValidationStatus::Invalid(failure_of(rule)));
+                    }
                     return unavailable("The validation list has no current values");
                 }
             }
@@ -1144,7 +1272,7 @@ impl HostState {
         .expect("host model and engine share a revision");
         for at in keys {
             report.checked += 1;
-            match self.validation_status_in(at, &context) {
+            match self.validation_status_in(at, &context, false) {
                 Some(ValidationStatus::Invalid(_)) => report.invalid.push(at),
                 Some(ValidationStatus::Unavailable { reason, .. }) => {
                     report.unavailable += 1;
@@ -1156,6 +1284,25 @@ impl HostState {
         report.reasons = reasons.into_iter().collect();
         report
     }
+}
+
+/// Whether `value` keeps to a limit `one`, and to the other limit where the operator has two. The numbers are compared as
+/// `=115<=C2` compares them, to 15 digits (Excel 16.0.20729, 1 January 2027).
+fn meets(operator: &str, value: f64, one: f64, two: impl FnOnce() -> Option<f64>, mode: &calc_value::NumericMode) -> Option<bool> {
+    let against = |limit: f64| calc_func::number_order(value, limit, mode).unwrap_or_else(|| value.total_cmp(&limit));
+    Some(match operator {
+        "equal" => against(one).is_eq(),
+        "notEqual" => against(one).is_ne(),
+        "greaterThan" => against(one).is_gt(),
+        "lessThan" => against(one).is_lt(),
+        "greaterThanOrEqual" => against(one).is_ge(),
+        "lessThanOrEqual" => against(one).is_le(),
+        _ => {
+            let two = two()?;
+            let inside = against(one.min(two)).is_ge() && against(one.max(two)).is_le();
+            inside != (operator == "notBetween")
+        }
+    })
 }
 
 /// Whether a list item matches an entry: a number by value (an item written as text read as a
@@ -1208,7 +1355,7 @@ impl CandidateValues<'_> {
                 calc_fml::FormulaForm::Dynamic,
             )
             .ok()?;
-        let value = formula.evaluate_in(&self.context, at).ok()?;
+        let value = formula.with_reference_result().evaluate_in(&self.context, at).ok()?;
         match value.core_ref() {
             CoreRef::Reference(r) => {
                 let mut values = Vec::new();
@@ -1218,8 +1365,7 @@ impl CandidateValues<'_> {
                     }
                     for row in area.first().row()..=area.last().row() {
                         for col in area.first().column()..=area.last().column() {
-                            values
-                                .push(Some(self.cell(CellKey::new(area.sheet(), row, col).ok()?)?));
+                            values.push(Some(self.cell(CellKey::new(area.sheet(), row, col).ok()?)?));
                         }
                     }
                 }
@@ -1237,6 +1383,29 @@ fn first_of(value: CalcValue, read: impl FnOnce(CellKey) -> Option<CalcValue>) -
         CoreRef::Array(array) => array.iter_row_major().next().cloned(),
         _ => Some(value),
     }
+}
+/// The rows and columns of a formula's result.
+fn extent_of(value: &CalcValue) -> Option<(u32, u32)> {
+    Some(match value.core_ref() {
+        CoreRef::Array(array) => (array.shape().rows.try_into().ok()?, array.shape().cols.try_into().ok()?),
+        CoreRef::Reference(reference) => match reference.areas() {
+            [area] => (area.row_count(), area.column_count()),
+            _ => return None,
+        },
+        _ => (1, 1),
+    })
+}
+/// What the cell shows that takes the given row and column of a formula's result. A blank shows as 0.
+fn shown_input(context: &DetachedEvaluationContext<'_>, value: &CalcValue, row: u32, column: u32) -> Option<CellInput> {
+    let value = match value.core_ref() {
+        CoreRef::Array(array) => array.get(row as usize, column as usize)?.clone(),
+        CoreRef::Reference(reference) => {
+            let first = reference.areas().first()?.first();
+            context.read_cell(CellKey::new(first.sheet(), first.row() + row, first.column() + column).ok()?).ok()?
+        }
+        _ => value.clone(),
+    };
+    if matches!(value.core_ref(), CoreRef::Empty) { value_input(&CalcValue::number(0.)) } else { value_input(&value) }
 }
 fn value_input(v: &CalcValue) -> Option<CellInput> {
     match v.core_ref() {

@@ -49,6 +49,31 @@ pub fn tail(bytes: &[u8], lines: usize) -> String {
     all[all.len().saturating_sub(lines)..].join("\n")
 }
 
+/// The compiler's flags `flags`, and those that shorten the builder's own folders in what it makes: a program names its
+/// source files in its error messages, those of other crates with their whole path. For everything that is given to people;
+/// deploy/linux/common.sh has the same for the scripts there. Flags that shorten already stay as they are.
+pub fn without_builders_folders(root: &Path, flags: &str) -> Result<String, String> {
+    if flags.contains("--remap-path-prefix") {
+        return Ok(flags.to_owned());
+    }
+    let sysroot = output(Command::new(rustc_program()).args(["--print", "sysroot"]))?;
+    if !sysroot.status.success() {
+        return Err(format!("rustc names no sysroot:\n{}", tail(&sysroot.stderr, 10)));
+    }
+    let home = std::env::var_os("CARGO_HOME").map(PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|home| home.join(".cargo")));
+    let folders = [(home, "cargo"), (Some(text(&sysroot.stdout).trim().into()), "rust"), (Some(root.to_owned()), "dnacalc")];
+    let mut flags = flags.to_owned();
+    for (folder, name) in folders {
+        let Some(folder) = folder.map(|folder| folder.display().to_string()) else { continue };
+        // RUSTFLAGS cannot hold a space.
+        if !folder.contains(char::is_whitespace) {
+            flags.push_str(&format!(" --remap-path-prefix={folder}={name}"));
+        }
+    }
+    Ok(flags.trim_start().to_owned())
+}
+
 /// The argument vector of `command` as text: the program, then its arguments.
 pub fn argv(command: &Command) -> Vec<String> {
     std::iter::once(command.get_program())
@@ -564,5 +589,33 @@ pub fn git(root: &Path, args: &[&str]) -> Result<String, String> {
             // A merge conflict is told on standard output.
             format!("{}\n{}", text(&out.stderr).trim(), text(&out.stdout).trim()).trim()
         ))
+    }
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::*;
+
+    /// A program built with the flags names its source file without the folder it was built in.
+    #[test]
+    fn what_is_built_for_people_names_no_folder_of_the_builder() {
+        let root = std::env::temp_dir().join(format!("builders-own-folder-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let (source, program) = (root.join("main.rs"), root.join("program"));
+        std::fs::write(&source, "fn main() { println!(\"{}\", file!()); }").unwrap();
+        let says = |flags: &str| {
+            let built = output(Command::new(rustc_program()).args(flags.split_whitespace()).arg(&source).arg("-o").arg(&program)).unwrap();
+            assert!(built.status.success(), "{}", text(&built.stderr));
+            text(&output(&mut Command::new(&program)).unwrap().stdout).trim().replace('\\', "/")
+        };
+        let plain = says("");
+        let flags = without_builders_folders(&root, "-Copt-level=0").unwrap();
+        let short = says(&flags);
+        // Windows may hold a program that has just ended for a moment; what stays is in the folder for temporary files.
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(plain.contains("builders-own-folder"), "{plain}");
+        assert_eq!(short, "dnacalc/main.rs");
+        assert!(flags.starts_with("-Copt-level=0 ") && flags.contains("=cargo"), "{flags}");
+        assert_eq!(without_builders_folders(&root, &flags).unwrap(), flags);
     }
 }

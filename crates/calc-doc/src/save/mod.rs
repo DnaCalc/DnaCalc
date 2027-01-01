@@ -27,7 +27,7 @@ pub(crate) mod controls;
 mod controls_edit;
 mod controls_new;
 pub use conditional_bars::BarFill;
-pub use controls_edit::ActiveXPlace;
+pub use controls_edit::{ActiveXPlace, ControlCells};
 pub use conditional::{
     conditional_rule, conditional_with_dxf, copied_conditional_source, new_condition_rule,
     BarRule, VisualRule, VisualThreshold, icon_count, new_conditional_rule, new_visual_rule, period_formula,
@@ -167,14 +167,15 @@ impl Edited {
             .collect()
     }
 
-    /// The ActiveX controls that `sheet` holds and the file does not, as they are now.
+    /// The ActiveX controls that `sheet` holds and the file does not, as they are now: a control stands where its
+    /// drawing object does, which moves with the rows and columns, unless code moved the running control.
     fn active_x_new(&self, sheet: calc_doc_model::value::SheetId) -> Vec<crate::SheetActiveXControl> {
         let now = self.model.definitions().shapes(sheet);
         let mut new: Vec<_> = self.active_x.added.iter()
             .filter(|(own, _)| *own == sheet)
             .filter_map(|(_, control)| {
                 let shape = now.iter().find(|shape| shape.id == control.id)?;
-                Some(crate::SheetActiveXControl { name: shape.name.clone(), edit_as: shape.edit_as.clone(), ..control.clone() })
+                Some(crate::SheetActiveXControl { name: shape.name.clone(), anchor: Some(shape.anchor), edit_as: shape.edit_as.clone(), ..control.clone() })
             })
             .collect();
         for control in &mut new {
@@ -428,6 +429,12 @@ pub enum SaveFormat {
     /// Preserve an existing XLSB source when the snapshot needs no part rewrites.
     /// Binary authoring remains owned by dc-snz.14.
     Xlsb,
+}
+
+impl From<SpreadsheetFormat> for SaveFormat {
+    fn from(format: SpreadsheetFormat) -> Self {
+        Self::Spreadsheet(format)
+    }
 }
 
 impl SaveFormat {
@@ -1340,8 +1347,8 @@ fn binary_changes(
                 Some(CellInput::Formula(formula)) => {
                     let form = file_form::held_file_form(
                         &formula,
-                        model.definitions().names(),
-                        &model.definitions().external_file_names(),
+                        model,
+                        sheet.id(),
                     )
                     .ok()?;
                     if writer.is_none() {
@@ -1414,12 +1421,16 @@ fn binary_changes(
             return None;
         }
     }
-    // An array formula the edit added is a single cell the save writes in Excel's array form.
+    // An array formula the edit added, or entered over one of the same cells, is a single cell the save writes in Excel's
+    // array form.
     for array in model.definitions().arrays() {
-        if base.definitions().array(array.anchor()) == Some(array) {
+        let at = array.anchor();
+        let entered = sheets
+            .iter()
+            .any(|(sheet, constants)| sheet.id() == at.sheet() && constants.contains_key(&(at.row() - 1, at.column() - 1)));
+        if !entered && base.definitions().array(at) == Some(array) {
             continue;
         }
-        let at = array.anchor();
         let written = array.area().cell_count() == 1
             && sheets.iter().any(|(sheet, constants)| {
                 sheet.id() == at.sheet()
@@ -1543,8 +1554,7 @@ fn binary_parts(
         let formula = |(row, column): (u32, u32)| {
             let at = CellKey::new(sheet.id(), row + 1, column + 1).ok()?;
             let Some(CellInput::Formula(formula)) = edit.model.cell(at) else { return None };
-            let definitions = edit.model.definitions();
-            let form = file_form::held_file_form(formula, definitions.names(), &definitions.external_file_names()).ok()?;
+            let form = file_form::held_file_form(formula, &edit.model, sheet.id()).ok()?;
             String::from_utf16(&form.text).ok()
         };
         let moves = structural::SheetMoves::of(edits, sheet.id());

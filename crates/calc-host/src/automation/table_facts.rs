@@ -100,7 +100,7 @@ impl WorkbookAutomation {
 
         handlers.on("ListColumn", "Range", Get, |m, t, c| {
             no_args(c)?;
-            let index = Self::column_of(t)?;
+            let index = m.column_of(t)?;
             m.table_area_reply(t, |table| {
                 let column = columns(table).0 + index;
                 cells(table, (table.area.first().row(), table.area.last().row()), (column, column))
@@ -108,29 +108,29 @@ impl WorkbookAutomation {
         });
         handlers.on("ListColumn", "Total", Get, |m, t, c| {
             no_args(c)?;
-            let index = Self::column_of(t)?;
+            let index = m.column_of(t)?;
             m.table_area_reply(t, |table| {
                 let column = columns(table).0 + index;
                 totals_row(table).and_then(|row| cells(table, (row, row), (column, column)))
             })
         });
-        handlers.on("ListColumn", "Index", Get, |_, t, c| {
+        handlers.on("ListColumn", "Index", Get, |m, t, c| {
             no_args(c)?;
-            Ok(AutoValue::I4(Self::column_of(t)? as i32 + 1))
+            Ok(AutoValue::I4(m.column_of(t)? as i32 + 1))
         });
         handlers.on("ListColumn", "_Default", Get, |m, t, c| {
-            let index = Self::column_of(t)? as usize;
+            let index = m.column_of(t)? as usize;
             m.table(t, c, |table| AutoValue::text(table.columns.get(index).map_or("", String::as_str)))
         });
         handlers.on("ListColumn", "TotalsCalculation", Get, |m, t, c| {
-            let index = Self::column_of(t)? as usize;
+            let index = m.column_of(t)? as usize;
             m.table(t, c, |table| {
                 let held = table.totals_functions.get(index).and_then(Option::as_deref);
                 AutoValue::I4(held.and_then(|held| TOTALS.iter().position(|name| *name == held)).map_or(0, |at| at as i32 + 1))
             })
         });
         handlers.on("ListColumn", "TotalsCalculation", Put, |m, t, c| {
-            let index = Self::column_of(t)?;
+            let index = m.column_of(t)?;
             let wrong = || AutoError::excel(1004, "Unable to set the TotalsCalculation property of the ListColumn class");
             let function = match geometry::integer(c.arg(0))? {
                 0 => "",
@@ -147,10 +147,9 @@ impl WorkbookAutomation {
                 })
             })
         });
-        handlers.on("ListRow", "Index", Get, |_, t, c| {
+        handlers.on("ListRow", "Index", Get, |m, t, c| {
             no_args(c)?;
-            let ReportItem::ListRow(_, index) = Self::report_key(t)?.2 else { return Err(geometry::type_mismatch()) };
-            Ok(AutoValue::I4(index as i32 + 1))
+            Ok(AutoValue::I4(m.row_of(t)? as i32 + 1))
         });
 
         handlers.on("ListObject", "AutoFilter", Get, |m, t, c| {
@@ -272,13 +271,6 @@ impl WorkbookAutomation {
         });
     }
 
-    fn column_of(target: &ObjectRef) -> Result<u32, AutoError> {
-        match Self::report_key(target)?.2 {
-            ReportItem::ListColumn(_, index) => Ok(index),
-            _ => Err(geometry::type_mismatch()),
-        }
-    }
-
     fn table(&self, target: &ObjectRef, call: &Call<'_>, read: impl Fn(&Table) -> AutoValue) -> Reply {
         no_args(call)?;
         let part = Self::table_part(target)?;
@@ -371,10 +363,22 @@ impl WorkbookAutomation {
         no_args(call)?;
         let (_, sheet, item) = Self::report_key(target)?;
         let ReportItem::AutoFilter(part) = &item else { return Err(geometry::type_mismatch()) };
-        let on = self.read_host(target, |session, sheet, item| Ok(!held_filter(session, sheet, item)?.columns.is_empty()))?;
-        if !on {
+        let reapply = matches!(change, FilterChange::Reapply);
+        let (on, sorted) = self.read_host(target, |session, sheet, item| {
+            let filter = held_filter(session, sheet, item)?;
+            let sorted = match part {
+                Some(part) => Self::table_of(session, sheet, part)?.sorted,
+                None => filter.sorted,
+            };
+            Ok((!filter.columns.is_empty(), !sorted.is_empty()))
+        })?;
+        // With a sort alone ShowAllData has nothing to show, and keeps it (Excel 16.0.20729).
+        if !on && sorted && !reapply {
+            return Ok(AutoValue::Empty);
+        }
+        if !on && !sorted {
             // PyXLL applies the filter of every table it has written, with or without a criterion.
-            return if matches!(change, FilterChange::Reapply) {
+            return if reapply {
                 Ok(AutoValue::Empty)
             } else {
                 Err(failed("AutoFilter", &call.member.name))
@@ -382,6 +386,15 @@ impl WorkbookAutomation {
         }
         self.mutate_with_owner(target, call, RANGES, |session, _| {
             let revision = session.host().revision().get();
+            // Reapply sorts as the table or the filter was sorted last.
+            if reapply && sorted {
+                let at = held_filter(session, sheet, &item)?.area.first();
+                let (edits, from) = crate::filter::prepare_filter_reapply_from(session.host(), at)
+                    .map_err(|why| super::mutation::refused_edit(why, RANGES))?;
+                if !edits.is_empty() {
+                    return Ok(SessionCommand::EditFrom { edits, sources: from.into_iter().collect() });
+                }
+            }
             Ok(SessionCommand::Command(match part {
                 Some(part) => WorkbookCommand::TableFilter { sheet, revision, part: part.clone(), change: change.clone() },
                 None => WorkbookCommand::AutoFilter { sheet, revision, change: change.clone() },

@@ -1,0 +1,51 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lineedit-retitle",
+  "shape": [
+    "lineedit"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Checking an intersection operand",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/entry.rs#L552-L578",
+    "statement": "Implementation hypothesis. The entry check treats a bare function name as an invalid intersection operand. Test this spelling when a workbook name is renamed."
+  },
+  "description": "Rename a neutral operand to another neutral spelling, edit the crossing cell and insert a row.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A4": 2,
+          "A5": 4,
+          "A6": 8,
+          "B4": 20,
+          "B5": 40,
+          "B6": 80,
+          "D1": "=SUM(Band FixedRate)",
+          "E1": "=ISFORMULA(D1)",
+          "F1": "=IFERROR(FORMULATEXT(D1),\"lost\")",
+          "G1": "=D1*10"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "FixedRate",
+        "refers_to": "=Grid!$A$4:$A$6"
+      },
+      {
+        "name": "Band",
+        "refers_to": "=Grid!$A$5:$B$5"
+      }
+    ]
+  },
+  "steps": [
+    ["rename-name","FixedRate","TaxBase"],
+    ["set","Grid!A5",9],
+    ["insert-rows","Grid",5,1],
+    ["set","Grid!A6",17],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -151,6 +151,11 @@ pub(crate) fn run_at(locale: Option<calc_host::FormatProfile>, parts: &str, body
     run_book(locale, &["Data", "Results", "Spare"], parts, body, backend)
 }
 
+/// The same in a workbook with one sheet.
+pub(crate) fn run_plain(parts: &str, body: &str, backend: calc_vba::Backend) -> String {
+    run_book(None, &["Sheet1"], parts, body, backend)
+}
+
 /// The same in a workbook with these sheets.
 fn run_book(locale: Option<calc_host::FormatProfile>, sheets: &[&str], parts: &str, body: &str, backend: calc_vba::Backend) -> String {
     run_level(locale, sheets, parts, body, backend, calc_macro_security::VbaPolicy::Full, false)
@@ -292,6 +297,17 @@ fn numbers_and_dates_are_read_as_excel_reads_them_in_each_region() {
         }
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A date without a year is one of the year that Now gives, also where the host has a clock of its own: the browser, and a
+/// program that fixes the time. 25568.75 is 31 December 1969, 18:00. The thread is this test's own.
+#[test]
+fn a_date_without_a_year_has_the_year_of_now() {
+    calc_host_vba::files::set_local_clock(|| 25568.75);
+    let body = "r = Year(Now) & Year(Date) & Year(CDate(\"1/2\")) & Year(DateValue(\"2 Jan\")) & Year(#1/2#)\nDim d As Date\nd = \"3 May\"\nr = r & Year(d)";
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        assert_eq!(run_in("en-ZA", "", body, backend), "1969".repeat(6), "{backend:?}");
+    }
 }
 
 /// Macros that write macros, in both engines.
@@ -1065,6 +1081,11 @@ fn header_pictures() {
 }
 
 #[test]
+fn sheet_controls() {
+    all_run(include_str!("fixtures/ordinary-macros/sheet_controls.txt"));
+}
+
+#[test]
 fn ranges() {
     all_run(include_str!("fixtures/ordinary-macros/ranges.txt"));
 }
@@ -1226,6 +1247,12 @@ fn chart_elements() {
     all_run(include_str!("fixtures/ordinary-macros/chart_elements.txt"));
 }
 
+/// A title that shows a cell still does so once the chart is of another type.
+#[test]
+fn linked_titles_of_a_chart_of_another_type() {
+    all_run(include_str!("fixtures/ordinary-macros/chart_title_links.txt"));
+}
+
 /// Custom properties of sheets, settings of the workbook, hyperlinks and Excel 4.0 expressions (dc-3zb90).
 #[test]
 fn workbook_settings() {
@@ -1248,6 +1275,12 @@ fn chart_parts() {
 #[test]
 fn title_answers() {
     all_run(include_str!("fixtures/ordinary-macros/title_answers.txt"));
+}
+
+/// A macro goes on with a chart of the file that a change of its type made anew, also within one statement.
+#[test]
+fn charts_of_a_file_get_another_type() {
+    all_run(include_str!("fixtures/ordinary-macros/charts_of_file.txt"));
 }
 
 /// `Series.PlotOrder` and the number in `Series.Formula`, as Excel 16.0.20729 answered on 25 December 2026 (dc-3zb90).
@@ -1466,6 +1499,20 @@ fn connector_questions() {
     }
 }
 
+/// Validation.Value runs a function of the workbook that the rule calls.
+#[test]
+fn a_rule_with_the_workbooks_own_function_is_judged() {
+    let fits = "Public Function Fits(ByVal amount As Variant) As Boolean\n Fits = amount <= 10\nEnd Function\n";
+    let body = r#"
+Dim s: Set s = ThisWorkbook.Worksheets(1): s.Range("A1").Value2 = 5: s.Range("A2").Value2 = 50
+s.Range("A1:A2").Validation.Add xlValidateCustom, xlValidAlertStop, , "=Fits(A1)"
+r = s.Range("A1").Validation.Value & " " & s.Range("A2").Validation.Value
+"#;
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        assert_eq!(run_with(fits, body, backend), "True False", "{backend:?}");
+    }
+}
+
 /// A shape made another shape, the standard width of columns, and files that a macro opens with their macros off.
 #[test]
 fn shape_kind_questions() {
@@ -1483,6 +1530,14 @@ fn shape_kind_questions() {
 fn separator_questions() {
     let code = include_str!("fixtures/separators/SeparatorQuestions.bas");
     let (excel, known) = (include_str!("fixtures/separators/excel.tsv"), include_str!("fixtures/separators/known.txt"));
+    // An entry without a year is a day of this year, and Excel answered in 2026: 46024 is 2 January 2026.
+    let now = calc_vba::files::native_vba_clock()().expect("a clock");
+    let (mut year, mut day) = (2026, 46024);
+    while f64::from(day - 1 + 365 + i32::from(year % 4 == 0)) <= now {
+        day += 365 + i32::from(year % 4 == 0);
+        year += 1;
+    }
+    let excel = excel.replace("Date 2026/01/02, format d-mmm, formula 46024,", &format!("Date {year}/01/02, format d-mmm, formula {day},"));
     let region = calc_host::FormatProfile::for_culture("en-ZA").and_then(|region| region.with_separators(".", "\u{a0}"));
     for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
         let ours = answers_in(region, code, "Call AskSeparators", "separator-questions.tsv", backend);
@@ -1631,5 +1686,52 @@ fn shape_text_questions() {
     for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
         let wrong = questions(code, "Call AskShapeText", "shape-text-questions.tsv", excel, known, "end\t", backend);
         assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// A conditional format calls a function of the workbook's project, which reads the workbook. However often the cells are
+/// looked at, each asks it once until an entry or a calculation.
+#[test]
+fn a_conditional_format_calls_a_function_of_the_workbook() {
+    let parts = "Private Asked As Long\nPublic Function Late(ByVal days As Double) As Boolean\n Asked = Asked + 1\n Late = days > Range(\"D1\").Value\nEnd Function\n\
+        Private Function Shown() As String\n Dim c As Range\n For Each c In Range(\"A1:A3\")\n Shown = Shown & IIf(c.DisplayFormat.Interior.Color = 255, \"red \", \"- \")\n Next\nEnd Function\n";
+    let body = " Range(\"A1\").Value = 5: Range(\"A2\").Value = 40: Range(\"A3\").Value = 70: Range(\"D1\").Value = 30\n\
+        Range(\"A1:A3\").FormatConditions.Add(xlExpression, , \"=Late($A1)\").Interior.Color = 255\n\
+        r = Shown(): r = r & Shown() & Asked\n Range(\"D1\").Value = 60: r = r & \"/\" & Shown() & Asked\n Application.Calculate: r = r & \"/\" & Shown()";
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        assert_eq!(run_with(parts, body, backend), "- red red - red red 3/- - red 6/- - red ", "{backend:?}");
+    }
+}
+
+/// A chart of a saved and opened workbook keeps both names of a shop and its product, and a change of its axis or kind
+/// takes effect without an error. A series over a cell that could not be calculated is refused, as the cell is.
+#[test]
+fn a_chart_that_was_opened_again_keeps_its_names_and_takes_changes() {
+    let body = r#"Dim b As Workbook, s As Worksheet, c As Chart, f As String, x
+        f = ThisWorkbook.Path & "\shops.xlsx"
+        Set b = Workbooks.Add: Set s = b.Worksheets(1)
+        s.Range("A1:C1").Value = Array("Shop", "Product", "Sold")
+        s.Range("A2:C2").Value = Array("East", "Pens", 20): s.Range("A3:C3").Value = Array("West", "Ink", 10)
+        s.Range("E1:G1").Value = Array("Shop", "Target", "Sales")
+        s.Range("E2:G2").Value = Array("East", 500, 300): s.Range("E3:G3").Value = Array("West", 900, 400)
+        s.Shapes.AddChart2(201, xlColumnClustered).Chart.SetSourceData s.Range("A1:C3")
+        s.Shapes.AddChart2(201, xlColumnClustered).Chart.SetSourceData s.Range("E1:G3")
+        b.SaveCopyAs f: b.Close False: Set b = Workbooks.Open(f): Set s = b.Worksheets(1)
+        Set c = s.ChartObjects(1).Chart
+        r = c.SeriesCollection(1).Formula
+        For Each x In c.SeriesCollection(1).XValues: r = r & "/" & x: Next x
+        Set c = s.ChartObjects(2).Chart
+        On Error Resume Next
+        c.SeriesCollection(2).AxisGroup = 2: r = r & " " & Err.Number & c.SeriesCollection(2).AxisGroup: Err.Clear
+        c.SeriesCollection(2).ChartType = xlLine: r = r & " " & Err.Number & "," & c.SeriesCollection(2).ChartType: Err.Clear
+        b.Close False"#;
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        assert_eq!(run_book(None, &["Data"], "", body, backend),
+            "=SERIES(Sheet1!$C$1,Sheet1!$A$2:$B$3,Sheet1!$C$2:$C$3,1)/East Pens/West Ink 02 0,4", "{backend:?}");
+        let refused = run_book(None, &["Data"], "", r#"ActiveSheet.Range("A1:B1").Value = Array(1, 2)
+            ActiveSheet.ChartObjects.Add(1, 1, 200, 99).Chart.SetSourceData ActiveSheet.Range("A1:B1")
+            ActiveSheet.Range("A1").Formula = "=STOCKHISTORY(""MSFT"",TODAY())"
+            r = ActiveSheet.ChartObjects(1).Chart.SeriesCollection(1).Values"#, backend);
+        assert!(refused.contains("a chart series over a cell whose formula"), "{refused}");
     }
 }

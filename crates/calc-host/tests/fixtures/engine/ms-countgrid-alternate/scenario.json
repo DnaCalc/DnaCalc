@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-countgrid-alternate",
+  "shape": [
+    "countgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "IFNA function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/ifna-function",
+    "statement": "Microsoft describes an empty fallback cell as an empty string. Compare the fallback inside a stack with a direct blank cell."
+  },
+  "description": "Select an empty fallback with IFNA and compare passing it through TAKE, TOCOL, MAP or SORT before summing.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "B1": 1,
+          "D1": "=SUM(IFNA(NA(),A1))",
+          "D2": "=SUM(TAKE(IFNA(NA(),A1),1))",
+          "D3": "=SUM(TOCOL(IFNA(NA(),A1)))",
+          "D4": "=SUM(MAP(IFNA(NA(),A1),LAMBDA(t,t)))",
+          "D5": "=SUM(SORT(IFNA(NA(),A1)))",
+          "D6": "=SUM(TOCOL(IFNA(B1,A1)))",
+          "D7": "=SUM(TOCOL(IFNA(NA(),A1+0)))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",null],
+    ["formula","Grid!B1","=NA()"],
+    ["set","Grid!A1",0],
+    ["set","Grid!A1",4],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

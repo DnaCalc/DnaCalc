@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-delimgrid-defined",
+  "shape": [
+    "delimgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/textafter-function",
+    "section": "TEXTAFTER function",
+    "statement": "The last argument supplies the fallback when the delimiter is absent. Compare a function passed on to another formula with its result in a cell."
+  },
+  "description": "Use a workbook name for the function returned by TEXTAFTER. Change the function while the delimiter is absent.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a:b",
+          "A2": 2,
+          "B1": "=LET(fn,TEXTAFTER(A1,\":\",1,0,0,AddHere),fn(3))",
+          "C1": "=TYPE(TEXTAFTER(A1,\":\",1,0,0,AddHere))"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "AddHere",
+        "refers_to": "=LAMBDA(n,n+Grid!$A$2)"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1","none"],
+    ["set","Grid!A2",5],
+    ["name","AddHere","=LAMBDA(n,n*Grid!$A$2)"],
+    ["set","Grid!A1","a:b"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

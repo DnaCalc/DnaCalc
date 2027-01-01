@@ -484,6 +484,28 @@ fn the_chart_area_changes_only_what_was_asked() {
     assert_eq!(chart(&open(&saved(&mut book)), "chart1.xml").area_paint.fill, None);
 }
 
+/// A tick stands where the scale puts it, however small it is beside the step; zero alone is freed of what the sums leave.
+#[test]
+fn a_tick_keeps_what_is_small_beside_the_step() {
+    let ticks = |minimum: &str, maximum: &str, unit: &str| {
+        let axis = calc_doc_model::ChartAxis {
+            minimum: Some(minimum.into()), maximum: Some(maximum.into()), major_unit: Some(unit.into()), ..Default::default()
+        };
+        calc_host::chart::chart_scale(0., 1., Some(&axis)).unwrap().ticks()
+    };
+    assert_eq!(ticks("0.01", "90000000.01", "30000000"), [0.01, 30000000.01, 60000000.01, 90000000.01]);
+    assert_eq!(ticks("0.01", "90000000.01", "5000000")[0], 0.01);
+    assert_eq!(ticks("-0.01", "90000000", "30000000")[0], -0.01);
+    let up = ticks("-90000000.01", "-0.01", "30000000");
+    assert!(up.len() == 4 && (up[3] + 0.01).abs() < 1e-6, "{up:?}");
+    let across = ticks("-30000000.01", "30000000", "30000000");
+    assert!((across[1] + 0.01).abs() < 1e-6, "{across:?}");
+    // These miss zero by the last bits alone.
+    assert_eq!(ticks("-0.6", "0.6", "0.2")[3], 0.);
+    assert_eq!(ticks("-0.7", "0.7", "0.1")[7], 0.);
+    assert_eq!(ticks("-1.1", "1.1", "0.1")[11], 0.);
+}
+
 /// Finding 18: a title that shows a cell shows its text of now, in both chart formats.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -499,6 +521,32 @@ fn a_linked_title_shows_its_cell() {
         enter(&mut book, 1, column, "New");
         assert_eq!(chart(&book, part).title.as_deref(), Some("New"));
         assert_eq!(chart(&open(&saved(&mut book)), part).title.as_deref(), Some("New"));
+    }
+}
+
+/// A series named by several cells shows all their texts, as `Series.Name` gives them, also after saving.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_series_named_by_several_cells_shows_them_all() {
+    let file = with(CHARTS, CHART, "<c:f>Data!$B$1</c:f>", "<c:f>Data!$A$1:$B$1</c:f>");
+    let mut book = open(&file);
+    enter(&mut book, 1, 1, "Sales");
+    enter(&mut book, 1, 2, "West");
+    let shown = |book: &HostSession| chart(book, "chart1.xml").plots[0].series[0].name.clone();
+    assert_eq!(shown(&book), "Sales West");
+    assert_eq!(shown(&open(&saved(&mut book))), "Sales West");
+}
+
+/// The label of a point that states no number format has that of the series' labels, as `DataLabel.NumberFormat` says.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_points_label_has_the_format_of_the_series() {
+    let label = |own: &str| format!("<c:dLbls><c:dLbl><c:idx val=\"0\"/>{own}<c:showVal val=\"1\"/></c:dLbl><c:numFmt formatCode=\"0.0&quot; kg&quot;\" sourceLinked=\"0\"/><c:showVal val=\"1\"/></c:dLbls>");
+    for (own, ending) in [("", ".0 kg"), ("<c:numFmt formatCode=\"0&quot; t&quot;\" sourceLinked=\"0\"/>", " t")] {
+        let book = open(&with_in_series(CHARTS, &label(own)));
+        let texts = chart(&book, "chart1.xml").plots[0].series[0].formatted_values.clone();
+        assert!(texts[0].as_deref().is_some_and(|text| text.ends_with(ending)), "{texts:?}");
+        assert!(texts[1].as_deref().is_some_and(|text| text.ends_with(".0 kg")), "{texts:?}");
     }
 }
 

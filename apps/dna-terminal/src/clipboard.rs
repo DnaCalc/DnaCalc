@@ -4,9 +4,10 @@
 use crate::window::Window;
 use calc_skin::clipboard::{COPY_CELL_LIMIT, Separator, decode_text, encode};
 use calc_skin::grid::{Area, Key};
-use calc_skin::{Interest, ModelChange, Operation, PasteContents, PastePart, Refusal, Revision, WorkbookId, query};
+use calc_skin::{Interest, ModelChange, Operation, PasteContents, PastePart, Provenance, Refusal, Revision, WorkbookId, query};
 use dna_skin_runtime::edits::special;
 use dna_skin_runtime::client::{Changes, Seam};
+use std::collections::BTreeSet;
 
 #[derive(Default)]
 pub(crate) struct Clipboard {
@@ -63,19 +64,46 @@ impl Window {
         Ok(())
     }
 
-    /// Puts the cells of one area on the terminal's clipboard as the text they show.
+    /// The text that the terminal's clipboard should hold since the last time this was asked.
+    pub fn copied_text(&self) -> Option<String> {
+        self.view(|view| view.clipboard.out.take())
+    }
+
+    /// Puts the cells on the terminal's clipboard as the text they show. Several areas close up, as they do when they are
+    /// pasted: the rows that some area has, and the columns. What does not go there is said, because the terminal still
+    /// holds what was copied before.
     fn give_text(&self, areas: &[Area]) {
-        let [area] = *areas else { return };
-        let count = |first: u32, last: u32| (last - first + 1) as usize;
-        if count(area.0.2, area.1.2) * count(area.0.3, area.1.3) > COPY_CELL_LIMIT {
+        let bands = |rows: bool| -> BTreeSet<(u32, u32)> {
+            areas.iter().map(|area| if rows { (area.0.2, area.1.2) } else { (area.0.3, area.1.3) }).collect()
+        };
+        let (rows_of, columns_of) = (bands(true), bands(false));
+        if areas.len() != rows_of.len() * columns_of.len() {
+            // Areas that don't line up are not copied at all.
             return;
         }
-        self.ask(query::Cells { interest: Interest::Area(area) }, move |window, answer| {
-            let mut rows = vec![vec![String::new(); count(area.0.3, area.1.3)]; count(area.0.2, area.1.2)];
+        let count = |bands: &BTreeSet<(u32, u32)>| bands.iter().map(|(first, last)| u64::from(last - first) + 1).sum::<u64>();
+        let few = count(&rows_of).saturating_mul(count(&columns_of)) <= COPY_CELL_LIMIT as u64;
+        let each = |bands: BTreeSet<(u32, u32)>| bands.into_iter().flat_map(|(first, last)| first..=last).collect::<Vec<u32>>();
+        let (rows_of, columns_of) = if few { (each(rows_of), each(columns_of)) } else {
+            return self.say("Copied inside this workbook only: these are too many cells for the terminal's clipboard.");
+        };
+        self.ask(query::Cells { interest: Interest::Areas(areas.to_vec()) }, move |window, answer| {
+            let mut rows = vec![vec![String::new(); columns_of.len()]; rows_of.len()];
+            let mut refused = 0;
             for cell in answer.body.cells {
-                rows[(cell.at.2 - area.0.2) as usize][(cell.at.3 - area.0.3) as usize] = cell.text;
+                refused += usize::from(matches!(cell.shown.provenance, Provenance::Refused { .. }));
+                if let (Ok(row), Ok(column)) = (rows_of.binary_search(&cell.at.2), columns_of.binary_search(&cell.at.3)) {
+                    rows[row][column] = cell.text;
+                }
             }
-            let text = encode(&rows, Separator::Tab);
+            if refused > 0 {
+                window.say(format!("Copied. {refused} of these cells could not be calculated: other programs get them as empty."));
+            }
+            let mut text = encode(&rows, Separator::Tab);
+            // As in Excel's own copied text, so that a last row without a value is still a row when it comes back.
+            if rows.len() > 1 {
+                text.push_str("\r\n");
+            }
             window.view(|view| {
                 view.clipboard.given = Some(text.clone());
                 view.clipboard.out = Some(text);
@@ -142,7 +170,8 @@ impl Window {
             self.type_text(&text.replace("\r\n", "\n").replace('\r', "\n"));
             return Ok(());
         }
-        let ends = |text: &str| text.replace("\r\n", "\n").replace('\r', "\n").trim_end_matches('\n').to_owned();
+        let ends = |text: &str| text.replace("\r\n", "\n").replace('\r', "\n");
+        let ends = |text: &str| { let text = ends(text); text.strip_suffix('\n').map(str::to_owned).unwrap_or(text) };
         let ours = self.view(|view| view.clipboard.given.as_deref().is_some_and(|given| ends(given) == ends(text)));
         if ours && self.paste_cells("Paste", special(PastePart::All))? {
             return Ok(());

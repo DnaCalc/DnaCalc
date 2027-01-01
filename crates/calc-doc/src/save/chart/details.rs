@@ -615,7 +615,7 @@ pub(super) fn apply(xml: &XmlPart, bytes: Vec<u8>, before: &Chart, after: &Chart
         )?;
         if let Some(style) = after.element_text.get(&target) {
             let style = calc_doc_model::ChartTextStyle {
-                color: style.color.clone().filter(|color| color.len() == 6 && color.bytes().all(|b| b.is_ascii_hexdigit())),
+                color: style.color.clone().filter(|color| super::colour::known(color)),
                 ..style.clone()
             };
             element.put("txPr", font::fresh(&style))?;

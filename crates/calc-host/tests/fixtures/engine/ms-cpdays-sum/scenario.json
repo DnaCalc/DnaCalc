@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-cpdays-sum",
+  "shape": [
+    "cpdays"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "PRICE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/price-function",
+    "statement": "PRICE returns a price per 100 of face value. Test how the calculation changes at the limit of a finite double."
+  },
+  "description": "Move the coupon rate by one bit around the maximum divided by 250 with five payments.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=DATE(2024,2,29)",
+          "A2": "=DATE(2026,8,31)",
+          "B1": 0.05,
+          "B2": 0,
+          "B3": 2,
+          "B4": 0,
+          "D1": "=PRICE(A1,A2,B1,B2,100,B3,B4)",
+          "D2": "=IFERROR(D1=100,FALSE)",
+          "D3": "=COUPNUM(A1,A2,B3,B4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",{"bits":"7f70624dd2f1a9fa"}],
+    ["set","Grid!B1",{"bits":"7f70624dd2f1a9fb"}],
+    ["set","Grid!B1",{"bits":"7f70624dd2f1a9fc"}],
+    ["set","Grid!B1",0.05],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

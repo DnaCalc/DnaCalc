@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-digitkey-walkmore",
+  "shape": [
+    "digitkey"
+  ],
+  "source": {
+    "author": "Contextures",
+    "section": "Number visible rows in Excel AutoFilter",
+    "url": "https://contexturesblog.com/archives/2010/03/19/number-the-visible-rows-in-excel-autofilter/",
+    "statement": "Contextures uses SUBTOTAL on an expanding range to number visible records. Filter the resulting numbers themselves, then repeat the filter after the numbers change."
+  },
+  "description": "Keep numbers above 2 and reapply after renumbering.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "index",
+          "B1": "amt",
+          "C1": "kind",
+          "E1": "=SUBTOTAL(9,B2:B5)",
+          "F1": "=SUBTOTAL(109,B2:B5)",
+          "G1": "=SUM(A2:A5)",
+          "H1": "=E1+1",
+          "B2": 1,
+          "A2": "=SUBTOTAL(2,B$1:B2)",
+          "C2": "N",
+          "B3": 2,
+          "A3": "=SUBTOTAL(2,B$1:B3)",
+          "C3": "Y",
+          "B4": 4,
+          "A4": "=SUBTOTAL(2,B$1:B4)",
+          "C4": "N",
+          "B5": 8,
+          "A5": "=SUBTOTAL(2,B$1:B5)",
+          "C5": "Y"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:C5",1,">2"],
+    ["filter-again","Grid"],
+    ["filter-again","Grid"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,6 +1,7 @@
 //! Workbook commands shared by every host client. Excel rules are prepared here before
 //! the session commits one transaction, records history and recalculates.
 use crate::filter::MarkKind;
+use calc_doc_model::SortedKey;
 use crate::value::{CalcValue, CellKey, GridArea, SheetId};
 use crate::{Axis, CellEdit, HostState, SheetEdit, SheetKey, SheetName, SheetVisibility};
 use std::collections::{BTreeMap, BTreeSet};
@@ -47,6 +48,9 @@ pub struct SortOptions {
     pub marks: Vec<Option<SortMark>>,
     /// The keys that take texts that read as numbers for those numbers.
     pub texts_as_numbers: Vec<bool>,
+    /// The rows are sorted, but a table or a filter keeps the sort that it remembers: `Range.Sort` and the `Sort` of a
+    /// worksheet (Excel 16.0.20729).
+    pub unremembered: bool,
 }
 
 /// What the rows of a color or icon key show. Colors are texts such as `#FF0000`.
@@ -60,25 +64,25 @@ pub enum SortMark {
     Icon(Option<(String, usize)>),
 }
 
-impl SortMark {
-    fn kind(&self) -> MarkKind {
-        match self {
-            Self::Fill(_) => MarkKind::Fill,
-            Self::Font(_) => MarkKind::Font,
-            Self::Icon(_) => MarkKind::Icon,
-        }
+/// What `mark` looks at.
+fn mark_kind(mark: &SortMark) -> MarkKind {
+    match mark {
+        SortMark::Fill(_) => MarkKind::Fill,
+        SortMark::Font(_) => MarkKind::Font,
+        SortMark::Icon(_) => MarkKind::Icon,
     }
+}
 
-    fn shown_by(&self, mark: &crate::filter::CellMark) -> bool {
-        use crate::filter::CellMark;
-        match (self, mark) {
-            (Self::Fill(wanted) | Self::Font(wanted), CellMark::Color(shown)) => match (wanted, shown) {
-                (Some(wanted), Some(shown)) => wanted.eq_ignore_ascii_case(shown),
-                (wanted, shown) => wanted.is_none() && shown.is_none(),
-            },
-            (Self::Icon(wanted), CellMark::Icon(shown)) => wanted == shown,
-            _ => false,
-        }
+/// Whether a cell that shows `shown` is one of those `mark` puts first.
+fn mark_shown(mark: &SortMark, shown: &crate::filter::CellMark) -> bool {
+    use crate::filter::CellMark;
+    match (mark, shown) {
+        (SortMark::Fill(wanted) | SortMark::Font(wanted), CellMark::Color(shown)) => match (wanted, shown) {
+            (Some(wanted), Some(shown)) => wanted.eq_ignore_ascii_case(shown),
+            (wanted, shown) => wanted.is_none() && shown.is_none(),
+        },
+        (SortMark::Icon(wanted), CellMark::Icon(shown)) => wanted == shown,
+        _ => false,
     }
 }
 
@@ -271,6 +275,8 @@ fn used_beside_rules(host: &HostState, id: u32) -> bool {
         .chain(definitions.auto_filters().map(|(_, filter)| filter))
         .flat_map(|filter| filter.columns.values())
         .any(|criteria| matches!(criteria, calc_doc_model::FilterCriteria::Color { dxf_id, .. } if *dxf_id == id))
+        || tables.iter().flat_map(|table| &table.sorted).chain(definitions.auto_filters().flat_map(|(_, filter)| &filter.sorted))
+            .any(|key| key.format() == Some(id))
         || tables.iter().any(|table| table.column_formats.contains(&Some(id)))
         || host
             .styles()
@@ -1721,7 +1727,7 @@ pub(crate) fn prepare(
             if revision != host.revision().get() {
                 return Err("The workbook changed; run Find again before replacing".into());
             }
-            let edits = crate::search::replace_edits(host, &options, &replacement, only, false)?;
+            let edits = crate::search::replace_edits(host, &options, &replacement, only, crate::search::ReplacedBy::Person)?;
             if edits.is_empty() {
                 return Err("No entries changed".into());
             }
@@ -2541,10 +2547,10 @@ pub(crate) fn conditional_edits(
                         .collect(),
                 ))
                 .map_err(|e| e.to_string())?;
-                let form = crate::file_form_with_links(
+                let form = crate::file_form_on_sheet(
                     &text,
-                    host.model().definitions().names(),
-                    &host.model().definitions().external_file_names(),
+                    host.model(),
+                    sheet,
                 )
                 .map_err(|e| format!("Conditional formula is unavailable: {e:?}"))?;
                 converted.push(
@@ -2574,8 +2580,9 @@ pub(crate) fn conditional_edits(
                 staged_styles = Some(styles);
             }
         }
-        (source.priority, source.stop, source.authored) = (priority, stop, true);
-        rules[index.expect("a rule was found there") as usize] = source;
+        let held = &mut rules[index.expect("a rule was found there") as usize];
+        (source.priority, source.stop, source.authored, source.serial) = (priority, stop, true, held.serial);
+        *held = source;
     } else if let Some(mut source) = added {
         source.priority = rules
             .iter()
@@ -2644,10 +2651,10 @@ pub(crate) fn conditional_edits(
                             ),
                         )
                         .map_err(|e| e.to_string())?;
-                        let form = crate::file_form_with_links(
+                        let form = crate::file_form_on_sheet(
                             &text,
-                            host.model().definitions().names(),
-                            &host.model().definitions().external_file_names(),
+                            host.model(),
+                            sheet,
                         )
                         .map_err(|e| format!("Conditional formula is unavailable: {e:?}"))?;
                         *formula = String::from_utf16_lossy(&form.text)
@@ -2739,15 +2746,28 @@ pub fn prepare_sort_rows(
     prepare_sort_rows_moving(host, area, keys, header, revision, options).map(|(edits, _)| edits)
 }
 
+/// [`prepare_sort_rows`], and where the formulas of its edits come from.
+pub fn prepare_sort_rows_from(
+    host: &HostState,
+    area: GridArea,
+    keys: &[SortKey],
+    header: bool,
+    revision: u64,
+    options: &SortOptions,
+) -> Result<(Vec<CellEdit>, crate::ShownFrom), String> {
+    prepare_sort_rows_moving(host, area, keys, header, revision, options).map(|(edits, rows)| (edits, crate::ShownFrom::moved(area, rows)))
+}
+
 /// Put the rows that show the same fill, font color or icon as `at` above the others. A single selected cell stands
-/// for its table's rows, its filter's or its current region; returns the edits and the sorted range.
+/// for its table's rows, its filter's or its current region; returns the edits, where their formulas come from and the
+/// sorted range.
 pub fn prepare_sort_on_top(
     host: &HostState,
     selected: GridArea,
     at: CellKey,
     kind: MarkKind,
     revision: u64,
-) -> Result<(Vec<CellEdit>, GridArea), String> {
+) -> Result<(Vec<CellEdit>, crate::ShownFrom, GridArea), String> {
     let definitions = host.model().definitions();
     let (area, header) = if selected.cell_count() > 1 {
         (selected, false)
@@ -2783,7 +2803,7 @@ pub fn prepare_sort_on_top(
         descending: false,
     }];
     let options = SortOptions::default();
-    let (edits, _) = sort_rows(
+    let (edits, rows) = sort_rows(
         host,
         area,
         &keys,
@@ -2792,7 +2812,7 @@ pub fn prepare_sort_on_top(
         &options,
         RowOrder::MarkFirst(at, kind),
     )?;
-    Ok((edits, area))
+    Ok((edits, crate::ShownFrom::moved(area, rows), area))
 }
 
 /// Whether the first row of a region looks like its header: only text, over a column that holds something else or
@@ -2817,11 +2837,12 @@ pub(crate) fn has_header(host: &HostState, region: GridArea) -> bool {
         })
 }
 
-/// Put the data rows of `area` in the order of `rows`, their present row numbers: a sort without keys.
-pub(crate) fn prepare_row_order(host: &HostState, area: GridArea, header: bool, rows: &[u32]) -> Result<Vec<CellEdit>, String> {
+/// Put the data rows of `area` in the order of `rows`, their present row numbers: a sort without keys. With the source row of
+/// each target row, as [`prepare_sort_rows_moving`] gives them.
+pub(crate) fn prepare_row_order(host: &HostState, area: GridArea, header: bool, rows: &[u32]) -> Result<(Vec<CellEdit>, BTreeMap<u32, u32>), String> {
     let keys = [SortKey { column: area.first().column(), descending: false }];
     let order = RowOrder::Given(rows);
-    sort_rows(host, area, &keys, header, host.revision().get(), &SortOptions::default(), order).map(|(edits, _)| edits)
+    sort_rows(host, area, &keys, header, host.revision().get(), &SortOptions::default(), order)
 }
 
 /// [`prepare_sort_rows`], with the rows the sort moves: the source row of each target row. Under Manual
@@ -2846,8 +2867,9 @@ enum RowOrder<'a> {
     MarkFirst(CellKey, MarkKind),
     /// These rows, in this order.
     Given(&'a [u32]),
-    /// The keys' values, once the filter of the table with this part hides these rows in place of its present ones.
-    Refiltered(&'a str, &'a BTreeSet<u32>),
+    /// The keys' values, once the filter of the table with this part, or without one the worksheet's own, hides these rows
+    /// in place of its present ones.
+    Refiltered(Option<&'a str>, &'a BTreeSet<u32>),
 }
 
 /// Sort the rows of `table` that `filtered` leaves visible once more as they were sorted last: the second half of
@@ -2856,22 +2878,61 @@ pub(crate) fn prepare_sort_again(
     host: &HostState,
     table: &calc_doc_model::Table,
     filtered: &BTreeSet<u32>,
-) -> Result<Vec<CellEdit>, String> {
+) -> Result<Option<(Vec<CellEdit>, crate::ShownFrom)>, String> {
     let (from, to) = (table.area.first(), table.area.last());
-    let top = from.row() + table.header_rows;
-    let bottom = to.row() - table.totals_rows;
-    if table.sorted.is_empty() || top >= bottom {
-        return Ok(Vec::new());
+    let rows = (from.row() + table.header_rows, to.row() - table.totals_rows);
+    sort_body_again(host, table.area, rows, &table.sorted, from.column(), RowOrder::Refiltered(Some(&table.part), filtered))
+}
+
+/// [`prepare_sort_again`] for the worksheet's own filter, as Reapply leaves it.
+pub(crate) fn prepare_list_sort_again(
+    host: &HostState,
+    filter: &calc_doc_model::AutoFilter,
+) -> Result<Option<(Vec<CellEdit>, crate::ShownFrom)>, String> {
+    let rows = (filter.area.first().row() + 1, filter.area.last().row());
+    sort_body_again(host, filter.area, rows, &filter.sorted, 0, RowOrder::Refiltered(None, &filter.filtered_rows))
+}
+
+/// Sort the `rows` of `area` by `sorted`, whose columns count from `left`.
+fn sort_body_again(
+    host: &HostState,
+    area: GridArea,
+    rows: (u32, u32),
+    sorted: &[SortedKey],
+    left: u32,
+    order: RowOrder<'_>,
+) -> Result<Option<(Vec<CellEdit>, crate::ShownFrom)>, String> {
+    if sorted.is_empty() || rows.0 >= rows.1 {
+        return Ok(None);
     }
-    let keys: Vec<SortKey> = table
-        .sorted
-        .iter()
-        .map(|&(column, descending)| SortKey { column: from.column() + column, descending })
-        .collect();
-    let corner = |row, column| CellKey::new(from.sheet(), row, column).map_err(|e| e.to_string());
-    let body = GridArea::new(corner(top, from.column())?, corner(bottom, to.column())?).map_err(|e| e.to_string())?;
-    let order = RowOrder::Refiltered(&table.part, filtered);
-    sort_rows(host, body, &keys, false, host.revision().get(), &SortOptions::default(), order).map(|(edits, _)| edits)
+    let keys: Vec<SortKey> = sorted.iter().map(|key| SortKey { column: left + key.column, descending: key.descending }).collect();
+    let options = SortOptions {
+        case_sensitive: sorted.iter().any(|key| key.case_sensitive),
+        custom_orders: sorted.iter().map(|key| key.list.clone()).collect(),
+        marks: sorted.iter().map(|key| key.look.as_ref().map(|look| crate::filter::mark_of(host, look)).transpose()).collect::<Result<_, _>>()?,
+        texts_as_numbers: sorted.iter().map(|key| key.texts_as_numbers).collect(),
+        unremembered: false,
+    };
+    let corner = |row, column| CellKey::new(area.sheet(), row, column).map_err(|e| e.to_string());
+    let body = GridArea::new(corner(rows.0, area.first().column())?, corner(rows.1, area.last().column())?).map_err(|e| e.to_string())?;
+    sort_rows(host, body, &keys, false, host.revision().get(), &options, order)
+        .map(|(edits, rows)| Some((edits, crate::ShownFrom::moved(body, rows))))
+}
+
+/// The rows that Range.Sort on `area` orders where a table has part in it, and whether the first of them is the table's
+/// header: a part of a table sorts the whole of it without its totals, and cells of which only some are a table's can't be
+/// sorted. None without a table.
+pub fn sorted_within_table(host: &HostState, area: GridArea) -> Option<Result<(GridArea, bool), String>> {
+    let table = host.model().definitions().tables().iter().find(|table| table.area.intersection(area).is_some())?;
+    let (first, last) = (table.area.first(), table.area.last());
+    Some(if table.area.intersection(area) != Some(area) {
+        Err("Only some of these cells are a table's".into())
+    } else {
+        CellKey::new(area.sheet(), last.row() - table.totals_rows, last.column())
+            .map_err(|why| why.to_string())
+            .and_then(|last| GridArea::new(first, last).map_err(|why| why.to_string()))
+            .map(|area| (area, table.header_rows > 0))
+    })
 }
 
 /// The part of `area` that a sort can change where it holds whole columns or rows: the rows and columns past the last used
@@ -2982,7 +3043,8 @@ fn sort_rows(
         .auto_filter(area.sheet())
         .filter(|f| !f.unsupported && f.area.intersection(data).is_some())
         .map(|f| {
-            f.filtered_rows
+            let filtered = if let RowOrder::Refiltered(None, rows) = order { rows } else { &f.filtered_rows };
+            filtered
                 .iter()
                 .copied()
                 .filter(|r| (first..=area.last().row()).contains(r))
@@ -2994,7 +3056,7 @@ fn sort_rows(
         if table.area.sheet() == area.sheet() && table.area.intersection(data).is_some() {
             if let Some(filter) = &table.filter {
                 let filtered = match order {
-                    RowOrder::Refiltered(part, rows) if table.part == part => rows,
+                    RowOrder::Refiltered(Some(part), rows) if table.part == part => rows,
                     _ => &filter.filtered_rows,
                 };
                 fixed_rows.extend(
@@ -3011,6 +3073,15 @@ fn sort_rows(
         RowOrder::Refiltered(..) => host.own_sheet_geometry(area.sheet()),
         _ => host.sheet_geometry(area.sheet()),
     };
+    // A filter's own sort leaves its line of totals last, as the filter leaves it visible (Excel 16.0.20729).
+    if !matches!(order, RowOrder::Given(_)) && !options.unremembered {
+        fixed_rows.extend(
+            host.model().definitions().auto_filter(area.sheet())
+                .filter(|filter| !filter.unsupported && filter.area.contains(data.first()) && filter.area.contains(data.last()))
+                .and_then(|filter| crate::filter::totals_row(host, filter.area))
+                .filter(|row| (first..=area.last().row()).contains(row)),
+        );
+    }
     // Duplicates go from hidden rows as from others (Excel 16.0.20729).
     if matches!(order, RowOrder::Given(_)) {
         fixed_rows.clear();
@@ -3155,7 +3226,10 @@ fn sort_rows(
             if host.blocked_spill_area(array.anchor()) != Some(extent) {
                 return Err(unavailable("blocked array formulas without current results"));
             }
-            require_stationary(extent, true)?;
+            // What blocks a spill of one row moves with it (Excel 16.0.20729, engine case ms-sortkeys-block).
+            if extent.row_count() > 1 || !data.contains(extent.first()) || !data.contains(extent.last()) {
+                require_stationary(extent, true)?;
+            }
         }
     }
     for spill in host.engine.spills() {
@@ -3276,15 +3350,37 @@ fn sort_rows(
     crate::copy::keep_borders(host, &mut edits);
     crate::copy_metadata::permute_lines(host, data, &rows, false, &mut edits).map_err(|e| e.to_string())?;
     // A table remembers its last sort (Excel draws it on the header's arrows, and Reapply repeats it).
-    if !matches!(order, RowOrder::Given(_)) {
-        let plain = matches!(order, RowOrder::Values | RowOrder::Refiltered(..)) && !options.case_sensitive
-            && options.custom_orders.iter().all(Vec::is_empty)
-            && options.marks.iter().all(Option::is_none)
-            && !options.texts_as_numbers.contains(&true);
+    if !matches!(order, RowOrder::Given(_)) && !options.unremembered {
+        let first_mark = match order {
+            RowOrder::MarkFirst(at, kind) => crate::filter::cell_marks(host, at.sheet(), &[at], kind)?.pop().map(|mark| match mark {
+                crate::filter::CellMark::Color(color) if kind == MarkKind::Font => SortMark::Font(color),
+                crate::filter::CellMark::Color(color) => SortMark::Fill(color),
+                crate::filter::CellMark::Icon(icon) => SortMark::Icon(icon),
+            }),
+            _ => None,
+        };
+        let mut styles = None;
+        let mut looks = Vec::with_capacity(keys.len());
+        for index in 0..keys.len() {
+            let mark = first_mark.as_ref().or_else(|| options.mark(index));
+            let styles = mark.map(|_| &mut **styles.get_or_insert_with(|| Box::new((**host.styles()).clone())));
+            looks.push(mark.zip(styles).map(|(mark, styles)| crate::filter::remembered_look(styles, mark)).transpose()?);
+        }
+        let remembered = |left: u32| -> Vec<SortedKey> {
+            let key = |(index, key): (usize, &SortKey)| SortedKey {
+                column: key.column - left,
+                descending: key.descending,
+                list: options.custom_orders.get(index).cloned().unwrap_or_default(),
+                look: looks[index].clone(),
+                case_sensitive: options.case_sensitive,
+                texts_as_numbers: options.texts_as_numbers.get(index) == Some(&true),
+            };
+            keys.iter().enumerate().map(key).collect()
+        };
+        let unchanged = edits.len();
         let mut tables = host.model().definitions().tables().to_vec();
         for table in tables.iter_mut().filter(|table| table.area.intersection(data).is_some()) {
-            let left = table.area.first().column();
-            table.sorted = keys.iter().filter(|_| plain).map(|key| (key.column - left, key.descending)).collect();
+            table.sorted = remembered(table.area.first().column());
         }
         if tables != host.model().definitions().tables() {
             edits.push(CellEdit::Tables(tables));
@@ -3296,10 +3392,14 @@ fn sort_rows(
             && (data.first().row(), data.first().column()) == (filter.area.first().row() + 1, filter.area.first().column())
         {
             let mut now = filter.clone();
-            now.sorted = keys.iter().filter(|_| plain).map(|key| (key.column, key.descending)).collect();
+            now.sorted = remembered(0);
             if now != *filter {
                 edits.push(CellEdit::AutoFilter { sheet: data.sheet(), filter: Some(now) });
             }
+        }
+        // The formats of the colors, where something remembers them.
+        if let Some(styles) = styles.filter(|styles| edits.len() > unchanged && **styles != **host.styles()) {
+            edits.insert(unchanged, CellEdit::Styles(std::sync::Arc::new(*styles)));
         }
     }
     Ok((edits, rows))
@@ -3569,8 +3669,8 @@ fn rows_that_show(host: &HostState, data: GridArea, key: &SortKey, mark: Option<
     let cells: Vec<_> = (data.first().row()..=data.last().row())
         .map(|row| CellKey::new(data.sheet(), row, key.column).expect("a cell of the sorted range"))
         .collect();
-    let marks = crate::filter::cell_marks(host, data.sheet(), &cells, mark.kind())?;
-    Ok(Some(marks.iter().map(|shown| mark.shown_by(shown) != key.descending).collect()))
+    let marks = crate::filter::cell_marks(host, data.sheet(), &cells, mark_kind(mark))?;
+    Ok(Some(marks.iter().map(|shown| mark_shown(mark, shown) != key.descending).collect()))
 }
 
 /// A sort key that puts the rows marked `on` before the others, by the places where the marking changes.
@@ -3721,7 +3821,7 @@ pub(crate) fn rule_references_supported(
             continue;
         }
         match node.kind() {
-            SyntaxKind::SheetSpan3DReferenceExpr => return false,
+            _ if names_sheet_span(node) => return false,
             // The authored file form of A1# is a call. Its argument still names
             // a spill, even if the spill is currently empty or only one cell wide.
             SyntaxKind::CallExpr
@@ -3787,12 +3887,26 @@ pub(crate) fn rule_references_supported(
     true
 }
 
+/// Whether `node` is a reference over a run of sheets, also one in quotes (`'Results:East End'!B1`), which reads as the
+/// name of one sheet. The path of another workbook may have a colon too.
+fn names_sheet_span(node: &calc_fml::syntax::SyntaxNode) -> bool {
+    use calc_fml::syntax::{SyntaxKind, TokenKind};
+    match node.kind() {
+        SyntaxKind::SheetSpan3DReferenceExpr => true,
+        SyntaxKind::QualifiedReferenceExpr => node.tokens().first().is_some_and(|sheet| {
+            let name = sheet.text().rsplit(']').next().unwrap_or_default();
+            sheet.kind() == TokenKind::QuotedIdentifier && name.contains(':') && !name.contains(['\\', '/'])
+        }),
+        _ => false,
+    }
+}
+
 /// Whether a sort can move `formula`: any that reads as a formula, except one that names a span of sheets.
 pub(crate) fn sort_formula_supported(formula: &crate::FormulaText) -> bool {
     let tree = calc_fml::parse_formula(&format!("={}", formula.text().to_string_lossy()));
     let mut nodes = vec![tree.root()];
     while let Some(node) = nodes.pop() {
-        if node.kind() == calc_fml::syntax::SyntaxKind::SheetSpan3DReferenceExpr {
+        if names_sheet_span(node) {
             return false;
         }
         nodes.extend(node.child_nodes());

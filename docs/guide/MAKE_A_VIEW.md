@@ -144,6 +144,7 @@ A fork that adds to the contract parts from ours at that point. Prefer to offer 
 rustup target add wasm32-wasip1
 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 DNACALC_WEB_PROFILE=dev \
   cargo xtask app bundle classic-preview --out target/page   # 10 to 20 minutes the first time, then a few
+cargo build -p dnacalc                                       # the server is a program of its own
 target/debug/dnacalc serve --assets target/page              # prints an address for your browser
 cargo xtask app play classic-preview apps/dna-calc-preview/tests/scenarios/map-tank.txt
 ```

@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-digitkey-twowidth",
+  "shape": [
+    "digitkey"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.AutoFilter",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.autofilter",
+    "statement": "Criteria1 can be a string that spells a number. Compare the visible rows when the same number is written in different ways."
+  },
+  "description": "Substitute fullwidth three.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "B1": "amt",
+          "A2": 3,
+          "B2": 10,
+          "A3": 4,
+          "B3": 20,
+          "D1": "=SUBTOTAL(9,B2:B3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:B3",1,"=\uff13"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

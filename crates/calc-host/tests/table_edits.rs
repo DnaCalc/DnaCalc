@@ -299,9 +299,8 @@ fn dc_p1ef1__a_chart_of_the_file_never_loses_a_row_of_the_table() {
     done(axis(&mut book, sheet, Axis::Rows, AxisChange::Insert, 1));
     let mut again = reopened(&mut book);
     let change = || shift(&part, area(sheet, "A4", "B4"), true);
-    // The chart's text still means the cells of the opened file, so a second shift waits for a save.
-    let receipt = table_action(&mut book, change());
-    assert!(format!("{:?}", receipt.error).contains("save and reopen first"), "{:?}", receipt.error);
+    // The same with the insertion still unsaved.
+    done(table_action(&mut book, change()));
     done(table_action(&mut again, change()));
     let series = |book: &HostSession| {
         let host = book.host();
@@ -309,7 +308,65 @@ fn dc_p1ef1__a_chart_of_the_file_never_loses_a_row_of_the_table() {
         chart.formulas_mut().map(|text| text.clone()).collect::<Vec<_>>()
     };
     let texts = |last: u32| vec!["Sheet1!$B$2".to_owned(), format!("Sheet1!$A$3:$A${last}"), format!("Sheet1!$B$3:$B${last}")];
+    stays(&mut book, texts(4), texts(5), series);
     stays(&mut again, texts(4), texts(5), series);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_chart_of_the_file_follows_its_table_after_rows_or_columns_moved() {
+    let (mut book, sheet, _) = sales();
+    let revision = book.host().revision().get();
+    done(book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::ChartCreate {
+        revision,
+        area: area(sheet, "A1", "B3"),
+        kind: "column".into(),
+        rows: false,
+        headers: true,
+        categories: true,
+    })));
+    let bytes = saved(&mut book);
+    let open = || {
+        let mut book = session(&bytes);
+        done(book.dispatch(SkinIntent::Recalculate));
+        book
+    };
+    let series = |book: &HostSession| {
+        let host = book.host();
+        let mut chart = host.current_chart(sheet, &host.model().definitions().charts(sheet)[0]).into_owned();
+        chart.formulas_mut().map(|text| text.clone()).collect::<Vec<_>>()
+    };
+    let texts = |columns: [&str; 2], top: u32, last: u32| {
+        let [items, amounts] = columns;
+        vec![format!("Sheet1!${amounts}${top}"), format!("Sheet1!${items}${}:${items}${last}", top + 1), format!("Sheet1!${amounts}${}:${amounts}${last}", top + 1)]
+    };
+    let ab = ["A", "B"];
+    // What was inserted or deleted, where the chart's cells are then, and what is typed under the table.
+    for (edits, columns, top, under) in [
+        (vec![(Axis::Rows, AxisChange::Insert, 50)], ab, 1, "B4"),
+        (vec![(Axis::Columns, AxisChange::Delete, 9)], ab, 1, "B4"),
+        (vec![(Axis::Rows, AxisChange::Insert, 1)], ab, 2, "B5"),
+        (vec![(Axis::Columns, AxisChange::Insert, 1)], ["B", "C"], 1, "C4"),
+        // The row under the table is a new one, which the file has no name for.
+        (vec![(Axis::Rows, AxisChange::Insert, 4)], ab, 1, "B4"),
+        (vec![(Axis::Rows, AxisChange::Insert, 4), (Axis::Rows, AxisChange::Insert, 1)], ab, 2, "B5"),
+    ] {
+        let mut book = open();
+        for (on, change, first) in &edits {
+            done(axis(&mut book, sheet, *on, *change, *first));
+        }
+        let before = texts(columns, top, top + 2);
+        assert_eq!(series(&book), before, "{edits:?}");
+        enter(&mut book, at(sheet, under), "43");
+        stays(&mut book, before, texts(columns, top, top + 3), series);
+        // What moves later moves the longer range, and the table can let the row go again.
+        done(axis(&mut book, sheet, Axis::Rows, AxisChange::Insert, 1));
+        assert_eq!(series(&book), texts(columns, top + 1, top + 4), "{edits:?}");
+        let table = book.host().model().definitions().tables()[0].clone();
+        let shorter = GridArea::new(table.area.first(), CellKey::new(sheet, top + 3, table.area.last().column()).unwrap()).unwrap();
+        done(table_action(&mut book, resize(&table.part, shorter)));
+        stays(&mut book, texts(columns, top + 1, top + 4), texts(columns, top + 1, top + 3), series);
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -382,13 +439,13 @@ fn dc_p1ef1__a_rule_beside_a_table_stays_one_when_rows_come_or_go() {
 fn dc_p1ef1__a_sort_that_the_model_does_not_hold_stays_with_its_column() {
     let (mut book, sheet, part) = sales();
     let bytes = package_with_part_from(&saved(&mut book), &part, |xml| {
-        xml.replace("<tableColumns ", r#"<sortState ref="A2:B3" caseSensitive="1"><sortCondition descending="1" ref="B2:B3"/></sortState><tableColumns "#)
+        xml.replace("<tableColumns ", r#"<sortState ref="A2:B3"><sortCondition sortBy="cellColor" ref="B2:B3" dxfId="99"/></sortState><tableColumns "#)
     });
     let sort = |book: &mut HostSession| {
         let xml = part_text(&saved(book), &part).replace(" xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"", "");
         xml.find("<sortState").map(|from| xml[from..xml.find("</sortState>").unwrap()].to_owned())
     };
-    let state = |body: &str, key: &str| Some(format!(r#"<sortState ref="{body}" caseSensitive="1"><sortCondition descending="1" ref="{key}"/>"#));
+    let state = |body: &str, key: &str| Some(format!(r#"<sortState ref="{body}"><sortCondition sortBy="cellColor" ref="{key}" dxfId="99"/>"#));
     let mut book = session(&bytes);
     done(table_action(&mut book, resize(&part, area(sheet, "A1", "B4"))));
     assert_eq!(sort(&mut book), state("A2:B4", "B2:B4"));
@@ -595,4 +652,30 @@ fn dc_2y7n7__a_filter_keeps_more_than_ten_thousand_values() {
     done(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::AutoFilter { sheet, filter: Some(filter.clone()) }] }));
     let again = reopened(&mut book);
     assert_eq!(again.host().model().definitions().auto_filter(again.host().sheets()[0].id()).map(|filter| &filter.columns), Some(&filter.columns));
+}
+
+/// A table that got a row and lost another stands where the file had it, and so do its data validation and a merged area.
+/// The saved file must not have them a row higher (docs/reviews/codex, short-trip.md).
+#[test]
+fn what_is_back_where_the_file_had_it_after_rows_came_and_went_is_saved_there() {
+    let (mut book, sheet, _) = sales();
+    let rule = calc_doc_model::Validation {
+        areas: vec![(2, 1, 3, 1)], kind: "textLength".into(), operator: "lessThan".into(), formula1: Some("9".into()), formula2: None,
+        authored_copy: false, source: None, allow_blank: true, show_input: true, show_error: true, in_cell_dropdown: true,
+        error_style: "stop".into(), error_title: None, error: None, prompt_title: None, prompt: None, ime_mode: None,
+    };
+    done(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::Validations { sheet, rules: vec![rule] }] }));
+    let mut book = session(&saved(&mut book));
+    let sheet = book.host().sheets()[0].id();
+    let part = book.host().model().definitions().tables()[0].part.clone();
+    enter(&mut book, at(sheet, "A4"), "z");
+    done(table_action(&mut book, resize(&part, area(sheet, "A1", "B4"))));
+    done(axis(&mut book, sheet, Axis::Rows, AxisChange::Delete, 2));
+    let seen = |book: &HostSession| {
+        let definitions = book.host().model().definitions();
+        (definitions.tables()[0].area, definitions.validations(sheet).iter().map(|rule| rule.areas.clone()).collect::<Vec<_>>())
+    };
+    let before = seen(&book);
+    assert_eq!(before.0, area(sheet, "A1", "B3"));
+    assert_eq!(seen(&reopened(&mut book)), before);
 }

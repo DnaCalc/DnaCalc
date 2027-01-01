@@ -121,6 +121,10 @@ impl NameTable {
     pub fn len(&self) -> usize {
         self.len
     }
+    /// Another number for each change of a name. Undo brings the number back with the names.
+    pub fn version(&self) -> u64 {
+        self.version
+    }
     pub fn is_empty(&self) -> bool {
         self.len == 0
     }

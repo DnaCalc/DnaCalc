@@ -6,6 +6,7 @@ pub mod arch;
 pub mod cargo;
 pub mod check;
 pub mod covered;
+pub mod findings;
 pub mod harness;
 pub mod health;
 pub mod libraries;
@@ -17,6 +18,7 @@ pub mod refusal_owners;
 pub mod rust_source;
 mod stuck;
 pub mod systems;
+pub mod tests;
 #[cfg(test)]
 mod system_mathematics;
 pub mod test_output;

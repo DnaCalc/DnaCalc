@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-numtxt-branch",
+  "shape": [
+    "numtxt"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "IFERROR function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/iferror-function",
+    "statement": "IFERROR treats a blank argument as an empty string. Inspect what ARRAYTOTEXT receives after clearing a cell."
+  },
+  "description": "Pass a selected two-cell range through IF. Compare the same fallback passed directly to ARRAYTOTEXT.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "A2": 7,
+          "B1": "=NA()",
+          "C1": "=ARRAYTOTEXT(IF(TRUE,IFERROR(B1,A1:A2)),1)",
+          "C2": "=ARRAYTOTEXT(IFERROR(B1,A1:A2),1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",null],
+    ["set","Grid!A1",0],
+    ["set","Grid!A2",null],
+    ["set","Grid!B1",8],
+    ["formula","Grid!B1","=NA()"],
+    ["set","Grid!A2",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

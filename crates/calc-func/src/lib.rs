@@ -53,6 +53,7 @@ pub use calc_value as value;
 mod call;
 mod udf;
 pub use udf::{
+    BeyondArguments,
     ADDIN_STREAM_PROVIDER, MAX_TOPIC_STRINGS, RTD_CONNECT_FAILED, RTD_PROVIDER, ReferenceHandleError, ReferenceHandles,
     ReferenceRead, RtdCallRead, RtdConnection, RtdConnector, RtdCut, RtdEntry, RtdLease, RtdRead,
     RtdTopicRead, new_async_request, StoredReference, TopicKey, UserCallableIdentity, UserFunction,
@@ -81,7 +82,8 @@ pub mod locale;
 mod number_text;
 mod number_words;
 mod ported;
-pub use ported::address::{name_character, sheet_name_needs_quotes};
+pub use ported::address::{after_leading_axis, name_character, sheet_name_needs_quotes};
+pub use value_text::with_ascii_digits;
 pub use fill_line::{FillAsk, FillLine, FillShown, FillValue};
 pub use ported::regression_forecast_family::FillTrend;
 mod processor;
@@ -126,6 +128,12 @@ pub use number_text::{
 /// builds no sort key for). `cargo xtask collation verify` checks it against Windows.
 pub fn text_order(a: &[u16], b: &[u16]) -> Option<std::cmp::Ordering> {
     catalogue::text_order(a, b)
+}
+
+/// The order of two numbers as Excel's comparison operators give it under `mode`: nearly equal ones are equal when their
+/// first 15 digits are. `None` when it is not known.
+pub fn number_order(a: f64, b: f64, mode: &value::NumericMode) -> Option<std::cmp::Ordering> {
+    catalogue::number_order(a, b, mode)
 }
 
 /// The x87 backend this build of the crate was compiled with (docs/design/x87-in-calc-func.md,

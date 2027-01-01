@@ -298,6 +298,15 @@ impl JsCallable {
 }
 
 impl UserFunction for JsCallable {
+    fn always_beyond_arguments(&self) -> Option<calc_func::BeyondArguments> {
+        let options = &self.spec.options;
+        if options.stream {
+            Some(calc_func::BeyondArguments::LiveData)
+        } else {
+            options.volatile.then_some(calc_func::BeyondArguments::Volatile)
+        }
+    }
+
     /// Custom functions run at the same time in Excel: one that waits for its Promise holds up no other.
     fn allows_concurrent_async(&self) -> bool {
         self.waits()

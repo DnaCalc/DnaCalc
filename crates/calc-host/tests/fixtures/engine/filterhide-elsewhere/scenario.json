@@ -1,0 +1,154 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "filterhide-elsewhere",
+  "shape": [
+    "filterhide"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "rows hidden by hand beside a filter",
+    "statement": "A row hidden by hand while a filter is on counts as filtered for SUBTOTAL 1 to 11."
+  },
+  "description": "A filter on another sheet, and two tables on one sheet of which one is filtered.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Plain",
+        "cells": {
+          "A3": "Amount",
+          "A4": 2,
+          "A5": 4,
+          "A6": 8,
+          "D1": 1,
+          "D2": 2,
+          "D3": 4,
+          "D4": 8,
+          "D5": 16,
+          "D6": 32,
+          "D7": 64,
+          "D8": 128,
+          "F1": "=SUBTOTAL(9,D1)",
+          "F2": "=SUBTOTAL(9,D2)",
+          "F3": "=SUBTOTAL(9,D3)",
+          "F4": "=SUBTOTAL(9,D4)",
+          "F5": "=SUBTOTAL(9,D5)",
+          "F6": "=SUBTOTAL(9,D6)",
+          "F7": "=SUBTOTAL(9,D7)",
+          "F8": "=SUBTOTAL(9,D8)",
+          "G1": "=SUBTOTAL(9,D1:D8)",
+          "G2": "=SUBTOTAL(109,D1:D8)",
+          "G3": "=AGGREGATE(9,5,D1:D8)",
+          "G4": "=SUBTOTAL(3,D1:D8)"
+        }
+      },
+      {
+        "name": "Filtered",
+        "cells": {
+          "A3": "Amount",
+          "A4": 2,
+          "A5": 4,
+          "A6": 8,
+          "D1": 1,
+          "D2": 2,
+          "D3": 4,
+          "D4": 8,
+          "D5": 16,
+          "D6": 32,
+          "D7": 64,
+          "D8": 128,
+          "F1": "=SUBTOTAL(9,D1)",
+          "F2": "=SUBTOTAL(9,D2)",
+          "F3": "=SUBTOTAL(9,D3)",
+          "F4": "=SUBTOTAL(9,D4)",
+          "F5": "=SUBTOTAL(9,D5)",
+          "F6": "=SUBTOTAL(9,D6)",
+          "F7": "=SUBTOTAL(9,D7)",
+          "F8": "=SUBTOTAL(9,D8)",
+          "G1": "=SUBTOTAL(9,D1:D8)",
+          "G2": "=SUBTOTAL(109,D1:D8)",
+          "G3": "=AGGREGATE(9,5,D1:D8)",
+          "G4": "=SUBTOTAL(3,D1:D8)"
+        }
+      },
+      {
+        "name": "Two",
+        "cells": {
+          "A3": "Amount",
+          "A4": 2,
+          "A5": 4,
+          "A6": 8,
+          "D1": 1,
+          "D2": 2,
+          "D3": 4,
+          "D4": 8,
+          "D5": 16,
+          "D6": 32,
+          "D7": 64,
+          "D8": 128,
+          "F1": "=SUBTOTAL(9,D1)",
+          "F2": "=SUBTOTAL(9,D2)",
+          "F3": "=SUBTOTAL(9,D3)",
+          "F4": "=SUBTOTAL(9,D4)",
+          "F5": "=SUBTOTAL(9,D5)",
+          "F6": "=SUBTOTAL(9,D6)",
+          "F7": "=SUBTOTAL(9,D7)",
+          "F8": "=SUBTOTAL(9,D8)",
+          "G1": "=SUBTOTAL(9,D1:D8)",
+          "G2": "=SUBTOTAL(109,D1:D8)",
+          "G3": "=AGGREGATE(9,5,D1:D8)",
+          "G4": "=SUBTOTAL(3,D1:D8)",
+          "J3": "Size",
+          "J4": 1,
+          "J5": 2,
+          "J6": 3
+        },
+        "tables": [
+          {
+            "name": "TOne",
+            "ref": "A3:A6"
+          },
+          {
+            "name": "TTwo",
+            "ref": "J3:J6"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "filter",
+      "Filtered!A3:A6",
+      1,
+      "<5"
+    ],
+    [
+      "hide-rows",
+      "Plain",
+      8,
+      1
+    ],
+    [
+      "filter",
+      "Two!A3:A6",
+      1,
+      "<5"
+    ],
+    [
+      "hide-rows",
+      "Two",
+      8,
+      1
+    ],
+    [
+      "hide-rows",
+      "Two",
+      4,
+      1
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

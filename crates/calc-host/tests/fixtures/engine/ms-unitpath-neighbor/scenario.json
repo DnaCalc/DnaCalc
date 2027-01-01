@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-unitpath-neighbor",
+  "shape": [
+    "unitpath"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "CONVERT function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/convert-function",
+    "statement": "Microsoft lists K and kel for kelvin, Rank for Rankine and Reau for Réaumur, and describes case-sensitive metric prefixes. Test extreme amounts and the effect of adding or removing a prefix."
+  },
+  "description": "Vary the prefix and measure the smallest difference in kelvin.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "C1": "K",
+          "C2": "yK",
+          "B1": "=(1+2^-A1)*2^-1022-2^-1022",
+          "D1": "=CONVERT(B1,C1,C2)",
+          "D2": "=CONVERT(B1,\"C\",\"C\")",
+          "D3": "=CONVERT(B1,\"g\",\"yg\")",
+          "D4": "=CONVERT(B1,\"K\",\"K\")",
+          "D5": "=B1*1E24"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",52],
+    ["set","Grid!C1","kK"],
+    ["set","Grid!C1","K"],
+    ["set","Grid!C2","mK"],
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

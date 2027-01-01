@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-recalcmap-corner",
+  "shape": [
+    "recalcmap"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.Cut",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut",
+    "statement": "Cut moves a range to a specified destination. Test how formulas spanning only part of the source or destination change."
+  },
+  "description": "Overwrite a corner and the end of a column with the same diagonal move.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "B1": 5,
+          "B2": 7,
+          "B3": 11,
+          "D1": "=SUM(A1:B2)",
+          "D2": "=SUM(B2:B3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["cut","Grid!A1","Grid!B2"],
+    ["set","Grid!B2",17],
+    ["set","Grid!A1",13],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

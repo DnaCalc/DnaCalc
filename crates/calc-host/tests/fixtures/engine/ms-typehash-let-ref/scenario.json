@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-typehash-let-ref",
+  "shape": [
+    "typehash"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "LET function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/let-function",
+    "statement": "LET assigns local names to values. Check how a local binding behaves when the spill grows."
+  },
+  "description": "Grow a single-cell spill inside LET and check whether the arithmetic can still be evaluated.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B2": "=SEQUENCE(A1)",
+          "H3": "=0",
+          "J1": "=FORMULATEXT(H3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!H3","=LET(x,B2#,SUM(x+1))"],
+    ["set","Grid!A1",3],
+    ["set","Grid!A1",1],
+    ["formula","Grid!H3","=LET(x,B2#,SUM(x+1))"],
+    ["set","Grid!A1",3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

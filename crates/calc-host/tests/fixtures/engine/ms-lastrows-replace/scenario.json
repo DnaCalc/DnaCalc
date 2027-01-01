@@ -1,0 +1,55 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-replace",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "FILTER function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/filter-function",
+    "statement": "FILTER with no matching rows and no fallback produces #CALC!. Test how this error is handled inside a range endpoint."
+  },
+  "description": "Provide NA() explicitly for the empty result and repeat the endpoint tests.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 1,
+          "B1": 10,
+          "B2": 20,
+          "C1": 1,
+          "H1": "=INDEX(PointsHere,1)",
+          "H2": "=INDEX(PointsHere,ROWS(PointsHere))",
+          "H3": "=SUM(B1:INDEX(PointsHere,1))",
+          "H4": "=SUM(INDEX(PointsHere,1):B2)",
+          "H5": "=SUM(INDEX(PointsHere,1):INDEX(PointsHere,ROWS(PointsHere)))",
+          "H6": "=SUM(INDEX(PointsHere,1):INDEX(PointsHere,1))",
+          "H7": "=SUM(B1:INDEX(PointsHere,ROWS(PointsHere)))",
+          "H8": "=ISREF(INDEX(PointsHere,1))",
+          "H9": "=ROW(INDEX(PointsHere,1))",
+          "H10": "=ROWS(B1:INDEX(PointsHere,1))",
+          "H11": "=SUM(INDEX(PointsHere,1) B1)",
+          "H12": "=SUM((B1,INDEX(PointsHere,1)))",
+          "H13": "=SUM(B1:PointsHere)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "PointsHere",
+        "refers_to": "=FILTER(Grid!$B$1:$B$2,Grid!$A$1:$A$2,NA())"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",0],
+    ["set","Grid!A1",0],
+    ["calculate"],
+    ["set","Grid!A2",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

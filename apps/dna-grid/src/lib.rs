@@ -75,6 +75,7 @@ mod open_notes;
 mod outline;
 mod paging;
 mod painted;
+mod pinch;
 mod pivot_detail;
 mod pivot_design;
 mod pivot_fields;
@@ -696,7 +697,7 @@ struct TabRun {
 /// `stamp` is the workbook's newest revision, which the page may not show yet after an entry.
 fn walk_on(direction: Walk, session: Session, stamp: Option<Stamp>, tab_run: StoredValue<Option<TabRun>>, layout: &GridMetrics, merges: &[Area]) {
     if let Some(mut selection) = session.selection() {
-        if direction.in_selection(&mut selection, merges) {
+        if direction.in_selection(&mut selection, layout, merges) {
             tab_run.set_value(None);
             session.select(selection);
         } else if protection::selecting_limited(session) {
@@ -1675,6 +1676,17 @@ fn formula_bar_pointing(
             bridge.show_point_sheet(None, None);
         }
     });
+    // The caret of a long entry scrolls the window along with it. Once the entry is given up, its cell is what the
+    // person looks at, and what a saved copy opens on.
+    Effect::new(move |before: Option<Option<Key>>| {
+        let open = session.edit().filter(|draft| draft.surface == EditSurface::Cell).map(|draft| draft.at);
+        if let (None, Some(at)) = (open, before.flatten())
+            && untrack(|| session.active()) == Some(at)
+        {
+            request_animation_frame(move || if untrack(|| session.edit().is_none() && session.active() == Some(at)) { paging::bring(session, at) });
+        }
+        open
+    });
     Effect::new(move |previous: Option<Option<(Sheet, Sheet)>>| {
         let span = bridge.point_span();
         if previous != Some(span) && (span.is_some() || previous.flatten().is_some())
@@ -2479,7 +2491,10 @@ fn worksheet(
     let beside = Memo::new(move |previous: Option<&Option<Beside>>| {
         let (sheet, from, _) = beside_edge.get()?;
         strip.with(|strip| match strip {
-            Some(strip) => Some(Beside { sheet, from, rows: alignment::nearest(&strip.cells) }),
+            Some(strip) => {
+                let layout = worksheet_window.with(|shown| shown.as_ref().and_then(|shown| shown.geometry.as_ref()).map(worksheet_metrics)).unwrap_or_default();
+                Some(Beside { sheet, from, rows: alignment::nearest(&strip.cells, |column| layout.width(column)) })
+            }
             None => previous.and_then(Option::as_ref).filter(|shown| (shown.sheet, shown.from) == (sheet, from)).cloned(),
         })
     });
@@ -2711,6 +2726,9 @@ fn worksheet(
         HeadingDragState::default()
     };
     let press = RwSignal::new(None::<Press>);
+    // Where on the screen the button went down. A view that takes the keyboard can get a ribbon above it then, and the
+    // cells move away under a pointer that stands still: that is no drag.
+    let pressed_at = StoredValue::new(None::<(i32, i32)>);
     let presses = StoredValue::new(0_u64);
     let held_down = session.mounted::<SelectingHeld>().0;
     let end_drag = move |_: leptos::ev::PointerEvent| {
@@ -2982,7 +3000,7 @@ fn worksheet(
             }
             if editable && event.ctrl_key() && !event.shift_key() && event.delta_y() != 0.0 {
                 event.prevent_default();
-                if session.mode() == InputMode::Ready {
+                if !pinch::wheel(session, &event) && session.mode() == InputMode::Ready {
                     let _ = session.command(if event.delta_y() < 0.0 { "grid.zoom-in" } else { "grid.zoom-out" });
                 }
             } else if editable && !event.ctrl_key() {
@@ -2990,6 +3008,9 @@ fn worksheet(
             }
         },
     );
+    if editable {
+        pinch::listen(session, focus, desk);
+    }
     let worksheet = view! {
         <div class="dna-sheet" data-dnacalc=if excerpt.is_some() { "sheet-excerpt" } else { "grid" } tabindex="0" node_ref=focus
             data-provenance-tints=move || provenance_tints().to_string()
@@ -3542,7 +3563,7 @@ fn worksheet(
                         });
                         let overflow = (matches!(value, Some(RawValue::Text(_))) && !wrap && !shrink && !turned).then(|| {
                             alignment::overflow(key, &text, horizontal, piece.is_some(),
-                                alignment::em(cell.and_then(|cell| cell.face.as_deref()).or(normal_face.as_ref()), layout.scale),
+                                alignment::em(cell.and_then(|cell| cell.face.as_deref()).or(normal_face.as_ref()), layout.scale), 0.,
                                 column_segments, &cells, merge_slots, column_width)
                         }).flatten();
                         let overflows = overflow.as_ref().is_some_and(|room| room.left + room.right > 0.);
@@ -3563,7 +3584,7 @@ fn worksheet(
                                     style:text-decoration-line=separate_strike>{pieces.map_or_else(|| text.into_any(), text_pieces::flowing)}</span>
                             }.into_any()
                         } else if let Some(room) = &overflow {
-                            alignment::overflow_text(pieces.unwrap_or_else(|| text.into_any()), room, horizontal, column_width(column), stale_text, separate_strike)
+                            alignment::overflow_text(pieces.unwrap_or_else(|| text.into_any()), room, horizontal, column_width(column), 0., stale_text, separate_strike)
                         } else if let Some(pieces) = pieces {
                             pieces
                         } else if separate_strike.is_some() || stale_text {
@@ -3585,7 +3606,7 @@ fn worksheet(
                                 } else { landing.source.clone() };
                                 read.and_then(|source| alignment::incoming(&source, &landing, &merges, normal.as_ref(),
                                     layout.scale, height,
-                                    horizontal == H::Left, ink::css(source.font_color, false), |column| layout.width(column) * column_scale))
+                                    horizontal == H::Left, ink::css(source.font_color, false), 0., |column| layout.width(column) * column_scale))
                             }
                         });
                         let fill = cell.and_then(|cell| cell.display_fill()).map(rgb_css);
@@ -3852,6 +3873,7 @@ fn worksheet(
                         on:pointerdown=move |event: leptos::ev::PointerEvent| {
                             // The click after this belongs to this press, and to no earlier one.
                             press.set(None);
+                            pressed_at.set_value(Some((event.client_x(), event.client_y())));
                             if let Some((row, column)) = waiting_cell(&event) {
                                 // A press right after a scroll, before the row has its cells: it selects at once, because the
                                 // click would find another element there.
@@ -3936,7 +3958,7 @@ fn worksheet(
                             if let (Some(desk), Some((row, _))) = (desk, waiting_cell(&event)) {
                                 desk.point_at(row);
                             }
-                            if event.buttons() & 1 == 0 {
+                            if event.buttons() & 1 == 0 || pressed_at.get_value() == Some((event.client_x(), event.client_y())) {
                                 return;
                             }
                             let Some(CellHit { key, element, merge, .. }) = hit(&event) else { return };

@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-delimgrid-named",
+  "shape": [
+    "delimgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2",
+    "section": "Range.Formula and Formula2",
+    "statement": "Formula uses implicit intersection. Formula2 supports array evaluation. Compare the selected delimiter and where the @ appears."
+  },
+  "description": "Enter a named delimiter array and then reverse its elements without changing the source text.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "x:y-z",
+          "B1": "-",
+          "B2": ":",
+          "D2": "=FORMULATEXT(D1)",
+          "D3": "=LEN(D2)",
+          "E1": "=TEXTBEFORE(A1,B1:B2)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "SepHere",
+        "refers_to": "={\"-\",\":\"}"
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!D1","=TEXTBEFORE(A1,SepHere)"],
+    ["name","SepHere","={\":\",\"-\"}"],
+    ["name","SepHere","={\"-\",\":\"}"],
+    ["formula","Grid!D1","=TEXTBEFORE(A1,SepHere)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

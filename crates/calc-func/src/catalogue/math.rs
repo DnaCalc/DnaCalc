@@ -516,7 +516,8 @@ ported_shared_family! {
 }
 
 /// GCD's and LCM's integers: each argument's numbers (a held logical is #VALUE! and a blank cell
-/// of a multi-cell argument is 0), each at least 0 and at most 2^53, truncated. An omitted first
+/// of a multi-cell argument is 0, as is a blank value that is no reference: Excel 16.0.20729, engine cases
+/// ms-countgrid-*, `=LCM(6,VSTACK(A1))` and `=LCM(6,IFERROR(A1,0))` of a blank A1 are 0, `=LCM(6,A1)` 6), each at least 0 and at most 2^53, truncated. An omitted first
 /// argument is #N/A and a later one is passed over before the kernel runs (ToolPak arguments,
 /// `crate::call`).
 fn integer_groups(
@@ -533,11 +534,11 @@ fn integer_groups(
                 || !matches!(cell.core_ref(), CoreRef::Empty | CoreRef::Missing)
                     && super::kit::value_as_stored(site, index, cell).is_err()
         })?;
-        let multi = cells.len() > 1;
+        let counts = cells.len() > 1 || !matches!(a[index].core_ref(), CoreRef::Reference(_) | CoreRef::Missing);
         for cell in &cells {
             match cell.core_ref() {
                 CoreRef::Empty | CoreRef::Missing => {
-                    if multi {
+                    if counts {
                         numbers.push(0.0);
                         any = true;
                     }

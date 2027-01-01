@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fitedit-yearstep",
+  "shape": [
+    "fitedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "FORECAST.ETS function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/forecast-ets-function",
+    "statement": "FORECAST.ETS supports automatic or explicit seasonality and can fill missing observations in a time series."
+  },
+  "description": "Change the spacing around one missing year and compare the forecast with the reported step.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 44000,
+          "A2": "=A1+D1",
+          "A3": "=A1+3*D1",
+          "A4": "=A3+D1",
+          "B1": 1,
+          "B2": 2,
+          "B3": 4,
+          "B4": 5,
+          "C1": "=A4+45",
+          "D1": 360,
+          "E1": "=FORECAST.ETS(C1,B1:B4,A1:A4,0)",
+          "E2": "=FORECAST.ETS.STAT(B1:B4,A1:A4,8,0)",
+          "E3": "=FORECAST.ETS.CONFINT(C1,B1:B4,A1:A4,0.95,0)",
+          "E4": "=B4+45/D1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!D1",362],
+    ["set","Grid!D1",363],
+    ["set","Grid!D1",368],
+    ["set","Grid!D1",351],
+    ["set","Grid!D1",350],
+    ["set","Grid!D1",349],
+    ["set","Grid!D1",340],
+    ["set","Grid!D1",360],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

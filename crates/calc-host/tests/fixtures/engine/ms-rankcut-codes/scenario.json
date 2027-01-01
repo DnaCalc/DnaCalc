@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankcut-codes",
+  "shape": [
+    "rankcut"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "AGGREGATE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/aggregate-function",
+    "statement": "Functions 14 through 19 take an array and an additional argument for a rank, percentile or quartile. Test how a reference in that position responds to edits and calculation."
+  },
+  "description": "Change the aggregate from LARGE to SUM, SMALL and quartiles. Compare error and visibility options.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 5,
+          "A3": 8,
+          "B2": 1,
+          "B3": 2,
+          "C1": 14,
+          "C2": 7,
+          "D1": "=AGGREGATE(C1,C2,A1:A3+0,B2:B3)",
+          "D2": "=AGGREGATE(C1,C2,A1:A3+0,B2:B3)",
+          "D3": "=AGGREGATE(C1,C2,A1:A3+0,B2:B3)",
+          "F1": "=IFERROR(D1,-1)",
+          "F2": "=IFERROR(D2,-1)",
+          "F3": "=IFERROR(D3,-1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C1",9],
+    ["set","Grid!C1",15],
+    ["set","Grid!C2",0],
+    ["set","Grid!C2",3],
+    ["set","Grid!C2",5],
+    ["set","Grid!C1",17],
+    ["set","Grid!C1",19],
+    ["set","Grid!C1",14],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

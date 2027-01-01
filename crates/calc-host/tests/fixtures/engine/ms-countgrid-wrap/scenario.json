@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-countgrid-wrap",
+  "shape": [
+    "countgrid"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "Why some Excel functions won’t spill",
+    "url": "https://exceljet.net/articles/why-some-excel-functions-wont-spill",
+    "statement": "Exceljet uses unary plus to evaluate a range before a function receives it. Try the same operator on one empty cell and follow the result into other functions."
+  },
+  "description": "Stack a blank after applying unary plus. Test whether a second item survives and whether SUM can read it.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "B1": "=VSTACK(+A1,3)",
+          "D1": "=LCM(6,VSTACK(+A1,3))",
+          "D2": "=GCD(VSTACK(+A1,3))",
+          "D3": "=MULTINOMIAL(VSTACK(+A1,3))",
+          "D4": "=LCM(6,VSTACK(A1,3))",
+          "D5": "=LCM(6,VSTACK(A1+0,3))",
+          "E1": "=IFERROR(SUM(VSTACK(+A1,3)),17)",
+          "E2": "=COUNTA(VSTACK(+A1,3))",
+          "E3": "=IFERROR(ROWS(B1#),-1)",
+          "E4": "=IFERROR(SUM(B1#),17)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",null],
+    ["set","Grid!A1",0],
+    ["formula","Grid!A1","=\"\""],
+    ["set","Grid!A1",4],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

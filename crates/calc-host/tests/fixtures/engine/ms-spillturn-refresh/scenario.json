@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-spillturn-refresh",
+  "shape": [
+    "spillturn"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Worksheet and workbook calculation",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/excel-performance/excel-improving-calculation-performance",
+    "statement": "The guide distinguishes recalculating a sheet from recalculating a range. Test which subsequent calculation updates a reader after a resize."
+  },
+  "description": "Request the anchor and its readers together, then just the readers. Compare the two results with a new formula without the cycle.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B1": "=SEQUENCE(A1,1,10+B2)",
+          "D1": "=B2",
+          "D2": "=SUM(B1#)",
+          "D3": "=ROWS(B1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",2],
+    ["calc-mode","manual"],
+    ["calculate-range","Grid!B1:D3"],
+    ["calculate-range","Grid!D1:D3"],
+    ["set","Grid!A1",1],
+    ["calc-mode","automatic"],
+    ["formula","Grid!B1","=SEQUENCE(A1,1,10)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

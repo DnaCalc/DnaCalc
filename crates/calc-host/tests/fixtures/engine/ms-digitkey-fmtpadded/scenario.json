@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-digitkey-fmtpadded",
+  "shape": [
+    "digitkey"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "Excel custom number formats",
+    "url": "https://exceljet.net/articles/custom-number-formats",
+    "statement": "A custom number format can use separate sections for positive numbers, negative numbers, zero and text. Test which filters select the resulting labels."
+  },
+  "description": "Use the same two-digit format and filter for 03.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "B1": "amt",
+          "A2": 3,
+          "A3": 4,
+          "B2": 10,
+          "B3": 20,
+          "D1": "=SUBTOTAL(9,B2:B3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["number-format","Grid!A2","00"],
+    ["filter","Grid!A1:B3",1,"=03"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

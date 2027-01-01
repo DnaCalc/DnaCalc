@@ -16,6 +16,12 @@ struct Field {
     value: Memo<String>,
     enabled: Memo<bool>,
     focused: RwSignal<bool>,
+    /// The text has, or had since the field was made, more than one line.
+    lines: Memo<bool>,
+}
+
+fn has_lines(value: Memo<String>) -> Memo<bool> {
+    Memo::new(move |before| before == Some(&true) || value.with(|value| value.contains('\n')))
 }
 
 impl Field {
@@ -43,6 +49,19 @@ impl Field {
 
     fn render(self, editor: InputEditor) -> AnyView {
         match editor {
+            // A one-line field would take the line breaks out of the text.
+            InputEditor::Field if self.lines.get() => view! {
+                <textarea data-dna-action-field="" rows=3 disabled=move || !self.enabled.get()
+                    title="Enter applies. Shift+Enter starts a new line."
+                    prop:value=move || self.value.get()
+                    on:focus=move |_| self.focus(true)
+                    on:blur=move |_| self.focus(false)
+                    on:keydown=move |event| if event.key() == "Enter" && !event.shift_key() && !event.is_composing() {
+                        event.prevent_default();
+                        self.apply();
+                    }
+                    on:input=move |event| { self.draft(event_target_value(&event)); }></textarea>
+            }.into_any(),
             InputEditor::Field => view! {
                 <input data-dna-action-field="" disabled=move || !self.enabled.get()
                     prop:value=move || self.value.get()
@@ -125,11 +144,13 @@ pub(super) fn mount(
         _ => None,
     });
     let bound = StoredValue::new(bound);
+    let value = Memo::new(move |_| input.draft_text(session, &bound.get_value())
+        .or_else(|| read.get().map(|cell| cell.input)).unwrap_or_default());
     let field = Field {
         session, input, bound,
         at: Some(at),
-        value: Memo::new(move |_| input.draft_text(session, &bound.get_value())
-            .or_else(|| read.get().map(|cell| cell.input)).unwrap_or_default()),
+        value,
+        lines: has_lines(value),
         enabled: Memo::new(move |_| facts.with(|facts| facts.as_ref().is_some_and(|facts| facts.refusal.is_none()))
             && read.get().is_some_and(|cell| !cell.input.starts_with('='))),
         focused: RwSignal::new(false),
@@ -182,11 +203,13 @@ pub(super) fn mount_name(session: Session, label: String, bound: Bound, input: P
         _ => None,
     });
     let bound = StoredValue::new(bound);
+    let value = Memo::new(move |_| input.draft_text(session, &bound.get_value())
+        .or_else(|| facts.with(|facts| facts.as_ref().map(|facts| facts.input.clone()))).unwrap_or_default());
     let field = Field {
         session, input, bound,
         at: None,
-        value: Memo::new(move |_| input.draft_text(session, &bound.get_value())
-            .or_else(|| facts.with(|facts| facts.as_ref().map(|facts| facts.input.clone()))).unwrap_or_default()),
+        value,
+        lines: has_lines(value),
         enabled: Memo::new(move |_| facts.with(|facts| facts.as_ref().is_some_and(|facts| facts.writable))),
         focused: RwSignal::new(false),
     };

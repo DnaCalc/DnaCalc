@@ -1,0 +1,33 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dep-sixth",
+  "shape": [
+    "dep"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "DDB function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/ddb-function",
+    "statement": "DDB calculates a charge for one period using a specified factor. Test the last few charges at the lower numeric limit."
+  },
+  "description": "Step through the end of an eight-period life and return to period five.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 5,
+          "B1": "=DDB(2^-1022,0,8,A1,4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",6],
+    ["set","Grid!A1",7],
+    ["set","Grid!A1",8],
+    ["set","Grid!A1",5],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

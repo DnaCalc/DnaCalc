@@ -516,6 +516,7 @@ pub(crate) fn look_operations(
             formulas: rule.rule.formulas.clone(),
             threshold_formulas: threshold_formulas(&rule.rule),
             authored: true,
+            serial: Default::default(),
         });
     }
     if table != StyleTable::default() {

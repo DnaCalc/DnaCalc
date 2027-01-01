@@ -249,15 +249,14 @@ fn plot_lines(plot: &ChartPlot) -> [(&'static str, bool, Vec<u8>); 3] {
     let (up, down) = (bars_xml("upBars", &plot.up_paint), bars_xml("downBars", &plot.down_paint));
     let head = format!("<c:upDownBars xmlns:c=\"{C}\"><c:gapWidth val=\"150\"/>");
     let bars = [head.as_bytes(), &up[..], &down[..], b"</c:upDownBars>"].concat();
-    let lines = |name: &str, paint: &ChartPaint| super::create::lines(name, None, paint, &format!(" xmlns:c=\"{C}\""));
     [
-        ("dropLines", plot.drop_lines, lines("dropLines", &plot.drop_paint)),
-        ("hiLowLines", plot.high_low_lines, lines("hiLowLines", &plot.high_low_paint)),
+        ("dropLines", plot.drop_lines, bars_xml("dropLines", &plot.drop_paint)),
+        ("hiLowLines", plot.high_low_lines, bars_xml("hiLowLines", &plot.high_low_paint)),
         ("upDownBars", plot.up_down_bars, bars),
     ]
 }
 
-/// The bars that go up or down, in their paint.
+/// The bars that go up or down, or the lines of a plot, in their paint.
 pub(super) fn bars_xml(name: &str, paint: &ChartPaint) -> Vec<u8> {
     if *paint == ChartPaint::default() {
         return format!("<c:{name} xmlns:c=\"{C}\"/>").into_bytes();

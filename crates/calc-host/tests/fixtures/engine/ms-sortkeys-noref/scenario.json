@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-sortkeys-noref",
+  "shape": [
+    "sortkeys"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Using structured references with Excel tables",
+    "url": "https://support.microsoft.com/en-us/excel/using-structured-references-with-excel-tables",
+    "statement": "Excel updates structured references when a column is renamed. Check whether sorting changes the header and references to it."
+  },
+  "description": "Keep only an ordinary SUM outside the sorted table. Check the top label and sum.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "ID",
+          "B1": "Cost",
+          "A2": "a",
+          "A3": "b",
+          "A4": "c",
+          "B2": 3,
+          "B3": 1,
+          "B4": 2,
+          "J1": "=SUM(B2:B4)"
+        },
+        "tables": [
+          {
+            "name": "Sales",
+            "ref": "A1:B4"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["sort","Grid!A2:B4",2,"asc",false],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

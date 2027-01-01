@@ -159,8 +159,8 @@ what is chosen.
 
 **When it calculates.** Opening the view never calls a VBA or add-in function. The calls begin when the person presses **Explore**, chooses results or inputs, or moves a mark in a
 model that was kept, and a note beside the button says that What-if will calculate in the background and which functions it calls. Until then the picture has the values in
-the cells, and the inputs stand in the order of how many formulas read them. A workbook without such functions is calculated at once. An item in the status bar shows that What-if is ready,
-calculating or suspended, and a click on it suspends or goes on. Slow functions, and how a function holds back: [the fast-calc spec](../fast-calc/SPEC.md), section 5.5. Not built yet.
+the cells, and the inputs stand in the order of how many formulas read them. A workbook without such functions is calculated at once. While a person explores, the note says
+which functions are called, and its button suspends them or goes on. Slow functions, and how a function holds back: [the fast-calc spec](../fast-calc/SPEC.md), section 5.5. The status bar says the same, and a click there suspends the calls or goes on.
 
 The scenarios stay outside the model. They belong to the workbook, as in Excel, so two models can look at one scenario and each show other results of it.
 
@@ -170,18 +170,19 @@ K keeps what is tried, 0 goes back to the worksheet, A shows every input, Esc ta
 
 ## 6. What the engine does
 
-The view calculates nothing. Contract 1.118 has what it asks:
+The view calculates nothing. The contract has what it asks, since 1.118 or the version given:
 
 | Query or change | Answer |
 |---|---|
 | `WorkbookQuery::Drivers` | the inputs and results of a sheet or the workbook, with labels |
-| `WorkbookQuery::Trials` | a list of states, each some cells with other values, and the results to read: a value and its text for each, or a reason. The workbook stays as it is |
+| `WorkbookQuery::Trials` | a list of states, each some cells with other values, and the results to read: a value and its text for each, or a reason. The workbook stays as it is. VBA and add-in functions are called only with `calls` (1.120) |
+| `WorkbookQuery::FastCalc` (1.120) | whether trials can answer for some inputs and results, and if not, which cell stands in the way, with the functions that a trial calls |
 | `WorkbookQuery::ScenarioCases` | the scenarios with their values |
 | `ModelChange::SaveScenarioValues`, `ScenarioChange::Values` | save a case, enter a case |
 
-`Trials` runs on what works out data tables (`calc-engine/src/data_table.rs`), so its numbers are the bits that an ordinary recalculation
-gives. `crates/calc-host/tests/trials.rs` compares the two over the test workbooks. A result behind another data table, or in or after a
-circular reference, is withheld with that reason and never guessed. An answer may hold fewer states than were asked, when its time is over; the
+`Trials` runs on fast-calc (`calc-engine/src/data_table/fast_calc.rs`, [its spec](../fast-calc/SPEC.md)), so its numbers are the bits that an ordinary recalculation
+gives. `crates/calc-host/tests/trials.rs` compares the two over the test workbooks. A result behind another data table, in or after a
+circular reference, or behind a function that does more than work on its arguments is withheld with that reason and never guessed. The view shows the reason in its place. An answer may hold fewer states than were asked, when its time is over; the
 view asks for the rest, and draws what it has.
 
 A curve begins with few points. Where it bends more than a line would, the view asks for points between. What Solver and derivatives need

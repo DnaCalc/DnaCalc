@@ -629,6 +629,11 @@ pub struct ReadDetails {
     /// plan can run one: no request, the last request executed `false`, or `true`. `None` for a
     /// plan with no user call.
     pub udf_volatility: Option<calc_fml::UdfVolatility>,
+    /// The first thing a user function did that its arguments don't account for, with the function's name.
+    pub beyond_arguments: Option<(std::sync::Arc<str>, calc_fml::BeyondArguments)>,
+    /// Whether the evaluation read a cell past the end of a reference, which is not among its reads
+    /// ([`calc_func::CellReader::read_unfiled`]).
+    pub read_past: bool,
     /// Pinned boundary-cache reads with their source lineage.
     pub boundary_caches: Vec<BoundaryReadSpan>,
     /// Facts and versions observed by the evaluation.
@@ -647,6 +652,8 @@ static EMPTY_READ_DETAILS: ReadDetails = ReadDetails {
     name_invocations: Vec::new(),
     omitted_name_invocations: 0,
     udf_volatility: None,
+    beyond_arguments: None,
+    read_past: false,
     boundary_caches: Vec::new(),
     facts: Vec::new(),
     absences: Vec::new(),
@@ -2040,7 +2047,9 @@ fn reads_stand_at(
         now.is_some_and(|now| if values { now.same_values(cells) } else { now == *cells })
     };
     cells_stand && stamp.reads.dependencies.iter().all(|read| {
-        if look == Look::BesideCells {
+        // A formula entered alone under manual calculation may have read one that waits, and be read by it: what the
+        // other is required for changes then without a cell of this one changing.
+        if look == Look::BesideCells && read.versions.pending == 0 {
             return true;
         }
         if settled && read.versions.pending == 0 {

@@ -155,9 +155,12 @@ pub(crate) fn read_then_paste(session: Session) -> bool {
 pub(crate) const UNREAD_ARG: &str = "system_unread";
 
 /// Whether the clipboard's text is the text the workbook wrote there: line ends and the last line
-/// end can differ by platform.
+/// end can differ by platform. Any other line end at the end is a blank row.
 pub(crate) fn same_text(written: &str, read: &str) -> bool {
-    let plain = |text: &str| text.replace("\r\n", "\n").replace('\r', "\n").trim_end_matches('\n').to_owned();
+    let plain = |text: &str| {
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        text.strip_suffix('\n').map(str::to_owned).unwrap_or(text)
+    };
     plain(written) == plain(read)
 }
 
@@ -260,14 +263,22 @@ pub(crate) fn publish(session: Session, id: u64, areas: Vec<Area>, quiet: bool, 
 }
 
 /// These rows of text go to the system clipboard as the page's copy or cut `id`.
-pub(crate) fn publish_rows(session: Session, id: u64, rows: Vec<Vec<String>>, written: impl FnOnce(String) + 'static) {
+pub(crate) fn publish_rows(session: Session, id: u64, mut rows: Vec<Vec<String>>, written: impl FnOnce(String) + 'static) {
     let Some(bridge) = bridge(session) else { return };
     let text = copy_text(&rows);
+    // The line for hidden rows is of the text alone.
+    rows.retain(|row| !row.is_empty());
     (bridge.write)(Output { id, text: text.clone(), rows }, Box::new(move |taken| {
         if taken {
             written(text);
         }
     }));
+}
+
+/// Whether `written` is the text we wrote beside the table with these `rows`: it can have one more line, for hidden rows.
+pub(crate) fn is_text_of(written: &str, rows: &[Vec<String>]) -> bool {
+    let text = copy_text(rows);
+    written == text || written.strip_prefix("\r\n") == Some(&text)
 }
 
 const ROWS: u32 = 1_048_576;
@@ -303,6 +314,44 @@ fn bounds(area: &Area, last: Option<Key>) -> Option<(u32, u32, u32, u32)> {
 }
 
 type Gathered = Result<Vec<Vec<String>>, String>;
+
+/// The parts of `bands` that are not in one of the `hidden` ones, both in order.
+fn shown_bands(bands: Vec<(u32, u32)>, hidden: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    let mut shown = Vec::new();
+    for (mut first, last) in bands {
+        // A filtered list has as many hidden bands as rows, and a selection of what it shows has thousands of areas.
+        let next = hidden.partition_point(|&(_, to)| to < first);
+        for &(from, to) in hidden[next..].iter().take_while(|&&(from, _)| from <= last) {
+            if from > first {
+                shown.push((first, from - 1));
+            }
+            first = to + 1;
+        }
+        if first <= last {
+            shown.push((first, last));
+        }
+    }
+    shown
+}
+
+/// Whether hidden rows come before the first of `bands` that shows.
+fn begins_hidden(bands: Vec<(u32, u32)>, hidden: &[(u32, u32)]) -> bool {
+    let first = bands.first().map(|band| band.0);
+    shown_bands(bands, hidden).first().is_some_and(|band| Some(band.0) != first)
+}
+
+/// The hidden rows and the hidden columns of a sheet.
+fn hidden_bands(geometry: &calc_skin::WorksheetGeometry) -> [Vec<(u32, u32)>; 2] {
+    let mut rows: Vec<_> = geometry.rows.iter().filter(|row| row.2 != geometry.rows_hidden).map(|row| (row.0, row.0)).collect();
+    rows.sort_unstable();
+    if geometry.rows_hidden {
+        // `rows` names the ones that show.
+        rows = shown_bands(vec![(1, ROWS)], &rows);
+    }
+    let mut columns: Vec<_> = geometry.columns.iter().filter(|column| column.3).map(|column| (column.0, column.1)).collect();
+    columns.sort_unstable();
+    [rows, columns]
+}
 
 /// Gather the displayed cells of a single area or an accepted multi-area copy.
 fn gather(session: Session, areas: Vec<Area>, done: impl FnOnce(Gathered) + 'static) {
@@ -345,8 +394,45 @@ fn read_cells(
     if placed.is_empty() {
         return done(Ok(Vec::new()));
     }
-    let row_bands = crate::dialogs::axis_size::area_bands(&placed, true);
-    let column_bands = crate::dialogs::axis_size::area_bands(&placed, false);
+    // Excel gives another program only the cells that are not hidden.
+    session.ask_once(query::Geometry { sheet: calc_skin::grid::Sheet(slot, generation) }, move |answer| {
+        match answer {
+            Ok(answer) => {
+                // Excel's text has one empty line for hidden rows before the first that shows, and none for rows that a
+                // filter hides (Excel 16.0.20729, 1 January 2027).
+                let filtered = !answer.body.filtered_headers.is_empty();
+                let hidden = hidden_bands(&answer.body);
+                let bands = crate::dialogs::axis_size::area_bands(&placed, true);
+                let line = !filtered && begins_hidden(bands, &hidden[0]);
+                read_shown(session, &placed, hidden, move |rows| {
+                    done(rows.map(|mut rows| {
+                        if line {
+                            rows.insert(0, Vec::new());
+                        }
+                        rows
+                    }));
+                });
+            }
+            Err(refusal) => done(Err(crate::refusal_text(refusal))),
+        }
+    });
+}
+
+/// Reads the cells of `placed` that are in none of the hidden rows and columns.
+fn read_shown(
+    session: Session,
+    placed: &[Area],
+    [hidden_rows, hidden_columns]: [Vec<(u32, u32)>; 2],
+    done: impl FnOnce(Gathered) + 'static,
+) {
+    let Key(slot, generation, ..) = placed[0].0;
+    let key = |row, column| Key(slot, generation, row, column);
+    let row_bands = shown_bands(crate::dialogs::axis_size::area_bands(placed, true), &hidden_rows);
+    let column_bands = shown_bands(crate::dialogs::axis_size::area_bands(placed, false), &hidden_columns);
+    if row_bands.is_empty() || column_bands.is_empty() {
+        // Cells that are all hidden give the text of one empty cell (Excel 16.0.20729, 1 January 2027).
+        return done(Ok(vec![vec![String::new()]]));
+    }
     let count = |bands: &[(u32, u32)]| bands.iter().map(|(a, b)| (b - a + 1) as usize).sum::<usize>();
     let (rows, columns) = (count(&row_bands), count(&column_bands));
     if rows.saturating_mul(columns) > COPY_CELL_LIMIT {
@@ -445,6 +531,35 @@ mod tests {
         assert!(same_text("1\t2\r\n3\t4\r\n", "1\t2\n3\t4"));
         assert!(same_text("x\r\n", "x"));
         assert!(!same_text("1\t2\r\n", "1\t3\r\n"));
+        assert!(same_text("7\r\n\r\n", "7\n\n"));
+        assert!(!same_text("7\r\n\r\n", "7"));
+        assert!(!same_text("7\r\n\r\n", "7\r\n"));
+        assert!(!same_text("7\r\n", "7\r\n\r\n"));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn hidden_bands_are_cut_out_of_the_copied_ones() {
+        let shown = |hidden: &[(u32, u32)]| shown_bands(vec![(2, 6), (9, 9)], hidden);
+        assert_eq!(shown(&[]), [(2, 6), (9, 9)]);
+        assert_eq!(shown(&[(1, 2), (4, 4), (6, 9)]), [(3, 3), (5, 5)]);
+        assert_eq!(shown(&[(3, 3), (4, 4)]), [(2, 2), (5, 6), (9, 9)]);
+        assert_eq!(shown(&[(1, 20)]), []);
+        // Every second row of a long filtered list, with as many areas selected as Alt+; gives.
+        let hidden: Vec<_> = (1..=500_000).map(|row| (row * 2, row * 2)).collect();
+        let areas: Vec<_> = (0..8192).map(|row| (row * 2 + 1, row * 2 + 1)).collect();
+        assert_eq!(shown_bands(areas.clone(), &hidden), areas);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn hidden_rows_before_the_first_one_that_shows_are_one_line() {
+        assert!(begins_hidden(vec![(1, 3)], &[(1, 2)]));
+        assert!(!begins_hidden(vec![(1, 3)], &[(2, 2)]));
+        assert!(!begins_hidden(vec![(1, 3)], &[(1, 3)]));
+        let row = vec!["23".to_owned(), "z".to_owned()];
+        assert_eq!(copy_text(&[Vec::new(), row.clone()]), "\r\n23\tz\r\n");
+        assert!(is_text_of("\r\n23\tz\r\n", &[row.clone()]) && is_text_of("23\tz\r\n", &[row]));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

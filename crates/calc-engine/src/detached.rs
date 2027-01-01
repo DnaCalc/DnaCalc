@@ -200,6 +200,7 @@ impl<'a> DetachedEvaluationContext<'a> {
             progress: &self.progress,
             spills: &self.spills,
             iterates: None,
+            sought: None,
             kept: None,
             own_cells: None,
         }
@@ -207,8 +208,8 @@ impl<'a> DetachedEvaluationContext<'a> {
 
     /// What cells would show if others held other values, over what this context reads.
     /// `precision_as_displayed` is the workbook's setting.
-    pub fn trials(&self, precision_as_displayed: bool) -> crate::Trials<'_> {
-        crate::Trials::new(self.state, self.inputs, self.view(), &self.numeric, precision_as_displayed)
+    pub fn fast_calc(&self, precision_as_displayed: bool) -> crate::FastCalc<'_> {
+        crate::FastCalc::new(self.state, self.inputs, self.view(), &self.numeric, precision_as_displayed)
     }
 
     /// Read a returned reference through the same freshness and occupancy policy as
@@ -255,6 +256,8 @@ struct Services<'s> {
     lotus: bool,
     /// The workbook's user functions, for a formula whose own calls all allow trials.
     functions: Option<&'s calc_fml::CallableTable>,
+    /// Those that do more are called too, because a person asked for the value.
+    asked: bool,
 }
 
 /// A formula compiled for detached evaluation: its text read in A1 notation for a formula at
@@ -360,6 +363,21 @@ impl DetachedFormula {
         Self::compile_in(inputs, text, origin, FormulaForm::Dynamic, Some(functions))
     }
 
+    /// [`DetachedFormula::compile`] with the workbook's registered functions bound (a conditional format's formula).
+    pub fn compile_with_bindings(
+        inputs: &ModelRoot,
+        text: &str,
+        origin: CellKey,
+        functions: &calc_fml::CallableBindings,
+    ) -> Result<Self, NotModeled> {
+        Self::compile_in(inputs, text, origin, FormulaForm::Legacy, Some(functions))
+    }
+
+    /// Whether the formula calls a function of an add-in, of VBA or of the host.
+    pub fn has_user_calls(&self) -> bool {
+        self.plan.has_user_calls()
+    }
+
     fn compile_in(
         inputs: &ModelRoot,
         text: &str,
@@ -425,6 +443,16 @@ impl DetachedFormula {
         at: CellKey,
     ) -> Result<CalcValue, NotModeled> {
         self.evaluate_recording(context, at, Services::default())
+    }
+
+    /// [`DetachedFormula::evaluate_in`] with the workbook's user functions, called because a person or a macro asked for the value.
+    pub fn evaluate_asked(
+        &self,
+        context: &DetachedEvaluationContext<'_>,
+        at: CellKey,
+        functions: &calc_fml::CallableTable,
+    ) -> Result<CalcValue, NotModeled> {
+        self.evaluate_recording(context, at, Services { functions: Some(functions), asked: true, ..Services::default() })
     }
 
     /// Preserve a reference result so the caller can choose which cells to read.
@@ -592,6 +620,7 @@ impl DetachedFormula {
         let mut host = WorkbookReader::new(view, &uncomputed);
         let catalog = SnapshotCatalog::new(inputs);
         let mut scratch = EvalScratch::new();
+        let mut asked = calc_fml::UserFunctionEffects::asked();
         let outcome = {
             let mut services = FormulaEvaluationContext::new(
                 &context.numeric,
@@ -616,8 +645,12 @@ impl DetachedFormula {
             if let Some(week) = given.week {
                 services = services.with_week_state(week);
             }
-            if let Some(functions) = given.functions.filter(|functions| self.plan.calls_for_trials(functions)) {
+            if let Some(functions) = given.functions.filter(|functions| given.asked || self.plan.calls_only_on_arguments(functions)) {
                 services = services.with_functions(functions);
+            }
+            if given.asked {
+                let frame = calc_fml::UserInvocationFrame::new(None, std::rc::Rc::new(()));
+                services = services.with_invocation(frame.with_single_threaded(true)).with_user_function_effects(&mut asked);
             }
             if given.placed {
                 services = services.placed_in_cell();

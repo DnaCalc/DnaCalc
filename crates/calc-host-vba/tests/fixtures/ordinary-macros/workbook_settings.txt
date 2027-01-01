@@ -68,3 +68,40 @@ Dim p: Worksheets(1).Range("B2").Value = 42: Worksheets(1).Range("B3").Value = 1
 ActiveWorkbook.SaveCopyAs ThisWorkbook.Path & "\closed.xlsm": Worksheets(1).Range("B2").Value = 0
 p = "'" & ThisWorkbook.Path & "\[closed.xlsm]Data'!"
 r = ExecuteExcel4Macro(p & "R2C2") & "/" & ExecuteExcel4Macro("SUM(" & p & "R2C2:R3C2)") & "/" & Workbooks.Count
+# A rule is checked by the values on the sheet while a calculation waits | FFFFFTT FFFFFTT FFFFFTT TTTTTTF
+Dim s, i, round, v, b, f
+Set s = ThisWorkbook.Worksheets("Data"): s.Cells.Clear
+s.Range("D1").Value2 = 25: s.Range("B1").Formula2 = "=MIN(D1,17)": s.Range("B2").Formula2 = "=MIN(D1,16)"
+s.Range("A1:A4").Value2 = 40: s.Range("A5").Formula2 = "=MAX(D1,40)": s.Range("A6:A7").Value2 = 16
+s.Range("A1").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlLessEqual, "=$B$1"
+s.Range("A2").Validation.Add xlValidateDecimal, xlValidAlertStop, xlBetween, "=$B$2", "=$B$1"
+s.Range("A3").Validation.Add xlValidateCustom, xlValidAlertStop, , "=A3<=$B$1"
+s.Range("A4").Validation.Add xlValidateList, xlValidAlertStop, , "=$B$1:$B$2"
+s.Range("A5").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlLessEqual, "17"
+s.Range("A6").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlLessEqual, "=$B$1"
+s.Range("A7").Validation.Add xlValidateList, xlValidAlertStop, , "=$B$1:$B$2"
+Application.CalculateFullRebuild: Application.Calculation = xlCalculationManual
+For round = 1 To 4
+If round = 2 Then s.Range("D1").Value2 = 26
+If round = 3 Then f = ThisWorkbook.Path & "\waits.xlsm": ThisWorkbook.SaveCopyAs f: Set b = Workbooks.Open(f): Set s = b.Worksheets("Data")
+If round = 4 Then s.Range("B1").Value2 = 40: s.Range("B2").Value2 = 40: s.Range("A5").Validation.Modify , , , "40"
+For i = 1 To 7: r = r & Left(s.Cells(i, 1).Validation.Value, 1): Next
+If round < 4 Then r = r & " "
+Next
+Application.Calculation = xlCalculationAutomatic
+# A rule that reads another workbook is checked by the value on the sheet | False False False/False False False/True True True
+Dim s, b, i
+Set s = ThisWorkbook.Worksheets("Data"): s.Cells.Clear: Set b = Workbooks.Add: b.Worksheets(1).Range("D1").Value2 = 25: b.Worksheets(1).Range("B1").Formula2 = "=MIN(D1,19)"
+s.Range("B1").Formula = "='[" & b.Name & "]" & b.Worksheets(1).Name & "'!$B$1"
+ThisWorkbook.Names.Add "LivePrice", "='[" & b.Name & "]" & b.Worksheets(1).Name & "'!$B$1": ThisWorkbook.Names.Add "HerePrice", "=Data!$B$1"
+s.Range("A1:A3").Value2 = 40
+s.Range("A1").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlLessEqual, "=LivePrice"
+s.Range("A2").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlLessEqual, "=HerePrice"
+s.Range("A3").Validation.Add xlValidateCustom, xlValidAlertStop, , "=A3<=LivePrice"
+Application.CalculateFullRebuild: Application.Calculation = xlCalculationManual
+For i = 1 To 3
+If i = 2 Then b.Worksheets(1).Range("D1").Value2 = 26
+If i = 3 Then b.Worksheets(1).Range("B1").Value2 = 41: Application.Calculate
+r = r & s.Range("A1").Validation.Value & " " & s.Range("A2").Validation.Value & " " & s.Range("A3").Validation.Value & IIf(i < 3, "/", "")
+Next
+Application.Calculation = xlCalculationAutomatic

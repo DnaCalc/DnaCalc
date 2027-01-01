@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-emptybranch-different",
+  "shape": [
+    "emptybranch"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "IFNA function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/ifna-function",
+    "statement": "Microsoft describes an empty input or fallback cell as empty text. Compare the selected value inside a formula and after it reaches a worksheet cell."
+  },
+  "description": "Compare IFNA and IFERROR with IF, CHOOSE, IFS and SWITCH. Change the error from unavailable to division by zero.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B3": 8,
+          "B2": 4,
+          "F1": "=COUNT(IFNA(A1,B1:B3))",
+          "F2": "=AVERAGE(IFNA(A1,B1:B3))",
+          "F3": "=COUNT(IFERROR(A1,B1:B3))",
+          "F4": "=AVERAGE(IFERROR(A1,B1:B3))",
+          "F5": "=COUNT(IF(ISNA(A1),B1:B3,A1))",
+          "F6": "=AVERAGE(IF(ISNA(A1),B1:B3,A1))",
+          "F7": "=COUNT(CHOOSE(1+ISNA(A1),A1,B1:B3))",
+          "F8": "=AVERAGE(CHOOSE(1+ISNA(A1),A1,B1:B3))",
+          "F9": "=COUNT(IFS(ISNA(A1),B1:B3,TRUE,A1))",
+          "F10": "=AVERAGE(IFS(ISNA(A1),B1:B3,TRUE,A1))",
+          "F11": "=COUNT(SWITCH(ISNA(A1),TRUE,B1:B3,A1))",
+          "F12": "=AVERAGE(SWITCH(ISNA(A1),TRUE,B1:B3,A1))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=NA()"],
+    ["formula","Grid!A1","=1/0"],
+    ["type","Grid!B1","0"],
+    ["clear","Grid!B1"],
+    ["type","Grid!A1","2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

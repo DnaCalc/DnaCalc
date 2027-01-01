@@ -23,6 +23,8 @@ pub struct WorksheetScenario {
     pub hidden: bool,
     pub locked: bool,
     pub inputs: Vec<ScenarioInput>,
+    /// Which scenario it is, for who keeps hold of it.
+    pub serial: crate::Serial,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]

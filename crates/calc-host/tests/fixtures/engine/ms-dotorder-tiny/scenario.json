@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dotorder-tiny",
+  "shape": [
+    "dotorder"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "section": "Circular references with iteration enabled",
+    "url": "https://www.decisionmodels.com/calcsecretsk.htm",
+    "statement": "Williams suggests switching a circular calculation with IF and testing it in manual mode one iteration at a time. Compare array and scalar formulas under the same edits."
+  },
+  "description": "Switch a two-cell column from constants to multiplication by the identity matrix.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B1": "=IF(A1,MMULT({1,0;0,1},B1:B2),{1;2})"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      1e-06
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

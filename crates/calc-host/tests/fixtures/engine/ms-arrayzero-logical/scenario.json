@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-arrayzero-logical",
+  "shape": [
+    "arrayzero"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Floating-point arithmetic, Example when a value reaches zero",
+    "url": "https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result",
+    "statement": "Excel may compensate when addition or subtraction yields a result close to zero. Test which elements receive this adjustment when the formula returns multiple results."
+  },
+  "description": "Subtract a column of logical results from a number one step above one. Compare scalar subtraction and an inverse.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 52,
+          "A2": 2,
+          "B1": "=1+2^(-A1)",
+          "B2": "=2",
+          "B3": "=A2",
+          "D1": "=B1-(B2:B3>1)",
+          "F1": "=IFERROR(1/D1#,0)",
+          "H1": "=B1-(B2>1)",
+          "H2": "=B1-(B3>1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",1],
+    ["set","Grid!A1",49],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

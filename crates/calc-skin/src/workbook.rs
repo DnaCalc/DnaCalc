@@ -356,6 +356,10 @@ pub enum WorkbookQuery {
         formula: String,
         start: usize,
         len: usize,
+        /// Call macros and add-in functions for it, because the person asked for this value. Without it such a part is
+        /// refused. New in 1.120.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        calls: bool,
     },
     ExpressionTree {
         at: Key,
@@ -465,8 +469,19 @@ pub enum WorkbookQuery {
     Drivers { scope: SourceRef },
     /// What `results` would show if other cells held other values, once for each of `states`. A cell that a state
     /// leaves out stays as it is. Nothing is written and nothing on the worksheet changes. At most [`MOST_TRIALS`]
-    /// results over all states; the answer can hold fewer states than were asked when their time is over. New in 1.118.
-    Trials { states: Vec<Vec<(Key, RawValue)>>, results: Vec<Key> },
+    /// results over all states; the answer can hold fewer states than were asked when their time is over. New in 1.118. Macros and add-in functions
+    /// are called for it only with `calls`, which is new in 1.120: set it when the person has asked for values that need
+    /// them. Otherwise a result that needs one is withheld.
+    Trials {
+        states: Vec<Vec<(Key, RawValue)>>,
+        results: Vec<Key>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        calls: bool,
+    },
+    /// Whether [`Self::Trials`] can tell `results` when `inputs` change, and if not, which cells stand in the way.
+    /// Without inputs every formula that the results follow from counts. At most [`MOST_DRIVERS`] cells of each. New in
+    /// 1.120.
+    FastCalc { inputs: Vec<Key>, results: Vec<Key> },
     /// The scenarios of a worksheet with the values they hold. New in 1.118.
     ScenarioCases { sheet: Sheet },
     ViewPart,
@@ -524,6 +539,9 @@ pub struct WorksheetPrint {
     /// The saved worksheet print area, independent of temporary print scope and page limits.
     #[serde(default)]
     pub print_area: String,
+    /// The last column is the one that the used cells and their text reach, not that of a print area or a selection.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub text_ends: bool,
     /// Saved whole-row and whole-column bands, even when no page repeats them.
     #[serde(default)]
     pub print_titles: String,
@@ -721,7 +739,7 @@ impl HeardClicks {
     }
 }
 
-/// The reply to a committed change to the workbook's sheets: the stamp it produced, with the sheet and
+/// The reply to a committed change to the workbook's sheets, or to one with a notice: the stamp it produced, with the sheet and
 /// selection the host left this window on. A client shows them as they are and selects nothing itself.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EditReceipt {
@@ -730,6 +748,9 @@ pub struct EditReceipt {
     pub sheet: Option<Sheet>,
     /// The selection on it. Its `seq` is the one the frame's selection event carries.
     pub selection: Selection,
+    /// What the person should know about what they entered, such as that a linked workbook has to be opened for its values.
+    #[serde(default)]
+    pub notice: Option<String>,
 }
 
 /// Excel's status-bar figures over a selection: Count is the cells that are not empty, the
@@ -1783,6 +1804,9 @@ pub struct WorksheetRow {
     /// The original, one-based worksheet row, retained across view sort and filter.
     pub row: u32,
     pub cells: Vec<WorkbookCell>,
+    /// The worksheet doesn't show the row: a filter or a person hides it.
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1796,6 +1820,9 @@ pub struct RowPage {
     pub matched_rows: u32,
     pub offset: u32,
     pub rows: Vec<WorksheetRow>,
+    /// How many of the source's rows of data the worksheet doesn't show.
+    #[serde(default)]
+    pub hidden_rows: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -2133,6 +2160,9 @@ pub enum ModelChange {
         selected: Area,
         chart: ChartChoice,
         shown: Area,
+        /// Whether a series is a row of the cells. Without it the cells decide, as in Excel.
+        #[serde(default)]
+        by_rows: Option<bool>,
     },
     /// F11: a new chart over the selected cells, as [`ModelChange::InsertChart`] takes them, on a new chart sheet before
     /// their worksheet. New in 1.51.
@@ -3333,6 +3363,9 @@ pub struct Driver {
     pub label: Option<String>,
     /// How many formulas read an input, or how many cells a result reads.
     pub links: u64,
+    /// The input's data validation takes whole numbers alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub whole: bool,
 }
 
 /// What a cell would show in one state of a [`WorkbookQuery::Trials`]. New in 1.118.
@@ -3342,6 +3375,38 @@ pub enum TrialAnswer {
     Shows { value: RawValue, text: String },
     /// It can't be told without a calculation of the workbook, for this reason.
     Withheld { reason: String },
+}
+
+/// Whether values can be tried without a calculation of the workbook, and how much one trial works out. New in 1.120.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FastCalcAnswer {
+    /// What stands in the way, in the order of calculation. None: it is possible, as far as can be known before.
+    pub obstacles: Vec<FastCalcNote>,
+    /// How many obstacles are left out.
+    pub more: u64,
+    /// What doesn't stand in the way but matters to some searches.
+    pub remarks: Vec<FastCalcNote>,
+    /// For one input and one result: why Goal Seek calculates the workbook for each number it tries.
+    pub slower_goal_seek: Option<FastCalcNote>,
+    /// The formulas that one trial works out, the cells their references name, and the calls of macros and add-in
+    /// functions that they write.
+    pub formulas: u64,
+    pub cells_read: u64,
+    pub calls: u64,
+}
+
+/// A cell that stands in the way of trials, or a remark about one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FastCalcNote {
+    /// The reason in one word that stays the same, such as `Volatile`; docs/design/fast-calc/SPEC.md, 5.4, has them.
+    pub code: String,
+    /// The cell whose formula it is.
+    pub at: Key,
+    pub function: Option<String>,
+    /// What a person reads, with the cell's address.
+    pub text: String,
+    /// Which of the results follow from it, by their places in the question.
+    pub results: Vec<u32>,
 }
 
 /// A scenario and what it puts in its changing cells. New in 1.118.
@@ -3654,6 +3719,9 @@ pub enum Operation {
     /// Move the cells marked as cut in another open workbook here, from the first cell of `to` on. Both workbooks change,
     /// each with a step of its own to undo.
     PasteCut { workbook: WorkbookId, to: Area },
+    /// The page put its copy or cut on the system clipboard. The application's other pages hear it as
+    /// [`Event::ClipboardWritten`]. New in 1.121.
+    WroteCopy { workbook: WorkbookId, written: WrittenCopy },
     /// End the marked copy or cut, whoever made it. The page can still paste its own last copy.
     ClearCopyMark { workbook: WorkbookId },
     /// Pin the current publication for these page bindings without editing the workbook.
@@ -3754,6 +3822,7 @@ impl Operation {
             | Operation::TryOn { .. }
             | Operation::CancelCalculation
             | Operation::CutCells { .. }
+            | Operation::WroteCopy { .. }
             | Operation::ClearCopyMark { .. }
             | Operation::Addin(_)
             | Operation::CheckStructurePassword { .. }
@@ -3776,8 +3845,23 @@ pub enum Event {
     /// The marked copy (the marching ants) changed: a macro's `Range.Copy`/`Cut`, a page's Copy or Cut, or nothing
     /// marked in this workbook any more (`None`). The runtime's clipboard is the one owner.
     CopyMark { mark: Option<CopyMarkArea> },
+    /// What a page of the application put on the system clipboard last, so that every page knows it when it is pasted. It
+    /// stays when the mark ends, and is `None` from a new Copy or Cut until its page has written it. New in 1.121.
+    ClipboardWritten { written: Option<WrittenCopy> },
     /// Whether a debugger can attach and where a macro is stopped (`surfaces`).
     Debug(crate::DebugFacts),
+}
+
+/// A copy or cut on the system clipboard, as the page that made it wrote it there. New in 1.121.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WrittenCopy {
+    /// The page's number for it, which is also in its table.
+    pub copy: u64,
+    /// [`crate::clipboard::text_name`] of its text.
+    pub text: String,
+    /// Its cells move, so they can be pasted once.
+    #[serde(default)]
+    pub cut: bool,
 }
 
 /// The area a copy or cut marked, in 1-based rows and columns.

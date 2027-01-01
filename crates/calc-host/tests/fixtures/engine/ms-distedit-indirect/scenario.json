@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-distedit-indirect",
+  "shape": [
+    "distedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "AGGREGATE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/aggregate-function",
+    "statement": "AGGREGATE offers ranked selections and options that ignore errors. Test a selection that includes its own cell under iterative calculation."
+  },
+  "description": "Build the same self-reference with INDIRECT.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A3": 7,
+          "B1": 2,
+          "A4": "=AGGREGATE(15,6,INDIRECT(\"A3:A4\"),B1)",
+          "D1": "=A4"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.001
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1","bad"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

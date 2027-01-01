@@ -87,7 +87,7 @@ impl WorkbookAutomation {
     }
 
     /// The sheet the user is on: the selection's sheet, else the document's active sheet, else the first.
-    pub(crate) fn session_active_sheet(session: &HostSession) -> Option<SheetId> {
+    pub fn session_active_sheet(session: &HostSession) -> Option<SheetId> {
         session
             .selected_sheet()
             .or_else(|| {

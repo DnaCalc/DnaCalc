@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-delimgrid-manual",
+  "shape": [
+    "delimgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/textbefore-function",
+    "section": "TEXTBEFORE function",
+    "statement": "The last argument supplies the value when a delimiter is absent. Test whether that value can be called before it reaches a worksheet cell."
+  },
+  "description": "Calculate a dependent before the extraction in manual mode. Change the function input and calculate the sheet, then restore the delimiter.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a:b",
+          "A2": 2,
+          "B1": "=LET(fn,TEXTBEFORE(A1,\":\",1,0,0,LAMBDA(n,n+A2)),IF(TYPE(fn)=128,fn(3),0))",
+          "C1": "=B1+10"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1","none"],
+    ["calculate-range","Grid!C1"],
+    ["calculate-range","Grid!B1"],
+    ["calculate-range","Grid!C1"],
+    ["set","Grid!A2",5],
+    ["calculate-sheet","Grid"],
+    ["set","Grid!A1","a:b"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

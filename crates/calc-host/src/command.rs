@@ -7,7 +7,7 @@ use crate::state::HostState;
 use calc_doc::EditError;
 use calc_doc_model::value::{CellKey, GridArea};
 use calc_doc_model::{
-    ArrayFormula, AuthoredRevision, AxisEdit, CellInput, FormulaText, ModelRoot, OpBatch,
+    ArrayFormula, AuthoredRevision, AxisEdit, CellInput, FiniteNumber, FormulaText, ModelRoot, OpBatch,
     WorkbookOp,
 };
 use calc_engine::{CalcTick, FormulaNode, InputSeed, NodeChange, PrepareError};
@@ -246,6 +246,18 @@ pub enum CellEdit {
 }
 
 impl CellEdit {
+    /// The sheet whose rows or columns this inserts, deletes, sizes, hides or shows, and with them what stands on it.
+    pub(crate) fn moves_objects_of(&self) -> Option<calc_value::SheetId> {
+        match self {
+            CellEdit::Axis(edit) => Some(edit.sheet()),
+            CellEdit::AxisFormat(edit) => Some(edit.sheet()),
+            CellEdit::DefaultRowHeight { sheet, .. } | CellEdit::RowsHiddenByDefault { sheet, .. } | CellEdit::DefaultColumnWidth { sheet, .. } => Some(*sheet),
+            _ => None,
+        }
+    }
+}
+
+impl CellEdit {
     pub(crate) fn to_operation(&self) -> WorkbookOp {
         match self {
             CellEdit::VbaArgumentHelp { procedure, arguments } => WorkbookOp::SetVbaArgumentHelp {
@@ -344,7 +356,13 @@ impl CellEdit {
             },
             CellEdit::Set { at, input } => WorkbookOp::SetCell {
                 at: *at,
-                input: input.clone(),
+                input: match input {
+                    // Excel's cell writes make -0 and subnormal numbers 0 (NUM.SUBNORMAL.CELL-WRITE, NUM.NEGZERO.CELL).
+                    CellInput::Number(number) if number.get() == 0.0 || number.get().is_subnormal() => {
+                        CellInput::Number(FiniteNumber::new(0.0).expect("zero is finite"))
+                    }
+                    input => input.clone(),
+                },
             },
             CellEdit::Clear { area } => WorkbookOp::Clear { area: *area },
             CellEdit::SetDataTable(table) => WorkbookOp::SetDataTable(*table),
@@ -1524,6 +1542,15 @@ fn stage_slice<T>(
     )
     .map_err(CommandError::Engine)?;
 
+    let table_filter_changed = batch.operations.iter().any(|op| match op {
+        WorkbookOp::SetTables(next) => {
+            let old = host.model.definitions().tables();
+            old.iter().zip(next).any(|(a, b)| a.filter != b.filter)
+        }
+        _ => false,
+    });
+    // A filter alone is none of what formulas are bound to: only the readers of its rows are calculated (Excel
+    // 16.0.20729, engine cases ms-filterscope-table and filterhide-table-before).
     let tables_changed = batch.operations.iter().any(|op| match op {
         WorkbookOp::SetTables(next) => {
             let old = host.model.definitions().tables();
@@ -1536,7 +1563,6 @@ fn stage_slice<T>(
                         || a.header_rows != b.header_rows
                         || a.totals_rows != b.totals_rows
                         || a.columns != b.columns
-                        || a.filter != b.filter
                 })
         }
         _ => false,
@@ -1553,6 +1579,7 @@ fn stage_slice<T>(
     });
     // A cell rewritten with its own literal changes no input; its readers are still pending.
     let changes_inputs = tables_changed
+        || table_filter_changed
         || facts_changed
         || engine
             .seeds()

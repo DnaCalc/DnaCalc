@@ -1,0 +1,55 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-spill",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Causes of calculation errors",
+    "url": "https://support.microsoft.com/en-us/excel/how-to-correct-a-calc-error",
+    "statement": "Microsoft lists empty arrays and nested arrays among causes of #CALC!. Check how related expressions behave when a reference operator consumes them."
+  },
+  "description": "Use the value of a spill anchor plus zero as an endpoint. Introduce and clear an obstruction.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B1": 10,
+          "B2": 20,
+          "D1": "=SEQUENCE(2)",
+          "F1": "=SUM(LastPoint)",
+          "F2": "=SUM(OtherPoint)",
+          "F3": "=SUM(LastPoint:OtherPoint)",
+          "F4": "=SUM(OtherPoint:LastPoint)",
+          "F5": "=SUM(LastPoint OtherPoint)",
+          "F6": "=SUM(OtherPoint LastPoint)",
+          "F7": "=SUM((LastPoint,OtherPoint))",
+          "F8": "=SUM((OtherPoint,LastPoint))",
+          "F9": "=ISREF(LastPoint)",
+          "F10": "=ROWS(LastPoint)",
+          "F11": "=IFERROR(ERROR.TYPE(F3),0)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "LastPoint",
+        "refers_to": "=Grid!$D$1+0"
+      },
+      {
+        "name": "OtherPoint",
+        "refers_to": "=Grid!$B$1:$B$2"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!D2",99],
+    ["calculate"],
+    ["clear","Grid!D2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

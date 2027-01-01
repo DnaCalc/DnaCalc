@@ -1,0 +1,114 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cellfile-codes",
+  "shape": [
+    "cellfile"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "CELL(\"format\") of a file's formats and of formats a program sets",
+    "statement": "CELL classes a code set through NumberFormat otherwise than the same code read from a file."
+  },
+  "description": "The book.xlsx holds the formats: A1 #,##0, A2 #,##0.00, A3 R 0, A4 [Red]0;0, A5 0, A6 General, A7 General, A8 \\R 0, A9 \"R\" 0, A10 #,##0_);[Red](#,##0), A11 0,",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1234,
+          "F1": "=CELL(\"format\",A1)",
+          "G1": "=CELL(\"color\",A1)",
+          "H1": "=CELL(\"parentheses\",A1)",
+          "A2": 1234,
+          "F2": "=CELL(\"format\",A2)",
+          "G2": "=CELL(\"color\",A2)",
+          "H2": "=CELL(\"parentheses\",A2)",
+          "A3": 1234,
+          "F3": "=CELL(\"format\",A3)",
+          "G3": "=CELL(\"color\",A3)",
+          "H3": "=CELL(\"parentheses\",A3)",
+          "A4": 1234,
+          "F4": "=CELL(\"format\",A4)",
+          "G4": "=CELL(\"color\",A4)",
+          "H4": "=CELL(\"parentheses\",A4)",
+          "A5": 1234,
+          "F5": "=CELL(\"format\",A5)",
+          "G5": "=CELL(\"color\",A5)",
+          "H5": "=CELL(\"parentheses\",A5)",
+          "A6": 1234,
+          "F6": "=CELL(\"format\",A6)",
+          "G6": "=CELL(\"color\",A6)",
+          "H6": "=CELL(\"parentheses\",A6)",
+          "A7": 1234,
+          "F7": "=CELL(\"format\",A7)",
+          "G7": "=CELL(\"color\",A7)",
+          "H7": "=CELL(\"parentheses\",A7)",
+          "A8": 1234,
+          "F8": "=CELL(\"format\",A8)",
+          "G8": "=CELL(\"color\",A8)",
+          "H8": "=CELL(\"parentheses\",A8)",
+          "A9": 1234,
+          "F9": "=CELL(\"format\",A9)",
+          "G9": "=CELL(\"color\",A9)",
+          "H9": "=CELL(\"parentheses\",A9)",
+          "A10": 1234,
+          "F10": "=CELL(\"format\",A10)",
+          "G10": "=CELL(\"color\",A10)",
+          "H10": "=CELL(\"parentheses\",A10)",
+          "A11": 1234,
+          "F11": "=CELL(\"format\",A11)",
+          "G11": "=CELL(\"color\",A11)",
+          "H11": "=CELL(\"parentheses\",A11)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    [
+      "calculate"
+    ],
+    [
+      "number-format",
+      "Grid!A5",
+      "#,##0"
+    ],
+    [
+      "number-format",
+      "Grid!A6",
+      "#,##0.000"
+    ],
+    [
+      "number-format",
+      "Grid!A7",
+      "R 0"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "number-format",
+      "Grid!A1",
+      "#,##0"
+    ],
+    [
+      "number-format",
+      "Grid!A2",
+      "#,##0.00"
+    ],
+    [
+      "number-format",
+      "Grid!A4",
+      "[Red]0;0"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate-full"
+    ],
+    [
+      "calculate-rebuild"
+    ]
+  ]
+}

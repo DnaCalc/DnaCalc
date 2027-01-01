@@ -31,7 +31,7 @@ pub(crate) fn page(session: Session, state: State, reading: Reading) -> impl Int
     // The inputs that move the ticked results most, until the person ticks others.
     let inputs = Memo::new(move |_| state.draft.with(|draft| draft.inputs.clone()).or_else(|| state.setting.with(|setting| setting.inputs.clone()))
         .unwrap_or_else(|| reading.proposed.with(|plan| plan.as_ref().map(|plan| {
-            plan.inputs.iter().zip(&plan.weights).filter(|(_, weight)| **weight > 0.0).take(SHOWN).map(|(input, _)| input.at).collect()
+            plan.inputs.iter().zip(&plan.weights).filter(|(_, weight)| **weight > 0.0 || state.calls_wait()).take(SHOWN).map(|(input, _)| input.at).collect()
         })).unwrap_or_default()));
     let own = Memo::new(move |_| state.draft.with(|draft| draft.inputs.is_some() || draft.results.is_some()));
     let begun = Memo::new(move |_| state.setting.with(|setting| setting.begun));
@@ -65,6 +65,7 @@ pub(crate) fn page(session: Session, state: State, reading: Reading) -> impl Int
                 {move || match counts.get() { (results, inputs) => format!("The workbook has {} that no other formula reads, and {} that formulas read. ", counted(results as u64, "formula"), counted(inputs, "number")) }}
                 {move || (!own.get() && !begun.get()).then_some("What is ticked is DNA Calc's proposal.")}
             </p>
+            {crate::calls::note(state, true)}
             <div class="dna-whatif-lists">
                 {list(session, state, reading, Kind::Results, results, inputs)}
                 {list(session, state, reading, Kind::Inputs, results, inputs)}
@@ -97,7 +98,8 @@ fn list(session: Session, state: State, reading: Reading, kind: Kind, results: M
         Kind::Inputs => reading.proposed.with(|plan| plan.as_ref().map(|plan| {
             let most = plan.weights.iter().copied().fold(0.0, f64::max);
             plan.inputs.iter().zip(&plan.weights).map(|(input, weight)| Row {
-                at: input.at, label: input.label.clone(), input: Some((input.text.clone(), Some(if most > 0.0 { weight / most } else { 0.0 }))),
+                at: input.at, label: input.label.clone(), // Until its functions are called, nobody knows whether an input does nothing.
+                input: Some((input.text.clone(), (*weight > 0.0 || !state.calls_wait()).then(|| if most > 0.0 { weight / most } else { 0.0 }))),
             }).collect()
         })).or_else(|| reading.offer.with(|offer| offer.as_ref().map(|offer| {
             offer.inputs.iter().map(|input| Row { at: input.at, label: input.label.clone(), input: Some((input.text.clone(), None)) }).collect()
@@ -126,6 +128,7 @@ fn list(session: Session, state: State, reading: Reading, kind: Kind, results: M
         if kind == Kind::Results {
             list.sort();
         }
+        state.begin();
         state.draft.update(|draft| match kind { Kind::Results => draft.results = Some(list), Kind::Inputs => draft.inputs = Some(list) });
     };
     let missing = Memo::new(move |_| (kind == Kind::Inputs).then(|| {

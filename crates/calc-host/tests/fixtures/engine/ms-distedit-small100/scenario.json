@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-distedit-small100",
+  "shape": [
+    "distedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "AGGREGATE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/aggregate-function",
+    "statement": "AGGREGATE function number 15 selects SMALL. Test SMALL directly under iterative calculation."
+  },
+  "description": "Repeat the text edit with SMALL and up to 100 iterations, including a return from an error.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A3": 7,
+          "B1": 2,
+          "A4": "=SMALL(A3:A4,B1)",
+          "D1": "=A4",
+          "D4": "=A4"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      100,
+      0.001
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1","bad"],
+    ["calculate"],
+    ["set","Grid!B1",2],
+    ["calculate"],
+    ["set","Grid!B1","bad"],
+    ["calculate"],
+    ["set","Grid!B1",2],
+    ["set","Grid!B1","bad"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

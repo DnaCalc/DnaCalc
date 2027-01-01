@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dep-dated",
+  "shape": [
+    "dep"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "AMORLINC function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/amorlinc-function",
+    "statement": "AMORLINC prorates an initial charge and takes a period and a basis. Test the effect of a rounded argument and errors in the basis."
+  },
+  "description": "Change the sign of the rounded cost. Compare the first charge and the next one.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 7,
+          "A2": 0,
+          "C1": "=AMORLINC(ROUND(A1*1E307*2,-308),45000,45200,1,A2,0.2,0)",
+          "C2": "=AMORDEGRC(ROUND(A1*1E307*2,-308),45000,45200,1,A2,0.2,0)",
+          "D1": "=IFERROR(C1,42)",
+          "D2": "=IFERROR(C2,42)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",8],
+    ["set","Grid!A2",1],
+    ["set","Grid!A1",-8],
+    ["set","Grid!A1",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

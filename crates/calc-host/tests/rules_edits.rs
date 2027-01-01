@@ -510,6 +510,54 @@ fn dc_971p_40__reapply_repeats_the_sort_of_a_table() {
     assert_eq!(look(&book), "x 3 z 9 y 5 {2}");
 }
 
+/// Reapply sorts a table and a sheet's own list as they were sorted last: by values, by a list, with upper case or by a
+/// color, also after the file is opened again.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_971p_40__reapply_sorts_in_the_way_of_the_last_sort() {
+    let red = |book: &mut HostSession, cell: &str| {
+        let areas = vec![area(book, cell, cell)];
+        command(book, W::FormatCells { areas, patch: FormatPatch { fill: Some("#FF0000".into()), font_color: Some("#FF0000".into()), ..Default::default() } });
+    };
+    let order = vec!["low".to_owned(), "mid".into(), "high".into()];
+    let cases = [
+        ("values", ["c", "a", "b"], "a b c", [("A2", "c"), ("A4", "a")], "a b c", SortOptions::default()),
+        ("list", ["high", "low", "mid"], "low mid high", [("A2", "high"), ("A4", "low")], "low mid high",
+            SortOptions { custom_orders: vec![order], ..Default::default() }),
+        ("case", ["b", "A", "a"], "a A b", [("A2", "A"), ("A3", "a")], "a A b", SortOptions { case_sensitive: true, ..Default::default() }),
+        ("font", ["x", "y", "z"], "y x z", [("A3", "x"), ("A4", "z")], "y z x",
+            SortOptions { marks: vec![Some(SortMark::Font(Some("#FF0000".into())))], ..Default::default() }),
+        ("color", ["x", "y", "z"], "y x z", [("A3", "x"), ("A4", "z")], "y z x",
+            SortOptions { marks: vec![Some(SortMark::Fill(Some("#FF0000".into())))], ..Default::default() }),
+    ];
+    for table in [true, false] {
+        for (name, values, first, changes, last, options) in cases.clone() {
+            let mut book = book("");
+            put(&mut book, &[("A1", "Item"), ("B1", "No"), ("A2", values[0]), ("A3", values[1]), ("A4", values[2]), ("B2", "1"), ("B3", "2"), ("B4", "3")]);
+            red(&mut book, "A3");
+            let list = area(&book, "A1", "B4");
+            if table {
+                let revision = book.host().revision().get();
+                command(&mut book, W::Table { revision, change: TableChange::Create { area: list, name: "Items".into() } });
+            } else {
+                filter(&mut book, F::Enable { area: list });
+            }
+            let W::SortRowsWithOptions { area, keys, header, revision, .. } = sort(&book, "A2", "B4", 1, false) else { unreachable!() };
+            command(&mut book, W::SortRowsWithOptions { area, keys, header, revision, options });
+            assert_eq!(shown(&book, "A2 A3 A4"), first, "{name}, table: {table}");
+            for mut book in [again(&mut book), book] {
+                put(&mut book, &changes);
+                if matches!(name, "font" | "color") {
+                    red(&mut book, "A4");
+                }
+                let edits = prepare_filter_reapply(book.host(), at(&book, "A1")).unwrap();
+                edit(&mut book, edits);
+                assert_eq!(shown(&book, "A2 A3 A4"), last, "{name}, table: {table}");
+            }
+        }
+    }
+}
+
 /// A text that reads like the inner form of a listed date is an entry of its own.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -690,4 +738,23 @@ fn dc_3zb90__formats_are_pasted_where_a_condition_reads_another_sheet() {
     edit(&mut book, edits);
     let xml = super::round_trip::part_text(&saved(&mut book), SHEET);
     assert!(xml.contains("A4") && xml.contains("Other!$B$1:$B$3"), "{xml}");
+}
+
+/// An empty cell in a list's source is no 0: a typed 0, =0 or =7-7 is refused, and allowed beside a 0 that is there. An
+/// empty text allows none either (Excel 16.0.20729, en-ZA, 1 January 2027).
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn a_list_with_an_empty_cell_refuses_a_typed_zero() {
+    for (cell, zeros) in [("", false), ("0", true), ("=1-1", true), ("=\"\"", false)] {
+        let mut book = book("");
+        put(&mut book, &[("A1", "11"), ("A3", "33")]);
+        if !cell.is_empty() {
+            put(&mut book, &[("A2", cell)]);
+        }
+        list(&mut book, "$A$1:$A$3", vec![(1, 2, 1, 2)]);
+        let at = at(&book, "B1");
+        for (text, allowed) in [("0", zeros), ("=0", zeros), ("=7-7", zeros), ("11", true), ("77", false)] {
+            assert_eq!(book.dispatch(SkinIntent::EnterCell { at, text: text.into() }).accepted(), allowed, "{text} beside {cell:?}");
+        }
+    }
 }

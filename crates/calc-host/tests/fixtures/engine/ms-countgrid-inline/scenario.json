@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-countgrid-inline",
+  "shape": [
+    "countgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "ROUND function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/round-function",
+    "statement": "Negative digit counts round to the left of the decimal point. Compare a very large finite count, rounding beyond the numeric range, and an ordinary worksheet error."
+  },
+  "description": "Round a finite count beyond the numeric range inside MULTINOMIAL. Compare a real error, the opposite sign and an ordinary large number.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "D1": "=MULTINOMIAL(2,ROUND(A1*8E307,-308))",
+          "D2": "=MULTINOMIAL(2,SQRT(-1))",
+          "D3": "=MULTINOMIAL(2,10^308)",
+          "D4": "=MULTINOMIAL(2,A1*9E307)",
+          "D5": "=MULTINOMIAL(2,ROUNDUP(A1*8E307,-308))",
+          "E1": "=IFERROR(D1,42)",
+          "E2": "=ISNUMBER(D1)",
+          "E3": "=1/D1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",2],
+    ["set","Grid!A1",-2],
+    ["set","Grid!A1",0],
+    ["set","Grid!A1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

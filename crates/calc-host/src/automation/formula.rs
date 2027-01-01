@@ -270,13 +270,11 @@ impl WorkbookAutomation {
                             Some(root) if r1c1 => convert_text(root, &shown, at, false)?,
                             _ => shown,
                         }
-                    } else if let (true, Some(root)) = (r1c1, root) {
-                        convert_text(root, &text, at, false)?
                     } else {
-                        let shown = calc_fml::assist::display_formula_functions(&calc_fml::eval::display_legacy_formula(&text));
+                        let shown = legacy_source(&text, root, at);
                         match root {
-                            Some(root) => crate::shown::table_references(root, at, shown),
-                            None => shown,
+                            Some(root) if r1c1 => convert_text(root, &shown, at, false)?,
+                            _ => shown,
                         }
                     };
                     let shown = match root {
@@ -563,7 +561,7 @@ impl WorkbookAutomation {
             }
             let source = String::from_utf16(units).map_err(|_| unsupported())?;
             let edit = session
-                .prepare_legacy_array(range.areas()[0], &source)
+                .prepare_legacy_array_by_program(range.areas()[0], &source)
                 .map_err(|error| {
                     AutoError::not_modelled(format!("{}: {error}", call.label()), FORMULA_OWNER)
                 })?;
@@ -750,6 +748,27 @@ fn texts_while_calculating(context: &mut dyn calc_func::UserFunctionContext, are
     Ok(shared.map_or_else(|| AutoValue::text(""), AutoValue::Text))
 }
 
+/// The text `text` of a cell's formula ([`formula_entry_text`]) as `Range.Formula` gives it: without the prefixes and the
+/// calls that only a file has.
+fn legacy_source(text: &str, root: Option<&calc_doc_model::ModelRoot>, at: CellKey) -> String {
+    let shown = calc_fml::assist::display_formula_functions(&calc_fml::eval::display_legacy_formula(text));
+    match root {
+        Some(root) => crate::shown::table_references(root, at, shown),
+        None => shown,
+    }
+}
+
+/// The text in which `Range.Find` and `Range.Replace` look in the cell `at`: that of `Range.Formula`, or with `formula2` that
+/// of `Range.Formula2`. Behind it whether it is the latter: for some formulas we can't give it.
+pub(crate) fn sought_by_macros(host: &crate::HostState, at: CellKey, input: Option<&CellInput>, own: &[String], formula2: bool) -> (String, bool) {
+    let text = formula_entry_text(input, own);
+    let Some(CellInput::Formula(formula)) = input else { return (text, formula2) };
+    let model = host.model();
+    let second = if formula2 { formula2_source(&text, formula.form(), Some(model), at).ok() } else { None };
+    let known = second.is_some();
+    (crate::shown::book_names(model, second.unwrap_or_else(|| legacy_source(&text, Some(model), at))), known)
+}
+
 /// Show the authored formula through Excel's array-evaluation readback.
 fn formula2_source(
     text: &str,
@@ -790,7 +809,7 @@ pub(super) fn constant_entry_text(input: Option<&CellInput>) -> String {
 }
 
 /// The functions add-ins registered, each in the case of its registration.
-pub(super) fn own_function_names(host: &crate::HostState) -> Vec<String> {
+pub(crate) fn own_function_names(host: &crate::HostState) -> Vec<String> {
     host.user_function_descriptors().into_iter().map(|own| own.name).collect()
 }
 

@@ -256,7 +256,7 @@ fn insert(session: Session, chart: ChartChoice) -> Result<(), String> {
     let stamp = session.stamp().ok_or("Select the cells for the chart.")?;
     let shown = paging::in_view(session).ok_or("The worksheet is still loading.")?;
     charts::expect(session, Sheet(selected.0.0, selected.0.1));
-    session.submit(model_batch(stamp, "Insert Chart", ModelChange::InsertChart { selected, chart, shown }));
+    session.submit(model_batch(stamp, "Insert Chart", ModelChange::InsertChart { selected, chart, shown, by_rows: None }));
     Ok(())
 }
 

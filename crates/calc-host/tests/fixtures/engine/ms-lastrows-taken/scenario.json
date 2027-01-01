@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-taken",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "TAKE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/take-function",
+    "statement": "TAKE returns #CALC! for zero rows. Test the same expression alone and as the endpoint of a reference."
+  },
+  "description": "Use a named TAKE result as the upper endpoint. Reduce the length to zero and then restore it.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 1,
+          "B1": 10,
+          "B2": 20,
+          "F1": "=SUM(B1:TipHere)",
+          "F2": "=IFERROR(ERROR.TYPE(F1),0)",
+          "F3": "=SUM(TipHere)",
+          "F4": "=ISREF(TipHere)",
+          "F5": "=IFERROR(ERROR.TYPE(F3),0)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "TipHere",
+        "refers_to": "=TAKE(Grid!$B$1:$B$2,Grid!$A$1)"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",0],
+    ["calculate"],
+    ["set","Grid!A1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

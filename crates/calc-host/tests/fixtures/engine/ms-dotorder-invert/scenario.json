@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dotorder-invert",
+  "shape": [
+    "dotorder"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "MINVERSE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/minverse-function",
+    "statement": "MINVERSE requires a square numeric array. Check how changing an entry or a dimension affects the inverse and its readers."
+  },
+  "description": "Invert the previous two-by-two result twice more after switching to the inverse.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B1": "=IF(A1,MINVERSE(B1:C2),{1,2;3,5})"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      1e-06
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["calculate"],
+    ["calculate"],
+    ["set","Grid!A1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

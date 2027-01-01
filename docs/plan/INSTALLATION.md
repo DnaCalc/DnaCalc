@@ -267,14 +267,14 @@ downloads page), dc-ysl.2 (third-party notices).
 
 ## 9. Questions for the owner
 
-Each has a recommendation; a one-word answer per line is enough.
+Each has a recommendation. On 30 December 2026 the releases had settled 1, 2, 5 and 6; 3 and 4 are open.
 
-**1. One installer or two?**
+**1. One installer or two?** Settled: one, DNA Calc, is published (windows-v0.3.0.20825).
 Recommendation: **one**, "DNA Calc", installing both applications with two Start menu entries
 (section 2). The Formula Explorer alone stays available as a zip and on the web. Two MSIs mean two
 signatures, two winget packages and the same 68 MB executable installed twice.
 
-**2. Where do the downloads live?**
+**2. Where do the downloads live?** Settled: on GitHub's releases page, one release per version and system.
 Recommendation: **dnacalc.com, under a path per version** (`/downloads/0.2.0/...`), as RELEASES.md
 section 4 already proposes: the origin and its publish route exist, the files never change once
 placed, and rollback is a link change. Mirror the same files as **GitHub Release assets** on the
@@ -296,7 +296,7 @@ six signatures, its client software usually has a single-logon setting.
 Recommendation: **yes, by marker file, off by default** (section 3): `portable.txt` beside the
 executable sends all data to `Data\` beside it. The zip ships without the marker.
 
-**5. The first version number?**
+**5. The first version number?** Settled: the first public Windows and Linux previews are 0.3.0.
 Recommendation: **0.2.0**, as RELEASES.md section 3 says: the 2026-11-09 sites stay recorded as
 0.1.0 dev builds, and master moves to 0.2.1-dev afterwards. The draft winget manifests use 0.2.0.
 

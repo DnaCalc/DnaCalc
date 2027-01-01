@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fitpaths-buildend",
+  "shape": [
+    "fitpaths"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "What-if row occupancy",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/data_table.rs#L1301-L1308",
+    "statement": "The reader distinguishes an entry from a what-if data table when asked which rows contain cells. Test whether the model and its trial agree for identical inputs."
+  },
+  "description": "Create and remove a table substituting a blank input in row 33 below the count.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "C2": 2,
+          "C3": 3,
+          "D1": "=COUNTBLANK(A17:A18)+0*A33",
+          "A1": 1
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["data-table","Grid!C1:D3",null,"Grid!A33"],
+    ["calculate-full"],
+    ["clear","Grid!D2:D3"],
+    ["calculate-full"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

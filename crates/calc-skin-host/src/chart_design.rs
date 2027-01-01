@@ -95,7 +95,7 @@ fn series(host: &HostState, sheet: SheetId, chart: &Chart, view: &calc_host::Cha
         plot.series.iter().map(move |series| {
             let place = drawn.iter().position(|one| one.index == series.index);
             let shown = || all.iter().find(|one| one.index == series.index).map(|one| one.name.clone());
-            let saved = || shown().or_else(|| series.name.as_ref().and_then(|name| name.cache.first()?.clone())).unwrap_or_default();
+            let saved = || shown().or_else(|| series.name.as_ref().map(|name| name.cache.iter().flatten().cloned().collect::<Vec<_>>().join(" "))).unwrap_or_default();
             let name = place.map_or_else(saved, |place| drawn[place].name.clone());
             let trendlines = series_lines(plot)[1].then_some(series.trendlines.len() as u32);
             let (format, labels) = (series_format(plot, series).map(Box::new), labels_format(plot, series).map(Box::new));

@@ -254,7 +254,7 @@ impl SheetSettings {
     }
 
     fn percent(self) -> u16 {
-        self.geometry().map_or(100, |g| g.zoom)
+        self.fingers().or_else(|| self.geometry().map(|g| g.zoom)).unwrap_or(100)
     }
 
     fn zoom(self, percent: u16) {
@@ -264,7 +264,12 @@ impl SheetSettings {
     }
 
     fn zoom_text(self) -> Option<String> {
-        self.geometry().map(|g| format!("{}%", g.zoom))
+        self.geometry().map(|g| format!("{}%", self.fingers().unwrap_or(g.zoom)))
+    }
+
+    /// The zoom that two fingers have the sheet at, which is not drawn yet.
+    fn fingers(self) -> Option<u16> {
+        self.0.local::<dna_kit::dialogs::zoom::Fingers>().percent()
     }
 }
 

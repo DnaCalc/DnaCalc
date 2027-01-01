@@ -31,6 +31,29 @@ ActiveSheet.Copy After:=ActiveSheet: Set c = ActiveSheet
 r = c.Parent.Worksheets("Data").ListObjects.Count + c.ListObjects.Count & "/" & c.ListObjects(1).Name & "/" & c.Range("D1").Value
 c.Range("B2").Value = 70: r = r & "/" & Worksheets("Data").Range("D1").Value & "/" & c.Range("D1").Value
 
+# a worksheet with the table's name leaves the table's formulas to follow | 107 129 129/107 129 129/129 129 =SUM(Birds3[Count])+Birds!A1/7 13 107 120 120/150 =SUM(Geese[Count])+Birds!A1
+Dim b, w, c, t, p
+Set b = Workbooks.Add(xlWBATWorksheet): Set w = b.Worksheets(1): w.Name = "Farm"
+b.Worksheets.Add(After:=w).Name = "Birds": b.Worksheets("Birds").Range("A1").Value = 100
+w.Range("A1").Value = "Count": w.Range("A2").Value = 7
+w.ListObjects.Add(xlSrcRange, w.Range("A1:A2"), , xlYes).Name = "Birds"
+w.Range("C1").Formula = "=SUM(Birds[Count])+Birds!A1": w.Range("C2").Formula = "=SUM(Birds[Count])+'Birds'!$A$1"
+w.Copy After:=b.Worksheets(2): Set c = b.Worksheets(3): c.Range("A2").Value = 29
+r = w.Range("C1").Value & " " & c.Range("C1").Value & " " & c.Range("C2").Value
+p = ThisWorkbook.Path & "\birds.xlsx": Application.DisplayAlerts = False: b.SaveAs p, 51: b.Close False: Set b = Workbooks.Open(p)
+Application.CalculateFullRebuild: Set w = b.Worksheets(1): Set c = b.Worksheets(3)
+r = r & "/" & w.Range("C1").Value & " " & c.Range("C1").Value & " " & c.Range("C2").Value
+w.Range("A2").Value = 41: r = r & "/" & c.Range("C1").Value & " " & c.Range("C2").Value & " " & c.Range("C1").Formula
+' A table that is pasted, and the rows it gets later.
+Set w = b.Worksheets.Add: w.Name = "Pond": w.Range("A1").Value = "Count": w.Range("B1").Value = "Seen": w.Range("A2").Value = 7
+w.ListObjects.Add(xlSrcRange, w.Range("A1:B2"), , xlYes).Name = "Ducks": b.Worksheets("Birds").Name = "Ducks"
+w.Range("B2").Formula = "=SUM(Ducks[Count])+Ducks!$A$1"
+w.Range("A1:B2").Copy w.Range("D1"): w.ListObjects(2).ListRows.Add: w.Range("D3").Value = 13
+r = r & "/" & w.Range("A2").Value & " " & w.Range("D3").Value & " " & w.Range("B2").Value & " " & w.Range("E2").Value & " " & w.Range("E3").Value
+' A table that gets another name.
+b.Worksheets("Ducks").Name = "Birds": Set w = b.Worksheets("Farm"): w.Range("A2").Value = 50
+w.ListObjects(1).Name = "Geese": r = r & "/" & w.Range("C1").Value & " " & w.Range("C1").Formula
+b.Close False: Kill p
 # sheet_with_table_saved | Table13/=SUM(Table13[Qty])/60/2
 Dim w As Workbook
 Range("A1:B4").Value = [{"Item","Qty";"a",10;"b",20;"c",30}]
@@ -172,3 +195,93 @@ c.[_ClearContents]: r = r & "/" & Application.WorksheetFunction.CountBlank(c)
 Dim c As Range, s As Object: Set c = Range("J5:J7"): CallByName c, "_BorderAround", vbMethod, 1, 2: r = c.Borders(xlEdgeTop).LineStyle: Set s = ActiveSheet: CallByName s, "_Protect", vbMethod, "x": r = r & "/" & ActiveSheet.ProtectContents
 # an older name of saving | older.xlsm
 ThisWorkbook.[_SaveAs] ThisWorkbook.Path & "\older.xlsm", 52: r = ThisWorkbook.Name
+# a_copied_cell_takes_its_sparkline_along | 1 1 2/H2:I2 H4:I4 H5:I5/0 1/2 1
+Dim s, i: Set s = ThisWorkbook.Worksheets("Data"): s.Cells.Clear: For i = 2 To 6: s.Cells(i, 8).Value2 = i: s.Cells(i, 9).Value2 = i * 2: Next
+s.Range("A2").SparklineGroups.Add 1, "H2:I2": s.Range("A2").Copy s.Range("A4")
+r = s.Range("A2").SparklineGroups.Count & " " & s.Range("A4").SparklineGroups.Count
+s.Range("A2").Copy: s.Range("A5").PasteSpecial xlPasteAll: s.Range("A6").PasteSpecial xlPasteValues
+r = r & " " & s.Range("A4:A5").SparklineGroups.Count & "/" & s.Range("A2").SparklineGroups(1).SourceData & " " & s.Range("A4").SparklineGroups(1).SourceData & " " & s.Range("A5").SparklineGroups(1).SourceData
+r = r & "/" & s.Range("A6").SparklineGroups.Count & " ": s.Range("A4").Copy s.Range("A5"): r = r & s.Range("A5").SparklineGroups.Count
+s.Range("A2:A5").Copy s.Range("C2"): r = r & "/" & s.Range("C4:C5").SparklineGroups.Count & " " & s.Range("C2").SparklineGroups.Count
+
+# price_linked_both | 66 66 | Price =[macros.xlsm]Results!$A$1
+Dim a, b, n
+Set a = ThisWorkbook: a.Worksheets("Results").Range("A1").Value2 = 55: a.Names.Add "Price", "=Results!$A$1": a.Worksheets("Data").Range("B1").Formula = "=Price"
+Set b = Workbooks.Add(xlWBATWorksheet): b.Worksheets(1).Name = "Own": b.Names.Add "Price", "=[" & a.Name & "]Results!$A$1": b.Worksheets(1).Range("B1").Formula = "=Price"
+a.Worksheets(Array("Data", "Results")).Copy After:=b.Worksheets(1): a.Worksheets("Results").Range("A1").Value2 = 66
+r = b.Worksheets("Own").Range("B1").Value2 & " " & b.Worksheets("Data").Range("B1").Value2
+For Each n In b.Names: r = r & " | " & n.Name & " " & n.RefersTo: Next
+
+# price_own | 7 7 | Price =Own!$A$1
+Dim a, b, n: Application.DisplayAlerts = False
+Set a = ThisWorkbook: a.Worksheets("Results").Range("A1").Value2 = 55: a.Names.Add "Price", "=Results!$A$1": a.Worksheets("Data").Range("B1").Formula = "=Price"
+Set b = Workbooks.Add(xlWBATWorksheet): b.Worksheets(1).Name = "Own": b.Worksheets(1).Range("A1").Value2 = 7: b.Names.Add "Price", "=Own!$A$1": b.Worksheets(1).Range("B1").Formula = "=Price"
+a.Worksheets(Array("Data", "Results")).Copy After:=b.Worksheets(1): a.Worksheets("Results").Range("A1").Value2 = 66
+r = b.Worksheets("Own").Range("B1").Value2 & " " & b.Worksheets("Data").Range("B1").Value2
+For Each n In b.Names: r = r & " | " & n.Name & " " & n.RefersTo: Next
+
+# control_alone_own | '[macros.xlsm]Results'!$C$5 '[macros.xlsm]Results'!$E$1:$E$3 3 A 3 B 1
+Dim s, there, b, a, d
+Set s = ThisWorkbook.Worksheets("Data"): Set there = ThisWorkbook.Worksheets("Results"): there.Range("C5").Value2 = 2: there.Range("E1").Value2 = "one": there.Range("E2").Value2 = "two": there.Range("E3").Value2 = "three"
+Set d = s.DropDowns.Add(20, 20, 90, 18): d.ListFillRange = "Results!$E$1:$E$3": d.LinkedCell = "Results!$C$5"
+Set b = Workbooks.Add(xlWBATWorksheet): Set a = b.Worksheets(1): a.Name = "Results": a.Range("C5").Value2 = 1
+s.Copy After:=a: Set d = b.Worksheets("Data").DropDowns(1): r = d.LinkedCell & " " & d.ListFillRange & " " & d.ListCount
+d.Value = 3: r = r & " A " & there.Range("C5").Value2 & " B " & a.Range("C5").Value2
+
+# control_alone_none | '[macros.xlsm]Results'!$C$5 '[macros.xlsm]Results'!$E$1:$E$3 3 A 3 B 1
+Dim s, there, b, a, d
+Set s = ThisWorkbook.Worksheets("Data"): Set there = ThisWorkbook.Worksheets("Results"): there.Range("C5").Value2 = 2: there.Range("E1").Value2 = "one": there.Range("E2").Value2 = "two": there.Range("E3").Value2 = "three"
+Set d = s.DropDowns.Add(20, 20, 90, 18): d.ListFillRange = "Results!$E$1:$E$3": d.LinkedCell = "Results!$C$5"
+Set b = Workbooks.Add(xlWBATWorksheet): Set a = b.Worksheets(1): a.Name = "Other": a.Range("C5").Value2 = 1
+s.Copy After:=a: Set d = b.Worksheets("Data").DropDowns(1): r = d.LinkedCell & " " & d.ListFillRange & " " & d.ListCount
+d.Value = 3: r = r & " A " & there.Range("C5").Value2 & " B " & a.Range("C5").Value2
+
+# a_control_copied_alone_keeps_its_link_in_a_saved_file | '[macros.xlsm]Results'!$C$5 '[macros.xlsm]Results'!$E$1:$E$3 3 2/1 1/3 3/'[macros.xlsm]Results'!$C$6 3
+Dim s, there, b, d, p: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\alone.xlsx"
+Set s = ThisWorkbook.Worksheets("Data"): Set there = ThisWorkbook.Worksheets("Results"): there.Range("C5").Value2 = 2: there.Range("E1").Value2 = "one": there.Range("E2").Value2 = "two": there.Range("E3").Value2 = "three"
+Set d = s.DropDowns.Add(20, 20, 90, 18): d.ListFillRange = "Results!$E$1:$E$3": d.LinkedCell = "Results!$C$5": Set b = Workbooks.Add(xlWBATWorksheet)
+s.Copy After:=b.Worksheets(1): b.SaveAs p: b.Close False: Set b = Workbooks.Open(p): Set d = b.Worksheets("Data").DropDowns(1)
+r = d.LinkedCell & " " & d.ListFillRange & " " & d.ListCount & " " & d.Value
+there.Range("C5").Value2 = 1: r = r & "/" & d.Value: d.Value = 3: r = r & " " & 1 & "/" & there.Range("C5").Value2 & " " & d.Value: there.Rows(1).Insert: r = r & "/" & d.LinkedCell & " " & d.Value
+
+# a_copied_drop_down_while_its_workbook_is_closed | '[listed.xlsx]Results'!$C$5 '[listed.xlsx]Results'!$E$1:$E$3 0 0 refused 0 0
+Dim src, dst, f, r2, p, d: p = ThisWorkbook.Path & "\": Application.DisplayAlerts = False
+Set src = Workbooks.Add(xlWBATWorksheet): Set f = src.Worksheets(1): f.Name = "Form": Set r2 = src.Worksheets.Add(After:=f): r2.Name = "Results"
+r2.Range("E1").Value = "apple": r2.Range("E2").Value = "pear": r2.Range("E3").Value = "fig": r2.Range("C5").Value = 1
+Set d = f.DropDowns.Add(20, 20, 100, 16): d.ListFillRange = "Results!$E$1:$E$3": d.LinkedCell = "Results!$C$5": src.SaveAs p & "listed.xlsx", 51
+Set dst = Workbooks.Add(xlWBATWorksheet): f.Copy After:=dst.Worksheets(1): dst.SaveAs p & "lists.xlsx", 51: dst.Close True: src.Close True
+Set dst = Workbooks.Open(p & "lists.xlsx", 0): Set d = dst.Worksheets("Form").DropDowns(1)
+r = Replace(d.LinkedCell & " " & d.ListFillRange, p, "") & " " & d.ListCount & " " & d.Value
+On Error Resume Next: d.Value = 2: r = r & IIf(Err.Number = 1004, " refused ", " " & Err.Number & " "): On Error GoTo 0
+r = r & d.ListCount & " " & d.Value: dst.Close False
+
+# a_copied_name_that_reads_a_table | together Prices 1000 46 Price =Sheet1!$A$1 | apart Prices 46 46 =SUM([from.xlsx]Results!$A$2:$A$3) Data!Price =[from.xlsx]Results!$A$2:$A$3 Price =Sheet1!$A$1 Results!Price =Prices[[#Data],[Amount]]
+Dim src, dst, d, t, n, way: Application.DisplayAlerts = False
+For Each way In Array("together", "apart")
+Set src = Workbooks.Add(xlWBATWorksheet): Set d = src.Worksheets(1): d.Name = "Data": Set t = src.Worksheets.Add(After:=d): t.Name = "Results"
+t.Range("A1").Value = "Amount": t.Range("A2").Value = 17: t.Range("A3").Value = 29: t.ListObjects.Add(xlSrcRange, t.Range("A1:A3"), , xlYes).Name = "Prices"
+d.Range("C1").Formula = "=SUM(Prices[Amount])": src.Names.Add "Price", "=Prices[[#Data],[Amount]]": d.Range("A1").Formula = "=SUM(Price)"
+If way = "apart" Then src.SaveAs ThisWorkbook.Path & "\from.xlsx", 51
+Set dst = Workbooks.Add(xlWBATWorksheet): dst.Worksheets(1).Name = "Sheet1": dst.Worksheets(1).Range("A1").Value = 1000: dst.Names.Add "Price", "=Sheet1!$A$1"
+If way = "together" Then
+ src.Worksheets(Array("Data", "Results")).Copy After:=dst.Worksheets(1)
+Else
+ t.Copy After:=dst.Worksheets(1): d.Copy After:=dst.Worksheets(1)
+End If
+r = r & IIf(r = "", "", " | ") & way & " " & dst.Worksheets("Results").ListObjects(1).Name & " " & dst.Worksheets("Data").Range("A1").Value & " " & dst.Worksheets("Data").Range("C1").Value
+If way = "apart" Then r = r & " " & dst.Worksheets("Data").Range("C1").Formula
+For Each n In dst.Names: r = r & " " & n.Name & " " & n.RefersTo: Next
+src.Close False: dst.Close False
+Next
+
+# an_empty_cell_copied_over_a_sparkline | 1 0 1 1
+Dim s: Set s = Worksheets("Data"): s.Range("H2").Value = 3: s.Range("I2").Value = 8
+s.Range("A2").SparklineGroups.Add 1, "H2:I2": s.Range("A2:A4").FillDown: r = s.Range("A4").SparklineGroups.Count
+s.Range("C1").Copy: s.Paste s.Range("A4"): r = r & " " & s.Range("A4").SparklineGroups.Count
+s.Range("C1").Copy: s.Range("A3").PasteSpecial xlPasteValues: r = r & " " & s.Range("A3").SparklineGroups.Count
+s.Range("C1").Copy: s.Range("A3").PasteSpecial xlPasteFormulas: r = r & " " & s.Range("A3").SparklineGroups.Count
+
+# a_sparkline_in_a_filtered_row_stays | 1 0 1 0
+Dim s, i: Set s = Worksheets("Data"): s.Cells.Clear: s.Range("A1").Value = "Kind": For i = 2 To 5: s.Cells(i, 1).Value = IIf(i Mod 2 = 0, "x", "y"): s.Cells(i, 8).Value = i: s.Cells(i, 9).Value = 9 - i: Next
+s.Range("C2:C5").SparklineGroups.Add 1, "H2:I5": s.Range("A1:C5").AutoFilter 1, "y": s.Range("E1").Copy: s.Paste s.Range("C2:C5"): s.AutoFilterMode = False
+For i = 2 To 5: r = Trim(r & " " & s.Cells(i, 3).SparklineGroups.Count): Next

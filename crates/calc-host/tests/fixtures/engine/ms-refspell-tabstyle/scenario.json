@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-refspell-tabstyle",
+  "shape": [
+    "refspell"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "ADDRESS function",
+    "url": "https://exceljet.net/functions/address-function",
+    "statement": "ADDRESS produces text in either A1 or R1C1 notation. Bruns suggests using INDIRECT to turn the text into a reference. Test the pair when the coordinates or sheet change."
+  },
+  "description": "Generate an A1 address for the same sheet.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "R1.foo",
+          "B1": "=ADDRESS(1,1,4,TRUE,A1)",
+          "C1": "=INDIRECT(B1,TRUE)",
+          "D1": "=IFERROR(C1+1,-1)",
+          "E1": "=ISREF(INDIRECT(B1,TRUE))"
+        }
+      },
+      {
+        "name": "R1.foo",
+        "cells": {
+          "A1": 7
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","R1.foo!A1",9],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

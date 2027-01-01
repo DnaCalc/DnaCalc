@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-arrayzero-threshold",
+  "shape": [
+    "arrayzero"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "adjust_final_sum at 727c33869",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/lib.rs#L159-L177",
+    "statement": "The scalar rule compares the binary exponent of the left operand with that of the result. Try the same comparison in a spill and exchange the operands."
+  },
+  "description": "Move four units below and above a power of two, then exchange the operands. Check each result in a scalar cell.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "B1": "=2^52",
+          "B2": "=B1-A1",
+          "B3": "=B1+A1",
+          "D1": "=B2:B3-B1",
+          "E1": "=B1-B2:B3",
+          "G1": "=B2-B1",
+          "G2": "=B3-B1",
+          "H1": "=B1-B2",
+          "H2": "=B1-B3",
+          "J1": "=D2",
+          "J2": "=SUM(D1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",3],
+    ["set","Grid!A1",7],
+    ["set","Grid!A1",8],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

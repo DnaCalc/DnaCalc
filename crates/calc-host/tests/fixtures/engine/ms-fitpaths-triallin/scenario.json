@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fitpaths-triallin",
+  "shape": [
+    "fitpaths"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "TREND function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/trend-function",
+    "statement": "TREND fits a line and returns predicted values. Compare predictions when the size of the input or the intercept changes."
+  },
+  "description": "Spill a variable number of predictions even though the table has one result column.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "C2": 2,
+          "D1": "=TREND({1;2;3},{1;2;3},SEQUENCE(1,A1))",
+          "C3": 1
+        },
+        "data_tables": [
+          [
+            "C1:D3",
+            null,
+            "A1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C2",1],
+    ["set","Grid!A1",2],
+    ["set","Grid!C2",3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

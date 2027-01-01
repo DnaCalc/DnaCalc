@@ -3,7 +3,7 @@
 use calc_skin::grid::Area;
 use calc_skin::{Batch, Budget, Change, Coverage, Interest, query};
 use dna_kit::Session;
-use dna_kit::totals::{Line, Place, before, count, formula};
+use dna_kit::totals::{Line, Place, before, below_filter, count, formula};
 
 /// Totals with `function`: SUM for the button itself, AVERAGE and the others from its menu.
 pub(crate) fn auto_sum(session: Session, areas: &[Area], function: &'static str) -> Result<(), String> {
@@ -31,11 +31,18 @@ pub(crate) fn auto_sum(session: Session, areas: &[Area], function: &'static str)
     session.ask_in_turn(query::Cells { interest: Interest::Area(area) }, move |result| match result {
         Ok(answer) => match count(at, true, &answer.body.cells) {
             0 => ask_left(),
-            above => enter(above, 0),
+            above => session.begin_edit(at, Some(formula(with_geometry(session, |shown| below_filter(function, at, shown)), at, above, 0))),
         },
         Err(reason) => session.refuse(reason),
     });
     Ok(())
+}
+
+fn with_geometry<T>(session: Session, read: impl FnOnce(Option<&calc_skin::WorksheetGeometry>) -> T) -> T {
+    match leptos::prelude::untrack(|| session.worksheet_geometry()) {
+        dna_kit::Live::Ready(geometry) => read(Some(&geometry.body)),
+        _ => read(None),
+    }
 }
 
 fn total_line(session: Session, line: Line, function: &'static str) -> Result<(), String> {
@@ -65,7 +72,7 @@ fn total_line(session: Session, line: Line, function: &'static str) -> Result<()
         if answer.coverage != Coverage::Complete {
             return super::refuse_selection(session, "AutoSum over a partly available worksheet window");
         }
-        let changes = match line.totals(function, &answer.body.cells) {
+        let changes = match with_geometry(session, |shown| line.totals(function, shown, &answer.body.cells)) {
             Ok(changes) => changes.into_iter().map(Change::Model).collect(),
             Err(what) => return super::refuse_selection(session, what),
         };

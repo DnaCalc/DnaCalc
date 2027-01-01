@@ -235,9 +235,18 @@ impl Dialog {
                     if matches!(edit, Edit::Integer | Edit::Number) && !begins.is_empty() && begins.trim().parse::<f64>().is_err() {
                         return wrong("begins with a text that is no number");
                     }
-                    let read = matches!(edit, Edit::Formula) && begins.starts_with('=')
-                        || matches!(edit, Edit::Reference) && !begins.is_empty() && !calc_xll_values::is_address(&begins);
-                    item.typed = if read { notation.to_a1(&begins).ok_or_else(|| format!("item {at} of the dialog box begins with {begins}, which can't be read"))? } else { begins };
+                    let unread = || format!("item {at} of the dialog box begins with {begins}, which can't be read");
+                    item.typed = match edit {
+                        Edit::Formula if begins.starts_with('=') => notation.to_a1(&begins).ok_or_else(unread)?,
+                        // The table has its addresses in R1C1 notation, where `C3` is a column. One that is no address
+                        // there can be one in A1.
+                        Edit::Reference if !begins.is_empty() => match notation.to_a1(&begins) {
+                            Some(read) if calc_xll_values::is_address(&read) || !calc_xll_values::is_address(&begins) => read,
+                            _ if calc_xll_values::is_address(&begins) => begins,
+                            _ => return Err(unread()),
+                        },
+                        _ => begins,
+                    };
                 }
                 Kind::Options if !broken => item.chosen = Some(start.map_or(Some(1.), number).filter(|own| *own >= 1.).map_or(usize::MAX, |own| own as usize - 1)),
                 Kind::Option => {

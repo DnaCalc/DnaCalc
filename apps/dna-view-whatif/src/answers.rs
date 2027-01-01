@@ -102,7 +102,7 @@ fn matters(drawn: &Drawn) -> String {
     let swing = |at: &usize| model::swing(std::slice::from_ref(&curves[*at]), &drawn.scales[*at..=*at]);
     let Some(widest) = (0..curves.len()).filter(|at| curves[*at].moves()).max_by(|a, b| swing(a).total_cmp(&swing(b)).then(b.cmp(a))) else { return String::new() };
     let curve = &curves[widest];
-    let ends = curve.0.first().zip(curve.0.last()).map(|(low, high)| format!("between {} and {}", low.1.text, high.1.text)).unwrap_or_default();
+    let ends = curve.0.first().zip(curve.0.last()).map(|(low, high)| format!("between {} and {}", model::exact(&low.1), model::exact(&high.1))).unwrap_or_default();
     let next = order.get(1).filter(moving).map(|at| format!(" Next is {}.", drawn.about.inputs[*at].label)).unwrap_or_default();
     format!("{} matters most: {ends} it moves {} {}.{next}", drawn.about.inputs[*first].label, drawn.about.results[widest].label, moved(curve).unwrap_or_default())
 }
@@ -112,13 +112,18 @@ fn matters(drawn: &Drawn) -> String {
 pub(crate) fn turn(drawn: &Drawn, input: usize, result: usize) -> Vec<(f64, String)> {
     let (Some(curve), Some(own)) = (drawn.curves.get(input).and_then(|curves| curves.get(result)), drawn.about.inputs.get(input)) else { return vec![] };
     let (Some(target), Some(scale)) = (drawn.about.targets.get(result).copied().flatten(), drawn.scales.get(result).copied().flatten()) else { return vec![] };
-    curve.turns(target).into_iter().take(4).map(|[(value, text, shown), (next, beyond, _)]| {
+    curve.turns(target).into_iter().filter(|[(value, _, shown), (next, _, _)]| {
+        // Between two whole steps the person sees both. Elsewhere a jump past the target is no way to it.
+        let near = shown.number.is_some_and(|shown| (shown - target).abs() <= (scale.high - scale.low) * 1e-6);
+        near || model::steps_whole(own) || !curve.jumps(*value, *next)
+    }).take(4).map(|[(value, text, shown), (next, beyond, _)]| {
         // Whole steps can pass the target without meeting it.
         let met = !model::steps_whole(own) || (next - value).abs() > 1.0
             || shown.number.is_some_and(|shown| (shown - target).abs() <= (scale.high - scale.low) * 1e-6);
-        (*value, if met { text.text.clone() } else {
+        let (text, beyond) = (model::exact(text), model::exact(beyond));
+        (*value, if met { text } else {
             let (low, high) = if next > value { (text, beyond) } else { (beyond, text) };
-            format!("{} to {}", low.text, high.text)
+            format!("{low} to {high}")
         })
     }).collect()
 }
@@ -169,6 +174,7 @@ fn sure(drawn: &Drawn, ranged: bool) -> String {
     drawn.about.results.iter().zip(spreads).enumerate().map(|(at, (result, spread))| {
         let target = drawn.about.targets.get(at).copied().flatten();
         let mut text = match spread.most().filter(|_| spread.moves()) {
+            Some([low, high]) if spread.without > 0 => format!("Where {} is a number, it lies between {} and {} 8 times in 10.", result.label, low.1, high.1),
             Some([low, high]) => format!("8 times in 10, {} lies between {} and {}.", result.label, low.1, high.1),
             None => format!("{} does not follow these inputs.", result.label),
         };
@@ -209,7 +215,7 @@ mod tests {
 
     #[test]
     fn a_result_that_turns_is_told_by_its_reach() {
-        let point = |input: f64, result: f64| (input, Shown { number: Some(input), text: input.to_string() }, Shown { number: Some(result), text: result.to_string() });
+        let point = |input: f64, result: f64| (input, Shown { number: Some(input), text: input.to_string(), why: None }, Shown { number: Some(result), text: result.to_string(), why: None });
         assert_eq!(moved(&Curve(vec![point(1.0, 5.0), point(2.0, 3.0)])).unwrap(), "from 5 to 3");
         assert_eq!(moved(&Curve(vec![point(1.0, 5.0), point(2.0, 9.0), point(3.0, 4.0)])).unwrap(), "between 4 and 9");
     }

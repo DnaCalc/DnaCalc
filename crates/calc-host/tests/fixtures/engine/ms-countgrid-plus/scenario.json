@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-countgrid-plus",
+  "shape": [
+    "countgrid"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "Why some Excel functions won’t spill",
+    "url": "https://exceljet.net/articles/why-some-excel-functions-wont-spill",
+    "statement": "Exceljet uses unary plus to evaluate a range before a function receives it. Try the same operator on one empty cell and follow the result into other functions."
+  },
+  "description": "Clear the sole count. Compare a direct reference, a unary plus, double negation and addition of zero.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "D1": "=GCD(+A1)",
+          "D2": "=GCD(A1)",
+          "D3": "=GCD(--A1)",
+          "D4": "=LCM(6,+A1)",
+          "D5": "=LCM(6,A1)",
+          "D6": "=LCM(6,A1+0)",
+          "E1": "=ISBLANK(+A1)",
+          "E2": "=ISREF(+A1)",
+          "E3": "=MULTINOMIAL(+A1)",
+          "E4": "=IFERROR(12/D4,-1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",null],
+    ["formula","Grid!A1","=\"\""],
+    ["set","Grid!A1",0],
+    ["set","Grid!A1",4],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

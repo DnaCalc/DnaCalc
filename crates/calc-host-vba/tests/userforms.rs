@@ -444,6 +444,171 @@ End Sub
     assert_eq!(cell(&session, 1).as_deref(), Some("changed Book.Second"));
 }
 
+/// A variable, a parameter or a member of a class can have the name of a MultiPage, and its class a member with the name of
+/// a page. Only what leads to the form is the page.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn another_object_can_have_the_name_of_a_multipage() {
+    let mut book = control("Report", ControlKind::MultiPage, 4.0, "");
+    book.pages = ["Sales", "Costs"].map(|name| calc_vba::calcforms::PersistedPage { name: name.into(), caption: name.into(), ..Default::default() }).into();
+    let design = FormDesign { saved: SavedForm { controls: vec![book], ..Default::default() }, ..Default::default() };
+    let module = |name: &str, target, source: &str| ModuleSource { name: name.into(), target, source: source.into() };
+    let modules = [
+        module("Picker", ModuleTarget::Form, "\
+Public Function Own() As String
+    Own = Me.Report.Sales.Caption & \" \" & Report.Costs.Caption
+End Function
+Public Function Hidden() As Long
+    Dim Report As New Statement
+    Hidden = Report.Sales
+End Function
+"),
+        module("Statement", ModuleTarget::Class, "\
+Public Property Get Sales() As Long
+    Sales = 175
+End Property
+Public Function Pages(ByVal Section As String) As Long
+    Pages = 2
+End Function
+"),
+        module("Folder", ModuleTarget::Class, "\
+Public Report As New Statement
+Public Function Own() As Long
+    Own = Report.Sales
+End Function
+"),
+        module("Shared", ModuleTarget::Standard, "Public Report As New Statement, Desk As New Folder, Shown As New Picker\n"),
+        module("Module1", ModuleTarget::Standard, "\
+Private Function Given(ByVal Note As String, ByRef Report As Statement) As Long
+    Given = Report.Sales
+End Function
+Private Function Taken() As Long
+    Dim Count As Long, Report As Statement: Set Report = New Statement
+    Taken = Report.Sales
+End Function
+Public Sub Run()
+    Dim Own As New Folder, Form As Picker
+    Set Form = New Picker
+    With ThisWorkbook.Worksheets(1)
+        .Range(\"A1\").Value2 = \"sold \" & Report.Sales & \" \" & Given(\"Report.Sales\", Report) & \" \" & Taken()
+        .Range(\"A2\").Value2 = \"sold \" & Own.Report.Sales & \" \" & Desk.Report.Sales & \" \" & Own.Own() & \" \" & Picker.Hidden()
+        .Range(\"A3\").Value2 = Picker.Own() & \" \" & Picker.Report.Sales.Caption & \" \" & Form.Report.Costs.Caption & \" \" & Shown.Report.Sales.Caption
+    End With
+    With Desk
+        ThisWorkbook.Worksheets(1).Range(\"A4\").Value2 = .Report.Sales
+    End With
+    With Form
+        ThisWorkbook.Worksheets(1).Range(\"A5\").Value2 = .Report.Sales.Caption
+    End With
+End Sub
+"),
+    ];
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let project = prepare_with_forms(
+        &calc_host_vba::Placement::new_book_in(&runtime), session.host(), "Forms.xlsm", &modules,
+        &BTreeMap::from([("Picker".to_owned(), design)]), 1_000_000, None,
+    ).unwrap();
+    project.clone().install(&mut session);
+    let record = project.run_procedure(&mut session, "Module1.Run", &[]);
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?}", record.outcome);
+    let expected = ["sold 175 175 175", "sold 175 175 175 175", "Sales Costs Sales Costs Sales", "175", "Sales"];
+    assert_eq!([1, 2, 3, 4, 5].map(|row| cell(&session, row)), expected.map(|text| Some(text.to_owned())));
+}
+
+/// `With MultiPage1` and then `.Page1` is the page too, and a class may have a public variable with the name of a form.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_page_is_a_member_of_a_multipage_in_a_with_block() {
+    let mut book = control("Report", ControlKind::MultiPage, 4.0, "");
+    book.pages = ["Sales", "\u{dc}bersicht"].map(|name| calc_vba::calcforms::PersistedPage { name: name.into(), caption: name.into(), ..Default::default() }).into();
+    let design = FormDesign { saved: SavedForm { controls: vec![book], ..Default::default() }, ..Default::default() };
+    let module = |name: &str, target, source: &str| ModuleSource { name: name.into(), target, source: source.into() };
+    let modules = [
+        module("Picker", ModuleTarget::Form, "\
+Public Function Own() As String
+    With Me.Report
+        Own = .Sales.Caption & Len(.\u{fc}bersicht.Caption)
+    End With
+    With Report: Own = Own & .Sales.Caption: End With
+End Function
+"),
+        module("Statement", ModuleTarget::Class, "Public Sales As Long\n"),
+        module("Folder", ModuleTarget::Class, "Public Picker As Collection, Report As New Statement\n"),
+        module("Module1", ModuleTarget::Standard, "\
+Public Sub Run()
+    Dim Desk As New Folder
+    With Picker.Report
+        ThisWorkbook.Worksheets(1).Range(\"A1\").Value2 = .Sales.Caption & Picker.Report.Sales.Caption & Picker.Own()
+        With Desk.Report
+            .Sales = 175
+            ThisWorkbook.Worksheets(1).Range(\"A2\").Value2 = \"sold \" & .Sales
+        End With
+    End With
+End Sub
+"),
+    ];
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let project = prepare_with_forms(
+        &calc_host_vba::Placement::new_book_in(&runtime), session.host(), "Forms.xlsm", &modules,
+        &BTreeMap::from([("Picker".to_owned(), design)]), 1_000_000, None,
+    ).unwrap();
+    project.clone().install(&mut session);
+    let record = project.run_procedure(&mut session, "Module1.Run", &[]);
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?}", record.outcome);
+    assert_eq!([1, 2].map(|row| cell(&session, row)), ["SalesSalesSales9Sales", "sold 175"].map(|text| Some(text.to_owned())));
+}
+
+/// Code that holds a form as an Object reaches its controls and pages by their names, as with the form's own type.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_form_held_as_an_object_gives_its_controls() {
+    let mut book = control("Report", ControlKind::MultiPage, 4.0, "");
+    book.pages = ["Sales", "Costs"].map(|name| calc_vba::calcforms::PersistedPage { name: name.into(), caption: name.into(), ..Default::default() }).into();
+    let controls = vec![control("Amount", ControlKind::TextBox, 4.0, ""), control("Paid", ControlKind::CheckBox, 40.0, ""), book];
+    let design = FormDesign { saved: SavedForm { controls, ..Default::default() }, ..Default::default() };
+    let module = |name: &str, target, source: &str| ModuleSource { name: name.into(), target, source: source.into() };
+    let modules = [
+        module("Picker", ModuleTarget::Form, "\
+Public Total As Long
+Public Function Own() As String
+    Own = Amount.Text & Total
+End Function
+"),
+        module("Module1", ModuleTarget::Standard, "\
+Public Sub Run()
+    Dim Form As Object, Value As Variant
+    Set Form = New Picker
+    Form.Total = 5
+    ThisWorkbook.Worksheets(1).Range(\"A2\").Value2 = Form.Total
+    Form.Amount.Text = \"seven\"
+    Form.Paid.Value = True
+    Form.Amount = Form.Amount & \"teen\"
+    Set Value = Form
+    With Value
+        ThisWorkbook.Worksheets(1).Range(\"A1\").Value2 = .Own() & .Paid.Value & .Report.Value & .Report.Pages(1).Caption & Show(Form)
+    End With
+End Sub
+Private Function Show(ByVal Which As Object) As String
+    Dim Box As Object
+    Set Box = Which.Amount
+    Show = Box.Name & CallByName(Which, \"Amount\", VbGet).Text
+End Function
+"),
+    ];
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let project = prepare_with_forms(
+        &calc_host_vba::Placement::new_book_in(&runtime), session.host(), "Forms.xlsm", &modules,
+        &BTreeMap::from([("Picker".to_owned(), design)]), 1_000_000, None,
+    ).unwrap();
+    project.clone().install(&mut session);
+    let record = project.run_procedure(&mut session, "Module1.Run", &[]);
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?}", record.outcome);
+    assert_eq!(cell(&session, 1), Some("seventeen5True0CostsAmountseventeen".to_owned()));
+}
+
 /// A procedure asks for a `ByRef Control`, and a form gives it a control or a variable of the type Control. Excel's answers of
 /// 28 December 2026 (form-types Q01).
 #[cfg_attr(not(target_arch = "wasm32"), test)]

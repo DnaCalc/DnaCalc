@@ -406,8 +406,31 @@ pub(super) fn div_side(control: &FormControl) -> &str {
 }
 
 /// The caption of `control` as the text of a legacy drawing, which is HTML: a line ends with `<br>`, as Excel writes it.
+/// HTML takes several spaces for one, and those at an end of a line for none. Excel writes them in a `span` of their own,
+/// all but the last one nonbreaking, and one space at the start as a nonbreaking one; a plain one there would be lost.
 pub(super) fn vml_caption(control: &FormControl) -> String {
-    escape(control.caption.as_deref().unwrap_or_default()).replace("\r\n", "\n").replace('\n', "<br>\r\n")
+    let caption = escape(control.caption.as_deref().unwrap_or_default()).replace("\r\n", "\n");
+    let count_lines = caption.split('\n').count();
+    let lines = caption.split('\n').enumerate().map(|(number, line)| {
+        let mut text = String::new();
+        let mut rest = line;
+        while let Some(at) = rest.find(' ') {
+            let count = rest[at..].bytes().take_while(|byte| *byte == b' ').count();
+            let after = &rest[at + count..];
+            text.push_str(&rest[..at]);
+            let ends_line = after.is_empty() && number + 1 < count_lines;
+            if count > 1 || text.is_empty() || ends_line {
+                let (nonbreaking, plain) = if count > 1 { (count - 1, " ") } else { (1, "") };
+                let nonbreaking = "\u{a0}".repeat(nonbreaking);
+                text.push_str(&format!("<span style=\"mso-spacerun:yes\">{nonbreaking}{plain}</span>"));
+            } else {
+                text.push(' ');
+            }
+            rest = after;
+        }
+        text + rest
+    });
+    lines.collect::<Vec<_>>().join("<br>\r\n")
 }
 
 /// What the `textbox` of the control's shape in the legacy drawing holds.

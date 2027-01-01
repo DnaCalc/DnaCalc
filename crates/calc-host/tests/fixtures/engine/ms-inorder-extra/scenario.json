@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-inorder-extra",
+  "shape": [
+    "inorder"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "3-D references",
+    "url": "https://support.microsoft.com/en-us/excel/create-a-3-d-reference-to-the-same-cell-range-on-multiple-worksheets",
+    "statement": "A 3-D reference reads the same address across sheets. Test the order of those inputs when sheets move within the span."
+  },
+  "description": "Re-enter the same sum with an extra pair of parentheses and rename the last tab.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUM((North:East!A1))",
+          "B1": "=FORMULATEXT(A1)",
+          "C1": "=LEN(B1)"
+        }
+      },
+      {
+        "name": "North",
+        "cells": {
+          "A1": 1
+        }
+      },
+      {
+        "name": "East",
+        "cells": {
+          "A1": 2
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=SUM((North:East!A1))"],
+    ["rename-sheet","East","Far"],
+    ["rename-sheet","Far","Far Side"],
+    ["rename-sheet","Far Side","East"],
+    ["formula","Grid!A1","=SUM(North:East!A1)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

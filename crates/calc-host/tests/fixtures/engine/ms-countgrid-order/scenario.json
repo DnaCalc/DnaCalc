@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-countgrid-order",
+  "shape": [
+    "countgrid"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "MULTINOMIAL denominator order at 727c33869",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/ported/multinomial.rs#L5-L30",
+    "statement": "The implementation subtracts logarithms in reverse item order and rejects a total above 170. Move an overflow among the counts and test the finite groups separately."
+  },
+  "description": "Switch the order inside ranges and stacks. Compare a row scan with a column scan when the overflow moves across two finite counts.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "A2": 2,
+          "A3": 3,
+          "B3": 4,
+          "B1": "=ROUND(A1*8E307,-308)",
+          "B2": "=B1",
+          "D1": "=MULTINOMIAL(A2,B2)",
+          "D2": "=MULTINOMIAL(B2,A2)",
+          "D3": "=MULTINOMIAL(A2:B2)",
+          "D4": "=MULTINOMIAL(B2:B3)",
+          "D5": "=MULTINOMIAL(A2:B3)",
+          "D6": "=MULTINOMIAL(TRANSPOSE(A2:B3))",
+          "D7": "=MULTINOMIAL(A2:A3,B2:B3)",
+          "D8": "=MULTINOMIAL(VSTACK(A2,B2))",
+          "D9": "=MULTINOMIAL(HSTACK(B2,A2))",
+          "D10": "=MULTINOMIAL(TOCOL(A2:B3,0,TRUE))",
+          "D11": "=MULTINOMIAL(A2,B2,A3,B3)",
+          "D12": "=MULTINOMIAL(A2,A3,B2,B3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",2],
+    ["set","Grid!A2",4],
+    ["set","Grid!B3",1],
+    ["set","Grid!A1",-2],
+    ["set","Grid!A1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

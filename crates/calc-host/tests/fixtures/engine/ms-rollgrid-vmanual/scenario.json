@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rollgrid-vmanual",
+  "shape": [
+    "rollgrid"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "REDUCE function",
+    "url": "https://exceljet.net/functions/reduce-function",
+    "statement": "Bruns uses VSTACK to collect results and shows how IF can either extend the list or keep it. Compare cleared cells with zeros when stacking inside and outside that choice."
+  },
+  "description": "Calculate the REDUCE cell alone in manual mode after clearing the first input.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 7,
+          "A2": 1,
+          "D1": "=REDUCE(0,A1:A2,LAMBDA(p,v,IF(v=1,ISNUMBER(p),VSTACK(v))))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["clear","Grid!A1"],
+    ["calculate-range","Grid!D1"],
+    ["calculate"],
+    ["calculate-sheet","Grid"],
+    ["calc-mode","automatic"],
+    ["set","Grid!A1",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

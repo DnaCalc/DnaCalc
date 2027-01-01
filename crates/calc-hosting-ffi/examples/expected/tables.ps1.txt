@@ -1,0 +1,11 @@
+bread: Double "18.5", Double "18.5"
+milk: DnaCalcError "ExcelErrorDiv0", DnaCalcError "ExcelErrorDiv0"
+rice: DnaCalcEmpty "", DnaCalcEmpty ""
+tea: Double "21", Double "21"
+totals: ExcelErrorDiv0, ExcelErrorDiv0
+empty cells: 3
+milk sold 2026-12-29
+tea sold 2026-12-30
+empty in the list: 1
+their sum: 4
+text: Friday, 1.2.3, True

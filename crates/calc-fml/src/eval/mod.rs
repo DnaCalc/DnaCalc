@@ -33,6 +33,7 @@
 //! ([`FormulaEvaluationContext::with_catalog`]) and the instance's anchor. Without a catalogue, calc-func
 //! refuses the call as not modelled.
 
+mod allows;
 mod builtins;
 pub(crate) use builtins::is_builtin;
 mod cells;
@@ -42,11 +43,14 @@ mod entry;
 mod legacy;
 mod lift;
 mod numbers;
+mod slopes;
 mod plain;
 mod reading;
 mod refops;
 mod run;
 
+pub use allows::Why;
+pub use slopes::{LocalSlopes, SlopeSource, SumOf, Warning};
 pub use compile::{
     CompileError, Gap, NameAnalysis, analyze_loaded_names, compile, compile_loaded,
     compile_loaded_with, compile_loaded_with_bindings, compile_loaded_with_functions, compile_with,
@@ -101,7 +105,7 @@ pub struct CompiledPlan {
     externals: Box<[ExternalOperand]>,
     form: FormulaForm,
     /// The blocks that read an array held in a cell of an array as the array it is
-    /// ([`Self::reads_whole`]); empty where the formula names no function whose cells can hold one, nor INDEX.
+    /// ([`Self::reads_whole`]); empty where the formula names no function whose cells can hold one, nor INDEX, AGGREGATE or MATCH.
     whole: Box<[bool]>,
     indirect_spill_anchor: bool,
     /// Whether single cells that hold ordinary numbers are all an evaluation needs
@@ -304,6 +308,8 @@ impl CompiledPlan {
                     | Instruction::ThisRow
                     | Instruction::ImplicitReference
                     | Instruction::ImplicitName
+                    | Instruction::WholeReference
+                    | Instruction::KeepReferences
                     | Instruction::ImplicitResult
                     | Instruction::HandOn
                     | Instruction::FormulaTextSource { .. }
@@ -562,14 +568,14 @@ impl CompiledPlan {
         ))
     }
 
-    /// Whether the formula calls user functions, all of which allow [`calc_func::UserFunction::allows_trials`].
-    pub fn calls_for_trials(&self, functions: &crate::CallableTable) -> bool {
+    /// Whether the formula calls user functions, all of which allow [`calc_func::UserFunction::uses_only_arguments`].
+    pub fn calls_only_on_arguments(&self, functions: &crate::CallableTable) -> bool {
         let mut calls = self.blocks.iter().flatten().filter_map(|instruction| match instruction {
             Instruction::UserCall { binding, .. } => Some(binding.as_ref()),
             _ => None,
         }).peekable();
         calls.peek().is_some() && calls.all(|binding| {
-            binding.and_then(|binding| functions.resolve(*binding)).is_some_and(|function| function.allows_trials())
+            binding.and_then(|binding| functions.resolve(*binding)).is_some_and(|function| function.uses_only_arguments())
         })
     }
 
@@ -842,6 +848,14 @@ pub struct UserFunctionEffects {
     pub(crate) next_name: u64,
     pub(crate) name_invocations: Vec<NameInvocation>,
     pub(crate) omitted_name_invocations: u64,
+    /// The first function that did something its arguments don't account for, by its name in the formula.
+    pub(crate) beyond: Option<(Box<str>, calc_func::BeyondArguments)>,
+    /// Such a function ends the evaluation: its value is for nobody ([`UserFunctionEffects::watching`]).
+    pub(crate) watching: bool,
+    /// Only functions that promise to use their arguments alone are called.
+    pub(crate) withheld: bool,
+    /// A person asked for this value: functions are called, also where the values are only looked at.
+    pub(crate) asked: bool,
 }
 
 /// Maximum number of name-body invocation records retained per formula evaluation.
@@ -917,6 +931,29 @@ pub struct UserCallRecord {
 }
 
 impl UserFunctionEffects {
+    /// For an evaluation that a function ends when it does something its arguments don't account for. A function whose
+    /// registration tells as much is not called.
+    pub fn watching() -> Self {
+        Self { watching: true, ..Self::default() }
+    }
+
+    /// For a value that a person asks for while they type a formula. The cells hold what they show, so a function may
+    /// read them and the workbook. One that gives its value later, or takes it from a live source, has none.
+    pub fn asked() -> Self {
+        Self { asked: true, ..Self::default() }
+    }
+
+    /// Whether a function that does this ends the evaluation.
+    pub(crate) fn ends(&self, what: &calc_func::BeyondArguments) -> bool {
+        use calc_func::BeyondArguments::{Later, LiveData};
+        self.watching || self.asked && matches!(what, Later | LiveData)
+    }
+
+    /// As [`Self::watching`], and no function is called but those that promise to use their arguments alone.
+    pub fn withholding() -> Self {
+        Self { withheld: true, ..Self::watching() }
+    }
+
     /// Conservative callback/request evidence, excluding passive definition-body telemetry.
     pub fn has_observable_effects(&self) -> bool {
         self.calls != 0
@@ -934,6 +971,10 @@ impl UserFunctionEffects {
     /// Returns how many name-body records exceeded the recording limit.
     pub fn omitted_name_invocations(&self) -> u64 {
         self.omitted_name_invocations
+    }
+    /// The first thing a function did in the evaluation that its arguments don't account for, with the function's name.
+    pub fn beyond_arguments(&self) -> Option<(&str, calc_func::BeyondArguments)> {
+        self.beyond.as_ref().map(|(name, what)| (&**name, *what))
     }
     /// Returns the RTD inputs observed by the evaluation.
     pub fn external_inputs(&self) -> &[calc_func::RtdRead] {
@@ -991,6 +1032,21 @@ enum Admission {
 /// The count of a [`Instruction::UserCall`] that takes every value of its block's own stack: a call through a value.
 const FRAME_ARGUMENTS: usize = usize::MAX;
 
+/// Whether an old array formula runs `target` once for each reference of an array of them given as argument `index`.
+/// SUMPRODUCT and others that work on arrays take all of them together (Excel 16.0.20729, engine case
+/// ms-csefit-sumproduct).
+fn runs_for_each_reference(target: Target, index: usize) -> bool {
+    use calc_catalogue::lookup::{COLUMNS, ROWS};
+    use calc_func::LegacyPlace;
+    target.0.parameter_class(index) != Some(calc_func::ParameterClass::Value)
+        && (matches!(target.0.id(), ROWS | COLUMNS)
+            || !matches!(
+                target.0.legacy_place(index),
+                Some(LegacyPlace::ArrayAlways | LegacyPlace::ArrayAlwaysRepeated | LegacyPlace::ArrayAtRoot | LegacyPlace::ArrayAtRootRepeated)
+            )
+            || target.0.traits().lift_dynamic_references)
+}
+
 /// One step of a plan.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Instruction {
@@ -1037,6 +1093,11 @@ enum Instruction {
         /// Selected range arguments of a lifted call retain its enclosing array
         /// context independently of scalar selector admission.
         lifted_admission: Admission,
+        /// IFERROR's and IFNA's fallback is given on as the reference it is: where the call is what a LAMBDA
+        /// gives (Excel 16.0.20729, engine cases ms-emptybranch-lambda, -parameter, -wrapped and -named:
+        /// `=ISREF(LAMBDA(x,IFNA(x,B1))(A1))` over #N/A is TRUE, `=ISREF(IFNA(A1,B1))`,
+        /// `=LAMBDA(x,ISREF(IFNA(x,B1)))(A1)` and `=ISREF(LET(x,A1,IFNA(x,B1)))` FALSE).
+        fallback_reference: bool,
     },
     /// Pops two references and pushes the reference from the top-left of the two to their
     /// bottom-right (the range operator `:` between references that are not one written range).
@@ -1061,6 +1122,12 @@ enum Instruction {
     /// Implicit intersection of an array a defined name gives, as the `@` Excel writes before a name
     /// under an operator of a legacy formula takes of it. Any other value stays as it is.
     ImplicitName,
+    /// The array of its cells for a reference of several cells, for the operand of a legacy formula that is the answer
+    /// of TAKE, DROP and their kind. Any other value stays as it is.
+    WholeReference,
+    /// Changes nothing. The call after it, INDEX or XLOOKUP over an array of positions or keys, gives an array of
+    /// references in an array formula over several cells, for it stands where a function takes a reference.
+    KeepReferences,
     /// Pops the result of ROW, COLUMN or FILTERXML in a legacy formula and pushes the one value
     /// implicit intersection takes of it, as the `@` Excel writes before such a call does. The error
     /// these give in an array of one element, for a computed array of one element where a reference

@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dotorder-det",
+  "shape": [
+    "dotorder"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "MDETERM function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/mdeterm-function",
+    "statement": "MDETERM returns the determinant of a square numeric array. Compare the effects of reordering and replacing its entries."
+  },
+  "description": "Calculate the determinant of the previous square and repeat after it becomes a scalar.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B1": "=IF(A1,MDETERM(B1:C2),{1,2;3,5})"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      1e-06
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["calculate"],
+    ["calculate"],
+    ["set","Grid!A1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

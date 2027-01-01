@@ -1,0 +1,31 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-refspell-digascii",
+  "shape": [
+    "refspell"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "INDIRECT function",
+    "url": "https://exceljet.net/functions/indirect-function",
+    "statement": "INDIRECT can build a reference from text assembled from several parts. Compare its result with a direct reference after editing the text or the target."
+  },
+  "description": "Use the ASCII digit in the same reference.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A3": 9,
+          "E1": "=INDIRECT(\"A3\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3",77],
+    ["set","Grid!A2",88],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

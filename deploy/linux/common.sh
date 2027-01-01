@@ -6,6 +6,12 @@ existing() {
   realpath "$1"
 }
 
+# Shortens the builder's own folders in what the compiler makes from here on, in the build folder $1: a program and its page
+# name their source files in their error messages. `cargo xtask` has the same in tools/xtask/src/cargo.rs.
+shorten_paths() {
+  export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$(rustc --print sysroot)=rust --remap-path-prefix=$root=dnacalc --remap-path-prefix=$1=build"
+}
+
 # The page's block for the executables, built into $1 unless DNACALC_CALC_PAGE names one that is there already.
 page_block() {
   if [ -n "${DNACALC_CALC_PAGE:-}" ]; then

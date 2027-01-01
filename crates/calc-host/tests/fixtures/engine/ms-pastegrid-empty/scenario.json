@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-pastegrid-empty",
+  "shape": [
+    "pastegrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.Copy",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy",
+    "statement": "A destination argument sends the copy directly to a range, while omitting it uses the clipboard. Inspect the destination after direct copy with a filter active."
+  },
+  "description": "Reject every row and check whether Copy still transfers the formulas.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "A2": "y",
+          "A3": "y",
+          "A4": "y",
+          "B1": "n",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "C1": "result",
+          "C2": "=B2+10",
+          "C3": "=B3+20",
+          "C4": "=B4+40",
+          "K1": "=ISFORMULA(G8)",
+          "K2": "=SUM(G8:G10)",
+          "K3": "=IFERROR(FORMULATEXT(G9),\"plain\")",
+          "K4": "=G8+0",
+          "K5": "=SUBTOTAL(109,B2:B4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:C4",1,"x"],
+    ["copy","Grid!B2:C4","Grid!F8"],
+    ["set","Grid!F8",7],
+    ["filter-off","Grid"],
+    ["copy","Grid!B2:C4","Grid!F8"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

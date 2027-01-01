@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-shiftends-manual",
+  "shape": [
+    "shiftends"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "How to correct a #REF! error",
+    "url": "https://support.microsoft.com/en-us/excel/how-to-correct-a-ref-error",
+    "statement": "A range can survive deletion where an individual reference becomes invalid. Compare a single sheet name with a sheet name on each endpoint."
+  },
+  "description": "In manual mode calculate the readers, the two totals and the readers again, then change the remaining value.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUM('Data Set'!A2:'Data Set'!A3)",
+          "B1": "=SUM('Data Set'!A2:A3)",
+          "A2": "=IFERROR(A1,-1)",
+          "B2": "=B1*10",
+          "C2": "=FORMULATEXT(A1)"
+        }
+      },
+      {
+        "name": "Data Set",
+        "cells": {
+          "A2": 2,
+          "A3": 3
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["delete-rows","Data Set",2,1],
+    ["calculate-range","Grid!A2:C2"],
+    ["calculate-range","Grid!A1:B1"],
+    ["calculate-range","Grid!A2:C2"],
+    ["set","Data Set!A2",11],
+    ["calculate-sheet","Grid"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

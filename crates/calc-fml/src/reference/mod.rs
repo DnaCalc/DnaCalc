@@ -347,28 +347,29 @@ impl ReferenceOperand {
     /// ([`PlacementError::RowOffGrid`]). One without stays as written (Excel 16.0.20625,
     /// 2026-12-17, over a list in A1:C6: `=$A$2=1` and `=SUM(A:A)` read the sheet, `=D2=1` is
     /// #REF!, `=SUM(2:2)` sums the record, and `=SUM($A$2:A7)` stops at the list's end).
-    /// `None` for a moving reference to another sheet than the list's, which is not measured.
+    /// One without a sheet's name moves over the list's sheet, wherever the criterion stands, and one to a sheet other
+    /// than the list's stays at the first record (Excel 16.0.20729, engine cases ms-dbcriteria-*).
     pub(crate) fn instantiate_for_record(
         &self,
         wrapped: bool,
         anchor: FormulaAnchor,
         record: u32,
         records: GridArea,
-    ) -> Option<Result<GridArea, PlacementError>> {
+    ) -> Result<GridArea, PlacementError> {
         let placed = if wrapped { self.instantiate_wrapped(anchor) } else { self.instantiate(anchor) };
         let (one, other) = match self.shape {
             ReferenceShape::Cell(cell) => (cell.row, cell.row),
             ReferenceShape::Area { first, last } => (first.row, last.row),
             ReferenceShape::Rows { first, last } => (first, last),
-            ReferenceShape::Columns { .. } | ReferenceShape::Deleted => return Some(placed),
+            ReferenceShape::Columns { .. } | ReferenceShape::Deleted => return placed,
         };
         let moves = |axis: AxisRef| matches!(axis, AxisRef::Relative(_));
         let placed = match placed {
             Ok(placed) if moves(one) || moves(other) => placed,
-            _ => return Some(placed),
+            _ => return placed,
         };
-        if placed.sheet() != records.sheet() {
-            return None;
+        if placed.sheet() != records.sheet() && self.sheet != SheetTarget::Anchor {
+            return Ok(placed);
         }
         let row = |axis: AxisRef| {
             let at = if wrapped {
@@ -384,10 +385,10 @@ impl ReferenceOperand {
         let left = placed.first().column().max(records.first().column());
         let right = placed.last().column().min(records.last().column());
         if top > bottom || left > right {
-            return Some(Err(PlacementError::RowOffGrid { resolved: one }));
+            return Err(PlacementError::RowOffGrid { resolved: one });
         }
         let on_grid = |row: i64| u32::try_from(row).expect("a row of the list");
-        Some(Ok(area(records.sheet(), on_grid(top), left, on_grid(bottom), right)))
+        Ok(area(records.sheet(), on_grid(top), left, on_grid(bottom), right))
     }
 }
 

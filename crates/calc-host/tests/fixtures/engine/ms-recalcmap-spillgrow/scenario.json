@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-recalcmap-spillgrow",
+  "shape": [
+    "recalcmap"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.Cut",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.cut",
+    "statement": "Cut moves a range to a specified destination. Test how formulas spanning only part of the source or destination change."
+  },
+  "description": "Move one endpoint out of the original pair and into the next row. Observe the resulting spill and its total.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": 5,
+          "A4": 7,
+          "C1": "=A1:A2",
+          "D1": "=ROWS(C1#)",
+          "D2": "=SUM(C1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["cut","Grid!A2","Grid!A3"],
+    ["set","Grid!A2",13],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

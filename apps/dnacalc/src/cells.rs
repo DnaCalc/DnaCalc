@@ -50,7 +50,7 @@ pub(crate) fn recalc(cli: &Cli) -> Result<(Value, u8), Failure> {
     let book = session::open(cli)?;
     book.recalculate(&mut book.session.borrow_mut())?;
     let saved = match &cli.out {
-        Some(path) => Some(session::saved(&mut book.session.borrow_mut(), &cli.book, path)?),
+        Some(path) => Some(book.saved(&mut book.session.borrow_mut(), &cli.book, path)?),
         None => None,
     };
     Ok(summary(&book, cli, saved))
@@ -83,7 +83,8 @@ pub(crate) fn get(cli: &Cli) -> Result<(Value, u8), Failure> {
             row
         })
         .collect();
-    Ok((json!({"book": cli.book, "macros": book.macros, "cells": cells}), 0))
+    let refused = cells.iter().any(|cell| cell["provenance"] == "not-modelled");
+    Ok((json!({"book": cli.book, "macros": book.macros, "cells": cells}), u8::from(refused)))
 }
 
 pub(crate) fn set(cli: &Cli) -> Result<(Value, u8), Failure> {
@@ -106,14 +107,18 @@ pub(crate) fn set(cli: &Cli) -> Result<(Value, u8), Failure> {
     }
     book.recalculate(&mut session)?;
     let saved = match &cli.out {
-        Some(path) => Some(session::saved(&mut session, &cli.book, path)?),
+        Some(path) => Some(book.saved(&mut session, &cli.book, path)?),
         None => None,
     };
     let after = session::project(&session, at);
     let cells: Vec<Value> = after.iter().map(|c| cell_json(&session, c)).collect();
+    let notice = session.take_unread_link();
     drop(session);
     let (mut report, code) = summary(&book, cli, saved);
     report["cells"] = json!(cells);
+    if let Some(notice) = notice {
+        report["notice"] = json!(notice);
+    }
     Ok((report, code))
 }
 
@@ -350,9 +355,11 @@ pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
         return Err(fail(format!("{name} was not run: {why}")));
     }
     book.recalculate(&mut book.session.borrow_mut())?;
+    // A macro that stopped halfway leaves the file at that name as it was.
+    let finished = matches!(record.outcome, calc_host_vba::Outcome::Success(_));
     let saved = match &cli.out {
-        Some(path) => Some(session::saved(&mut book.session.borrow_mut(), &cli.book, path)?),
-        None => None,
+        Some(path) if finished => Some(book.saved(&mut book.session.borrow_mut(), &cli.book, path)?),
+        _ => None,
     };
     let mut report = json!({
         "book": cli.book,
@@ -374,6 +381,8 @@ pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
     };
     if let Some(saved) = saved {
         report["saved"] = saved;
+    } else if let Some(path) = &cli.out {
+        report["not_saved"] = json!(format!("the macro did not finish, so {path} was not written"));
     }
     Ok((report, code))
 }
@@ -387,7 +396,7 @@ fn run_addin_command(cli: &Cli, book: &session::Book, command: &str) -> Result<(
     book.run_addin_command(cli.level, command)?;
     book.recalculate(&mut book.session.borrow_mut())?;
     let saved = match &cli.out {
-        Some(path) => Some(session::saved(&mut book.session.borrow_mut(), &cli.book, path)?),
+        Some(path) => Some(book.saved(&mut book.session.borrow_mut(), &cli.book, path)?),
         None => None,
     };
     let (mut report, code) = summary(book, cli, saved);
@@ -492,7 +501,9 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
     if code == 0
         && let Some(path) = &cli.out
     {
-        report["saved"] = session::saved(&mut session, &cli.book, path)?;
+        report["saved"] = book.saved(&mut session, &cli.book, path)?;
+    } else if let Some(path) = &cli.out {
+        report["not_saved"] = json!(format!("not everything that was asked for finished, so {path} was not written"));
     }
     Ok((report, code))
 }

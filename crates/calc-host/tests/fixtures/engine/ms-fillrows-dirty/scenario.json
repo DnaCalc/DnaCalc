@@ -1,0 +1,52 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fillrows-dirty",
+  "shape": [
+    "fillrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.Calculate",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculate",
+    "statement": "A range can be calculated separately. Inspect outstanding cached results after filling, refreshing selected cells and recalculating all formulas."
+  },
+  "description": "Refresh the top of one column in a pair, then fill the other column with its old cached value. Calculate readers and then the sheet.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "B1": "units",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "C1": "items",
+          "D1": "cost",
+          "C2": "=B2*10",
+          "D2": "=C2+1",
+          "K1": "=SUM(C2:C4)",
+          "K2": "=SUM(D2:D4)",
+          "K3": "=ISBLANK(C3)",
+          "K4": "=SUBTOTAL(109,C2:C4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:D4",1,"x"],
+    ["calc-mode","manual"],
+    ["set","Grid!B2",7],
+    ["calculate-range","Grid!C2"],
+    ["fill-down","Grid!C2:D4"],
+    ["calculate-range","Grid!K1:K4"],
+    ["calculate-sheet","Grid"],
+    ["filter-off","Grid"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

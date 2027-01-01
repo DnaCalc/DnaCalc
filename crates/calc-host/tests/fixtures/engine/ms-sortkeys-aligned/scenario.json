@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-sortkeys-aligned",
+  "shape": [
+    "sortkeys"
+  ],
+  "source": {
+    "author": "Sourish Atorthy",
+    "section": "Separating two tables side by side",
+    "url": "https://stackoverflow.com/questions/53496827/separating-two-tables-side-by-side-in-a-ms-excel-sheet",
+    "statement": "The question describes a filter on one table affecting a neighbouring table. Test which rows contribute to SUBTOTAL when filters on the two lists disagree."
+  },
+  "description": "Give the two tables the same row order and apply both filters.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a",
+          "A2": 1,
+          "A3": 2,
+          "C1": "c",
+          "C2": 1,
+          "C3": 2,
+          "E1": "=SUBTOTAL(109,A2:A3)",
+          "E2": "=SUBTOTAL(9,C2:C3)"
+        },
+        "tables": [
+          {
+            "name": "LeftList",
+            "ref": "A1:A3"
+          },
+          {
+            "name": "RightList",
+            "ref": "C1:C3"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:A3",1,">1"],
+    ["filter","Grid!C1:C3",1,">1"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -3,6 +3,9 @@
 
 use calc_value::{ArrayShape, CalcArray, CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
 
+/// The state of a cell whose formula DNA Calc cannot calculate.
+pub const UNSUPPORTED: u16 = 4;
+
 pub const EMPTY: u16 = 0;
 pub const NUMBER: u16 = 1;
 pub const TEXT: u16 = 2;
@@ -212,6 +215,29 @@ impl Builder {
     }
 }
 
+/// The serial number in a workbook of a DATE's days from 30 December 1899. Below 1 they are a time of day, the same in
+/// both calendars.
+pub fn serial(days: f64, date_1904: bool) -> Result<f64, String> {
+    match days {
+        _ if (0.0..1.0).contains(&days) => Ok(days),
+        _ if days < 0.0 => Err("Excel has no date before 1900".into()),
+        _ if date_1904 && days < 1462.0 => Err("dates count from 1904 here, and this one is earlier".into()),
+        _ if date_1904 => Ok(days - 1462.0),
+        // Excel's calendar has a 29 February 1900, which moves the days before it.
+        _ if days < 61.0 => Ok(days - 1.0),
+        _ => Ok(days),
+    }
+}
+
+/// The days from 30 December 1899 of a serial number: [`serial`] backwards.
+pub fn days(serial: f64, date_1904: bool) -> f64 {
+    match serial {
+        _ if date_1904 => serial + 1462.0,
+        _ if (1.0..60.0).contains(&serial) => serial + 1.0,
+        _ => serial,
+    }
+}
+
 impl Value {
     /// The text of a TEXT value.
     ///
@@ -249,11 +275,23 @@ impl Value {
     /// # Safety
     /// What the caller's value names is there for the length of the call.
     pub unsafe fn calc(&self) -> Result<CalcValue, String> {
+        unsafe { self.calc_from(false) }
+    }
+
+    /// The value where dates count from 1904, or from 1900.
+    ///
+    /// # Safety
+    /// As for [`Value::calc`].
+    pub unsafe fn calc_from(&self, date_1904: bool) -> Result<CalcValue, String> {
         unsafe {
             Ok(match self.kind {
+                EMPTY if self.state == UNSUPPORTED => {
+                    return Err("a cell that DNA Calc could not calculate has no value to pass on; dna_why says why".into());
+                }
                 EMPTY => CalcValue::empty(),
                 MISSING => CalcValue::missing(),
-                NUMBER | DATE if self.payload.number.is_finite() => {
+                DATE if self.payload.number.is_finite() => CalcValue::number(serial(self.payload.number, date_1904)?),
+                NUMBER if self.payload.number.is_finite() => {
                     CalcValue::number(self.payload.number)
                 }
                 NUMBER | DATE => {
@@ -277,7 +315,7 @@ impl Value {
                     };
                     let cells = cells
                         .iter()
-                        .map(|cell| cell.cell())
+                        .map(|cell| cell.cell_from(date_1904))
                         .collect::<Result<Vec<_>, _>>()?;
                     CalcValue::array(
                         CalcArray::new(shape, cells).expect("the cells fill the shape"),
@@ -290,11 +328,12 @@ impl Value {
 
     /// # Safety
     /// As for [`Value::calc`].
-    pub unsafe fn cell(&self) -> Result<CalcValue, String> {
-        if self.kind == ARRAY {
-            Err("an array inside an array".into())
-        } else {
-            unsafe { self.calc() }
+    pub unsafe fn cell_from(&self, date_1904: bool) -> Result<CalcValue, String> {
+        match self.kind {
+            ARRAY => Err("an array inside an array".into()),
+            // Only an argument can be left out: a cell or an element is empty.
+            MISSING => Ok(CalcValue::empty()),
+            _ => unsafe { self.calc_from(date_1904) },
         }
     }
 }

@@ -105,7 +105,7 @@ fn a_trial_calls_the_function_with_its_values() {
     let (run, result) = (at(&book, "B1"), at(&book, "B2"));
     let range = calc_uncertain::Range::new(36.0, 40.0, 44.0).unwrap();
     let states = (1..=3).map(|number| vec![(run, CalcValue::number(f64::from(number)))]);
-    let told = book.host().trials(states, &[result], || true).unwrap();
+    let told = book.host().fast_calc(states, &[result], || true).unwrap();
     for (number, shown) in (1..).zip(told) {
         assert_eq!(shown, [Ok(CalcValue::number(2.0 * range.value("Price", number)))]);
     }
@@ -123,9 +123,9 @@ fn a_formula_in_no_cell_draws_a_table_of_values() {
     assert_eq!(values, (1..=3).flat_map(|run| [range.value("Price", run), f64::from(run)]).collect::<Vec<_>>());
 }
 
-/// A macro or an add-in is not called in a trial, and what would come of its absence is not told as a value.
+/// A macro or an add-in function is called in a trial like any other, and gives what it gives in the sheet.
 #[test]
-fn a_trial_of_another_function_is_refused() {
+fn a_trial_calls_other_functions_too() {
     let mut book = blank();
     let mut functions = calc_fml::CallableTable::new();
     functions.register("OWN", Rc::new(Own)).unwrap();
@@ -135,6 +135,7 @@ fn a_trial_of_another_function_is_refused() {
     enter(&mut book, "A3", "=A2+DNACALC.UNCERTAIN(\"Price\",36,40,44,A1)");
     enter(&mut book, "A4", "=A1+1");
     let [input, own, over, plain] = ["A1", "A2", "A3", "A4"].map(|name| at(&book, name));
-    let told = book.host().trials([vec![(input, CalcValue::number(2.0))]], &[own, over, plain], || true).unwrap();
-    assert!(matches!(told[0][..], [Err(_), Err(_), Ok(_)]), "{told:?}");
+    let told = book.host().fast_calc([vec![(input, CalcValue::number(2.0))]], &[own, over, plain], || true).unwrap();
+    let price = calc_uncertain::Range::new(36.0, 40.0, 44.0).unwrap().value("Price", 2);
+    assert_eq!(told[0], [Ok(CalcValue::number(-1.0)), Ok(CalcValue::number(price - 1.0)), Ok(CalcValue::number(3.0))]);
 }

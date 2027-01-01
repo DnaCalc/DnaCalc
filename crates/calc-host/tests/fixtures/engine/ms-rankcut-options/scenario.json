@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankcut-options",
+  "shape": [
+    "rankcut"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "AGGREGATE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/aggregate-function",
+    "statement": "Functions 14 through 19 take an array and an additional argument for a rank, percentile or quartile. Test how a reference in that position responds to edits and calculation."
+  },
+  "description": "Supply two options. Hide the largest item and clear the error that replaces it.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 5,
+          "A3": 8,
+          "B2": 1,
+          "B3": 2,
+          "D3": "=AGGREGATE(14,{4;7},A1:A3,B2:B3)",
+          "F3": "=AGGREGATE(14,{4;7},A1:A3,B2)",
+          "H1": "=SUM(D3#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",3,1],
+    ["show-rows","Grid",3,1],
+    ["formula","Grid!A3","=NA()"],
+    ["set","Grid!A3",8],
+    ["set","Grid!B2",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

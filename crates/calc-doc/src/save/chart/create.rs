@@ -59,13 +59,13 @@ fn series_unique_id(part: &str, drawing_id: Option<u32>, counter: u32) -> Vec<u8
         .into_bytes()
 }
 
-/// The `c:spPr` of an axis or its gridlines: `color`, else the color of `paint`, in its width; empty where neither says
+/// The `c:spPr` of an axis or its gridlines: `color`, else the color of `paint`, in its width and dashes; empty where neither says
 /// anything.
 fn outline(color: Option<&str>, paint: &calc_doc_model::ChartPaint) -> Vec<u8> {
     let border = ChartBorder {
         none: paint.no_line,
         color: color.or(paint.line.as_deref()).map(str::to_owned),
-        dash: None,
+        dash: paint.dash.clone(),
         width: paint.width,
     };
     colour::fresh_fill(None, &border)
@@ -73,11 +73,7 @@ fn outline(color: Option<&str>, paint: &calc_doc_model::ChartPaint) -> Vec<u8> {
 
 /// The major or minor gridlines of an axis; `namespace` is the declaration they need where they are spliced in.
 pub(super) fn gridlines(minor: bool, color: Option<&str>, paint: &calc_doc_model::ChartPaint, namespace: &str) -> Vec<u8> {
-    lines(if minor { "minorGridlines" } else { "majorGridlines" }, color, paint, namespace)
-}
-
-/// The lines of this name in a plot or an axis.
-pub(super) fn lines(name: &str, color: Option<&str>, paint: &calc_doc_model::ChartPaint, namespace: &str) -> Vec<u8> {
+    let name = if minor { "minorGridlines" } else { "majorGridlines" };
     let look = outline(color, paint);
     if look.is_empty() {
         return format!("<c:{name}{namespace}/>").into_bytes();
@@ -99,7 +95,7 @@ pub(super) fn data_table(table: &calc_doc_model::ChartDataTable, namespace: &str
     ] {
         bytes.extend(format!("<c:{name} val=\"{}\"/>", u8::from(on)).into_bytes());
     }
-    if table.paint.fill.is_some() || table.paint.no_fill || table.paint.dash.is_some() {
+    if table.paint.fill.is_some() || table.paint.no_fill {
         bytes.extend(super::looks::paint_xml(&table.paint));
     } else {
         bytes.extend(outline(None, &table.paint));
@@ -788,6 +784,7 @@ fn empty(part: String) -> Chart {
         title: None,
         title_formula: None,
         made: true,
+        followed_edits: 0,
         copy_of: None,
         auto_title_deleted: false,
         plot_visible_only: true,
@@ -1097,7 +1094,8 @@ pub(crate) fn add_with(
             Some(_) => {
                 let stored = distinct(super::super::strings::read_part(package, &drawing)?);
                 let edited = super::stored::edit_with_charts(&stored, edits, &chart_map, &deleted, &names)?;
-                let body = moved_part(edited, &drawing, source, structural)?;
+                let moved = crate::xml::XmlPart::new(drawing.clone(), moved_part(edited, &drawing, source, structural)?, crate::xml::XmlLimits::default());
+                let body = super::stored::with_current_links(&moved, edits)?;
                 xml = xml.with_bytes(body);
             }
             None => {
@@ -1183,7 +1181,7 @@ pub(crate) fn add_with(
         let structural = structural.filter(|_| !chart.made);
         if let Some((edits, _, after)) = structural {
             // Its formulas name the sheets as they are called now.
-            for &edit in edits.edits() {
+            for &edit in edits.edits().iter().skip(chart.followed_edits) {
                 let xml = crate::xml::XmlPart::new(
                     chart.part.clone(),
                     bytes,

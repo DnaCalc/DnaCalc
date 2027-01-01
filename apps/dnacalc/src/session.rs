@@ -6,14 +6,16 @@ use calc_host::automation::HostRuntime;
 use calc_host::value::{CalcValue, CellKey, CoreValue};
 use calc_host::{
     CalcMode, CalcScope, CallableTable, EvalSelection, HostOptions, HostProgress, HostSession, MemorySource,
-    OpenPolicy, PreparedWorkbook, ProjectedCell, ProjectedValue, ProjectionRequest, SaveFormat, SavePolicy,
+    OpenPolicy, PreparedWorkbook, ProjectedCell, ProjectedValue, ProjectionRequest, SaveFormat, SavePolicy, SaveRelocation,
     Selection, SheetVisibility, SkinIntent,
 };
+use calc_platform_desktop::write_replacing;
 use calc_macro_security::{MacroSecurity, VbaPolicy};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -41,6 +43,9 @@ pub(crate) struct Book {
     /// The add-ins' commands that a key, a time or a calculation is to run.
     asked: Rc<AskedCommands>,
     level: MacroSecurity,
+    files: calc_host_vba::files::FileSession,
+    /// The command calculates in automatic mode, and the file has its own mode again when it is saved.
+    own_mode_waits: bool,
 }
 
 /// The commands of the loaded add-ins. One that is to run waits until [`Book::run_asked_commands`].
@@ -73,8 +78,8 @@ fn unanswered(session: &HostSession, cells: Vec<CellKey>) -> usize {
 }
 
 /// Runs the calculation of the whole workbook to its end (`ForceAll`: every formula, as Excel's
-/// full calculation does), and what the add-ins answer later: asynchronous functions, and live data until no cell that
-/// reads it shows #N/A or #GETTING_DATA any more, so a clock that never ends has its first value. The number of
+/// full calculation does), and what the add-ins answer later: asynchronous functions, and live data until it has
+/// come and no cell that reads it shows #N/A or #GETTING_DATA any more, so a clock that never ends has its first value. The number of
 /// cells that got no answer in the time there is.
 pub(crate) fn recalculate_with(
     addins: &ApplicationAddins, wait: Option<Duration>, session: &mut HostSession,
@@ -105,7 +110,7 @@ fn settle(addins: &ApplicationAddins, wait: Option<Duration>, session: &mut Host
         // Thousands of clocks always have news, and their cells may never all be answered at once.
         let late = Instant::now() >= end && calls.is_empty() && !session.has_pending_calculation();
         if (late || came.is_empty()) && (!calls.is_empty() || !session.has_pending_calculation()) {
-            let waiting = calls.len() + unanswered(session, addins.live_cells());
+            let waiting = calls.len() + unanswered(session, addins.live_cells()).max(addins.unanswered_topics());
             addins.tell_calculations(|| session.take_calculation_endings());
             if waiting == 0 || Instant::now() >= end {
                 return Ok(waiting);
@@ -153,6 +158,28 @@ impl Book {
             self.waiting.set(settle(&self.addins, self.wait, session)?);
         }
         Ok(())
+    }
+
+    /// The workbook saved as `path`, with its own calculation mode and the values that its formulas have in that file: one
+    /// can read the name and folder of its workbook (`CELL("filename")`).
+    pub(crate) fn saved(&self, session: &mut HostSession, source: &str, path: &str) -> Result<Value, Failure> {
+        let relocation = relocation(session, source, path)?;
+        let destination = whole(path)?;
+        if destination != whole(source)? {
+            let macros = !matches!(SaveFormat::of_file(path), Some(SaveFormat::Spreadsheet(format)) if !format.macro_enabled());
+            // Macros and formulas know the file by its Windows path when they know the workbook by one.
+            let windows = !cfg!(windows) && session.file_location().is_some_and(|place| !place.starts_with('/'));
+            let place = windows.then(|| self.files.windows_path(&destination)).flatten();
+            session.set_file_identity(&file_name(path), macros);
+            session.set_file_location(place.unwrap_or_else(|| destination.to_string_lossy().into_owned()));
+            session.dispatch(SkinIntent::Recalculate);
+            self.waiting.set(settle(&self.addins, self.wait, session)?);
+        }
+        let own = session.host().loaded().calc_mode();
+        if self.own_mode_waits && session.calc_mode() != own {
+            session.dispatch(SkinIntent::SetCalcMode(own));
+        }
+        write(session, relocation, path)
     }
 
     /// The workbook's VBA project as it is now: an add-in may have written code into it, also where the file has none.
@@ -301,9 +328,9 @@ fn read_workbook(cli: &Cli) -> Result<Arc<MemorySource>, Failure> {
 
 fn host_options(cli: &Cli) -> Result<HostOptions, Failure> {
     Ok(HostOptions {
-        // Opening and editing use the saved mode. The calculation commands use automatic
-        // mode as the corpus oracle does.
-        calc_mode: (!cli.run_open).then_some(CalcMode::Automatic),
+        // Macros and the actions of `run` meet the mode that the file names. The calculation commands use automatic
+        // mode as the corpus oracle does, and `save` gives the file its own mode back.
+        calc_mode: (cli.command != "run").then_some(CalcMode::Automatic),
         // A stated policy of the runner, as the corpus oracle's DNA-only runs state it: not
         // Excel's own regional settings, which a file does not record.
         locale: Some(calc_host::FormatProfile::for_culture(&cli.locale).ok_or_else(|| {
@@ -323,22 +350,7 @@ fn initialize_session(cli: &Cli, mut session: HostSession) -> HostSession {
     if !cli.run_actions.is_empty() {
         // Establish the saved selection before VBA is enabled, as when a person opens the grid.
         // The first user action can then switch away from that sheet or select a different cell.
-        let host = session.host();
-        let active = host.loaded().active_sheet().filter(|id| {
-            host.sheets()
-                .iter()
-                .any(|sheet| sheet.id() == *id && sheet.visibility() == SheetVisibility::Visible)
-        });
-        let at = active.and_then(|sheet| {
-            let view = host.sheet_view(sheet)?;
-            let (row, column) = view.active_cell.unwrap_or((1, 1));
-            CellKey::new(sheet, row, column).ok()
-        });
-        if let Some(at) = at {
-            session.dispatch(SkinIntent::Select(Selection::cell(at)));
-        } else {
-            session.select_default();
-        }
+        session.select_saved();
     }
     session
 }
@@ -358,21 +370,6 @@ pub(crate) fn open_with_answers(
     let session = open_session(cli)?;
     let addins = load_addins(cli, &session)?;
     finish_open(cli, answers, session, addins, cli.jit_report)
-}
-
-/// The workbook and its native add-ins, without its macros.
-pub(crate) fn open_with_native(cli: &Cli) -> Result<(HostSession, Rc<ApplicationAddins>), Failure> {
-    if let Some(vba) = cli.addins.iter().find(|path| vba_path(path)) {
-        return Err(fail(format!("{} runs no VBA, so it does not load {vba}", cli.command)));
-    }
-    ApplicationAddins::admit(&cli.addins, cli.level).map_err(fail)?;
-    let mut session = open_session(cli)?;
-    let addins = load_addins(cli, &session)?;
-    connect(&addins, &mut session);
-    if addins.native_loaded() {
-        session.set_user_functions(addins.functions());
-    }
-    Ok((session, addins))
 }
 
 fn connect(addins: &ApplicationAddins, session: &mut HostSession) {
@@ -447,6 +444,7 @@ fn finish_open(
         .unwrap_or(false);
     let runtime = HostRuntime::new();
     // The run ends after the macro anyway.
+    runtime.set_linked_files(Rc::new(calc_skin_host::read_linked_file));
     runtime.set_macro_code_access(cli.macro_code_access);
     runtime.let_macros_quit();
     if cli.run_open || addins.native_loaded() {
@@ -459,12 +457,12 @@ fn finish_open(
     let asked = Rc::new(AskedCommands { addins: Rc::downgrade(&addins), names: RefCell::default() });
     runtime.set_addin_commands(asked.clone());
     let session = Rc::new(RefCell::new(session));
+    let disk = files.clone();
     let (macros, project, vba_addins) = {
         let placement = calc_host_vba::Placement::new_book_in(&runtime);
-        let disk = files.clone();
         let placement = placement.with_files(files);
         // Macros make, open and save further workbooks in the same files.
-        let (load, store) = (disk.clone(), disk);
+        let (load, store) = (disk.clone(), disk.clone());
         let refused = load.needs_unguarded() && cli.level != calc_macro_security::MacroSecurity::Unguarded;
         let allowed = move || match refused {
             true => Err(calc_host_vba::files::FILES_AT_GUARDED.to_owned()),
@@ -555,6 +553,7 @@ fn finish_open(
         drop(held);
         (macros, project, vba_addins)
     };
+    runtime.serve_links(&session.borrow());
     let workbook = session.borrow().host().skin_stamp().workbook.0;
     let book = Book {
         session,
@@ -569,6 +568,8 @@ fn finish_open(
         addin_macros: Default::default(),
         asked,
         level: cli.level,
+        files: disk,
+        own_mode_waits: cli.command != "run",
     };
     book.addins.serve_macros(&book.addin_macros, &book.macro_runtime);
     book.start_addins(cli.level)?;
@@ -637,41 +638,47 @@ pub(crate) fn drain(session: &mut HostSession) -> Result<(), Failure> {
     Ok(())
 }
 
-/// The workbook saved as `.xlsx`/`.xlsm` bytes.
-pub(crate) fn save(session: &mut HostSession, source: &str, path: &str) -> Result<usize, Failure> {
-    // Through every link in the path, as the session has its workbook's folder: a Mac's /tmp is /private/tmp. On Windows
-    // the session keeps the folder as it was given, and the resolved path (`\\?\C:\`) would seem to be on another drive.
-    let whole = |path: &str| {
-        let resolved = if cfg!(windows) { None } else { calc_host_vba::macro_files::canonical_host_path(path) };
-        resolved.map_or_else(|| std::path::absolute(path), Ok).map_err(|e| fail(format!("cannot resolve {path}: {e}")))
-    };
+/// Both files' whole paths, through every link in them, as the session has its workbook's folder: a Mac's /tmp is
+/// /private/tmp. On Windows the session keeps the folder as it was given, and the resolved path (`\\?\C:\`) would seem to
+/// be on another drive.
+fn whole(path: &str) -> Result<PathBuf, Failure> {
+    let resolved = if cfg!(windows) { None } else { calc_host_vba::macro_files::canonical_host_path(path) };
+    resolved.map_or_else(|| std::path::absolute(path), Ok).map_err(|e| fail(format!("cannot resolve {path}: {e}")))
+}
+
+/// What a save of the file `source` as `path` does with its links to other files.
+fn relocation(session: &HostSession, source: &str, path: &str) -> Result<Option<SaveRelocation>, Failure> {
     let (source, destination) = (whole(source)?, whole(path)?);
-    let relocation = session.relocation_to(&destination.to_string_lossy()).or_else(|| source.parent().zip(destination.parent()).and_then(|(from, to)| {
-        calc_host::SaveRelocation::between(from, to)
-    }));
+    Ok(session.relocation_to(&destination.to_string_lossy())
+        .or_else(|| SaveRelocation::between(source.parent()?, destination.parent()?)))
+}
+
+/// Writes the workbook as the file `path`, for a command's report. Macros that the new file cannot hold are named there
+/// and on the error stream.
+fn write(session: &mut HostSession, relocation: Option<SaveRelocation>, path: &str) -> Result<Value, Failure> {
+    let macros_left_out = session.host().has_vba_project()
+        && matches!(SaveFormat::of_file(path), Some(SaveFormat::Spreadsheet(format)) if !format.macro_enabled());
     // The name says which kind of file is written: Excel opens no other kind under it. An .xlsx or .xltx holds no
-    // macros, as in Excel, and `saved` tells the person so.
+    // macros, as in Excel, and the report tells the person so.
     let format = SaveFormat::of_file(path).unwrap_or_default();
     let policy = SavePolicy { relocation, format, drop_macros: true, ..Default::default() };
     let mut bytes: Vec<u8> = Vec::new();
     session
         .save(&policy, &mut bytes)
         .map_err(|e| fail(format!("the save was refused: {e}")))?;
-    std::fs::write(path, &bytes).map_err(|e| fail(format!("cannot write {path}: {e}")))?;
-    Ok(bytes.len())
-}
-
-/// [`save`] for a command's report. Macros that the new file cannot hold are named there and on the error stream.
-pub(crate) fn saved(session: &mut HostSession, source: &str, path: &str) -> Result<Value, Failure> {
-    let macros_left_out = session.host().has_vba_project()
-        && matches!(SaveFormat::of_file(path), Some(SaveFormat::Spreadsheet(format)) if !format.macro_enabled());
-    let bytes = save(session, source, path)?;
-    let mut report = json!({"path": path, "bytes": bytes});
+    write_replacing(Path::new(path), &bytes).map_err(|e| fail(format!("cannot write {e}")))?;
+    let mut report = json!({"path": path, "bytes": bytes.len()});
     if macros_left_out {
         report["macros_left_out"] = json!(true);
         let _ = writeln!(calc_platform_desktop::own_stderr(), "dnacalc: {path} was saved without the workbook's macros, which this kind of file cannot hold. Save to a name ending in .xlsm to keep them.");
     }
     Ok(report)
+}
+
+/// The workbook saved as `path` with the values it shows, for a command that calculates nothing.
+pub(crate) fn saved(session: &mut HostSession, source: &str, path: &str) -> Result<Value, Failure> {
+    let relocation = relocation(session, source, path)?;
+    write(session, relocation, path)
 }
 
 fn sheet_name(session: &HostSession, cell: CellKey) -> String {
@@ -789,7 +796,7 @@ pub(crate) fn provenance(value: &ProjectedValue) -> (&'static str, Option<CalcVa
         }
         ProjectedValue::Calculated { value, .. } => ("calculated", Some(value.clone()), None),
         ProjectedValue::NotModeled { refusal, .. } => {
-            ("not-modelled", None, Some(refusal.to_string()))
+            ("not-modelled", None, Some(calc_host::calculation_reason(refusal)))
         }
         ProjectedValue::Stale(stale) => ("stale", None, Some(format!("{stale:?}"))),
     }
@@ -814,8 +821,12 @@ pub(crate) fn cell_json(session: &HostSession, cell: &ProjectedCell) -> Value {
     out
 }
 
-/// This machine's clock (UTC) as a 1900-system serial date and time: what NOW and TODAY read.
+/// This machine's local date and time as a 1900-system serial: what NOW and TODAY read, and VBA's Now.
 pub(crate) fn clock_now() -> f64 {
+    calc_host_vba::files::native_vba_clock()().unwrap_or_else(utc_now)
+}
+
+fn utc_now() -> f64 {
     let seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs_f64())

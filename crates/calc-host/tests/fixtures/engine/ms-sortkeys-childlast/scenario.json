@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-sortkeys-childlast",
+  "shape": [
+    "sortkeys"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Sorting a live or obstructed spill",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-host/src/actions.rs#L3123-L3175",
+    "statement": "The host checks which arrays must remain stationary during a sort. Test whether a moved horizontal array retains its results before recalculation."
+  },
+  "description": "Calculate just B2 between the two sorts, then order by C descending.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 1,
+          "B1": "=SEQUENCE(1,2,A1)",
+          "B2": "=SEQUENCE(1,2,A2)",
+          "E1": "=A1*10+A2",
+          "E2": "=SUM(C1:C2)",
+          "E3": "=IFERROR(SUM(B1#),-1)",
+          "E4": "=IFERROR(SUM(B2#),-1)",
+          "E5": "=ISBLANK(C1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["sort","Grid!A1:C2",1,"asc",false],
+    ["calculate-range","Grid!B2"],
+    ["sort","Grid!A1:C2",3,"desc",false],
+    ["calculate-range","Grid!E1:E5"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

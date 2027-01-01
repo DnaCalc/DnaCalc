@@ -28,6 +28,12 @@ impl Line {
     }
 }
 
+/// Whether what a cell holds is the label [`Line::read`] gives a cell of this name.
+pub fn is_label(input: &str, name: &str) -> bool {
+    let words = input.strip_prefix('\'').unwrap_or(input).split_whitespace().collect::<Vec<_>>().join("_");
+    !input.starts_with('=') && !words.is_empty() && words.eq_ignore_ascii_case(name)
+}
+
 /// A number, date or text in quotes stays a value. Anything else is a formula.
 pub fn entry(text: &str) -> String {
     let text = text.trim();
@@ -111,6 +117,18 @@ mod tests {
         assert_eq!(Line::read("Unit  price = 1").unwrap().label, "Unit price");
         assert!(Line::read("Price 120").is_err());
         assert!(Line::read("= 120").is_err());
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_label_holds_the_words_of_the_name() {
+        for text in ["Unit price = 120", "Unit  price = 120", "Unit_price = 120", "Kosten_für_Öl = 3"] {
+            let line = Line::read(text).unwrap();
+            assert!(is_label(&line.label, &line.name) && is_label(&format!("'{}", line.label), &line.name), "{text}");
+        }
+        for other in ["", "'", "120", "Price", "=Unit_price", "Unit price 2"] {
+            assert!(!is_label(other, "Unit_price"), "{other}");
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

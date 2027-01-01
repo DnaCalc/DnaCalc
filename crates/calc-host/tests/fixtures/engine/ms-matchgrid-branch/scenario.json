@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-matchgrid-branch",
+  "shape": [
+    "matchgrid"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "REGEXREPLACE extended substitution and errors at revision 727c33869",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/ported/regex/replace.rs#L1-L18",
+    "statement": "The implementation notes describe conditional replacement text and errors when a replacement is made. Probe whether an unused alternative can invalidate the selected replacement."
+  },
+  "description": "Put a malformed dollar token in the unused branch of a replacement, then select it. Compare an absent group and an invalid escape.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a",
+          "B1": "(a)(b)?",
+          "A2": 0,
+          "D1": "=REGEXREPLACE(A1,B1,\"${2:+$!:N}\",A2,0)",
+          "D2": "=REGEXREPLACE(A1,B1,\"${2:+$7:N}\",A2,0)",
+          "D3": "=REGEXREPLACE(A1,B1,\"${2:+$<7>:N}\",A2,0)",
+          "D4": "=REGEXREPLACE(A1,B1,\"${2:+\\q:N}\",A2,0)",
+          "D5": "=REGEXREPLACE(A1,B1,\"${2:+Y:N}\",A2,0)",
+          "D6": "=REGEXREPLACE(A1,B1,\"$!\",A2,0)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1","ab"],
+    ["set","Grid!A1","a ab"],
+    ["set","Grid!A2",1],
+    ["set","Grid!A2",-1],
+    ["set","Grid!A2",3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

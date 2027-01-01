@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-roundgrid-blank",
+  "shape": [
+    "roundgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "ROUNDUP function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/roundup-function",
+    "statement": "ROUNDUP rounds away from zero using the requested number of digits. Test input conversion when the digits array ends first."
+  },
+  "description": "Compare a blank amount, an empty string, a pre-existing division error and a cleared cell when no digit count is available.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1.25,
+          "A2": 2.75,
+          "B1": 0,
+          "B2": 1,
+          "D1": "=ROUNDUP(A1:A3,B1:B2)",
+          "E1": "=ROUNDDOWN(A1:A3,B1:B2)",
+          "G1": "=ISBLANK(A3)",
+          "G2": "=ISNA(D3)",
+          "G3": "=ERROR.TYPE(E3)",
+          "G4": "=IFERROR(D3,42)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A3","=\"\""],
+    ["formula","Grid!A3","=1/0"],
+    ["clear","Grid!A3"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

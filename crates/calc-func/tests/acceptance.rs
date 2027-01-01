@@ -387,12 +387,13 @@ send_sync_types![
 /// calc-value's source files by module name, read at compile time so the same checks run in the
 /// browsers: the crate root and one file for each module it declares. The case checks that this
 /// set equals the modules the root declares and that no other file declares a module.
-const CALC_VALUE_SOURCES: [(&str, &str); 9] = [
+const CALC_VALUE_SOURCES: [(&str, &str); 10] = [
     ("lib", include_str!("../../calc-value/src/lib.rs")),
     (
         "case_folding",
         include_str!("../../calc-value/src/case_folding.rs"),
     ),
+    ("address", include_str!("../../calc-value/src/address.rs")),
     (
         "combining_marks",
         include_str!("../../calc-value/src/combining_marks.rs"),
@@ -587,7 +588,7 @@ impl OpaqueCallable for Token {
 fn cfunc_m0_1__send_sync() {
     const CASE: &str = "cfunc_m0_1__send_sync";
 
-    // Every type calc-value exports, other than its constants, is among the types asserted
+    // Every type calc-value exports, other than its constants and functions, is among the types asserted
     // Send + Sync at compile time above. `SameBits` only adds methods to `f64`.
     assert!(
         !CALC_VALUE_LIB.contains("pub mod "),
@@ -598,6 +599,7 @@ fn cfunc_m0_1__send_sync() {
         .iter()
         .filter(|name| {
             *name != "SameBits"
+                && name.starts_with(|c: char| c.is_ascii_uppercase())
                 && !name
                     .chars()
                     .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')

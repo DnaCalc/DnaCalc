@@ -4,6 +4,7 @@
 
 use crate::ID;
 use crate::answers::Question;
+use crate::calls::Calling;
 use crate::edits;
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::ViewPartFacts;
@@ -78,6 +79,16 @@ pub(crate) struct State {
     pub seen: RwSignal<Option<Question>>,
     /// The one part that the person wants to see. None is both, or the picture where only one has room.
     pub only: RwSignal<Option<Part>>,
+    /// The macros and add-in functions that a trial calls, and whether they are called.
+    pub calls: RwSignal<Vec<String>>,
+    pub calling: RwSignal<Calling>,
+    /// While values are tried: how many states have an answer, of how many.
+    pub trying: RwSignal<Option<(usize, usize)>>,
+    /// Which workbook and which of its models all this belongs to. It is kept here, because the view goes and comes
+    /// back while another workbook is opened.
+    owner: StoredValue<Option<(WorkbookId, Option<DocId>)>>,
+    /// What each cell with a tried value was called then.
+    pub called: StoredValue<BTreeMap<Key, String>>,
 }
 
 /// The two ways the view shows one what-if model.
@@ -100,12 +111,30 @@ impl Default for State {
             question: RwSignal::new(None),
             seen: RwSignal::new(Some(Question::Act)),
             only: RwSignal::new(None),
+            calls: RwSignal::default(),
+            calling: RwSignal::default(),
+            trying: RwSignal::default(),
+            owner: StoredValue::new(None),
+            called: StoredValue::default(),
         }
     }
 }
 
 impl State {
+    /// The person does something with the model, so its functions may be called.
+    pub(crate) fn begin(self) {
+        if self.calling.with_untracked(|calling| *calling == Calling::Waiting) {
+            self.calling.set(Calling::On);
+        }
+    }
+
+    /// Some results are unknown, because functions wait for the person to begin.
+    pub(crate) fn calls_wait(self) -> bool {
+        self.calling.get() == Calling::Waiting && self.calls.with(|calls| !calls.is_empty())
+    }
+
     pub(crate) fn set(self, session: Session, change: impl FnOnce(&mut Setting)) {
+        self.begin();
         self.setting.update(change);
         if !edits::writable(session) {
             return;
@@ -116,6 +145,7 @@ impl State {
     /// Forgets what was done with another model.
     fn clear(self) {
         self.planning.set(false);
+        self.calling.set(Calling::Waiting);
         self.draft.set(Draft::default());
         self.setting.set(Setting::default());
         self.go(None);
@@ -130,6 +160,7 @@ impl State {
     pub(crate) fn go(self, case: Option<String>) {
         self.naming.set(false);
         self.trial.update(BTreeMap::clear);
+        self.called.update_value(BTreeMap::clear);
         self.case.set(case);
     }
 
@@ -140,6 +171,7 @@ impl State {
     }
 
     pub(crate) fn try_value(self, at: Key, value: f64) {
+        self.begin();
         if self.trial.with_untracked(|trial| trial.get(&at) != Some(&value)) {
             self.trial.update(|trial| { trial.insert(at, value); });
         }
@@ -183,18 +215,20 @@ fn kept(session: Session) -> Option<(DocId, Setting)> {
 /// Shows the choices of the model that is open, also after Undo and after another one was chosen.
 pub(crate) fn follow(session: Session, state: State) {
     let kept = Memo::new(move |_| (session.stamp().map(|stamp| stamp.workbook), kept(session)));
-    Effect::new(move |before: Option<(Option<WorkbookId>, Option<DocId>)>| {
+    Effect::new(move |_| {
         let (workbook, kept) = kept.get();
+        // Between two workbooks there is none.
+        let Some(workbook) = workbook else { return };
         let doc = kept.as_ref().map(|(doc, _)| *doc);
         // The first choice in a workbook makes the document. That is no other model.
-        let other = before.is_some_and(|(own, open)| own != workbook || open.is_some() && open != doc);
+        let other = state.owner.get_value().is_some_and(|(own, open)| own != workbook || open.is_some() && open != doc);
         if other {
             state.clear();
         }
         if let Some((_, setting)) = kept && state.setting.with_untracked(|own| *own != setting) {
             state.setting.set(setting);
         }
-        (workbook, doc)
+        state.owner.set_value(Some((workbook, doc)));
     });
 }
 

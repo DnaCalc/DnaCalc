@@ -1,0 +1,53 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lineedit-definition",
+  "shape": [
+    "lineedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Names in formulas",
+    "url": "https://support.microsoft.com/en-us/excel/names-in-formulas",
+    "statement": "A defined name can stand for a range or a formula. Compare the stored intersection with its current definition and edit the referenced cells."
+  },
+  "description": "Use the intersection as a defined formula instead of putting the space operator in the worksheet cell.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A4": 2,
+          "A5": 4,
+          "A6": 8,
+          "B4": 20,
+          "B5": 40,
+          "B6": 80,
+          "D1": "=SUM(CutAcross)",
+          "E1": "=ISFORMULA(D1)",
+          "F1": "=IFERROR(FORMULATEXT(D1),\"lost\")",
+          "G1": "=D1*10"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Rate",
+        "refers_to": "=Grid!$A$4:$A$6"
+      },
+      {
+        "name": "Band",
+        "refers_to": "=Grid!$A$5:$B$5"
+      },
+      {
+        "name": "CutAcross",
+        "refers_to": "=Rate Band"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A5",9],
+    ["name","Band","=Grid!$A$6:$B$6"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

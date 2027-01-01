@@ -1,5 +1,296 @@
 //! The scalar search observed in Excel 16.0.20625 (mac1 cases 66–68 and 78).
-//! The caller evaluates each trial through the workbook's own calculation.
+//! It asks for the value of each trial through a closure: fast-calc works it out beside the workbook, and sheet-calc
+//! writes the number in its cell and calculates (docs/design/fast-calc/SPEC.md, 7).
+
+use crate::command::{CellEdit, dispatch_slice};
+use crate::history::{Step, Way as HistoryWay, inverse};
+use crate::project::{ProjectedValue, ProjectionRequest, project};
+use crate::recalc::{HostProgress, calculate};
+use crate::session::{DeltaCause, HostSession};
+use calc_doc_model::value::{CalcValue, CellKey, GridArea};
+use calc_doc_model::{CellInput, FiniteNumber};
+use calc_engine::{FastCalc, Obstacle, Survey, Unobserved, WorkBudget};
+use calc_fml::Why;
+use calc_object_model::AutoError;
+use std::collections::BTreeMap;
+
+/// How a search got its values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// Beside the workbook, by the formulas between the cells alone.
+    FastCalc,
+    /// By a calculation for each trial.
+    SheetCalc,
+    /// By fast-calc until a trial met an obstacle, then from the start by a calculation for each trial.
+    BeganFastThenSheet,
+}
+
+/// How a search went.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SearchReport {
+    /// How it got its values.
+    pub way: Way,
+    /// What kept it from fast-calc.
+    pub because: Option<Obstacle>,
+    /// How many values it tried.
+    pub trials: usize,
+    /// What was known before it began.
+    pub survey: Survey,
+}
+
+/// What is sought: the number for `changing` that brings `target` to `goal`.
+#[derive(Clone, Copy)]
+struct Sought {
+    target: CellKey,
+    changing: CellKey,
+    goal: f64,
+    /// The number in the changing cell; `None` where it is empty, which the first trial leaves so.
+    start: Option<f64>,
+    tolerance: f64,
+    iterations: u32,
+}
+
+/// Where a search ended, and the value that its last trial had.
+struct Ended {
+    found: Result<Option<bool>, AutoError>,
+    last: Option<f64>,
+    /// What the target gave for it.
+    gave: Option<f64>,
+    trials: usize,
+}
+
+impl Sought {
+    /// Runs the search with `value`, which gets the number to try, or `None` for the cell as it is.
+    fn search<E>(&self, mut value: impl FnMut(Option<f64>) -> Result<Option<f64>, E>, too_large: impl Fn() -> E) -> (Result<Option<bool>, E>, Option<f64>, Option<f64>, usize) {
+        let (mut last, mut gave, mut trials) = (self.start, None, 0);
+        let found = search(self.start.unwrap_or(0.0), self.goal, self.tolerance, self.iterations, |trial| {
+            let trial = if trials == 0 { self.start } else { Some(trial) };
+            if trial.is_some_and(|trial| !trial.is_finite()) {
+                return Err(too_large());
+            }
+            (last, trials) = (trial, trials + 1);
+            gave = value(trial)?;
+            Ok(gave)
+        });
+        (found, last, gave, trials)
+    }
+
+    fn edit(&self, value: Option<f64>) -> CellEdit {
+        match value.and_then(FiniteNumber::new) {
+            Some(number) => CellEdit::Set { at: self.changing, input: CellInput::Number(number) },
+            None => CellEdit::Clear { area: GridArea::cell(self.changing) },
+        }
+    }
+}
+
+fn invalid() -> AutoError {
+    AutoError::excel(1004, "Reference isn't valid.")
+}
+
+fn refused(why: &str) -> AutoError {
+    AutoError::not_modelled(format!("Range.GoalSeek: {why}"), "dc-xki2a")
+}
+
+fn too_large() -> AutoError {
+    refused("trial exceeds the finite number range")
+}
+
+/// Why fast-calc can't serve a search.
+enum Leaves {
+    Obstacle(Obstacle),
+    Refused(AutoError),
+}
+
+/// What makes a goal seek calculate the workbook for each trial, given what is known of fast-calc for the two cells.
+pub fn slower_goal_seek(fast: &FastCalc<'_>, known: &Survey, target: CellKey) -> Option<Obstacle> {
+    // Each calculation draws random numbers anew, also those that don't follow from the changing cell. And a goal that
+    // reads another workbook is refused where the calculation finds that.
+    let stands = |found: &Obstacle| matches!(found.why, Why::Random | Why::LinkedWorkbook);
+    known.obstacles.first().cloned().or_else(|| fast.survey(&[], &[target]).remarks.into_iter().find(stands))
+}
+
+impl HostSession {
+    fn sought(&self, target: CellKey, changing: CellKey, goal: f64) -> Result<Sought, AutoError> {
+        let (host, model) = (self.host(), self.host().model());
+        if !matches!(model.cell(target), Some(CellInput::Formula(_)))
+            || model.definitions().unloaded(changing).is_some()
+            || host.spill_owner(changing).is_some()
+        {
+            return Err(invalid());
+        }
+        let start = match model.cell(changing) {
+            Some(CellInput::Number(number)) => Some(number.get()),
+            None => None,
+            _ => return Err(invalid()),
+        };
+        let settings = model.definitions().iteration();
+        let (tolerance, iterations) = (settings.max_change(), settings.max_iterations().max(100));
+        Ok(Sought { target, changing, goal, start, tolerance, iterations })
+    }
+
+    /// The search by fast-calc, or what keeps it from that, with what is known before it.
+    fn seek_beside(&self, sought: &Sought) -> Result<(Result<Ended, Obstacle>, Survey), AutoError> {
+        let results = [sought.target];
+        self.host().with_fast_calc(|fast| {
+            let survey = fast.survey(&[sought.changing], &results);
+            if let Some(because) = slower_goal_seek(fast, &survey, sought.target) {
+                return (Err(because), survey);
+            }
+            let value = |trial: Option<f64>| {
+                let trial = BTreeMap::from([(sought.changing, trial.map_or_else(CalcValue::empty, CalcValue::number))]);
+                match fast.trial(trial, &results).remove(0) {
+                    Ok(value) => Ok(value.as_number()),
+                    Err(met) => Err(Leaves::Obstacle(met)),
+                }
+            };
+            let (found, last, gave, trials) = sought.search(value, || Leaves::Refused(too_large()));
+            let found = match found {
+                Ok(found) => Ok(found),
+                Err(Leaves::Refused(why)) => Err(why),
+                Err(Leaves::Obstacle(met)) => return (Err(met), survey),
+            };
+            (Ok(Ended { found, last, gave, trials }), survey)
+        }).map_err(|why| refused(&why))
+    }
+
+    /// Enters a trial value and works out what waits, which is all that follows from the cell even where it held that
+    /// value already. What the target gives.
+    fn calculate_trial(&mut self, sought: &Sought, value: Option<f64>) -> Result<Option<f64>, AutoError> {
+        let mut edits = [sought.edit(value)];
+        crate::command::as_displayed(self.host(), &[], &mut edits);
+        let host = &mut self.host;
+        let base = host.revision();
+        dispatch_slice(host, base, &edits).map_err(|why| refused(&why.to_string()))?;
+        calculate(host);
+        loop {
+            match self.advance(WorkBudget::UNLIMITED, &mut Unobserved).0 {
+                HostProgress::Failed(why) => return Err(refused(&why.to_string())),
+                HostProgress::Waiting { .. } | HostProgress::Cancelled => return Err(refused("the trial calculation did not finish")),
+                _ if !self.has_pending_calculation() => break,
+                _ => {}
+            }
+        }
+        let page = project(self.host(), &ProjectionRequest { cells: vec![sought.target] }).map_err(|why| refused(&why.to_string()))?;
+        match page.cells()[0].value() {
+            ProjectedValue::Calculated { value, calculation }
+                if !calculation.reads_external_links() && !calculation.held_by_circular_rule() => Ok(value.as_number()),
+            _ => Err(refused("the target has no current calculated value")),
+        }
+    }
+
+    fn seek_in_sheet(&mut self, sought: &Sought) -> Ended {
+        let (found, last, gave, trials) = sought.search(|trial| self.calculate_trial(sought, trial), too_large);
+        Ended { found, last, gave, trials }
+    }
+
+    /// `Range.GoalSeek`. Only the final input belongs to the undo step, and Calculate handlers see the completed search.
+    pub(crate) fn goal_seek(&mut self, target: CellKey, changing: CellKey, goal: f64) -> Result<(bool, SearchReport), AutoError> {
+        let sought = self.sought(target, changing, goal)?;
+        let model = self.host().model().clone();
+        let selection = self.selection();
+        self.with_deferred_calculation_events(|session| {
+            let (beside, survey) = session.seek_beside(&sought)?;
+            let (ended, way, because) = match beside {
+                Ok(ended) => {
+                    let last = session.calculate_trial(&sought, ended.last);
+                    session.repeat_deferred_calculation(ended.trials);
+                    let same = last.as_ref().is_ok_and(|last| last.map(f64::to_bits) == ended.gave.map(f64::to_bits));
+                    debug_assert!(same, "fast-calc gave {:?} and a calculation {last:?}", ended.gave);
+                    (Ended { found: last.and(ended.found), ..ended }, Way::FastCalc, None)
+                }
+                Err(because) => {
+                    let way = if survey.obstacles.is_empty() && because.why.prevents() { Way::BeganFastThenSheet } else { Way::SheetCalc };
+                    (session.seek_in_sheet(&sought), way, Some(because))
+                }
+            };
+            let host = session.host();
+            let (revision, input) = (host.revision(), host.model().cell(changing).cloned());
+            let moved = input.as_ref() != model.cell(changing);
+            if moved {
+                let forward = vec![CellEdit::Set { at: changing, input: input.expect("a trial writes a number") }];
+                let inverse = inverse(&model, &HistoryWay::of(host), &forward);
+                session.history.record(Step {
+                    skin: None,
+                    inverse,
+                    forward,
+                    coordinates: Vec::new(),
+                    imported: None,
+                    before: selection.clone().into(),
+                    after: selection.into(),
+                    taken: Default::default(),
+                    lost: Vec::new(),
+                    rounded: false,
+                    links: Vec::new(),
+                });
+            }
+            if revision != model.revision() {
+                session.deliver_changes(DeltaCause::Committed { revision }, false);
+            }
+            match ended.found {
+                Ok(Some(found)) => Ok((found, SearchReport { way, because, trials: ended.trials, survey })),
+                Ok(None) => Err(invalid()),
+                Err(cause) if moved => Err(AutoError::AfterCommit { revision: revision.get(), cause: Box::new(cause) }),
+                Err(error) => Err(error),
+            }
+        })
+    }
+
+    /// Plan Data > Goal Seek: the number for `changing` with which the formula in `target` gives `goal`, a number as a
+    /// person types it. Nothing is entered until the edit is committed, and nothing at all when no such number was
+    /// found. Where fast-calc can't serve, the search runs in a copy of the workbook, or, if macros or add-in functions
+    /// stand between the cells, in the workbook itself, whose cell then gets its number back.
+    pub fn prepare_goal_seek(&mut self, target: CellKey, goal: &str, changing: CellKey) -> Result<(Vec<CellEdit>, SearchReport), String> {
+        let goal = match crate::entry::interpret_entry_in(goal, Some(&self.host().entry_environment())) {
+            Ok(Some(CellInput::Number(goal))) => goal.get(),
+            _ => return Err("Enter a number for the value to reach.".into()),
+        };
+        if !matches!(self.host().model().cell(target), Some(CellInput::Formula(_))) {
+            return Err("Cell must contain a formula.".into());
+        }
+        if !matches!(self.host().model().cell(changing), None | Some(CellInput::Number(_))) {
+            return Err("Cell must contain a value.".into());
+        }
+        let told = |error: AutoError| match error {
+            AutoError::Excel { description, .. } => description,
+            AutoError::NotModelled { what, .. } => what,
+            error => format!("{error:?}"),
+        };
+        let sought = self.sought(target, changing, goal).map_err(told)?;
+        let (beside, survey) = self.seek_beside(&sought).map_err(told)?;
+        let (ended, way, because) = match beside {
+            Ok(ended) => (ended, Way::FastCalc, None),
+            Err(because) => {
+                let way = if survey.obstacles.is_empty() && because.why.prevents() { Way::BeganFastThenSheet } else { Way::SheetCalc };
+                let calls = survey.work.calls > 0 || because.why.is_of_a_user_function();
+                let ended = if calls {
+                    let unheard = std::mem::replace(&mut self.workbook_events.unheard, crate::events::Unheard::All);
+                    let ended = self.seek_in_sheet(&sought);
+                    let back = self.calculate_trial(&sought, sought.start);
+                    self.workbook_events.unheard = unheard;
+                    let revision = self.host().revision();
+                    self.deliver_changes(DeltaCause::Committed { revision }, false);
+                    if ended.found.is_ok() {
+                        back.map_err(told)?;
+                    }
+                    ended
+                } else {
+                    self.for_staged_edits(self.host().model().clone()).seek_in_sheet(&sought)
+                };
+                (ended, way, Some(because))
+            }
+        };
+        match ended.found.map_err(told)? {
+            Some(true) => {}
+            Some(false) => {
+                let cell = crate::chart::cell_a1(target);
+                return Err(format!("Goal Seeking with Cell {cell} may not have found a solution."));
+            }
+            None => return Err("Reference isn't valid.".into()),
+        }
+        let edits = if ended.last == sought.start { Vec::new() } else { vec![sought.edit(ended.last)] };
+        Ok((edits, SearchReport { way, because, trials: ended.trials, survey }))
+    }
+}
 
 #[derive(Clone, Copy)]
 struct Trial {

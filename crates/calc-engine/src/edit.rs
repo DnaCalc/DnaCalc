@@ -706,9 +706,8 @@ pub fn prepare_edit_showing<'s, 'r>(
     // `B2#` reads its anchor alone, so it keeps its value when another row of the spill is hidden (Excel
     // 16.0.20729, engine cases creator-spillhide-*).
     let mut rows_pending = Vec::new();
-    for area in rows_shown_otherwise(inputs, change) {
-        let mut dependents = state.dependents_of_area(inputs, area, &leaving);
-        dependents.retain(|node| !reads_only_spills_from_above(state, *node, area));
+    for area in rows_shown_otherwise(state, inputs, change) {
+        let dependents = readers_of_rows(state, inputs, area, &leaving);
         rows_pending.extend(dependents.iter().copied());
         seeds.push(InputSeed::Area { area, dependents });
     }
@@ -984,6 +983,48 @@ fn deleted_area(op: &WorkbookOp) -> Option<GridArea> {
     }
 }
 
+/// The last column of `sheet` that holds something, 1 for an empty one.
+fn last_used_column(state: &EngineState, inputs: &ModelRoot, sheet: SheetId) -> u32 {
+    if let Some((_, column)) = state.filter_reach.filter(|(of, _)| *of == sheet) {
+        return column;
+    }
+    let held = inputs.pages(sheet).into_iter().flatten().flat_map(|page| page.iter().map(|(_, column, _)| column)).max();
+    let spills = state.spills.iter().chain(state.cached_arrays.iter()).filter(|spill| spill.anchor().sheet() == sheet);
+    held.into_iter().chain(spills.map(|spill| spill.area().last().column())).max().unwrap_or(1)
+}
+
+/// What is calculated when the rows of `area` are hidden or shown, but for the formulas in `leaving`.
+fn readers_of_rows(state: &EngineState, inputs: &ModelRoot, area: GridArea, leaving: &BTreeSet<NodeId>) -> Vec<NodeId> {
+    let mut readers = state.dependents_of_area(inputs, area, leaving);
+    readers.retain(|node| !reads_only_spills_from_above(state, *node, area));
+    readers
+}
+
+impl EngineState {
+    /// Makes what reads the rows of `area` pending, for rows that are hidden once more: no edit says so, but Excel
+    /// calculates their readers, which may see another filter by now (16.0.20729, engine case ms-filterscope-repeat).
+    pub fn rows_hidden_again(&mut self, inputs: &ModelRoot, area: GridArea) {
+        let readers: BTreeSet<NodeId> = readers_of_rows(self, inputs, area, &BTreeSet::new()).into_iter().collect();
+        let areas = |node| crate::recalc::invalidation_areas(self, inputs, node);
+        let readers = crate::recalc::dirty_closure(self, inputs, readers, &areas).members().to_vec();
+        self.contract.invalidate(readers.iter().copied());
+        self.pending.extend(readers);
+    }
+
+    /// [`Self::rows_hidden_again`] for a filter over `list` that is applied once more and changes nothing (Excel
+    /// 16.0.20729, engine case cw-filterband-live).
+    pub fn filter_applied_again(&mut self, inputs: &ModelRoot, list: GridArea) {
+        let sheet = list.sheet();
+        let first = CellKey::new(sheet, list.first().row() + 1, 1);
+        let last = CellKey::new(sheet, list.last().row(), last_used_column(self, inputs, sheet));
+        if let (Ok(first), Ok(last)) = (first, last)
+            && let Ok(rows) = GridArea::new(first, last)
+        {
+            self.rows_hidden_again(inputs, rows);
+        }
+    }
+}
+
 /// Whether all that `node` reads in `rows` is the rest of spills whose anchors are not there, as `B2#` does when
 /// only a row below B2 is meant, or the cells that its own result fills.
 fn reads_only_spills_from_above(state: &EngineState, node: NodeId, rows: GridArea) -> bool {
@@ -1010,14 +1051,21 @@ fn reads_only_spills_from_above(state: &EngineState, node: NodeId, rows: GridAre
 }
 
 /// The whole rows that a batch hides, shows or gives another height, and all rows of a list whose filter it
-/// sets, joined where they touch. A filter counts whole: Excel calculates the readers of the rows that stay too.
-fn rows_shown_otherwise(inputs: &ModelRoot, change: &OpBatch) -> Vec<GridArea> {
+/// sets, joined where they touch. A filter counts whole: Excel calculates the readers of the rows that stay too, but
+/// not those of the header's row, nor of cells beyond the used columns (16.0.20729, engine cases cw-filterband-*).
+fn rows_shown_otherwise(state: &EngineState, inputs: &ModelRoot, change: &OpBatch) -> Vec<GridArea> {
     /// More pieces than this on a sheet are taken together.
     const PIECES: usize = 256;
     let definitions = inputs.definitions();
     let mut rows = BTreeMap::<SheetId, Vec<(u32, u32)>>::new();
+    // The sheets on which rows are hidden or shown by hand.
+    let mut by_hand = BTreeSet::new();
     let mut add = |area: GridArea| {
         rows.entry(area.sheet()).or_default().push((area.first().row(), area.last().row()));
+    };
+    let below_header = |area: GridArea| {
+        let first = CellKey::new(area.sheet(), area.first().row() + 1, area.first().column()).ok()?;
+        GridArea::new(first, area.last()).ok()
     };
     for op in &change.operations {
         match op {
@@ -1029,6 +1077,7 @@ fn rows_shown_otherwise(inputs: &ModelRoot, change: &OpBatch) -> Vec<GridArea> {
                     continue;
                 }
                 let grouped = [now, edit.format()].iter().any(|row| row.outline_level() > 0 || row.collapsed() > 0);
+                by_hand.insert(edit.sheet());
                 // A group that opens or closes hides other rows than those the batch names.
                 add(if grouped || edit.summary_after().is_some() {
                     GridArea::new(at(1), at(Axis::Rows.size())).expect("one sheet")
@@ -1040,7 +1089,7 @@ fn rows_shown_otherwise(inputs: &ModelRoot, change: &OpBatch) -> Vec<GridArea> {
                 // Arrows alone hide and show nothing (Excel 16.0.20729).
                 let filters = || definitions.auto_filter(*sheet).into_iter().chain(filter);
                 if filters().any(|filter| !filter.arrows_alone()) {
-                    filters().for_each(|filter| add(filter.area));
+                    filters().filter_map(|filter| below_header(filter.area)).for_each(&mut add);
                 }
             }
             WorkbookOp::SetTables(next) => {
@@ -1048,13 +1097,20 @@ fn rows_shown_otherwise(inputs: &ModelRoot, change: &OpBatch) -> Vec<GridArea> {
                 let filtered = |table: &calc_doc_model::Table| {
                     table.filter.as_ref().map(|filter| filter.filtered_rows.clone()).unwrap_or_default()
                 };
-                let same = |table: &calc_doc_model::Table, others: &[calc_doc_model::Table]| {
-                    let rows = filtered(table);
-                    rows.is_empty()
-                        || others.iter().any(|other| other.sheet == table.sheet && filtered(other) == rows)
+                // A condition counts though it hides no row (Excel 16.0.20729, engine case filterhide-table-before).
+                let conditions = |table: &calc_doc_model::Table| {
+                    table.filter.as_ref().map(|filter| filter.columns.clone()).unwrap_or_default()
                 };
-                now.iter().filter(|table| !same(table, next)).for_each(|table| add(table.area));
-                next.iter().filter(|table| !same(table, now)).for_each(|table| add(table.area));
+                let same = |table: &calc_doc_model::Table, others: &[calc_doc_model::Table]| {
+                    let (rows, columns) = (filtered(table), conditions(table));
+                    rows.is_empty() && columns.is_empty()
+                        || others.iter().any(|other| {
+                            // Another table with the same filter says nothing about this one.
+                            other.part == table.part && other.sheet == table.sheet && filtered(other) == rows && conditions(other) == columns
+                        })
+                };
+                now.iter().filter(|table| !same(table, next)).filter_map(|table| below_header(table.area)).for_each(&mut add);
+                next.iter().filter(|table| !same(table, now)).filter_map(|table| below_header(table.area)).for_each(&mut add);
             }
             _ => {}
         }
@@ -1072,9 +1128,10 @@ fn rows_shown_otherwise(inputs: &ModelRoot, change: &OpBatch) -> Vec<GridArea> {
         if joined.len() > PIECES {
             joined = vec![(joined[0].0, joined[joined.len() - 1].1)];
         }
+        let right = if by_hand.contains(&sheet) { Axis::Columns.size() } else { last_used_column(state, inputs, sheet) };
         areas.extend(joined.into_iter().map(|(first, last)| {
             let corner = |row, column| CellKey::new(sheet, row, column).expect("a row of the sheet");
-            GridArea::new(corner(first, 1), corner(last, Axis::Columns.size())).expect("one sheet")
+            GridArea::new(corner(first, 1), corner(last, right)).expect("one sheet")
         }));
     }
     areas

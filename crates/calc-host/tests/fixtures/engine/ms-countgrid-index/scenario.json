@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-countgrid-index",
+  "shape": [
+    "countgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "INDEX function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/index-function",
+    "statement": "INDEX can return a value or a reference. Select the first entry with a scalar or with a one-element array."
+  },
+  "description": "Use 1 and {1} to select the same blank cell. Compare INDEX before and after making an array.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "A2": 7,
+          "D1": "=LCM(6,INDEX(A1:A2,{1}))",
+          "D2": "=LCM(6,INDEX(A1:A2,1))",
+          "D3": "=LCM(6,INDEX(VSTACK(A1,A2),1))",
+          "E1": "=ISREF(INDEX(A1:A2,{1}))",
+          "E2": "=ISREF(INDEX(A1:A2,1))",
+          "E3": "=ISBLANK(INDEX(A1:A2,{1}))",
+          "E4": "=LCM(6,INDEX(A1:A2,{1;2}))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",null],
+    ["set","Grid!A1",0],
+    ["set","Grid!A1",4],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1030,6 +1030,10 @@ impl ImportFunction {
 }
 
 impl UserFunction for ImportFunction {
+    fn always_beyond_arguments(&self) -> Option<crate::BeyondArguments> {
+        Some(crate::BeyondArguments::LiveData)
+    }
+
     fn call(&self, arguments: &[CalcValue]) -> Result<CalcValue, String> {
         match self.calculated(arguments, None) {
             Ok(value) | Err(Stop::Answer(value)) => Ok(value),

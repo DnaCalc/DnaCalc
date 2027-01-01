@@ -371,6 +371,8 @@
 /* Excel puts a line between the modes and Format Stale Values (dc-1oo1j). */
 .fx-menu-separator { block-size: 1px; margin: var(--dna-gap-1) 0; background: var(--dna-line); }
 .dna-fe-workbench button.fx-primary { background: var(--dna-chrome); color: var(--dna-chrome-ink); font-weight: 650; }
+/* Said with the class: the page's own rule for a pointed-at button comes later and is light, as this label is. */
+.dna-fe-workbench button:is(.dna-fe-primary, .fx-primary):hover { background: color-mix(in srgb, var(--dna-chrome) 86%, var(--dna-chrome-ink)); }
 .fx-note:empty { display: none; }
 .fx-note, .fx-hint { color: var(--dna-ink-2); font-size: 0.8125rem; margin: 0; }
 .fx-card {

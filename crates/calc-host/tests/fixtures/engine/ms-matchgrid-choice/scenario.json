@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-matchgrid-choice",
+  "shape": [
+    "matchgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Implicit intersection operator",
+    "url": "https://support.microsoft.com/en-us/excel/implicit-intersection-operator",
+    "statement": "Implicit intersection can reduce an array to its top left value. Compare the selected field inside a nested function with the directly spilled result."
+  },
+  "description": "Reduce the array to one CHOOSE index. Compare explicit intersection with INDEX, then enter the plain sum and restore the intersection.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "D1": "=SUM(@CHOOSE({1},A1,A1+1))",
+          "D2": "=SUM(INDEX(CHOOSE({1},A1,A1+1),1,1))",
+          "D3": "=SUM(CHOOSE({1},A1,A1+1))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",3],
+    ["formula","Grid!D1","=SUM(@CHOOSE({1},A1,A1+1))"],
+    ["type","Grid!D1","=SUM(CHOOSE({1},A1,A1+1))"],
+    ["set","Grid!A1",2],
+    ["formula","Grid!D1","=SUM(@CHOOSE({1},A1,A1+1))"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

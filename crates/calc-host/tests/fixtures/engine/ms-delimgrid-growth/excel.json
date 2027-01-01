@@ -1,0 +1,29 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"ms-delimgrid-growth",
+ "scenario_sha256":"e436245f7872a5516b68c5b010460e898c57ba3f0e167475dbd1c8aabafa0816","book_sha256":"f385dee8007d9476f2bc33f74d4011b0e612986eeaf6d7b11597b8fda82e6e66",
+ "environment":{"excel_version":"16.0","excel_build":"20729","excel_file_version":"16.0.20729.20116","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"statements","time":"2026-12-30T12:47:49Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A1":"s:a:b","B1":"n:3ff0000000000000","C1":"n:3ff0000000000000","D1":"n:3ff0000000000000","A2":"n:4000000000000000"},"formulas":{"B1":"=SEQUENCE(1+LET(fn,TEXTBEFORE(A1,\":\",1,0,0,LAMBDA(n,n+A2)),IF(TYPE(fn)=128,fn(3),0)))","C1":"=ROWS(B1#)","D1":"=SUM(B1#)"},"spills":{}}],
+   "counts":{"cells":5,"formulas":3,"spills":0},"digest":"9d99eac14447b2f4500407377e7058097051fd765556bb29f89d666b73a50d25"},
+  {"step":1,"op":["set","Grid!A1","none"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A1":"s:none","C1":"n:4018000000000000","D1":"n:4035000000000000","B2":"n:4000000000000000","B3":"n:4008000000000000","B4":"n:4010000000000000","B5":"n:4014000000000000","B6":"n:4018000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{"B1":"B1:B6"},"spills_gone":[]}],
+   "counts":{"cells":10,"formulas":3,"spills":1},"digest":"6f0220176b76c1ec50cdb061a123f2b8a6100f8fa6e7246f019474c29d8bb02f"},
+  {"step":2,"op":["set","Grid!B3",13],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"B1":"e:2045","C1":"n:3ff0000000000000","D1":"e:2045","B3":"n:402a000000000000"},"cells_gone":["B2","B4","B5","B6"],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":["B1"]}],
+   "counts":{"cells":6,"formulas":3,"spills":0},"digest":"000aecf1ebd2051d9cca2a463934d73da3796ecba29e115464f3abefc25588ce"},
+  {"step":3,"op":["set","Grid!A2",5],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A2":"n:4014000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":6,"formulas":3,"spills":0},"digest":"34b15a2556bcc1d4d4761155a34fba20a6fccde2194ff1223513822ae4ea2759"},
+  {"step":4,"op":["clear","Grid!B3"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"B1":"n:3ff0000000000000","C1":"n:4022000000000000","D1":"n:4046800000000000","B2":"n:4000000000000000","B3":"n:4008000000000000","B4":"n:4010000000000000","B5":"n:4014000000000000","B6":"n:4018000000000000","B7":"n:401c000000000000","B8":"n:4020000000000000","B9":"n:4022000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{"B1":"B1:B9"},"spills_gone":[]}],
+   "counts":{"cells":13,"formulas":3,"spills":1},"digest":"2a1141e803631673e2d249bc5362c22a9694a9f549d4848126664322956ad9e2"},
+  {"step":5,"op":["set","Grid!A1","a:b"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A1":"s:a:b","C1":"n:3ff0000000000000","D1":"n:3ff0000000000000"},"cells_gone":["B2","B3","B4","B5","B6","B7","B8","B9"],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":["B1"]}],
+   "counts":{"cells":5,"formulas":3,"spills":0},"digest":"3c5ca54bc646c6a9919449fa874f2ff4e4e7734d2b87bf118aa31c31d89ea669"},
+  {"step":6,"op":"calculate-full","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":5,"formulas":3,"spills":0},"digest":"3c5ca54bc646c6a9919449fa874f2ff4e4e7734d2b87bf118aa31c31d89ea669"},
+  {"step":7,"op":"calculate-rebuild","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":5,"formulas":3,"spills":0},"digest":"3c5ca54bc646c6a9919449fa874f2ff4e4e7734d2b87bf118aa31c31d89ea669"}
+ ]}

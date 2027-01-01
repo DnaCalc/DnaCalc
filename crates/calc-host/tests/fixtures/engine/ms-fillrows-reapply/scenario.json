@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fillrows-reapply",
+  "shape": [
+    "fillrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "AutoFilter.ApplyFilter",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.autofilter.applyfilter",
+    "statement": "ApplyFilter reapplies the current filter. Compare filling just after a key changes and again after reapplying."
+  },
+  "description": "Change the rejected key, fill before and after reapplying the criterion, then edit the previously skipped input.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": "units",
+          "C1": "price",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "C3": 33,
+          "C4": 44,
+          "A1": "key",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "C2": "=B2*10",
+          "F1": "=SUM(C2:C4)",
+          "F2": "=SUBTOTAL(109,C2:C4)",
+          "F3": "=ISFORMULA(C3)",
+          "F4": "=IFERROR(FORMULATEXT(C4),\"plain\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:C4",1,"x"],
+    ["set","Grid!A3","x"],
+    ["fill-down","Grid!C2:C4"],
+    ["filter-again","Grid"],
+    ["fill-down","Grid!C2:C4"],
+    ["set","Grid!B3",7],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

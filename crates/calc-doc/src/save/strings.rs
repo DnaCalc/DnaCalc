@@ -9,7 +9,7 @@ use crate::load::sheet::collapsed;
 use crate::load::strings::decode;
 use crate::opc::Package;
 use crate::xml::{XmlEvent, XmlPart};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The content type of a shared strings part.
 pub(super) const CONTENT_TYPE: &str =
@@ -29,6 +29,32 @@ pub(super) struct SharedStrings {
     /// References to the table the rewritten cells added and removed.
     pub(super) added: u64,
     pub(super) removed: u64,
+}
+
+/// The items that the cells of a worksheet show, read from its XML.
+pub(super) fn used_in(sheet: &[u8], used: &mut BTreeSet<u32>) {
+    let mut rest = sheet;
+    let mut shared = false;
+    while let Some(start) = rest.iter().position(|byte| *byte == b'<') {
+        let tag = &rest[start + 1..];
+        let end = tag.iter().position(|byte| *byte == b'>').unwrap_or(tag.len());
+        let (head, after) = (&tag[..end], &tag[(end + 1).min(tag.len())..]);
+        let name = head.split(|byte| byte.is_ascii_whitespace() || *byte == b'/').next().unwrap_or_default();
+        match name.rsplit(|byte| *byte == b':').next().unwrap_or_default() {
+            b"c" => {
+                shared = head.split(|byte| byte.is_ascii_whitespace())
+                    .any(|attribute| matches!(attribute.strip_suffix(b"/").unwrap_or(attribute), b"t=\"s\"" | b"t='s'"));
+            }
+            b"v" if shared => {
+                let text = after.split(|byte| *byte == b'<').next().unwrap_or_default();
+                if let Some(index) = std::str::from_utf8(text).ok().and_then(|text| text.trim().parse().ok()) {
+                    used.insert(index);
+                }
+            }
+            _ => {}
+        }
+        rest = after;
+    }
 }
 
 pub(super) fn read_part(package: &Package, part: &str) -> Result<XmlPart, SaveRefusal> {
@@ -102,7 +128,7 @@ impl SharedStrings {
 
     /// Whether the part must be rewritten: text was appended, or the references it counts changed.
     pub(super) fn changed(&self) -> bool {
-        !self.appended.is_empty() || self.added != self.removed
+        !self.appended.is_empty() || self.added != self.removed || self.removed > 0
     }
 
     fn items(&self, prefix: &[u8], out: &mut Vec<u8>) {
@@ -128,7 +154,10 @@ impl SharedStrings {
     /// The part rewritten: every item kept as the part wrote it, the new text appended after the
     /// last item (before the table's `extLst`, when it has one), and the `count` and `uniqueCount`
     /// the part declares, when it declares them, brought up to date.
-    pub(super) fn rewrite(&self, xml: &XmlPart) -> Result<Vec<u8>, SaveRefusal> {
+    ///
+    /// An item that no cell shows any more, `used` being those that one does, keeps its place without its text: what a
+    /// person deleted must not go out with the file.
+    pub(super) fn rewrite(&self, xml: &XmlPart, used: Option<&BTreeSet<u32>>) -> Result<Vec<u8>, SaveRefusal> {
         let mut reader = Reader::new(xml);
         let (root, span) = reader.root("sst")?;
         let mut splice = Splice::new(xml.bytes());
@@ -169,14 +198,23 @@ impl SharedStrings {
             // the first element that is not an item, and an item after such an element, whose
             // index the new items would move, is refused.
             let mut placed = false;
+            let mut index = 0u32;
             loop {
                 match reader.expect()? {
-                    (XmlEvent::Start(element), _) if element.name.is(MAIN_NAMESPACE, "si") => {
+                    (XmlEvent::Start(element), (start, _)) if element.name.is(MAIN_NAMESPACE, "si") => {
                         if placed {
                             return Err(reader
                                 .invalid("a shared string item after an element that is not one"));
                         }
-                        reader.element_end()?;
+                        let end = reader.element_end()?;
+                        if used.is_some_and(|used| !used.contains(&index)) {
+                            let mut blank = Vec::new();
+                            for bytes in [&b"<"[..], &prefix, b"si><", &prefix, b"t/></", &prefix, b"si>"] {
+                                blank.extend_from_slice(bytes);
+                            }
+                            splice.replace((start, end), &blank);
+                        }
+                        index += 1;
                     }
                     (XmlEvent::Start(_), (start, _)) => {
                         if !placed {
@@ -249,5 +287,16 @@ fn plain_item(reader: &mut Reader<'_>) -> Result<Option<Vec<u16>>, SaveRefusal> 
             (XmlEvent::Text(_), _) => {}
             (XmlEvent::End(_), _) => return Ok(if plain { text } else { None }),
         }
+    }
+}
+
+#[cfg(test)]
+mod used {
+    #[test]
+    fn the_items_that_cells_show() {
+        let mut used = Default::default();
+        let sheet = br#"<x:row r="1"><x:c r="A1" s="2" t="s"><x:v>7</x:v></x:c><c r="B1"><v>3</v></c><c t='s' r="C1"><v> 9 </v></c><c r="D1" t="s"/><c r="E1" t="str"><f>A1</f><v>5</v></c></x:row>"#;
+        super::used_in(sheet, &mut used);
+        assert_eq!(used.into_iter().collect::<Vec<_>>(), [7, 9]);
     }
 }

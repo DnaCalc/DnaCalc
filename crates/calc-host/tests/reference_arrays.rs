@@ -989,11 +989,16 @@ fn manual_entry_cases() -> impl Iterator<Item = &'static str> + Clone {
 }
 
 fn open_manual() -> HostSession {
+    open_manual_in(None)
+}
+
+fn open_manual_in(locale: Option<calc_host::FormatProfile>) -> HostSession {
     HostSession::open(
         Arc::new(MemorySource::new(calc_host::blank_package())),
         &OpenPolicy::default(),
         HostOptions {
             calc_mode: Some(CalcMode::Manual),
+            locale,
             ..HostOptions::default()
         },
     )
@@ -1051,6 +1056,89 @@ fn dc_mlhgn__indirect_distinguishes_scalar_formulas() {
         assert!(session.dispatch(SkinIntent::CalculateObserved).accepted());
         assert_eq!(shown(&session, at(1, 5)), expected, "{formula}");
         check_manual_value(&session, formula, at(2, 5), "41", false);
+    }
+}
+
+/// Two dots in INDIRECT's text stand for the colon (docs/reviews/smart-fuzzer/indirect-dots.md, Excel
+/// 16.0.20729: `A1..A2` over 15 and 35 sums to 50 in any order of its ends and with `$`; one dot,
+/// three dots and two dots in R1C1 text are #REF!).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn indirect_reads_two_dots_as_a_range() {
+    let mut session = open_manual();
+    let sheet = session.host().sheets()[0].id();
+    let at = |r, c| CellKey::new(sheet, r, c).unwrap();
+    let mut enter = |key, text: &str| {
+        assert!(session.dispatch(SkinIntent::EnterCell { at: key, text: text.into() }).accepted());
+        assert!(session.dispatch(SkinIntent::CalculateObserved).accepted());
+        shown(&session, at(1, 5))
+    };
+    enter(at(1, 7), "15");
+    enter(at(2, 7), "35");
+    for (text, a1, expected) in [
+        ("G1..G2", "TRUE", "50"),
+        ("G2..G1", "TRUE", "50"),
+        ("$G$1..$G$2", "TRUE", "50"),
+        ("G1..G1", "TRUE", "15"),
+        ("G1:G2", "TRUE", "50"),
+        ("G1.G2", "TRUE", "Ref"),
+        ("G1...G2", "TRUE", "Ref"),
+        ("R1C7..R2C7", "FALSE", "Ref"),
+    ] {
+        assert_eq!(enter(at(1, 5), &format!("=SUM(INDIRECT(\"{text}\",{a1}))")), expected, "{text}");
+    }
+}
+
+/// What Excel 16.0.20729 answered to findings of the function fuzzer (docs/reviews/smart-fuzzer/ on branch
+/// codex/smart-fuzzer-findings: group-blank-first, group-tied-amounts, short-time and system-sections).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn function_fuzzer_findings_give_excels_answers() {
+    let en_us = calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs);
+    let mut session = open_manual_in(Some(en_us));
+    let sheet = session.host().sheets()[0].id();
+    let at = |r, c| CellKey::new(sheet, r, c).unwrap();
+    let mut enter = |key, text: &str| {
+        assert!(session.dispatch(SkinIntent::EnterCell { at: key, text: text.into() }).accepted());
+        assert!(session.dispatch(SkinIntent::CalculateObserved).accepted());
+        shown(&session, at(1, 5))
+    };
+    for (key, text) in [(at(1, 7), "North"), (at(1, 8), "10"), (at(2, 8), "30")] {
+        enter(key, text);
+    }
+    for (formula, expected) in [
+        ("=INDEX(GROUPBY(G1:G2,H1:H2,SUM,0,0,-1,,1),1,2)", "30"),
+        ("=INDEX(GROUPBY(G1:G2,H1:H2,SUM,0,0,1,,1),1,2)", "10"),
+        ("=INDEX(GROUPBY(G1:G2,H1:H2,SUM,0,0,-1),1,2)", "10"),
+        // A table's labels are spelled as in the first row with that value (16.0.20527, capture dch9u_functions, D449).
+        ("=INDEX(GROUPBY({\"East\",\"a\";\"West\",\"b\";\"East\",\"b\";\"north\",\"a\";\"West\",\"a\";\"east\",\"c\"},{1;2;3;4;5;6},SUM,,1,,,1),3,1)", "\"East\""),
+        // The last field keeps its own row's spelling (16.0.20729, engine case ms-groupedit-table).
+        ("=INDEX(GROUPBY({\"a\",\"x\";\"b\",\"X\"},{1;2},SUM,0,0,,,1),2,2)", "\"X\""),
+        ("=TEXT(\"x\",\"A/P\")", "Value"),
+        ("=TEXT(TRUE,\"A/P\")", "Value"),
+        ("=TEXT(1,\"0;A/P\")", "Value"),
+        ("=TEXT(1,\"[$-409]A/P h\")", "Value"),
+        ("=TEXT(1,\"0;AM/PM\")", "\"1\""),
+        ("=TEXT(\"open\",\"AM/PM\")", "\"open\""),
+        ("=TEXT(45000,\"[<1]h:mm;[$-F800]yyyy-mm-dd\")", "\"2023-03-15\""),
+        ("=TEXT(0.5,\"[>=1]yyyy-mm-dd;[$-F400]h:mm\")", "\"12:00\""),
+        ("=TEXT(0,\"0;;[$-F400]\"\"off\"\"\")", "\"off\""),
+        ("=TEXT(-1,\";[$-F400]\")", "\"\""),
+        ("=MAX(FILTERXML(\"<log><at>2024-01-01</at><at>2024-01-02T12:00:00Z</at></log>\",\"//at\"))", "45293.5"),
+        ("=FILTERXML(\"<x>2024-01-01T12:00</x>\",\"/x\")", "45292.5"),
+    ] {
+        assert_eq!(enter(at(1, 5), formula), expected, "{formula}");
+    }
+    for line in include_str!("fixtures/group-tied-amounts.tsv").lines().filter(|line| line.starts_with('=')) {
+        let (formula, expected) = line.split_once('\t').expect("a formula and its text");
+        assert_eq!(enter(at(1, 5), formula), format!("{expected:?}"), "{formula}");
+    }
+    enter(at(1, 5), "=FORMULATEXT(D1)");
+    for (formula, expected) in [
+        ("=sum(g1:g3)", "\"=SUM(G1:G3)\""),
+        ("=let(a,1,if(a,max(a,2)))", "\"=LET(a,1,IF(a,MAX(a,2)))\""),
+    ] {
+        assert_eq!(enter(at(1, 4), formula), expected, "{formula}");
     }
 }
 
@@ -2088,5 +2176,55 @@ fn dc_mlhgn__a_spill_over_its_own_anchor_takes_work_in_proportion_to_its_size() 
                 assert!(large <= 2 * small + 8, "{text} {mode:?}: {once:?} then {twice:?}");
             }
         }
+    }
+}
+
+/// SCAN hands the next call the value it showed, no reference or array; REDUCE hands on what its LAMBDA gave. Excel
+/// 16.0.20729 (engine cases ms-rollgrid-sum, -probe, -blankref, -count, -address, -const, -constantarray and
+/// -omittedlong; docs/reviews/codex/pasted-scan.md).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn scan_hands_on_the_value_it_shows() {
+    let cases = [
+        ("7", "SUM(p,2)", "v", "9", "9"),
+        ("=\"7\"", "SUM(p,2)", "v", "9", "2"),
+        ("=TRUE", "SUM(p,2)", "v", "3", "2"),
+        ("=\"ant\"", "SUM(p,2)", "v", "#VALUE!", "2"),
+        ("7", "ISREF(p)", "v", "FALSE", "TRUE"),
+        ("=\"7\"", "COUNT(p)", "v", "1", "0"),
+        ("7", "ROW(p)", "v", "#VALUE!", "1"),
+        ("7", "TYPE(p)", "{7}", "1", "64"),
+        ("7", "SUM(p,2)", "{\"7\"}", "9", "2"),
+    ];
+    for (first, second_call, first_call, scan, reduce) in cases {
+        let mut session = HostSession::open(
+            Arc::new(MemorySource::new(calc_host::blank_package())),
+            &OpenPolicy::default(),
+            HostOptions { calc_mode: Some(CalcMode::Automatic), ..HostOptions::default() },
+        )
+        .unwrap();
+        let sheet = session.host().sheets()[0].id();
+        let at = |row, column| CellKey::new(sheet, row, column).unwrap();
+        let call = |name: &str| format!("={name}(0,A1:A2,LAMBDA(p,v,IF(v=1,{second_call},{first_call})))");
+        for (cell, text) in [
+            (at(1, 1), first.to_owned()),
+            (at(2, 1), "1".to_owned()),
+            (at(1, 4), call("SCAN")),
+            (at(1, 6), call("REDUCE")),
+            (at(1, 8), "=SCAN(,A1:A2,LAMBDA(p,v,ISREF(p)))".to_owned()),
+        ] {
+            assert!(session.dispatch(SkinIntent::EnterCell { at: cell, text }).accepted());
+        }
+        let page = project(session.host(), &ProjectionRequest { cells: vec![at(2, 4), at(1, 6), at(2, 8)] }).unwrap();
+        let shown: Vec<_> = page.cells().iter().map(|cell| {
+            let value = cell.value().shown().unwrap();
+            match value.core_ref() {
+                CoreRef::Number(number) => number.to_string(),
+                CoreRef::Logical(logical) => logical.to_string().to_uppercase(),
+                CoreRef::Error(WorksheetErrorCode::Value) => "#VALUE!".into(),
+                other => format!("{other:?}"),
+            }
+        }).collect();
+        assert_eq!(shown, [scan, reduce, "FALSE"], "A1 {first}: {second_call}, {first_call}");
     }
 }

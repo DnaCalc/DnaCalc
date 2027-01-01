@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-phasor-ordinary",
+  "shape": [
+    "phasor"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "How to correct a #CALC! error",
+    "url": "https://support.microsoft.com/en-us/excel/how-to-correct-a-calc-error",
+    "statement": "An empty or nested array can produce a calculation error. Compare which error reaches complex arithmetic and its dependents."
+  },
+  "description": "Replace the source with familiar worksheet errors and read them through the same functions.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B1": "=IF(A1,1,NA())",
+          "C1": "=IMSUM(B1#)",
+          "C2": "=IMPRODUCT(B1)",
+          "D1": "=ERROR.TYPE(C1)",
+          "D2": "=ERROR.TYPE(B1)",
+          "E1": "=SEQUENCE(IFERROR(D1,1))",
+          "F1": "=ROWS(E1#)",
+          "F2": "=SUM(E1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",0],
+    ["formula","Grid!B1","=1/0"],
+    ["formula","Grid!B1","=INDIRECT(\"A0\")"],
+    ["formula","Grid!B1","=SQRT(-1)"],
+    ["set","Grid!B1",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

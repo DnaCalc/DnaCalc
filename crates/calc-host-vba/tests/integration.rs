@@ -37,6 +37,8 @@ mod ordinary_macros;
 mod table_changes;
 #[path = "pivot_answers.rs"]
 mod pivot_answers;
+#[path = "fast_calc.rs"]
+mod fast_calc;
 #[path = "table_follow.rs"]
 mod table_follow;
 #[path = "between_books.rs"]
@@ -45,3 +47,8 @@ mod between_books;
 mod format_answers;
 #[path = "chart_style_answers.rs"]
 mod chart_style_answers;
+
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "after_edits.rs"]
+mod after_edits;
+mod excel_answers_20270101;

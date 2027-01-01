@@ -118,6 +118,7 @@
 mod actions;
 mod between_books;
 mod blend;
+mod control_cells;
 mod runtime;
 pub mod automation;
 pub mod c_api_commands;
@@ -153,7 +154,7 @@ pub use filter::{
     AutoFilter, FilterChange, FilterCriteria, FilterOperator, FilterPredicate, MarkKind,
     SelectedCellFilter, ColumnColor, ColumnContent, ColumnIcon, FilterMenu, FilterValue, filter_header_area, filter_menu, filter_operand, filter_protected,
     filter_values, filter_values_for, prepare_filter_criteria, shown_filter_operand,
-    prepare_filter_by_cell, prepare_filter_by_icon, prepare_filter_clear, prepare_filter_header, prepare_filter_reapply,
+    prepare_filter_by_cell, prepare_filter_by_icon, prepare_filter_clear, prepare_filter_header, prepare_filter_reapply, prepare_filter_reapply_from,
     prepare_filter_toggle,
 };
 mod clear;
@@ -192,15 +193,18 @@ pub use calc_engine::DependencySpelling;
 pub use facts::alignment as style_alignment;
 pub use format::{
     BorderPatch, FillColor, FormatPatch, InteriorPatch, RangeEdges, border_affected_areas,
-    border_for_style, format_regions, format_samples, indent_step, patched_style, prepare_all_borders,
+    border_for_style, currency_format, currency_format_of, format_regions, format_samples, indent_step, patched_style, prepare_all_borders,
     prepare_cell_style, prepare_format_cells, prepare_horizontal_borders, prepare_no_borders, prepare_outline_border,
     prepare_side_border, prepare_thick_outline_border,
 };
 pub use format_edges::{EdgeChange, EdgeLine, EdgeWeight, EdgesPatch, decompose as decompose_edge};
 pub use model_clock::{ClockBalance, ModelClock, ModelClockTick};
 pub use name_calculation::{NameCalculation, NameCalculationProgress, NameCalculationResult};
-pub use calc_engine::{FormulaInspection, InspectionRefusal, TrialRefusal};
-pub use names::{inspection_reason, NameDiagnosticEvaluation, NameEdit, NameTogether, NameInvocationView, lambda_parameters};
+pub use calc_engine::{
+    Change, Domain, FastCalc, FormulaInspection, Input, InspectionRefusal, Obstacle, Point, Slope, SlopeSources, Source, Survey, Work,
+};
+pub use calc_fml::{Warning, Why};
+pub use names::{calculation_reason, inspection_reason, NameDiagnosticEvaluation, NameEdit, NameTogether, NameInvocationView, lambda_parameters};
 pub mod chart;
 mod chart_design;
 mod drawing_edit;
@@ -233,12 +237,12 @@ pub mod search;
 pub use actions::{
     ChartSeriesSource, ConditionalChange, PivotValueField, SheetChange, SortKey, SortMark, SortOptions,
     StyleChange, WorkbookCommand, conditional_fill, prepare_axis_sizes, prepare_column_visibility, prepare_default_column_width,
-    prepare_row_visibility, prepare_sort_on_top, prepare_sort_rows, stored_axis_size,
+    prepare_row_visibility, prepare_sort_on_top, prepare_sort_rows, prepare_sort_rows_from, sorted_within_table, stored_axis_size,
 };
 pub use calc_session_types::FillHandleChoice;
 pub use paste::{
     PasteArithmetic, PasteCellOptions, PasteOptionsRefusal, PastePlan, PasteSource, SeriesRefusal,
-    SeriesStep, matrix_shape, prepare_fill_handle, prepare_fill_handle_choice,
+    SeriesStep, matrix_shape, prepare_fill, prepare_fill_handle, prepare_fill_handle_choice,
     prepare_numeric_series, prepare_paste, prepare_paste_column_widths, prepare_paste_oriented,
 };
 pub mod conditional;
@@ -252,13 +256,17 @@ mod entry;
 mod entry_format;
 mod facts;
 mod font_measures;
-pub use font_measures::row_points;
+pub use font_measures::{CALIBRI_WIDTHS, row_points};
+mod text_reach;
 mod goal_seek;
+pub use goal_seek::{slower_goal_seek, SearchReport, Way as SearchWay};
 mod query;
 mod history;
 mod project;
 mod recalc;
 mod response;
+mod reset;
+pub use reset::reset_inputs;
 mod trials;
 mod save;
 mod save_calculation;
@@ -279,7 +287,7 @@ pub mod validation;
 pub use chart::{ChartCorner, ChartKind, ChartPlace, ChartView, PlotView, SeriesView, amounts_text, series_texts, sizes_text};
 pub use command::{CellEdit, CommandError, CommandReceipt, HostCommand, dispatch, dispatch_slice};
 pub use conditional::{BarLook, CellLook, ConditionalFormats, IconLook, LookColor, LookUnderline};
-pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, check_destination, keep_locks, shows_date};
+pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, ShownFrom, check_destination, keep_locks, shows_date};
 pub use shown::{shown_formula, shown_formula_text, shown_name};
 pub use entry_format::{entered, shows_percent, EntryRoute, TypedEntry};
 pub use entry::{EntryRefusal, interpret_entry, interpret_entry_in};
@@ -311,10 +319,11 @@ pub use session::{
     SkinEditUnit, SkinIntent, SkinMove, SubscriptionId, UNDO_LIMIT, replay, watch_calculations,
 };
 pub use session_command::SessionCommand;
-pub use state::{ActiveXCellsState, HostOptions, HostState, OpenFailure, OpenReport, PreparedWorkbook, RecalcContext};
+pub use control_cells::ActiveXCellsState;
+pub use state::{HostOptions, HostState, OpenFailure, OpenReport, PreparedWorkbook, RecalcContext};
 pub use validation::{
     ErrorStyle, ValidationFailure, ValidationRule, ValidationScan, ValidationStatus,
-    editable_validation_list, validation_areas, validation_editable,
+    editable_validation_list, validation_areas, validation_editable, validation_formula_shown,
 };
 
 pub use calc_doc::{
@@ -330,7 +339,7 @@ pub use calc_doc::{
 /// An add-in file's (`.xlam`) VBA project part, for a desktop host that loads VBA add-ins.
 pub use calc_doc::{SessionVba, read_vba_file};
 pub use calc_doc::{
-    blank_package, conditional_rule, convert_binary_workbook, file_form_with_links,
+    blank_package, conditional_rule, convert_binary_workbook, file_form_on_sheet,
     new_conditional_rule, BarFill, VisualRule, VisualThreshold,
 };
 pub use calc_doc_model::pivot::PivotSnapshotOrigin;
@@ -341,7 +350,7 @@ pub use calc_doc_model::{
     DefinedName, Definitions, FileCached, FiniteNumber, FormulaForm, FormulaText, FrozenPanes,
     IterationSettings, ModelRoot, NameScope, NoteStyle, PaneLayout, PlacementId, ReviewNote, ReviewSource,
     RowHidden, SheetEdit, SheetEntry, SheetKey, SheetName, SheetVisibility, SkinLayoutEdit,
-    SourcePart, SplitPanes, Spot, StyleColor, StyleTable, UnloadedCell, ViewKind,
+    SourcePart, SplitPanes, Spot, StyleColor, StyleTable, UnloadedCell, Validation, ViewKind,
 };
 pub use calc_engine::FormulaResult;
 
@@ -388,7 +397,7 @@ pub use calc_engine::contract::{AsyncDisposition, AsyncRejection, AsyncToken, Re
 
 mod table_formats;
 mod tables;
-pub use tables::{TableChange, TableTyping, follow_edges, in_total_row, total_choices, totals_give_way};
+pub use tables::{TableChange, TableTyping, follow_edges, in_total_row, new_row_calculates, new_row_follows, total_choices, totals_give_way};
 /// DrawingML colour modifiers.
 pub mod shape_colour;
 mod shapes;
@@ -396,7 +405,7 @@ pub use calc_doc_model::preset_geometry;
 mod sparkline_styles;
 mod sparklines;
 pub use calc_doc_model::{
-    ChartAnchor, ChartErrorBars, ChartLabels, ChartTrendline, CustomGeometry, DrawingNode, FormControl,
+    ChartAnchor, ChartErrorBars, ChartLabels, label_with_fields, ChartTrendline, CustomGeometry, DrawingNode, FormControl,
     GeometryCommand, GeometryPath, LineEnd, PictureMedia, Shape, ShapeBody, ShapeColour, ShapeFill,
     ShapeGradient, ShapeKind, ShapeLine, ShapePattern, ShapePicture, ShapeEffects, ShapeEquation, ShapeShadow, ShapeStyle,
     DEFAULT_TEXT_SIZE, ParagraphLook, RunLook, ShapeStyleRef, ShapeTextRun, TextSpace, Sparkline, SparklineGroup,

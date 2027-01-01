@@ -251,12 +251,18 @@ pub struct PastePlan {
     select_target: bool,
     /// The cells of this workbook whose formulas the paste copies.
     copied: Option<crate::copy::Copied>,
+    /// The cells that a pasted formula fills, its own first.
+    spilled: Vec<Vec<CellKey>>,
     edits: Vec<CellEdit>,
 }
 impl PastePlan {
     /// What the pasted formulas show until they are calculated, under Manual calculation.
     pub(crate) fn copied(&self) -> Option<crate::copy::Copied> {
-        self.copied
+        self.copied.clone()
+    }
+    /// The same for an edit that takes this plan's edits.
+    pub fn shown_from(&self) -> Option<crate::ShownFrom> {
+        self.copied.clone().map(|copied| crate::ShownFrom::copied(copied, self.target))
     }
     /// Select the destination as part of this paste's undoable transaction.
     pub fn with_target_selection(mut self) -> Self {
@@ -313,10 +319,13 @@ impl PastePlan {
                 CellEdit::SetFormat { at, .. } => !blanks.iter().any(|area| area.contains(*at)),
                 _ => true,
             });
-            crate::copy_metadata::keep_rules(host, &blanks, &mut self.edits)
+            crate::copy_metadata::keep_attached(host, self.target, &blanks, &mut self.edits)
                 .map_err(|_| PasteOptionsRefusal::NotModelled("A rule of the skipped cells cannot be kept"))?;
         }
         if let Some(arithmetic) = options.arithmetic {
+            // Its formulas are others than those copied.
+            self.copied = None;
+            arrays_apart(host, &mut self.edits, &std::mem::take(&mut self.spilled))?;
             apply_paste_arithmetic(host, &mut self.edits, arithmetic)?;
         }
         Ok(self)
@@ -503,9 +512,54 @@ impl HostSession {
     }
 }
 
+/// The formula at `anchor` as an ordinary one in each of `cells`, with its relative references moved along.
+fn in_each(host: &HostState, formula: &calc_doc_model::FormulaText, anchor: CellKey, cells: impl IntoIterator<Item = CellKey>) -> Result<Vec<CellEdit>, PasteOptionsRefusal> {
+    let refused = || PasteOptionsRefusal::NotModelled("with a formula that cannot be copied from cell to cell");
+    let each = |at: CellKey| {
+        let moved = if at == anchor { formula.clone() } else { calc_engine::relocate_formula(host.model(), formula, anchor, at).ok_or_else(refused)? };
+        let ordinary = calc_doc_model::FormulaText::with_form(moved.text().clone(), calc_doc_model::FormulaForm::Legacy).map_err(|_| refused())?;
+        Ok(CellEdit::Set { at, input: CellInput::Formula(ordinary) })
+    };
+    cells.into_iter().map(each).collect()
+}
+
+/// An operation leaves no array and no spill, but an ordinary formula in each cell: `=60+(SEQUENCE(2))` and
+/// `=80+(SEQUENCE(2))`, `=60+(G1:G2*2)` and `=80+(G2:G3*2)` (Excel 16.0.20729, 1 January 2027). Excel shows 0 for the
+/// spilled ones until they are entered again; here they give what such formulas give in a file, the first value.
+fn arrays_apart(host: &HostState, edits: &mut Vec<CellEdit>, spilled: &[Vec<CellKey>]) -> Result<(), PasteOptionsRefusal> {
+    let mut apart = Vec::with_capacity(edits.len());
+    for edit in edits.drain(..) {
+        let CellEdit::SetArray { array, formula } = edit else {
+            apart.push(edit);
+            continue;
+        };
+        let area = array.area();
+        let cells = (area.first().row()..=area.last().row()).flat_map(|row| (area.first().column()..=area.last().column()).map(move |column| (row, column)));
+        let cells = cells.map(|(row, column)| CellKey::new(area.sheet(), row, column).expect("a cell of the array"));
+        apart.extend(in_each(host, &formula, array.anchor(), cells)?);
+    }
+    *edits = apart;
+    for cells in spilled {
+        let Some(anchor) = cells.first().copied() else { continue };
+        let Some(formula) = edits.iter().find_map(|edit| match edit {
+            CellEdit::Set { at, input: CellInput::Formula(formula) } if *at == anchor => Some(formula.clone()),
+            _ => None,
+        }) else {
+            continue;
+        };
+        edits.retain(|edit| match edit {
+            CellEdit::Set { at, .. } => !cells.contains(at),
+            CellEdit::Clear { area } => !cells.contains(&area.first()),
+            _ => true,
+        });
+        edits.extend(in_each(host, &formula, anchor, cells.iter().copied())?);
+    }
+    Ok(())
+}
+
 fn apply_paste_arithmetic(
     host: &HostState,
-    edits: &mut [CellEdit],
+    edits: &mut Vec<CellEdit>,
     operation: PasteArithmetic,
 ) -> Result<(), PasteOptionsRefusal> {
     let refuse = PasteOptionsRefusal::NotModelled;
@@ -645,21 +699,23 @@ fn prepare_paste_links(
         return Err("The paste area must be a whole multiple of the source size".into());
     }
     let own = snapshot.is_of(host);
-    if own && shape.project(target).is_some() {
+    // The links name the cells as they stood at the copy, whatever was inserted since (Excel 16.0.20729, 1 January 2027).
+    let all = (0..rows).flat_map(|row| (0..columns).map(move |column| (row, column)));
+    if own && all.into_iter().any(|(row, column)| snapshot.stood_at(row, column).is_some_and(|at| target.contains(at))) {
         return Err("Paste Link over its source cells is unavailable (dc-s2xup)".into());
     }
     crate::check_destination(host, target, PasteMode::Formulas)
         .map_err(|reason| reason.to_string())?;
     let qualifier = if own && source.sheet() == target.sheet() { String::new() } else { snapshot.qualifier(host)? };
-    // Several cells of another workbook get relative references (Excel 16.0.20729, 26 December 2026).
-    let fixed = if own || rows * columns == 1 { "$" } else { "" };
+    // Several cells get relative references, of the own workbook and of another (Excel 16.0.20729, 1 January 2027 and
+    // 26 December 2026).
+    let fixed = if rows * columns == 1 { "$" } else { "" };
     let mut edits = Vec::with_capacity(target.cell_count() as usize);
     for row in target.first().row()..=target.last().row() {
         for column in target.first().column()..=target.last().column() {
-            let source = shape.source(
-                (row - target.first().row()) % rows,
-                (column - target.first().column()) % columns,
-            );
+            let source = snapshot
+                .stood_at((row - target.first().row()) % rows, (column - target.first().column()) % columns)
+                .ok_or("The source reference could not be authored")?;
             let source_row = source.row();
             let letters = column_letters(source.column());
             let formula = format!("={qualifier}{fixed}{letters}{fixed}{source_row}");
@@ -692,6 +748,91 @@ pub fn prepare_paste_oriented(
     transpose: bool,
 ) -> Result<PastePlan, String> {
     prepare_paste_plan(host, source, to, mode, transpose, FillMode::default())
+}
+
+/// Prepare Fill Down or Fill Right, or `back` Fill Up or Fill Left, of the cells `selected`: their first line goes into
+/// the others, and one line alone is filled from the line before it, `Ok(None)` when none comes before. While a filter
+/// hides rows, the hidden ones stay as they are, the source is the first row that shows, and only one that shows counts
+/// as one line alone; when none shows all are filled (Excel 16.0.20729, engine cases ms-fillrows-*).
+pub fn prepare_fill(host: &HostState, selected: GridArea, down: bool, back: bool) -> Result<Option<PastePlan>, String> {
+    let sheet = selected.sheet();
+    let area = |rows: (u32, u32), columns: (u32, u32)| {
+        GridArea::new(CellKey::new(sheet, rows.0, columns.0).ok()?, CellKey::new(sheet, rows.1, columns.1).ok()?).ok()
+    };
+    let mut rows = (selected.first().row(), selected.last().row());
+    let columns = (selected.first().column(), selected.last().column());
+    let definitions = host.model().definitions();
+    let hidden = rows_left_out(host, selected);
+    let shows = |row: &u32| !hidden.contains(row);
+    if let (Some(first), Some(last)) = ((rows.0..=rows.1).find(shows), (rows.0..=rows.1).rev().find(shows)) {
+        rows = (first, last);
+    }
+    let (first, last) = if down { rows } else { columns };
+    let (from, to) = match (first == last, back) {
+        (true, false) => (first - 1, (first, last)),
+        (true, true) => (last + 1, (first, last)),
+        (false, false) => (first, (first + 1, last)),
+        (false, true) => (last, (first, last - 1)),
+    };
+    let ends = if down { (area((from, from), columns), area(to, columns)) } else { (area(rows, (from, from)), area(rows, to)) };
+    let (Some(from), Some(to)) = ends else { return Ok(None) };
+    let mut plan = match prepare_fill_handle_choice(host, from, to, down, FillHandleChoice::Copy, &[]) {
+        // A part of an array formula goes as it does in a copy (engine case fuzz-9415acd874e2a886).
+        Err(_) if definitions.arrays_meeting(from).any(|array| array.kind() == calc_doc_model::ArrayKind::Legacy) => {
+            let snapshot = crate::CopySnapshot::capture(host, from).map_err(|why| why.to_string())?;
+            prepare_paste(host, PasteSource::Snapshot { snapshot: &snapshot, cut: false }, to, PasteMode::All)
+        }
+        plan => plan,
+    }?;
+    leave_rows(&mut plan.edits, &hidden);
+    // The rules, notes and links of hidden cells stay too.
+    let mut runs: Vec<(u32, u32)> = Vec::new();
+    for row in (to.first().row()..=to.last().row()).filter(|row| hidden.contains(row)) {
+        match runs.last_mut() {
+            Some((_, last)) if *last + 1 == row => *last = row,
+            _ => runs.push((row, row)),
+        }
+    }
+    let skipped: Vec<GridArea> = runs.into_iter().filter_map(|rows| area(rows, (to.first().column(), to.last().column()))).collect();
+    crate::copy_metadata::keep_attached(host, to, &skipped, &mut plan.edits).map_err(|why| why.to_string())?;
+    Ok(Some(plan))
+}
+
+/// The rows of `area` that a filter hides: one entry, copied cell or fill over them goes into those that show. None when all
+/// are hidden, and then all are written.
+pub(crate) fn rows_left_out(host: &HostState, area: GridArea) -> HashSet<u32> {
+    let (sheet, rows) = (area.sheet(), (area.first().row(), area.last().row()));
+    let definitions = host.model().definitions();
+    if rows.0 == rows.1 || !definitions.hidden_rows_count_as_filtered(sheet) {
+        return HashSet::new();
+    }
+    let hidden: HashSet<u32> = definitions.hidden_rows(sheet, rows.0, rows.1).map(|(row, _)| row).collect();
+    if (rows.0..=rows.1).all(|row| hidden.contains(&row)) { HashSet::new() } else { hidden }
+}
+
+/// Whether a filter hides some of the rows of `area`.
+pub(crate) fn hides_rows(host: &HostState, area: GridArea) -> bool {
+    !rows_left_out(host, area).is_empty()
+}
+
+/// Takes what goes into the `hidden` rows out of the edits.
+fn leave_rows(edits: &mut Vec<CellEdit>, hidden: &HashSet<u32>) {
+    if hidden.is_empty() {
+        return;
+    }
+    let shown = |area: GridArea| {
+        let line = move |row| {
+            let at = |column| CellKey::new(area.sheet(), row, column).expect("inside the area");
+            GridArea::new(at(area.first().column()), at(area.last().column())).expect("one row")
+        };
+        (area.first().row()..=area.last().row()).filter(|row| !hidden.contains(row)).map(line).collect::<Vec<_>>()
+    };
+    let all = std::mem::take(edits);
+    edits.extend(all.into_iter().flat_map(|edit| match edit {
+        CellEdit::Set { at, .. } | CellEdit::SetFormat { at, .. } if hidden.contains(&at.row()) => Vec::new(),
+        CellEdit::Clear { area } => shown(area).into_iter().map(|area| CellEdit::Clear { area }).collect(),
+        edit => vec![edit],
+    }));
 }
 
 /// Prepare a Fill Handle drag, with the default copy or series behavior inverted by Control.
@@ -803,13 +944,28 @@ fn prepare_paste_plan(
         _ => None,
     };
     let mut named = None;
+    let copied_rows = match &source {
+        PasteSource::Snapshot { snapshot, .. } => snapshot.shape().packed_rows().map(<[u32]>::to_vec),
+        _ => None,
+    };
     let from = match &source {
-        PasteSource::Snapshot { snapshot, cut: false } if snapshot.is_of(host) => Some((snapshot.area(), None)),
+        PasteSource::Snapshot { snapshot, cut: false } if snapshot.holds_copied(host) => Some((snapshot.area(), None)),
         PasteSource::Fill { from, .. } => Some((*from, Some(from.first()))),
         _ => None,
     };
+    // Over a filtered list one row that is copied to several goes into the rows that show. AutoFill and the fill handle
+    // fill the hidden ones too (Excel 16.0.20729, 1 January 2027); Fill Down leaves them out itself, in `prepare_fill`.
+    let spreads = match &source {
+        PasteSource::Snapshot { snapshot, cut } => !cut && !transpose && snapshot.named_area().row_count() == 1,
+        PasteSource::External(rows) => !transpose && rows.len() == 1,
+        PasteSource::Fill { .. } | PasteSource::Link(_) | PasteSource::FlashFill => false,
+    };
     let from = from.filter(|_| matches!(mode.base(), PasteMode::All | PasteMode::Formulas));
-    let (edits, target) = match source {
+    let spilling = match &source {
+        PasteSource::Snapshot { snapshot, cut: false } if !transpose && matches!(mode.base(), PasteMode::All | PasteMode::Formulas) => Some(*snapshot),
+        _ => None,
+    };
+    let (mut edits, target) = match source {
         PasteSource::Snapshot { snapshot, cut } => {
             if cut && mode.base() != PasteMode::All {
                 return Err(
@@ -915,6 +1071,9 @@ fn prepare_paste_plan(
     {
         return Err(crate::CopyRefusal::TransposeTable.to_string());
     }
+    if spreads {
+        leave_rows(&mut edits, &rows_left_out(host, target));
+    }
     let replaces = if flash || !mode.writes_contents() {
         0
     } else {
@@ -930,9 +1089,11 @@ fn prepare_paste_plan(
         select_target: false,
         copied: from.map(|(from, start)| crate::copy::Copied {
             from,
+            rows: copied_rows,
             start: start.unwrap_or(target.first()),
             transposed: transpose,
         }),
+        spilled: spilling.map(|snapshot| snapshot.spilled_in(target)).unwrap_or_default(),
         edits,
     })
 }

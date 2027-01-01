@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-csefit-shape",
+  "shape": [
+    "csefit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Dynamic arrays and legacy CSE formulas",
+    "url": "https://support.microsoft.com/en-us/excel/dynamic-array-formulas-vs-legacy-cse-array-formulas",
+    "statement": "Legacy array formulas have a fixed output area. Microsoft describes truncation when it is too small and #N/A when it is too large. Test the result as the source changes."
+  },
+  "description": "Repeat a column in a wider target and compare a shorter target. Count and sum the results.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 4,
+          "H1": "=COUNT(D1:E4)",
+          "H2": "=SUM(D1:E4)",
+          "H3": "=SUM(G1:G2)"
+        },
+        "arrays": [
+          [
+            "D1:E4",
+            "=SUM(INDEX(A1:A3,{1;2;3}))"
+          ],
+          [
+            "G1:G2",
+            "=SUM(INDEX(A1:A3,{1;2;3}))"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",5],
+    ["set","Grid!A2",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

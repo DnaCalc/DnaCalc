@@ -1,5 +1,17 @@
 # title_font | 18/True/0/20/False/255/Arial/18
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasTitle = True: Set t = c.ChartTitle: r = t.Font.Size & "/" & t.Font.Bold & "/" & t.Font.Color: t.Font.Size = 20: t.Font.Bold = False: t.Font.Color = vbRed: t.Font.Name = "Arial": r = r & "/" & t.Font.Size & "/" & t.Font.Bold & "/" & t.Font.Color & "/" & t.Font.Name: c.HasTitle = False: c.HasTitle = True: r = r & "/" & c.ChartTitle.Font.Size
+# the label of the slice for the second plot is reached by its number | 4: 11 22 33 44 / 5: 11 22 33 44 77 point 7 each 1 2 3 4 7 / bars 7; six 1004; bold True0
+Dim c As Chart, s As Series, i, l
+Range("B1").Value = "Sold": For i = 1 To 4: Cells(i + 1, 1).Value = "P" & i: Cells(i + 1, 2).Value = i: Next i
+Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B5"): c.ChartType = xlPie
+Set s = c.SeriesCollection(1): s.HasDataLabels = True
+r = s.DataLabels.Count & ":": For i = 1 To s.DataLabels.Count: r = r & " " & s.DataLabels(i).Text & s.DataLabels.Item(i).Text: Next i
+c.ChartType = xlPieOfPie: Set s = c.SeriesCollection(1)
+r = r & " / " & s.DataLabels.Count & ":": For i = 1 To s.DataLabels.Count: r = r & " " & s.DataLabels(i).Text & s.DataLabels.Item(i).Text: Next i
+r = r & " point " & s.Points(5).DataLabel.Text & " each": For Each l In s.DataLabels: r = r & " " & l.Text: Next l
+c.ChartType = xlBarOfPie: Set s = c.SeriesCollection(1): r = r & " / bars " & s.DataLabels.Item(s.DataLabels.Count).Text
+On Error Resume Next: Set l = s.DataLabels(6): r = r & "; six " & Err.Number: Err.Clear
+s.DataLabels(5).Font.Bold = True: r = r & "; bold " & s.Points(5).DataLabel.Font.Bold & Err.Number
 # title_font_again | 20/False/True/255/Arial/Sales
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasTitle = True: c.ChartTitle.Text = "Sales": With c.ChartTitle.Font: .Size = 20: .Bold = False: .Italic = True: .Color = vbRed: .Name = "Arial": End With: Set t = Again().ChartTitle: r = t.Font.Size & "/" & t.Font.Bold & "/" & t.Font.Italic & "/" & t.Font.Color & "/" & t.Font.Name & "/" & t.Text
 # title_characters | Sales/5/Costs/14/Costs of 2026
@@ -42,6 +54,14 @@ Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered, "A1:B6"): Set a = c.
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): Set a = c.Axes(xlValue): r = a.ScaleType: a.ScaleType = xlLogarithmic: r = r & "/" & a.ScaleType & "/" & a.LogBase: a.LogBase = 2: r = r & "/" & a.LogBase & "/" & Again().Axes(xlValue).LogBase: a.ScaleType = xlLinear: r = r & "/" & a.ScaleType
 # crossings | -4105/0/2/-4114/3/2/-4114/3/-4105
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): Set a = c.Axes(xlValue): Set b = c.Axes(xlCategory): r = a.Crosses & "/" & a.CrossesAt: b.Crosses = xlMaximum: a.CrossesAt = 3: r = r & "/" & b.Crosses & "/" & a.Crosses & "/" & a.CrossesAt: Set c = Again(): r = r & "/" & c.Axes(xlCategory).Crosses & "/" & c.Axes(xlValue).Crosses & "/" & c.Axes(xlValue).CrossesAt: a.Crosses = xlAxisCrossesAutomatic: r = r & "/" & a.Crosses
+# a series named by several cells | Sales West/Sales West/Linear (Sales West); Sales North/Sales North/Linear (Sales North); North/North/Linear (North); Sales North 2027/Sales North 2027/Linear (Sales North 2027)
+Dim c As Chart, s, w: Set c = Plot(xlColumnClustered): Set w = Worksheets("Data"): Set s = c.SeriesCollection(1)
+w.Range("K1").Value = "Sales": w.Range("L1").Value = "West": w.Range("K2").Value = "North": w.Range("K3").Value = 2027
+s.Name = "=Data!$K$1:$L$1": s.HasDataLabels = True: s.DataLabels.ShowSeriesName = True: s.DataLabels.ShowValue = False: s.Trendlines.Add
+r = s.Name & "/" & s.Points(1).DataLabel.Text & "/" & s.Trendlines(1).Name
+w.Range("L1").Value = "North": r = r & "; " & s.Name & "/" & s.Points(1).DataLabel.Text & "/" & s.Trendlines(1).Name
+w.Range("K1").ClearContents: r = r & "; " & s.Name & "/" & s.Points(1).DataLabel.Text & "/" & s.Trendlines(1).Name
+w.Range("K1").Value = "Sales": s.Name = "=Data!$K$1:$K$3": r = r & "; " & s.Name & "/" & s.Points(1).DataLabel.Text & "/" & s.Trendlines(1).Name
 # category_crossing | 0/2/5/True/False/False
 Dim c As Chart, a, b, t, v: Set c = Plot(xlLine): Set b = c.Axes(xlCategory): r = b.CrossesAt: b.CrossesAt = 2: r = r & "/" & b.CrossesAt: b.Crosses = xlMaximum: r = r & "/" & b.CrossesAt & "/" & b.AxisBetweenCategories: b.AxisBetweenCategories = False: r = r & "/" & b.AxisBetweenCategories & "/" & Again().Axes(xlCategory).AxisBetweenCategories
 # spacing | 1/1/True/2/3/False/2/3/True
@@ -70,6 +90,19 @@ Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.SeriesCollection(
 On Error GoTo E
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): Set a = c.Axes(xlValue, xlSecondary)
 E: r = "error " & Err.Number
+# a label with a number format of its own keeps it | 3 kg 3 kg/3 3/3 kg 3 kg/3 t/3 kg/3.0/0.5 of all; 3 kg/3 kg
+Dim c As Chart, s, w, b, f: Set c = Plot(xlColumnClustered): Set w = Worksheets("Data"): Set s = c.SeriesCollection(1)
+w.Range("B2").Value = 3: w.Range("B2").NumberFormat = "0"" kg""": s.HasDataLabels = True
+r = s.Points(1).DataLabel.Text & " " & s.Points(1).DataLabel.Caption
+w.Range("B2").NumberFormat = "General": r = r & "/" & s.Points(1).DataLabel.Text & " " & s.Points(1).DataLabel.Caption
+s.DataLabels.NumberFormat = "0"" kg""": r = r & "/" & s.Points(1).DataLabel.Text & " " & s.Points(1).DataLabel.Caption
+s.Points(1).DataLabel.NumberFormat = "0"" t""": r = r & "/" & s.Points(1).DataLabel.Text
+s.HasDataLabels = False: s.HasDataLabels = True: s.DataLabels.NumberFormat = "0"" kg""": s.Points(1).DataLabel.Font.Bold = True: r = r & "/" & s.Points(1).DataLabel.Text
+f = ThisWorkbook.Path & "\ownformat.xlsm": ThisWorkbook.SaveCopyAs f
+Set b = Workbooks.Open(f): f = b.Worksheets("Data").ChartObjects(1).Chart.SeriesCollection(1).Points(1).DataLabel.Text & "/" & b.Worksheets("Data").ChartObjects(1).Chart.SeriesCollection(1).Points(1).DataLabel.Characters.Text: b.Close False
+s.DataLabels.NumberFormat = "0.0": r = r & "/" & s.Points(1).DataLabel.Text
+Set c = Plot(xlPie): Set s = c.SeriesCollection(1): w.Range("B2").Value = 5: w.Range("B3").Value = 5: w.Range("B4:B9").ClearContents
+s.HasDataLabels = True: s.DataLabels.ShowPercentage = True: s.DataLabels.ShowValue = False: s.DataLabels.NumberFormat = "0.0"" of all""": r = r & "/" & s.Points(1).DataLabel.Text & "; " & f
 # legend_look | 10/8/True/65535/255/False/8/65535/255/False
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasLegend = True: Set t = c.Legend: r = t.Font.Size: t.Font.Size = 8: t.Font.Bold = True: t.Interior.Color = vbYellow: t.Border.Color = vbRed: t.IncludeInLayout = False: r = r & "/" & t.Font.Size & "/" & t.Font.Bold & "/" & t.Interior.Color & "/" & t.Format.Line.ForeColor.RGB & "/" & t.IncludeInLayout: Set t = Again().Legend: r = r & "/" & t.Font.Size & "/" & t.Interior.Color & "/" & t.Border.Color & "/" & t.IncludeInLayout
 # legend_entries | 2/1/1/1/2
@@ -94,6 +127,111 @@ Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasTitle = True: 
 Dim c As Chart, a: Set c = Plot(xlColumnClustered): c.SeriesCollection(2).AxisGroup = xlSecondary: For Each a In c.Axes: r = r & a.Type & a.AxisGroup & " ": Next: r = r & "/" & c.Axes.Count
 # axis_line_default | -1/True/1
 Dim c As Chart, a: Set c = Plot(xlColumnClustered): Set a = c.Axes(xlValue): r = a.Format.Line.Visible & "/" & (a.Format.Line.Weight > 0) & "/" & a.Format.Line.DashStyle
+# link the title of an opened chart after a row insert | =Results!$A$2 Sales/=Results!$A$2 Sales/=Results!$A$2 Sales/=SERIES(Data!$B$1,Data!$A$2:$A$3,Data!$B$2:$B$3,1); =Results!$A$2 Sales/=Results!$A$2 Sales/=Results!$A$2 Sales/=SERIES(Data!$B$1,Data!$A$2:$A$3,Data!$B$2:$B$3,1)
+Dim s, b, c, y, t, a, p
+Set s = ThisWorkbook.Worksheets("Data"): s.Cells.Clear: ThisWorkbook.Worksheets("Results").Cells.Clear
+ThisWorkbook.Worksheets("Results").Range("A1").Value = "Sales": ThisWorkbook.Worksheets("Results").Range("A2").Value = "Costs"
+s.Range("A1:B1").Value = Array("Item", "Amount"): s.Range("A2:B2").Value = Array("East", 12): s.Range("A3:B3").Value = Array("West", 37)
+Set c = s.ChartObjects.Add(180, 90, 260, 160).Chart
+c.SetSourceData s.Range("A1:B3"), 2: c.ChartType = 51
+c.HasTitle = True: c.Axes(2).HasTitle = True: c.SeriesCollection(1).HasDataLabels = True
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\link1-start.xlsm"
+Set b = Workbooks.Open(ThisWorkbook.Path & "\link1-start.xlsm"): Set y = b.Worksheets("Results")
+Set c = b.Worksheets("Data").ChartObjects(1).Chart
+Set t = c.ChartTitle: Set a = c.Axes(2).AxisTitle: Set p = c.SeriesCollection(1).Points(2).DataLabel
+a.Formula = "=Results!$A$1": p.Formula = "=Results!$A$1": y.Rows(1).Insert: t.Formula = "=Results!$A$2"
+r = r & t.Formula & " " & t.Text & "/" & a.Formula & " " & a.Text & "/" & p.Formula & " " & p.Text & "/" & c.SeriesCollection(1).Formula
+b.SaveCopyAs ThisWorkbook.Path & "\link1-end.xlsm": b.Close False
+Set b = Workbooks.Open(ThisWorkbook.Path & "\link1-end.xlsm"): Set c = b.Worksheets("Data").ChartObjects(1).Chart
+Set t = c.ChartTitle: Set a = c.Axes(2).AxisTitle: Set p = c.SeriesCollection(1).Points(2).DataLabel
+r = r & "; "
+r = r & t.Formula & " " & t.Text & "/" & a.Formula & " " & a.Text & "/" & p.Formula & " " & p.Text & "/" & c.SeriesCollection(1).Formula
+b.Close False
+# link an axis title and a label of an opened chart after a row insert | =Results!$A$2 Sales/=Results!$A$2 Sales/=Results!$A$2 Sales/=SERIES(Data!$B$1,Data!$A$2:$A$3,Data!$B$2:$B$3,1); =Results!$A$2 Sales/=Results!$A$2 Sales/=Results!$A$2 Sales/=SERIES(Data!$B$1,Data!$A$2:$A$3,Data!$B$2:$B$3,1)
+Dim s, b, c, y, t, a, p
+Set s = ThisWorkbook.Worksheets("Data"): s.Cells.Clear: ThisWorkbook.Worksheets("Results").Cells.Clear
+ThisWorkbook.Worksheets("Results").Range("A1").Value = "Sales": ThisWorkbook.Worksheets("Results").Range("A2").Value = "Costs"
+s.Range("A1:B1").Value = Array("Item", "Amount"): s.Range("A2:B2").Value = Array("East", 12): s.Range("A3:B3").Value = Array("West", 37)
+Set c = s.ChartObjects.Add(180, 90, 260, 160).Chart
+c.SetSourceData s.Range("A1:B3"), 2: c.ChartType = 51
+c.HasTitle = True: c.Axes(2).HasTitle = True: c.SeriesCollection(1).HasDataLabels = True
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\link2-start.xlsm"
+Set b = Workbooks.Open(ThisWorkbook.Path & "\link2-start.xlsm"): Set y = b.Worksheets("Results")
+Set c = b.Worksheets("Data").ChartObjects(1).Chart
+Set t = c.ChartTitle: Set a = c.Axes(2).AxisTitle: Set p = c.SeriesCollection(1).Points(2).DataLabel
+t.Formula = "=Results!$A$1": y.Rows(1).Insert: a.Formula = "=Results!$A$2": p.Formula = "=Results!$A$2"
+r = r & t.Formula & " " & t.Text & "/" & a.Formula & " " & a.Text & "/" & p.Formula & " " & p.Text & "/" & c.SeriesCollection(1).Formula
+b.SaveCopyAs ThisWorkbook.Path & "\link2-end.xlsm": b.Close False
+Set b = Workbooks.Open(ThisWorkbook.Path & "\link2-end.xlsm"): Set c = b.Worksheets("Data").ChartObjects(1).Chart
+Set t = c.ChartTitle: Set a = c.Axes(2).AxisTitle: Set p = c.SeriesCollection(1).Points(2).DataLabel
+r = r & "; "
+r = r & t.Formula & " " & t.Text & "/" & a.Formula & " " & a.Text & "/" & p.Formula & " " & p.Text & "/" & c.SeriesCollection(1).Formula
+b.Close False
+# link titles of an opened chart between two inserts | =Results!$A$3 Sales/=Results!$A$3 Sales/=Results!$A$3 Sales/=SERIES(Data!$C$1,Data!$B$2:$B$3,Data!$C$2:$C$3,1); =Results!$A$3 Sales/=Results!$A$3 Sales/=Results!$A$3 Sales/=SERIES(Data!$C$1,Data!$B$2:$B$3,Data!$C$2:$C$3,1)
+Dim s, b, c, y, t, a, p
+Set s = ThisWorkbook.Worksheets("Data"): s.Cells.Clear: ThisWorkbook.Worksheets("Results").Cells.Clear
+ThisWorkbook.Worksheets("Results").Range("A1").Value = "Sales": ThisWorkbook.Worksheets("Results").Range("A2").Value = "Costs"
+s.Range("A1:B1").Value = Array("Item", "Amount"): s.Range("A2:B2").Value = Array("East", 12): s.Range("A3:B3").Value = Array("West", 37)
+Set c = s.ChartObjects.Add(180, 90, 260, 160).Chart
+c.SetSourceData s.Range("A1:B3"), 2: c.ChartType = 51
+c.HasTitle = True: c.Axes(2).HasTitle = True: c.SeriesCollection(1).HasDataLabels = True
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\link4-start.xlsm"
+Set b = Workbooks.Open(ThisWorkbook.Path & "\link4-start.xlsm"): Set y = b.Worksheets("Results")
+Set c = b.Worksheets("Data").ChartObjects(1).Chart
+Set t = c.ChartTitle: Set a = c.Axes(2).AxisTitle: Set p = c.SeriesCollection(1).Points(2).DataLabel
+t.Formula = "=Results!$A$1": a.Formula = "=Results!$A$1": p.Formula = "=Results!$A$1"
+y.Rows(1).Insert: b.Worksheets("Data").Columns(1).Insert: t.Formula = "=Results!$A$2": a.Formula = "=Results!$A$2": y.Rows(1).Insert: t.Font.Bold = True: p.Formula = "=Results!$A$3"
+r = r & t.Formula & " " & t.Text & "/" & a.Formula & " " & a.Text & "/" & p.Formula & " " & p.Text & "/" & c.SeriesCollection(1).Formula
+b.SaveCopyAs ThisWorkbook.Path & "\link4-end.xlsm": b.Close False
+Set b = Workbooks.Open(ThisWorkbook.Path & "\link4-end.xlsm"): Set c = b.Worksheets("Data").ChartObjects(1).Chart
+Set t = c.ChartTitle: Set a = c.Axes(2).AxisTitle: Set p = c.SeriesCollection(1).Points(2).DataLabel
+r = r & "; "
+r = r & t.Formula & " " & t.Text & "/" & a.Formula & " " & a.Text & "/" & p.Formula & " " & p.Text & "/" & c.SeriesCollection(1).Formula
+b.Close False
+# change an opened chart after a row insert and a longer table | =SERIES(Data!$B$2,Data!$A$3:$A$5,Data!$B$3:$B$5,1) bold; =SERIES(Data!$B$2,Data!$A$3:$A$5,Data!$B$3:$B$5,1)/=Data!$F$2 Sales; =SERIES(Data!$B$2,Data!$A$3:$A$5,Data!$B$3:$B$5,1)/=Data!$F$2 Sales; =SERIES(Data!$B$3,Data!$A$4:$A$6,Data!$B$4:$B$6,1)/=Data!$F$3 Sales
+Dim s, b, c, y
+Set s = ThisWorkbook.Worksheets("Data"): s.Cells.Clear: s.Range("F1").Value = "Sales": s.Range("F2").Value = "Costs"
+s.Range("A1:B1").Value = Array("Item", "Amount"): s.Range("A2:B2").Value = Array("East", 12): s.Range("A3:B3").Value = Array("West", 37)
+s.ListObjects.Add xlSrcRange, s.Range("A1:B3"), , xlYes
+Set c = s.ChartObjects.Add(180, 90, 260, 160).Chart
+c.SetSourceData s.Range("A1:B3"), 2: c.ChartType = 51: c.HasTitle = True
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\longer-start.xlsm"
+Set b = Workbooks.Open(ThisWorkbook.Path & "\longer-start.xlsm"): Set y = b.Worksheets("Data"): Set c = y.ChartObjects(1).Chart
+y.Rows(1).Insert: y.Range("A5:B5").Value = Array("North", 5): y.ListObjects(1).Resize y.Range("A2:B5")
+c.ChartTitle.Font.Bold = True: r = c.SeriesCollection(1).Formula & " bold; "
+c.ChartTitle.Formula = "=Data!$F$2": c.SeriesCollection(1).HasDataLabels = True
+r = r & c.SeriesCollection(1).Formula & "/" & c.ChartTitle.Formula & " " & c.ChartTitle.Text
+b.SaveCopyAs ThisWorkbook.Path & "\longer-end.xlsm"
+y.Rows(1).Insert: c.ChartTitle.Font.Bold = False: s = c.SeriesCollection(1).Formula & "/" & c.ChartTitle.Formula & " " & c.ChartTitle.Text: b.Close False
+Set b = Workbooks.Open(ThisWorkbook.Path & "\longer-end.xlsm"): Set c = b.Worksheets("Data").ChartObjects(1).Chart
+r = r & "; " & c.SeriesCollection(1).Formula & "/" & c.ChartTitle.Formula & " " & c.ChartTitle.Text & "; " & s: b.Close False
+# opened_chart_shows_an_inserted_row | =SERIES(Data!$B$1,Data!$A$2:$A$4,Data!$B$2:$B$4,1); =SERIES(Data!$B$1,Data!$A$2:$A$3,Data!$B$2:$B$3,1); North $D$9; =SERIES(Data!$B$1,Data!$A$2:$A$3,Data!$C$2:$C$3,1) -4100 $D$9 North; =SERIES(Data!$B$1,Data!$A$2:$A$3,Data!$C$2:$C$3,1) -4100 $D$9 North
+Dim s, b, c, y
+Set s = ThisWorkbook.Worksheets("Data"): s.Cells.Clear: s.Range("A1:B1").Value = Array("Item", "Amount"): s.Range("A2:B2").Value = Array("East", 12): s.Range("A3:B3").Value = Array("West", 37)
+Set c = s.ChartObjects.Add(s.Range("D8").Left, s.Range("D8").Top, 260, 160).Chart
+c.SetSourceData s.Range("A1:B3"), 2: c.ChartType = 51: c.HasTitle = True
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\inserted-start.xlsm"
+Set b = Workbooks.Open(ThisWorkbook.Path & "\inserted-start.xlsm"): Set y = b.Worksheets("Data"): Set c = y.ChartObjects(1).Chart
+y.Rows(2).Insert: y.Range("A2:B2").Value = Array("North", 5)
+c.SetSourceData y.Range("A1:B4"), 2: r = c.SeriesCollection(1).Formula
+c.SeriesCollection(1).XValues = y.Range("A2:A3"): c.SeriesCollection(1).Values = y.Range("B2:B3"): r = r & "; " & c.SeriesCollection(1).Formula
+c.ChartTitle.Formula = "=Data!$A$2": r = r & "; " & c.ChartTitle.Text & " " & y.ChartObjects(1).TopLeftCell.Address
+y.Range("B2:B3").Cut y.Range("C2"): Set c = y.ChartObjects(1).Chart: c.ChartType = -4100: Set c = y.ChartObjects(1).Chart
+r = r & "; " & c.SeriesCollection(1).Formula & " " & c.ChartType & " " & y.ChartObjects(1).TopLeftCell.Address & " " & c.ChartTitle.Text
+b.SaveCopyAs ThisWorkbook.Path & "\inserted-end.xlsm": b.Close False
+Set b = Workbooks.Open(ThisWorkbook.Path & "\inserted-end.xlsm"): Set y = b.Worksheets("Data"): Set c = y.ChartObjects(1).Chart
+r = r & "; " & c.SeriesCollection(1).Formula & " " & c.ChartType & " " & y.ChartObjects(1).TopLeftCell.Address & " " & c.ChartTitle.Text: b.Close False
+# new gridlines of an opened chart keep their dashes | -4115/-4118; -4115/-4118
+Dim s, b, c, a
+Set s = ThisWorkbook.Worksheets("Data"): Set c = s.ChartObjects.Add(180, 90, 260, 160).Chart
+c.SetSourceData s.Range("A1:B3"), 2: c.ChartType = 51: c.Axes(2).HasMajorGridlines = False: c.Axes(2).HasMinorGridlines = False
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\grid-start.xlsm"
+Set b = Workbooks.Open(ThisWorkbook.Path & "\grid-start.xlsm"): Set a = b.Worksheets("Data").ChartObjects(1).Chart.Axes(2)
+a.HasMajorGridlines = True: a.HasMinorGridlines = True: a.MajorGridlines.Border.LineStyle = xlDash: a.MinorGridlines.Border.LineStyle = xlDot
+r = a.MajorGridlines.Border.LineStyle & "/" & a.MinorGridlines.Border.LineStyle
+b.SaveCopyAs ThisWorkbook.Path & "\grid-end.xlsm": b.Close False
+Set b = Workbooks.Open(ThisWorkbook.Path & "\grid-end.xlsm"): Set a = b.Worksheets("Data").ChartObjects(1).Chart.Axes(2)
+r = r & "; " & a.MajorGridlines.Border.LineStyle & "/" & a.MinorGridlines.Border.LineStyle: b.Close False
 # type_before_cells | 5/2/5
 Dim c As Chart: Set c = Plot(xlPie): c.HasLegend = True: r = c.ChartType & "/" & c.SeriesCollection.Count & "/" & c.Legend.LegendEntries.Count
 # linked_title_new_text | Plain/Plain
@@ -143,6 +281,25 @@ t.Border.Color = vbRed: r = r & "/" & t.Border.Color: t.Format.Line.Weight = 3: 
 With t.Format.Line: .ForeColor.RGB = vbGreen: .Weight = 2.25: .DashStyle = msoLineDash: r = r & "/" & .Weight & "/" & .DashStyle & "/" & .ForeColor.RGB: End With
 c.SeriesCollection(1).HasErrorBars = True: With c.SeriesCollection(1).ErrorBars: .Format.Line.Weight = 1.5: r = r & "/" & .Format.Line.Weight: .Format.Line.DashStyle = msoLineSysDash: r = r & "/" & .Format.Line.DashStyle: .Border.LineStyle = xlNone: r = r & "/" & .Border.LineStyle: End With
 
+# the lines of a new chart keep their dashes | drop -4115 high -4115 grid -4115 minor -4118 axis -4115 table -4115 / drop -4115 high -4115 grid -4115 minor -4118 axis -4115 table -4115 width 2 color 255
+Dim c As Chart, b As Workbook, p, a As Axis: Set c = Plot(xlLine, "A1:B6"): c.SeriesCollection.NewSeries.Values = Range("A2:A6")
+c.ChartGroups(1).HasDropLines = True: c.ChartGroups(1).HasHiLoLines = True: c.HasDataTable = True
+Set a = c.Axes(xlValue): a.HasMajorGridlines = True: a.HasMinorGridlines = True
+c.ChartGroups(1).DropLines.Border.LineStyle = xlDash: c.ChartGroups(1).HiLoLines.Border.LineStyle = xlDash
+a.MajorGridlines.Border.LineStyle = xlDash: a.MinorGridlines.Border.LineStyle = xlDot: a.Border.LineStyle = xlDash: c.DataTable.Border.LineStyle = xlDash
+c.ChartGroups(1).DropLines.Format.Line.Weight = 2: c.ChartGroups(1).DropLines.Border.Color = vbRed
+r = Dashes(c): p = Environ("TEMP") & "\dashes.xlsx": ActiveSheet.Copy: Set b = ActiveWorkbook: Application.DisplayAlerts = False: b.SaveAs p, 51: b.Close False
+Set b = Workbooks.Open(p): Set c = b.Sheets(1).ChartObjects(1).Chart: r = r & " / " & Dashes(c)
+r = r & " width " & c.ChartGroups(1).DropLines.Format.Line.Weight & " color " & c.ChartGroups(1).DropLines.Border.Color: b.Close False: Kill p
+Body = r
+End Function
+Private Function Dashes(ByVal c As Chart) As String
+Dim a As Axis: Set a = c.Axes(xlValue)
+Dashes = "drop " & c.ChartGroups(1).DropLines.Border.LineStyle & " high " & c.ChartGroups(1).HiLoLines.Border.LineStyle & " grid " & a.MajorGridlines.Border.LineStyle
+Dashes = Dashes & " minor " & a.MinorGridlines.Border.LineStyle & " axis " & a.Border.LineStyle & " table " & c.DataTable.Border.LineStyle
+End Function
+Private Function Unused()
+Dim r
 # trendline_saved | Trend/0.0/255/3/4/3/65280/2
 Dim c As Chart, t As Trendline, b As Workbook: Range("A1:B4").Value = [{"Item","Qty";"a",12;"b",13.4;"c",15.8}]
 Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.ChartType = xlColumnClustered: c.SetSourceData Range("A1:B4"): c.SeriesCollection(1).HasErrorBars = True

@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankcut-computed",
+  "shape": [
+    "rankcut"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Implicit intersection operator",
+    "url": "https://support.microsoft.com/en-us/excel/implicit-intersection-operator",
+    "statement": "Implicit intersection picks the corresponding row or column from a range and the top left value from an array. Probe which rank AGGREGATE reads in each formula context."
+  },
+  "description": "Turn the ranks into values by adding zero. Check the spill and its total.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 5,
+          "A3": 8,
+          "B2": 1,
+          "B3": 2,
+          "D1": "=AGGREGATE(14,6,A1:A3,B2:B3+0)",
+          "F3": "=AGGREGATE(14,6,A1:A3+0,B2:B3+0)",
+          "H1": "=SUM(D1#)",
+          "H2": "=SUM(F3#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B3",3],
+    ["set","Grid!B2",2],
+    ["set","Grid!A3",17],
+    ["set","Grid!B2",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

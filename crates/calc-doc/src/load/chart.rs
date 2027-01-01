@@ -8,7 +8,6 @@
 //! ([`SheetCharts::unread`]): a chart never refuses the workbook.
 
 use super::{Events, LoadError, read_xml};
-use std::fmt::Write as _;
 use crate::opc::{Package, TargetMode};
 use crate::xml::{XmlElement, XmlEvent, XmlPart};
 use calc_doc_model::ShapeColour;
@@ -396,6 +395,7 @@ fn read_chart_xml_within(
         anchor,
         drawing_id: None,
         made: false,
+        followed_edits: 0,
         copy_of: None,
         lang: None,
         unique_next: 0,
@@ -1379,9 +1379,6 @@ fn data_of(plots: &mut [ChartPlot], slot: Option<Slot>) -> Option<&mut ChartData
     Some(data.get_or_insert_with(ChartData::default))
 }
 
-/// Stands before a field in the words that [`read_text_style_shape`] reads.
-const FIELD: char = '\u{1}';
-
 /// Only a single showVal flag is safe without modelling per-point and formatting overrides.
 fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(bool, bool, calc_doc_model::ChartLabels), LoadError> {
     #[derive(Default)]
@@ -1462,8 +1459,7 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
             Some(XmlEvent::Start(element)) if depth == 2 && linked_text == ["tx"] && element.name.is(CHART_NAMESPACE, "rich") => {
                 let mut words = Some(String::new());
                 let (own, ..) = read_text_style_shape(events, &mut None, &mut words, &mut align)?;
-                let fields = words.as_ref().is_some_and(|words| words.contains(FIELD));
-                let words = words.map(|words| words.replace(FIELD, ""));
+                let fields = words.as_ref().is_some_and(|words| words.contains(|letter| calc_doc_model::label_field_of(letter).is_some()));
                 if let Some(point) = &mut point {
                     point.align = std::mem::take(&mut align);
                     point.fields = fields;
@@ -2540,10 +2536,8 @@ fn read_text_style_shape(
                         if let Some(words) = words { words.push('\n') }
                     }
                     // A field of a label shows what its kind says; one that shows a cell of its own is not read.
-                    (["p"], "fld") => match e.attribute("type").filter(|kind| calc_doc_model::LABEL_FIELDS.contains(kind)) {
-                        Some(kind) if words.is_some() => {
-                            let _ = write!(words.get_or_insert_default(), "{FIELD}[{kind}]");
-                        }
+                    (["p"], "fld") => match e.attribute("type").and_then(calc_doc_model::label_field_mark) {
+                        Some(field) if words.is_some() => words.get_or_insert_default().push(field),
                         _ => *words = None,
                     },
                     (["p"], "pPr") => {

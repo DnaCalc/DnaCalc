@@ -269,13 +269,14 @@ fn item_card(state: State, readings: FormulaReadings, id: AnchorId) -> impl Into
             .and_then(|snapshot| snapshot.chain.cells.into_iter().find(|item| item.id == id))
     });
     let markdown = Memo::new(move |_| match item.get().map(|item| item.kind) {
-        Some(Kind::Prose { markdown }) => markdown,
-        _ => String::new(),
+        Some(Kind::Prose { markdown, links }) => (markdown, links),
+        _ => Default::default(),
     });
     // Saved text is drawn in place: only another kind of cell is built anew.
     let shape = Memo::new(move |_| item.get().map(|mut item| {
-        if let Kind::Prose { markdown } = &mut item.kind {
+        if let Kind::Prose { markdown, links } = &mut item.kind {
             markdown.clear();
+            links.clear();
         }
         item
     }));
@@ -572,6 +573,10 @@ fn formula(
                 let prior = held().is_some();
                 let at = cell.at;
                 let blocked = matches!(cell.spill, Some(SpillExtent::Blocked(_)));
+                let several = match &cell.spill {
+                    Some(SpillExtent::Filled(area) | SpillExtent::Blocked(area)) => area.0 != area.1,
+                    _ => false,
+                };
                 let output = match cell.spill {
                     Some(SpillExtent::Filled(area)) if area.0 != area.1 =>
                         rows(state, id, SourceRef::Spill { anchor: at }).into_any(),
@@ -580,6 +585,17 @@ fn formula(
                 view! {
                     {prior.then(|| view! { <p>"Previous result"</p> })}
                     {output}
+                    {several.then(|| {
+                        let short = names::for_one(state, id, at);
+                        view! {
+                            <Show when=move || short.get()>
+                                <p role="status" class="dna-notebook-error">"The name of this result stands for its first value only. "
+                                    <button type="button" data-command="notebook.name-whole"
+                                        on:click=move |_| invoke(session, "notebook.name-whole", id)>"Use the whole list"</button>
+                                </p>
+                            </Show>
+                        }
+                    })}
                     {blocked.then(|| super::spill::controls(state, at))}
                 }.into_any()
             }}
@@ -703,7 +719,7 @@ pub(super) fn evaluate_parts(session: Session, assist: FormulaAssist, draft: imp
             return;
         };
         pending.set_value(Some(reply));
-        request.set(Some(query::EvaluateDraftPart { at, formula, start, len }));
+        request.set(Some(query::EvaluateDraftPart { at, formula, start, len, calls: false }));
     });
     Effect::new(move |_| {
         let asked = request.get();
@@ -851,7 +867,7 @@ fn prose_key(event: &leptos::ev::KeyboardEvent) -> Option<commands::AfterText> {
     }
 }
 
-fn prose(state: State, id: AnchorId, markdown: Memo<String>) -> impl IntoView {
+fn prose(state: State, id: AnchorId, markdown: Memo<(String, Vec<prose_links::Link>)>) -> impl IntoView {
     let session = state.session;
     let editing = Memo::new(move |_| {
         state.prose_editor.get().is_some_and(|(book, item)| {
@@ -865,7 +881,7 @@ fn prose(state: State, id: AnchorId, markdown: Memo<String>) -> impl IntoView {
                     invoke(session, "notebook.focus", id);
                     let _ = session.command("notebook.edit");
                 }>
-                    {move || markdown.with(|text| if text.trim().is_empty() {
+                    {move || markdown.with(|(text, links)| if text.trim().is_empty() {
                         view! {
                             <button type="button" class="dna-notebook-empty" data-command="notebook.edit" on:click=move |_| {
                                 invoke(session, "notebook.focus", id);
@@ -873,20 +889,25 @@ fn prose(state: State, id: AnchorId, markdown: Memo<String>) -> impl IntoView {
                             }>"Write some text…"</button>
                         }.into_any()
                     } else {
-                        super::markdown::rendered(session, text).into_any()
+                        super::markdown::rendered(state, links, text).into_any()
                     })}
                 </div>
             }>
-                {move || prose_editor(state, id, markdown)}
+                {move || prose_editor(state, id)}
             </Show>
         </section>
     }
 }
 
-fn prose_editor(state: State, id: AnchorId, markdown: Memo<String>) -> impl IntoView {
+fn prose_editor(state: State, id: AnchorId) -> impl IntoView {
     let session = state.session;
     let text = state.prose_text;
     let field = NodeRef::<leptos::html::Textarea>::new();
+    let saved = move || untrack(|| {
+        let snapshot = state.snapshot().ok()?;
+        let item = snapshot.chain.cells.iter().find(|item| item.id == id)?;
+        prose_links::words(session, &snapshot, &item.kind)
+    });
     let save = move |after: commands::AfterText| {
         invoke(session, "notebook.save-prose", (id, text.get_untracked(), after));
     };
@@ -912,7 +933,7 @@ fn prose_editor(state: State, id: AnchorId, markdown: Memo<String>) -> impl Into
             // A save by key closes the field itself.
             let open = state.prose_editor.get_untracked().is_some_and(|(_, open)| open == id)
                 && matches!(untrack(|| session.seam()), dna_kit::Seam::Idle);
-            if open && !within && text.with_untracked(|text| markdown.with_untracked(|saved| text != saved)) {
+            if open && !within && saved() != Some(text.get_untracked()) {
                 save(commands::AfterText::Open);
             }
         }>
@@ -935,17 +956,26 @@ fn prose_editor(state: State, id: AnchorId, markdown: Memo<String>) -> impl Into
     }
 }
 
-pub(super) fn chips(session: Session, text: &str) -> Vec<AnyView> {
-    dna_kit::page::live_values(text, |address| chip(session, address).into_any())
+pub(super) fn chips(state: State, links: &[prose_links::Link], text: &str) -> Vec<AnyView> {
+    dna_kit::page::live_values(text, |address| chip(state, links.to_vec(), address).into_any())
 }
 
-fn chip(session: Session, address: String) -> impl IntoView {
+fn chip(state: State, links: Vec<prose_links::Link>, address: String) -> impl IntoView {
+    let session = state.session;
     let resolving = session.following::<query::Resolve>();
     let names = session.following::<query::DefinedName>();
     let cells = session.following::<query::Cells>();
     let address_text = address.clone();
     let destination = address.clone();
+    let written = address.clone();
+    let bound = Memo::new(move |before: Option<&Option<Option<SourceRef>>>| match state.snapshot() {
+        Ok(snapshot) => prose_links::linked(&snapshot, &links, &written),
+        Err(_) => before.cloned().flatten(),
+    });
     let source = Memo::new(move |_| {
+        if let Some(bound) = bound.get() {
+            return bound;
+        }
         let Live::Ready(answer) = resolving.at(Some(query::Resolve { address: address.clone() })) else {
             return None;
         };
@@ -959,7 +989,11 @@ fn chip(session: Session, address: String) -> impl IntoView {
     });
     let label = destination.clone();
     view! {
-        <button type="button" class="dna-notebook-chip" title=address_text
+        <button type="button" class="dna-notebook-chip" title=move || {
+                // What the cells are called now.
+                bound.get().flatten().and_then(|source| reference(session, &source)).unwrap_or_else(|| address_text.clone())
+            }
+            class:dna-notebook-error=move || bound.get() == Some(None)
             data-command="notebook.follow-source" on:click=move |_| {
                 if let Some(source) = source.get_untracked() {
                     invoke(session, "notebook.follow-source", source);
@@ -968,6 +1002,9 @@ fn chip(session: Session, address: String) -> impl IntoView {
                 }
             }>
             {move || {
+                if bound.get() == Some(None) {
+                    return prose_links::BROKEN.to_owned();
+                }
                 let Some(at) = source.get().as_ref().and_then(first_cell) else { return label.clone(); };
                 match cells.at(Some(query::Cells { interest: Interest::Area(Area(at, at)) })) {
                     Live::Ready(answer) => answer.body.cells.into_iter().find(|cell| cell.at == at)

@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-distedit-hundred",
+  "shape": [
+    "distedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "AGGREGATE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/aggregate-function",
+    "statement": "AGGREGATE offers ranked selections and options that ignore errors. Test a selection that includes its own cell under iterative calculation."
+  },
+  "description": "Allow 100 iterations before changing the rank to text.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A3": 7,
+          "B1": 2,
+          "A4": "=AGGREGATE(15,6,A3:A4,B1)",
+          "D1": "=A4"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      100,
+      0.001
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1","bad"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

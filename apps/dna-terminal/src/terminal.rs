@@ -103,7 +103,7 @@ pub fn run(window: &Window, options: Options) -> io::Result<()> {
                 break;
             }
         }
-        if let Some(text) = window.view(|view| view.clipboard.out.take()) {
+        if let Some(text) = window.copied_text() {
             // A terminal that has no such sequence passes over it.
             execute!(io::stdout(), CopyToClipboard::to_clipboard_from(text))?;
         }

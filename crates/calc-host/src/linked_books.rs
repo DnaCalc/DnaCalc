@@ -36,6 +36,8 @@ pub(crate) fn with_file_reader<T>(reader: Rc<dyn Fn(&str) -> Option<Vec<u8>>>, e
 pub(crate) struct Followed {
     /// The open workbook that each link's values came from, and its state then.
     taken: BTreeMap<u32, (u64, AuthoredRevision, calc_engine::contract::ReadViewId)>,
+    /// What each of those links named then. One that names another workbook since has left the one it came from.
+    named: BTreeMap<u32, Option<String>>,
     /// The links that formulas entered here made.
     made: BTreeSet<u32>,
     /// The states of the open workbooks that the formulas are written for.
@@ -44,6 +46,33 @@ pub(crate) struct Followed {
     open: Vec<(u64, String)>,
     /// The open workbooks, for a workbook that the runtime was not given: a macro's own.
     register: RefCell<Option<(Rc<crate::open_books::OpenProviders>, u64)>>,
+    /// The command under way is a person's.
+    pub(crate) by_person: bool,
+    /// The edits come from an agent, which doesn't read the person's files with them.
+    by_agent: bool,
+    /// The closed workbook that the last formulas name and that could not be read.
+    unread: Option<String>,
+}
+
+/// The most cells of one area that are marked as not read.
+const MARKED: u64 = 10_000;
+
+fn overlaps(one: &GridArea, other: &GridArea) -> bool {
+    one.sheet() == other.sheet()
+        && one.first().row() <= other.last().row()
+        && other.first().row() <= one.last().row()
+        && one.first().column() <= other.last().column()
+        && other.first().column() <= one.last().column()
+}
+
+/// The server of a path in a network.
+fn server(path: &str) -> Option<&str> {
+    path.strip_prefix(r"\\")?.split('\\').next()
+}
+
+/// The workbook that a link names, as it is written.
+fn written_target(book: &ExternalBook) -> Option<&String> {
+    book.target.as_ref().or(book.absolute_target.as_ref())
 }
 
 fn drive(path: &str) -> bool {
@@ -79,7 +108,8 @@ pub(crate) fn full_path(target: &str, own: &str) -> Option<String> {
     if drive(&path) || path.starts_with(r"\\") {
         return Some(path.replace('/', "\\"));
     }
-    let windows = !own.starts_with('/');
+    // A workbook that was never saved has no folder to tell by.
+    let windows = !own.starts_with('/') && (!split(own).0.is_empty() || !(url || path.starts_with('/')));
     if url || path.starts_with(['/', '\\']) {
         let rest = path.trim_start_matches(['/', '\\']);
         return Some(match own.get(..2).filter(|_| drive(own)) {
@@ -122,11 +152,14 @@ fn occupied(host: &HostState, sheet: SheetId) -> BTreeSet<CellKey> {
     cells
 }
 
-/// What a link keeps of the values that the cells show.
-fn shown(host: &HostState, cells: Vec<CellKey>) -> BTreeMap<(u32, u32), CachedValue> {
-    let mut values = BTreeMap::new();
-    let Ok(page) = crate::project(host, &ProjectionRequest { cells }) else { return values };
+/// What a link keeps of the values that the cells show, and the cells that have none because DNA Calc cannot calculate them.
+fn shown(host: &HostState, cells: Vec<CellKey>) -> (BTreeMap<(u32, u32), CachedValue>, BTreeSet<(u32, u32)>) {
+    let (mut values, mut unsupported) = (BTreeMap::new(), BTreeSet::new());
+    let Ok(page) = crate::project(host, &ProjectionRequest { cells }) else { return (values, unsupported) };
     for cell in page.cells() {
+        if matches!(cell.value(), crate::ProjectedValue::NotModeled { .. }) {
+            unsupported.insert((cell.at().row(), cell.at().column()));
+        }
         let value = conditional::projected_value(cell.value());
         let kept = value.as_ref().and_then(|value| match value.core_ref() {
             CoreRef::Number(number) => FiniteNumber::new(number).map(CachedValue::Number),
@@ -139,20 +172,38 @@ fn shown(host: &HostState, cells: Vec<CellKey>) -> BTreeMap<(u32, u32), CachedVa
             values.insert((cell.at().row(), cell.at().column()), kept);
         }
     }
-    values
+    (values, unsupported)
 }
 
-/// The areas of other workbooks' sheets that the formulas of `host` read. `None` while there are formulas whose reads are
-/// not known yet.
-fn read_areas(host: &HostState) -> Option<Vec<GridArea>> {
-    let own: BTreeSet<SheetId> = host.model().sheets().iter().map(|sheet| sheet.id()).collect();
-    let mut areas = Vec::new();
-    for at in own.iter().flat_map(|sheet| host.formula_cells(*sheet)) {
-        areas.extend(host.precedents(at)?.into_iter().filter(|area| !own.contains(&area.sheet())));
+/// What SUBTOTAL leaves out of the sheet.
+fn left_out(host: &HostState, sheet: SheetId) -> calc_doc_model::LeftOutOfSubtotals {
+    let Some(left_out) = host.used_area(sheet).map(|used| host.subtotal_exclusions(used)) else { return Default::default() };
+    calc_doc_model::LeftOutOfSubtotals {
+        subtotals: left_out.nested_subtotals.iter().map(|at| (at.row(), at.column())).collect(),
+        hidden: left_out.hidden_rows.into_iter().collect(),
+        filtered: left_out.filtered_rows.into_iter().collect(),
     }
+}
+
+/// The areas of other workbooks' sheets whose values the formulas of `host` need: what they read, and what they say, through their
+/// names too. A lookup reads one price of the list it names, and the next product needs another.
+fn areas_to_take(host: &HostState) -> Vec<GridArea> {
+    let own: BTreeSet<SheetId> = host.model().sheets().iter().map(|sheet| sheet.id()).collect();
+    let named = host.model().definitions().names().iter().any(|name| name.formula.contains('['));
+    let written = |at: CellKey| {
+        let linked = named || matches!(host.model().cell(at), Some(CellInput::Formula(formula)) if formula.text().utf16_code_units().contains(&u16::from(b'[')));
+        if linked { host.written_link_areas(at) } else { Vec::new() }
+    };
+    let mut areas: Vec<GridArea> = own
+        .iter()
+        .flat_map(|sheet| host.formula_cells(*sheet))
+        .flat_map(|at| host.precedents(at).into_iter().flatten().chain(written(at)))
+        .chain(host.linked_control_areas())
+        .filter(|area| !own.contains(&area.sheet()))
+        .collect();
     areas.sort_unstable_by_key(|area| (area.first(), area.last()));
     areas.dedup();
-    Some(areas)
+    areas
 }
 
 /// The sheets of the link `book` with the values that `source` shows.
@@ -161,13 +212,15 @@ fn taken(book: &ExternalBook, areas: &[GridArea], source: &HostState) -> Vec<Ext
         if !sheet.cached && !sheet.id.is_some_and(|id| areas.iter().any(|area| area.sheet() == id)) {
             return sheet.clone();
         }
-        let empty = ExternalSheet { cells: BTreeMap::new(), blanks: BTreeSet::new(), cached: true, refresh_error: false, ..sheet.clone() };
+        let mut empty = ExternalSheet { cached: true, ..new_sheet(sheet.name.clone(), sheet.id) };
         let Some(from) = source.model().sheets().iter().find(|own| same_name(&own.name().text().to_string_lossy(), &sheet.name)) else {
             return ExternalSheet { refresh_error: true, ..empty };
         };
+        empty.left_out = left_out(source, from.id());
         let mut cells = occupied(source, from.id());
         if book.whole {
-            return ExternalSheet { cells: shown(source, cells.into_iter().collect()), ..empty };
+            let (cells, unsupported) = shown(source, cells.into_iter().collect());
+            return ExternalSheet { cells, unsupported, ..empty };
         }
         let held: BTreeSet<(u32, u32)> = sheet.cells.keys().chain(&sheet.blanks).copied().collect();
         let read = |at: &CellKey| {
@@ -179,15 +232,38 @@ fn taken(book: &ExternalBook, areas: &[GridArea], source: &HostState) -> Vec<Ext
                 })
         };
         cells.retain(read);
-        let cells = shown(source, cells.into_iter().collect());
-        let blanks = held.into_iter().filter(|at| !cells.contains_key(at)).collect();
-        ExternalSheet { cells, blanks, ..empty }
+        let (cells, unsupported) = shown(source, cells.into_iter().collect());
+        let blanks = held.into_iter().filter(|at| !cells.contains_key(at) && !unsupported.contains(at)).collect();
+        ExternalSheet { cells, blanks, unsupported, ..empty }
     };
     book.sheets.iter().map(renew).collect()
 }
 
-fn new_sheet(name: String, id: Option<SheetId>) -> ExternalSheet {
-    ExternalSheet { name, id, cached: false, refresh_error: false, cells: BTreeMap::new(), blanks: BTreeSet::new() }
+pub(crate) fn new_sheet(name: String, id: Option<SheetId>) -> ExternalSheet {
+    ExternalSheet { name, id, cached: false, refresh_error: false, cells: BTreeMap::new(), blanks: BTreeSet::new(), unsupported: BTreeSet::new(), left_out: Default::default() }
+}
+
+impl HostState {
+    /// What SUBTOTAL and AGGREGATE leave out of `area`: cells with a subtotal of their own, and hidden rows.
+    pub(crate) fn subtotal_exclusions(&self, area: GridArea) -> calc_func::SubtotalExclusions {
+        let mut left_out = calc_func::SubtotalExclusions {
+            nested_subtotals: self.engine.subtotal_cells_in(area),
+            ..Default::default()
+        };
+        let rows = (area.first().row(), area.last().row());
+        for (row, why) in self.model().definitions().hidden_rows(area.sheet(), rows.0, rows.1) {
+            match why {
+                crate::RowHidden::Manual => left_out.hidden_rows.push(row),
+                crate::RowHidden::Filtered => left_out.filtered_rows.push(row),
+            }
+        }
+        left_out.hidden_rows.extend(self.engine.rows_hidden_by_default(self.model(), area));
+        if self.model().definitions().hidden_rows_count_as_filtered(area.sheet()) {
+            left_out.filtered_rows.append(&mut left_out.hidden_rows);
+            left_out.filtered_rows.sort_unstable();
+        }
+        left_out
+    }
 }
 
 impl HostSession {
@@ -236,9 +312,11 @@ impl HostSession {
     /// Makes the links that the formulas of `intent` need and the workbook does not have.
     pub(crate) fn link_entered(&mut self, intent: &SkinIntent) {
         let mut named = Vec::new();
+        let mut numbered = Vec::new();
         let mut text = |text: &str| {
             if text.starts_with('=') && text.contains('[') {
                 named.extend(calc_fml::array_form::named_books(text));
+                numbered.extend(calc_fml::array_form::numbered_books(text));
             }
         };
         let mut read = |edits: &[crate::CellEdit]| {
@@ -248,12 +326,26 @@ impl HostSession {
                         text(&format!("={}", formula.text().to_string_lossy()));
                     }
                     crate::CellEdit::SetName { formula: Some(formula), .. } => text(&format!("={}", formula.trim_start_matches('='))),
+                    crate::CellEdit::Controls { controls, .. } => {
+                        for reference in controls.iter().flat_map(|control| [&control.link, &control.range]).flatten() {
+                            text(&format!("={reference}"));
+                        }
+                    }
+                    // A name with a comment, or one that is there already.
+                    crate::CellEdit::RestoreNames(names) => {
+                        for record in names.iter().flat_map(|name| &name.records) {
+                            text(&format!("={}", record.definition.formula.trim_start_matches('=')));
+                        }
+                    }
                     _ => {}
                 }
             }
         };
         match intent {
             SkinIntent::Edit { edits } => read(edits),
+            SkinIntent::Command(crate::WorkbookCommand::Name(crate::NameEdit { formula: Some(formula), .. })) => {
+                text(&format!("={}", formula.trim_start_matches('=')));
+            }
             SkinIntent::Command(crate::WorkbookCommand::Paste(plan)) => read(plan.edits()),
             SkinIntent::EnterCell { text: entry, .. } | SkinIntent::EnterCellAndLayout { text: entry, .. } => text(entry),
             SkinIntent::EnterEntries { entries, .. } => entries.iter().for_each(|(_, entry)| text(entry)),
@@ -261,9 +353,19 @@ impl HostSession {
         }
         named.sort();
         named.dedup();
+        // A sheet of a workbook that is linked already, of which the link holds nothing or just what was read before.
+        let books = self.host.model.definitions();
+        numbered.retain(|(number, sheet)| {
+            books.external_book(*number).is_some_and(|book| book.sheets.iter().any(|own| !(own.cached && book.whole && !own.refresh_error) && same_name(&own.name, sheet)))
+        });
+        numbered.sort();
+        numbered.dedup();
         // What is entered is written for the workbooks as they are now, as the rest is from here on.
-        if !named.is_empty() && self.links_behind() {
+        if !(named.is_empty() && numbered.is_empty()) && self.links_behind() {
             self.follow_links();
+        }
+        for (number, sheet) in numbered {
+            self.link_sheet(number, &sheet);
         }
         for (folder, file, sheet) in named {
             if !self.host.model.definitions().workbook_name().is_some_and(|own| same_name(split(own).1, &file)) {
@@ -272,12 +374,79 @@ impl HostSession {
         }
     }
 
+    /// Writes what a control here puts into the cells of other workbooks there, and takes it out of `edits`. A workbook that
+    /// isn't open, one that is calculating and a locked cell stay as they are.
+    pub fn write_to_linked(&self, edits: &mut Vec<crate::CellEdit>, editor: crate::Editor) {
+        edits.retain(|edit| {
+            let crate::CellEdit::Set { at, input } = edit else { return true };
+            let definitions = self.host.model.definitions();
+            let Some((number, name)) = definitions.external_books().find_map(|(number, book)| {
+                Some((number, book.sheets.iter().find(|sheet| sheet.id == Some(at.sheet()))?.name.clone()))
+            }) else { return true };
+            let source = self.followed.taken.get(&number).map(|(source, ..)| *source);
+            if let Some(open) = self.open_beside().into_iter().find(|open| source == Some(open.id)) {
+                open.change(|session| {
+                    let sheet = session.host.model().sheets().iter().find(|own| same_name(&own.name().text().to_string_lossy(), &name))?.id();
+                    let at = CellKey::new(sheet, at.row(), at.column()).ok()?;
+                    let locked = session.host.protection_refuses_for(sheet, editor, crate::ProtectedEdit::Cells(&[GridArea::cell(at)]));
+                    if locked == Ok(false) {
+                        let edits = vec![crate::CellEdit::Set { at, input: input.clone() }];
+                        session.dispatch_from(crate::CommandIngress::Automation, SkinIntent::Edit { edits });
+                        // A macro reads what follows from it at once.
+                        if editor == crate::Editor::Program {
+                            crate::automation::link_values::calculate_to_the_end(session);
+                        }
+                    }
+                    Some(())
+                });
+            }
+            false
+        });
+    }
+
+    /// Takes in a sheet of the workbook that the link `number` goes to, as it is open or as its file holds it.
+    fn link_sheet(&mut self, number: u32, sheet: &str) {
+        let mut books = self.host.model.definitions().all_external_books().to_vec();
+        let Some(book) = books[number as usize - 1].as_ref() else { return };
+        let path = written_target(book).and_then(|target| full_path(target, self.file_full_name()));
+        let taken = self.followed.taken.get(&number).map(|(source, ..)| *source);
+        let beside = self.open_beside();
+        let named = |open: &OpenBook| path.as_ref().is_some_and(|path| open.look(|source| workbook_names_equal(source.file_full_name(), path)) == Some(true));
+        let sheets = match beside.iter().find(|open| taken == Some(open.id)) {
+            Some(open) => open.look(|source| self.link_sheets(Some(number), &books, &source.host, sheet)).unwrap_or_default(),
+            // One that is open and was not taken from is one that this workbook may not read.
+            None if beside.iter().any(named) => return,
+            None => path.and_then(|path| self.read_closed(&path, Some(number))).map(|source| self.link_sheets(Some(number), &books, &source, sheet)).unwrap_or_default(),
+        };
+        let Some(book) = books[number as usize - 1].as_mut().filter(|_| !sheets.is_empty()) else { return };
+        let changed = sheets.iter().filter(|own| own.cached && !book.sheets.contains(own)).filter_map(|own| own.id).collect();
+        book.sheets = sheets;
+        book.whole = true;
+        self.set_external_books(books, &changed);
+    }
+
     fn link_book(&mut self, folder: &str, file: &str, sheet: &str) {
         let mut books = self.host.model.definitions().all_external_books().to_vec();
+        let own = self.file_full_name().to_owned();
+        let mut path = full_path(&format!("{folder}{file}"), &own).unwrap_or_else(|| file.to_owned());
         let held = self.host.model.definitions().external_book_named(file);
+        // A file with the same name in another folder is another workbook.
+        let elsewhere = |book: &ExternalBook| {
+            let mut held = [&book.target, &book.absolute_target].into_iter().flatten().filter_map(|target| full_path(target, &own)).peekable();
+            held.peek().is_some() && !held.any(|held| workbook_names_equal(&held, &path))
+        };
+        let held = held.filter(|number| folder.is_empty() || !books[*number as usize - 1].as_ref().is_some_and(&elsewhere)).or_else(|| {
+            let mut same = books.iter().enumerate().filter_map(|(index, book)| Some((index as u32 + 1, book.as_ref()?)));
+            (!folder.is_empty()).then(|| same.find(|(_, book)| {
+                book.file_name.as_deref().is_some_and(|name| same_name(name, file)) && !elsewhere(book)
+            }))?.map(|(number, _)| number)
+        });
         if let Some(book) = held.and_then(|number| books[number as usize - 1].as_ref())
-            && book.sheets.iter().any(|own| own.cached && same_name(&own.name, sheet))
+            && let Some(own) = book.sheets.iter().find(|own| own.cached && same_name(&own.name, sheet))
         {
+            if !book.whole || own.refresh_error {
+                self.link_sheet(held.expect("its number"), sheet);
+            }
             return;
         }
         let open = self.open_beside().into_iter().find(|open| {
@@ -286,9 +455,7 @@ impl HostSession {
                 same_name(name, file) && (folder.is_empty() || workbook_names_equal(place, folder))
             }) == Some(true)
         });
-        let own = self.file_full_name().to_owned();
         let mut fresh = None;
-        let mut path = full_path(&format!("{folder}{file}"), &own).unwrap_or_else(|| file.to_owned());
         let mut stamp = None;
         let mut sheets = Vec::new();
         if let Some(open) = &open {
@@ -297,12 +464,10 @@ impl HostSession {
                 stamp = Some((open.id, source.host.revision(), source.host.engine.result_view()));
                 sheets = self.link_sheets(held, &books, &source.host, sheet);
             });
-        } else if let Some(bytes) = READER.with_borrow(Clone::clone).and_then(|read| read(&path)) {
-            let source = HostState::open(Arc::new(crate::MemorySource::new(bytes)), &crate::OpenPolicy::default(), crate::HostOptions::default());
-            if let Ok(source) = source {
-                sheets = self.link_sheets(held, &books, &source, sheet);
-            }
+        } else if let Some(source) = self.read_closed(&path, held) {
+            sheets = self.link_sheets(held, &books, &source, sheet);
         }
+        let whole = !sheets.is_empty();
         if sheets.is_empty() && held.is_none() {
             // A formula that was copied from an open workbook brings what that one knows of the closed one.
             sheets = self.sheets_known_beside(&path, sheet);
@@ -321,10 +486,12 @@ impl HostSession {
         });
         let mut book = fresh.or_else(|| books[number as usize - 1].take()).expect("the link");
         book.sheets = sheets;
+        book.whole |= whole;
         if let Some(open) = open.filter(|_| held.is_none() || book.positions == 0) {
             open.look(|source| self.position_now(number, &mut book, open.id, &source.host));
         }
         book.folder = stamp.is_none().then(|| split(&path).0.to_owned());
+        self.followed.named.insert(number, written_target(&book).cloned());
         books[number as usize - 1] = Some(book);
         if held.is_none() {
             self.followed.made.insert(number);
@@ -333,6 +500,151 @@ impl HostSession {
             self.followed.taken.insert(number, stamp);
         }
         self.set_external_books(books, &changed);
+    }
+
+    /// The workbook at `path` that isn't open, where the running macro or the person who enters a formula may read it.
+    fn read_closed(&self, path: &str, number: Option<u32>) -> Option<HostState> {
+        let reader = match READER.with_borrow(Clone::clone) {
+            Some(reader) => reader,
+            None if self.followed.by_person && !self.followed.by_agent => {
+                let reader = self.open_register()?.0.runtime.get()?.upgrade()?.linked_files.borrow().clone()?;
+                // A link that came with a file names a server that the person may never have heard of.
+                let foreign = server(path).is_some_and(|server| {
+                    !self::server(self.file_full_name()).is_some_and(|own| own.eq_ignore_ascii_case(server))
+                });
+                if foreign && number.is_some_and(|number| !self.followed.made.contains(&number)) {
+                    let capability = crate::formula_policy::external_link_capability(path);
+                    if !self.host.formula_policy.borrow_mut().decide_and_audit(capability, "ExternalLink", path.to_owned()) {
+                        return None;
+                    }
+                }
+                reader
+            }
+            None => return None,
+        };
+        HostState::open(Arc::new(crate::MemorySource::new(reader(path)?)), &crate::OpenPolicy::default(), crate::HostOptions::default()).ok()
+    }
+
+    /// Whether the edits that follow are an agent's.
+    pub fn set_agent_edits(&mut self, agent: bool) {
+        self.followed.by_agent = agent;
+    }
+
+    /// What to tell the person about the closed workbook that the formulas they entered name and that could not be read.
+    pub fn take_unread_link(&mut self) -> Option<String> {
+        let name = self.followed.unread.take()?;
+        Some(format!("Open {name} to get its values. Until then, cells that need them show #REF!."))
+    }
+
+    /// Gives the cells of closed workbooks that the formulas of `edits` read, and that nothing is known of, #REF! for a value:
+    /// what a link does not hold would read as an empty cell. They get their values once the workbook is open.
+    pub(crate) fn mark_unread(&mut self, edits: &[crate::CellEdit]) {
+        let definitions = self.host.model.definitions();
+        let partial = |book: &ExternalBook| !book.whole || book.sheets.iter().any(|sheet| sheet.refresh_error);
+        if !definitions.external_books().any(|(_, book)| partial(book)) {
+            return;
+        }
+        let Some(corner) = self.host.model.sheets().first().and_then(|sheet| CellKey::new(sheet.id(), 1, 1).ok()) else { return };
+        let mut formulas = Vec::new();
+        for edit in edits {
+            match edit {
+                crate::CellEdit::Set { at, input: CellInput::Formula(formula) } => formulas.push((*at, formula.text().to_string_lossy())),
+                crate::CellEdit::SetArray { array, formula } => formulas.push((array.anchor(), formula.text().to_string_lossy())),
+                crate::CellEdit::SetName { formula: Some(formula), .. } => formulas.push((corner, formula.clone())),
+                crate::CellEdit::RestoreNames(names) => {
+                    formulas.extend(names.iter().flat_map(|name| &name.records).map(|record| (corner, record.definition.formula.clone())));
+                }
+                _ => {}
+            }
+        }
+        if !definitions.names().iter().any(|name| name.formula.contains('[')) {
+            formulas.retain(|(_, text)| {
+                let text = format!("={}", text.trim_start_matches('='));
+                text.contains('[')
+                    && !(calc_fml::array_form::numbered_books(&text).is_empty() && calc_fml::array_form::named_books(&text).is_empty())
+            });
+        }
+        if formulas.is_empty() {
+            return;
+        }
+        let bindings = self.host.user_function_bindings();
+        let mut needed: Vec<GridArea> = formulas
+            .iter()
+            .flat_map(|(at, text)| calc_engine::DetachedFormula::link_areas_of(&self.host.model, text, *at, Some(&bindings)))
+            .collect();
+        needed.sort_unstable_by_key(|area| (area.first(), area.last()));
+        needed.dedup();
+        // One that a name brings in was not looked at yet.
+        let mut sheets: Vec<SheetId> = needed.iter().map(|area| area.sheet()).collect();
+        sheets.dedup();
+        for id in sheets {
+            let found = self.host.model.definitions().external_books().find_map(|(number, book)| {
+                let sheet = book.sheets.iter().find(|sheet| sheet.id == Some(id))?;
+                (!(book.whole && sheet.cached) || sheet.refresh_error).then(|| (number, sheet.name.clone()))
+            });
+            if let Some((number, name)) = found {
+                self.link_sheet(number, &name);
+            }
+        }
+        let mut known = None;
+        let mut books = self.host.model.definitions().all_external_books().to_vec();
+        let mut marked = false;
+        for book in books.iter_mut().flatten().filter(|book| partial(book)) {
+            let whole = book.whole;
+            let mut unread = false;
+            for sheet in &mut book.sheets {
+                let Some(id) = sheet.id else { continue };
+                let needed: Vec<_> = needed.iter().filter(|area| area.sheet() == id).collect();
+                if needed.is_empty() {
+                    continue;
+                }
+                if !sheet.cached {
+                    (sheet.cached, sheet.refresh_error, marked) = (true, true, true);
+                }
+                if sheet.refresh_error {
+                    unread = true;
+                    continue;
+                }
+                if whole {
+                    continue;
+                }
+                let missing = |sheet: &ExternalSheet, area: &GridArea| {
+                    let corners = (area.first().row(), area.last().row(), area.first().column(), area.last().column());
+                    sheet.cells.range((corners.0, 0)..=(corners.1, u32::MAX)).any(|(at, value)| {
+                        (corners.2..=corners.3).contains(&at.1) && *value == CachedValue::Error(calc_value::WorksheetErrorCode::Ref)
+                    })
+                };
+                // A large area in which cells are marked was not read before.
+                let known: Vec<&GridArea> = known
+                    .get_or_insert_with(|| areas_to_take(&self.host))
+                    .iter()
+                    .filter(|area| area.sheet() == id && !(area.cell_count() > MARKED && missing(sheet, area)))
+                    .collect();
+                let mut marks = Vec::new();
+                for area in &needed {
+                    if known.iter().any(|known| known.contains(area.first()) && known.contains(area.last())) {
+                        continue;
+                    }
+                    let near: Vec<_> = known.iter().filter(|known| overlaps(known, area)).collect();
+                    let cells = (area.first().row()..=area.last().row())
+                        .flat_map(|row| (area.first().column()..=area.last().column()).map(move |column| (row, column)));
+                    let unknown = cells.filter(|at| {
+                        !(sheet.cells.contains_key(at) || sheet.blanks.contains(at) || sheet.unsupported.contains(at))
+                            && !CellKey::new(id, at.0, at.1).is_ok_and(|at| near.iter().any(|known| known.contains(at)))
+                    });
+                    marks.extend(unknown.take(MARKED as usize));
+                }
+                unread |= !marks.is_empty() || needed.iter().any(|area| missing(sheet, area));
+                marked |= !marks.is_empty();
+                sheet.cells.extend(marks.into_iter().map(|at| (at, CachedValue::Error(calc_value::WorksheetErrorCode::Ref))));
+            }
+            if unread && self.followed.by_person {
+                self.followed.unread = book.file_name.clone().or_else(|| written_target(book).map(|target| split(target).1.to_owned()));
+            }
+        }
+        if marked {
+            self.set_external_books(books, &BTreeSet::new());
+        }
     }
 
     /// The sheets of the workbook at `path` as another open workbook's link to it holds them, when it has the one that is
@@ -353,7 +665,8 @@ impl HostSession {
         known.into_iter().map(|held| ExternalSheet { id: self.host.sheet_ids.issue().ok(), ..held }).collect()
     }
 
-    /// The sheets of a link to `source`, with the values of the one that is named `sheet`; none when it has no such sheet.
+    /// The sheets of a link to `source`, with all values of the one that is named `sheet` and of those that the link holds a
+    /// part of; none when it has no such sheet.
     fn link_sheets(&mut self, held: Option<u32>, books: &[Option<ExternalBook>], source: &HostState, sheet: &str) -> Vec<ExternalSheet> {
         let mut sheets = held.and_then(|number| books[number as usize - 1].as_ref()).map(|book| book.sheets.clone()).unwrap_or_default();
         for own in source.model().sheets() {
@@ -362,15 +675,21 @@ impl HostSession {
                 sheets.push(new_sheet(name, self.host.sheet_ids.issue().ok()));
             }
         }
-        let Some(named) = sheets.iter_mut().find(|own| same_name(&own.name, sheet)) else { return Vec::new() };
-        named.cached = true;
-        let book = ExternalBook { sheets: vec![named.clone()], whole: true, ..ExternalBook::default() };
-        let filled = taken(&book, &[], source).pop().expect("one sheet");
-        if filled.refresh_error {
-            return Vec::new();
+        let whole = held.and_then(|number| books[number as usize - 1].as_ref()).is_some_and(|book| book.whole);
+        let mut found = false;
+        for own in &mut sheets {
+            let named = same_name(&own.name, sheet);
+            if !named && (whole || !own.cached) {
+                continue;
+            }
+            let book = ExternalBook { sheets: vec![ExternalSheet { cached: true, ..own.clone() }], whole: true, ..ExternalBook::default() };
+            let filled = taken(&book, &[], source).pop().expect("one sheet");
+            if !filled.refresh_error {
+                *own = filled;
+                found |= named;
+            }
         }
-        *named = filled;
-        sheets
+        if found { sheets } else { Vec::new() }
     }
 
     /// Whether an open workbook that this one is linked to changed since its values were taken, or one was opened or closed.
@@ -380,7 +699,9 @@ impl HostSession {
         }
         let mut books = self.host.model.definitions().external_books();
         // Of a workbook that isn't open, or that this one may not read, there is nothing to take in.
-        if books.any(|(number, book)| self.followed.taken.contains_key(&number) && self.followed.positions.behind(number, book)) {
+        if books.any(|(number, book)| {
+            self.followed.taken.contains_key(&number) && (self.followed.positions.behind(number, book) || !self.names_as_then(number, book))
+        }) {
             return true;
         }
         let open = self.open_beside();
@@ -394,6 +715,29 @@ impl HostSession {
                             })
                     }) == Some(true)
             })
+    }
+
+    /// Whether the link names the workbook that it named when its values were taken.
+    fn names_as_then(&self, number: u32, book: &ExternalBook) -> bool {
+        self.followed.named.get(&number).is_some_and(|named| named.as_ref() == written_target(book))
+    }
+
+    /// Gives each link the folder of its workbook, which formulas show while that one is closed.
+    pub(crate) fn place_links(&mut self) {
+        let mut books = self.host.model.definitions().all_external_books().to_vec();
+        let mut placed = false;
+        for (index, book) in books.iter_mut().enumerate() {
+            let Some(book) = book.as_mut().filter(|book| book.folder.is_none()) else { continue };
+            let target = book.target.as_deref().or(book.absolute_target.as_deref());
+            let path = target.and_then(|target| full_path(target, self.file_full_name()));
+            if let Some(path) = path.filter(|_| !self.followed.taken.contains_key(&(index as u32 + 1))) {
+                book.folder = Some(split(&path).0.to_owned());
+                placed = true;
+            }
+        }
+        if placed {
+            self.set_external_books(books, &BTreeSet::new());
+        }
     }
 
     /// Takes in what the open workbooks that this one is linked to show since the last time. Whether values changed, so that
@@ -411,15 +755,18 @@ impl HostSession {
         let mut differs = false;
         let mut areas = None;
         let mut rewritten = false;
+        self.followed.positions.come_to.clear();
         for (index, book) in books.iter_mut().enumerate() {
             let Some(book) = book else { continue };
             let number = index as u32 + 1;
             let Some(target) = book.target.clone().or_else(|| book.absolute_target.clone()) else { continue };
             let before = self.followed.taken.get(&number).copied();
             let path = full_path(&target, &own).unwrap_or(target);
-            let source = open.iter().find(|open| {
-                before.is_some_and(|(held, ..)| held == open.id)
-                    || open.look(|session| workbook_names_equal(session.file_full_name(), &path)) == Some(true)
+            // The workbook it came from may have another name now, unless the link was given another workbook.
+            let same = self.names_as_then(number, book);
+            // Another one can have that name since, and stand before it in the list.
+            let source = open.iter().find(|open| before.is_some_and(|(held, ..)| same && held == open.id)).or_else(|| {
+                open.iter().find(|open| open.look(|session| workbook_names_equal(session.file_full_name(), &path)) == Some(true))
             });
             let Some(open) = source else {
                 self.followed.taken.remove(&number);
@@ -438,6 +785,7 @@ impl HostSession {
                     book.file_name = Some(split(source.file_full_name()).1.to_owned());
                     differs = true;
                 }
+                self.followed.named.insert(number, written_target(book).cloned());
                 if book.folder.take().is_some() {
                     differs = true;
                 }
@@ -457,7 +805,7 @@ impl HostSession {
                     areas = None;
                 }
                 differs = true;
-                let areas = areas.get_or_insert_with(|| read_areas(&self.host).unwrap_or_default());
+                let areas = areas.get_or_insert_with(|| areas_to_take(&self.host));
                 let sheets = taken(book, areas, &source.host);
                 for (old, new) in book.sheets.iter().zip(&sheets) {
                     if old != new {
@@ -480,7 +828,7 @@ impl HostSession {
         let own = self.file_full_name().to_owned();
         let open = self.open_beside();
         let mut books = self.host.model.definitions().all_external_books().to_vec();
-        let areas = read_areas(&self.host).unwrap_or_default();
+        let areas = areas_to_take(&self.host);
         let mut changed = BTreeSet::new();
         let mut found = false;
         for book in books.iter_mut().flatten() {
@@ -507,27 +855,88 @@ impl HostSession {
         self.followed.open.clear();
         found.then(|| self.set_external_books(books, &changed))
     }
+}
 
-    /// Before a save: a link made here holds what formulas read, not the whole sheet.
-    pub(crate) fn trim_links(&mut self) {
-        if !self.host.model.definitions().external_books().any(|(_, book)| book.whole) {
-            return;
-        }
-        let Some(areas) = read_areas(&self.host) else { return };
+impl HostSession {
+    /// Makes one link of those that go to the workbook at `path` by now: Excel leaves one (16.0.20729, 1 January 2027).
+    pub(crate) fn join_links(&mut self, path: &str) -> Option<crate::IntentReceipt> {
+        let own = self.file_full_name().to_owned();
         let mut books = self.host.model.definitions().all_external_books().to_vec();
-        for book in books.iter_mut().flatten().filter(|book| book.whole) {
-            for sheet in &mut book.sheets {
-                let Some(id) = sheet.id else { continue };
-                let read: Vec<_> = areas.iter().filter(|area| area.sheet() == id).collect();
-                sheet.cells.retain(|(row, column), _| CellKey::new(id, *row, *column).is_ok_and(|at| read.iter().any(|area| area.contains(at))));
-                sheet.cached = !read.is_empty();
+        let broken = self.host.settings.broken_links.clone();
+        let goes_there = |book: &ExternalBook| {
+            written_target(book).and_then(|target| full_path(target, &own)).is_some_and(|full| workbook_names_equal(&full, path))
+        };
+        let numbers: Vec<u32> = (1..).zip(&books)
+            .filter(|(number, book)| !broken.contains(number) && book.as_ref().is_some_and(goes_there))
+            .map(|(number, _)| number).collect();
+        let (&kept, gone) = numbers.split_first().filter(|(_, gone)| !gone.is_empty())?;
+        let mut whole = books[kept as usize - 1].clone().expect("a link");
+        for number in gone {
+            let other = books[*number as usize - 1].as_ref().expect("a link");
+            for sheet in &other.sheets {
+                match whole.sheets.iter_mut().find(|held| same_name(&held.name, &sheet.name)) {
+                    Some(held) if held.cached && sheet.cached && !held.refresh_error && !sheet.refresh_error => {
+                        for (at, value) in &sheet.cells {
+                            held.cells.entry(*at).or_insert_with(|| value.clone());
+                        }
+                        held.blanks.extend(&sheet.blanks);
+                        held.unsupported.extend(&sheet.unsupported);
+                    }
+                    Some(held) if sheet.cached && (!held.cached || held.refresh_error) => *held = ExternalSheet { id: held.id, ..sheet.clone() },
+                    Some(_) => {}
+                    None => whole.sheets.push(ExternalSheet { id: self.host.sheet_ids.issue().ok(), ..sheet.clone() }),
+                }
             }
+            for name in &other.defined_names {
+                // A name of one worksheet says which by its place in the list.
+                let sheet = name.sheet.and_then(|sheet| {
+                    let sheet = other.sheets.get(sheet)?;
+                    whole.sheets.iter().position(|held| same_name(&held.name, &sheet.name))
+                });
+                if !whole.defined_names.iter().any(|held| held.sheet == sheet && same_name(&held.name, &name.name)) {
+                    whole.defined_names.push(calc_doc_model::ExternalName { sheet, ..name.clone() });
+                }
+            }
+            whole.whole &= other.whole;
         }
-        // The next look at the open workbooks takes all of them in again. Without `open` there is always one.
-        self.followed.taken.clear();
-        self.followed.open.clear();
-        self.set_external_books(books, &BTreeSet::new());
+        let changed = whole.sheets.iter().filter_map(|sheet| sheet.id).collect();
+        books[kept as usize - 1] = Some(whole);
+        self.set_external_books(books, &changed);
+        let edits = crate::between_books::links_join(&self.host, gone, kept);
+        let gone = gone.to_vec();
+        let receipt = self.dispatch_from(crate::CommandIngress::Automation, SkinIntent::Edit { edits });
+        if receipt.error.is_none() {
+            self.change_book_settings(|settings| settings.broken_links.extend(&gone));
+        }
+        Some(receipt)
     }
+}
+
+/// The workbook as a file gets it: a link that holds whole sheets keeps what formulas read and what the file says already. The
+/// session goes on with the whole ones, for what is entered once the other workbook is closed.
+pub(crate) fn to_save(host: &HostState) -> Arc<calc_doc_model::ModelRoot> {
+    let definitions = host.model.definitions();
+    if !definitions.external_books().any(|(_, book)| book.whole) {
+        return host.model.clone();
+    }
+    let areas = areas_to_take(host);
+    let mut books = definitions.all_external_books().to_vec();
+    for (index, book) in books.iter_mut().enumerate() {
+        let Some(book) = book.as_mut().filter(|book| book.whole) else { continue };
+        let file = host.loaded.model().definitions().external_book(index as u32 + 1);
+        for sheet in &mut book.sheets {
+            let Some(id) = sheet.id else { continue };
+            let read: Vec<_> = areas.iter().filter(|area| area.sheet() == id).collect();
+            let had = file.and_then(|file| file.sheets.iter().find(|held| held.cached && held.id == Some(id)));
+            sheet.cells.retain(|at, value| {
+                had.is_some_and(|had| had.cells.get(at) == Some(&*value))
+                    || CellKey::new(id, at.0, at.1).is_ok_and(|at| read.iter().any(|area| area.contains(at)))
+            });
+            sheet.unsupported.retain(|at| CellKey::new(id, at.0, at.1).is_ok_and(|at| read.iter().any(|area| area.contains(at))));
+            sheet.cached &= !read.is_empty() || had.is_some();
+        }
+    }
+    host.model.with_external_books(books)
 }
 
 #[cfg(test)]
@@ -545,6 +954,8 @@ mod tests {
             ("Prices.xlsx", "/home/me/y.xlsx", Some("/home/me/Prices.xlsx")),
             ("file:///home/me/p.xlsx", "/home/me/y.xlsx", Some("/home/me/p.xlsx")),
             ("Prices.xlsx", "Book1", None),
+            ("/home/me/p.xlsx", "Book1", Some("/home/me/p.xlsx")),
+            ("file:///home/me/p.xlsx", "Book1", Some("/home/me/p.xlsx")),
             ("https://example.com/p.xlsx", "D:\\x\\y.xlsx", None),
         ] {
             assert_eq!(full_path(target, own).as_deref(), path, "{target} in {own}");

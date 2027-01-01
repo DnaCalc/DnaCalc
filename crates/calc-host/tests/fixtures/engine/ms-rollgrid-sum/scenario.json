@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rollgrid-sum",
+  "shape": [
+    "rollgrid"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Passing the result to the next call",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/lambda_helpers.rs#L577-L620",
+    "statement": "The implementation stores a callback result for the next call and reads one cell for each SCAN output. Test whether a later call sees a value or a reference."
+  },
+  "description": "Add 2 to the prior result with SUM after changing its data type.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 7,
+          "A2": 1,
+          "D1": "=SCAN(0,A1:A2,LAMBDA(p,v,IF(v=1,SUM(p,2),v)))",
+          "F1": "=REDUCE(0,A1:A2,LAMBDA(p,v,IF(v=1,SUM(p,2),v)))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=\"7\""],
+    ["formula","Grid!A1","=TRUE"],
+    ["formula","Grid!A1","=FALSE"],
+    ["formula","Grid!A1","=\"ant\""],
+    ["formula","Grid!A1","=\"\""],
+    ["clear","Grid!A1"],
+    ["set","Grid!A1",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

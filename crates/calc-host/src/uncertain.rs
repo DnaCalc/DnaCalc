@@ -34,7 +34,7 @@ impl UserFunction for Uncertain {
         true
     }
 
-    fn allows_trials(&self) -> bool {
+    fn uses_only_arguments(&self) -> bool {
         true
     }
 

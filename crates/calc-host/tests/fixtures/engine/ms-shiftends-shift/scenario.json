@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-shiftends-shift",
+  "shape": [
+    "shiftends"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "SUM function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/sum-function",
+    "statement": "SUM can adjust a range when rows or columns are inserted or deleted within it. Compare the boundaries after reversing the edit."
+  },
+  "description": "Insert a single cell at the top left and shift down. Edit the untouched cell next to it, then reverse the shift.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUM('Data Set'!A2:'Data Set'!B4)",
+          "B1": "=SUM('Data Set'!A2:B4)"
+        }
+      },
+      {
+        "name": "Data Set",
+        "cells": {
+          "A2": 2,
+          "A3": 3,
+          "A4": 5,
+          "B2": 7,
+          "B3": 11,
+          "B4": 13
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["insert-cells","Data Set!A2","rows"],
+    ["set","Data Set!B2",17],
+    ["delete-cells","Data Set!A2","rows"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

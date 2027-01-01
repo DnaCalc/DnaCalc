@@ -160,7 +160,7 @@ fn marks(drawn: Memo<Option<Drawn>>, results: usize, own: impl Fn(&Drawn) -> Opt
             let band = answers::spreads(drawn, &which).and_then(|spreads| spreads.get(at)).filter(|spread| spread.moves()).and_then(|spread| spread.most())
                 .map(|[low, high]| (scale.place(low.0), scale.place(high.0), format!("8 times in 10 between {} and {}", low.1, high.1)));
             let now = drawn.now.results.get(at)?.number.map(|now| scale.place(now));
-            Some((shown.number.map(|value| scale.place(value)), now, shown.text, band))
+            Some((shown.number.map(|value| scale.place(value)), now, shown.why.unwrap_or(shown.text), band))
         }));
         view! {
             <div class="dna-whatif-scale">
@@ -180,7 +180,7 @@ fn marks(drawn: Memo<Option<Drawn>>, results: usize, own: impl Fn(&Drawn) -> Opt
                             <span class=format!("dna-whatif-text {}", side(left)) style:left=percent(beside)>{text}</span>
                         }.into_any()
                     }
-                    None => view! { <span class="dna-whatif-text after" style:left="4%">{text}</span> }.into_any(),
+                    None => view! { <span class="dna-whatif-text after free" style:left="4%">{text}</span> }.into_any(),
                 })}
             </div>
         }
@@ -493,7 +493,7 @@ fn unranged(session: Session, reading: Reading) -> impl IntoView {
             <small>{move || if table() || !writable { "No input has a range." } else { "Say how far each input may be off, and see how far that takes the results. " }}</small>
             {move || (writable && !table()).then(|| view! {
                 <button type="button" data-what-if="unsure-all" title="It makes an ordinary table on a new worksheet, Uncertainty. Then the workbook is calculated some hundred times."
-                    on:click=move |_| told(session, ranges::make(session, reading.plan.with_untracked(|plan| plan.as_ref().map(|plan| plan.inputs.clone())).unwrap_or_default()))>"Give each input a range"</button>
+                    on:click=move |_| told(session, ranges::make(session, reading.ranges.get_untracked().as_ref(), reading.plan.with_untracked(|plan| plan.as_ref().map(|plan| plan.inputs.clone())).unwrap_or_default()))>"Give each input a range"</button>
             })}
         </h3>
     }
@@ -525,13 +525,14 @@ fn dots(state: State, reading: Reading, results: Memo<Vec<crate::reading::Called
                 let places: Vec<f64> = dots.iter().map(|dot| scale.place(dot.0)).collect();
                 let target = drawn.about.targets.get(at).copied().flatten();
                 let all = dots.iter().zip(sure::piles(&places, wide.get())).map(|(dot, (place, up))| (place, up, dot.1.clone(), dot.2, target.is_some_and(|target| dot.0 < target))).collect::<Vec<_>>();
+                let missing = sure::DOTS - dots.len();
                 let share = target.and_then(|target| spread.reaching(target)).map(|share| (scale.place(target.unwrap_or_default()), share));
-                Some((all, share, spread.moves()))
+                Some((all, share, spread.moves(), missing))
             }));
             view! {
                 <div class="dna-whatif-scale dna-whatif-dots" data-what-if="dots" node_ref=column>
                     {rules(drawn, at)}
-                    {move || piled.get().map(|(all, share, moves)| {
+                    {move || piled.get().map(|(all, share, moves, missing)| {
                         if !moves {
                             return view! { <span class="dna-whatif-text after" style:left="4%">"does not follow the unsure inputs"</span> }.into_any();
                         }
@@ -542,6 +543,7 @@ fn dots(state: State, reading: Reading, results: Memo<Vec<crate::reading::Called
                                 <button type="button" tabindex="-1" class="dna-whatif-dot" class:short=short style:left=percent(place) style:bottom=percent(up as f64 * step)
                                     title=format!("{text}: try the values of this future") aria-label=text.clone() on:click=move |_| visit(state, drawn, run)></button>
                             }).collect_view()}
+                            {(missing > 0).then(|| view! { <span class="dna-whatif-text after" data-what-if="no-number" style:left="1%">{format!("{missing} of {} gave no number", sure::DOTS)}</span> })}
                             {share.map(|(place, share)| view! {
                                 <span class="dna-whatif-share after" style:left=percent(place)>{format!("{share} of 100")}</span>
                                 <span class="dna-whatif-share before" style:left=percent(place)>{format!("{} of 100", 100 - share)}</span>
@@ -561,7 +563,15 @@ fn visit(state: State, drawn: Memo<Option<Drawn>>, run: usize) {
         let set: Vec<Key> = drawn.about.cases.iter().filter(|case| Some(&case.name) == drawn.about.case.as_ref()).flat_map(|case| case.values.iter().map(|(at, _)| *at)).collect();
         Some(drawn.sure.as_ref()?.run(run).into_iter().filter(|(at, _)| !set.contains(at)).collect::<Vec<_>>())
     });
+    // Dots of the worksheet or of the case know nothing of the values tried, so one of them comes whole.
+    let whole = drawn.with_untracked(|drawn| drawn.as_ref().is_some_and(|drawn| answers::unsure(drawn) != Which::Trial));
     if let Some(values) = values {
+        if whole {
+            state.trial.set(values.iter().copied().collect());
+            state.called.update_value(std::collections::BTreeMap::clear);
+            state.future.set(values);
+            return;
+        }
         // Values that the person set stay. Those of the future chosen before go.
         let before = state.future.get_untracked();
         state.trial.update(|trial| {

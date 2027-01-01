@@ -1081,6 +1081,16 @@ impl ModelRoot {
                     for t in value {
                         self.position_of(operation, t.sheet)?;
                     }
+                    // What stands on a table by its name follows a new name.
+                    for new in value {
+                        let old = self.definitions.tables().iter().find(|old| old.part == new.part && old.display_name != new.display_name);
+                        if let Some(next) = old.and_then(|old| view_part.with_table_renamed(&old.display_name, &new.display_name)) {
+                            view_part = Arc::new(next);
+                        }
+                    }
+                    if let Some(next) = view_part.without_gone_tables(self.definitions.tables(), value) {
+                        view_part = Arc::new(next);
+                    }
                     tables = Some(value.clone());
                 }
                 WorkbookOp::SetValidations { sheet, rules } => {
@@ -1349,6 +1359,9 @@ impl ModelRoot {
             None => Arc::clone(&self.definitions),
         };
         let tables_set = tables.is_some();
+        if let Some(next) = view_part.following_charts(&self.sheets, &self.definitions, &charts) {
+            view_part = Arc::new(next);
+        }
         if text_sources.is_some()
             || tables.is_some()
             || pivots.is_some()

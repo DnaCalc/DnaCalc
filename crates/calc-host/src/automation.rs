@@ -59,7 +59,7 @@ pub(crate) mod clipboard;
 mod copy_marks;
 pub use crate::automation::clipboard::PageCopy;
 pub use crate::automation::find::FindSettings;
-pub use crate::runtime::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, MousePointer, RuntimeEvent, Subscription};
+pub use crate::runtime::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, MousePointer, RuntimeEvent, Subscription, WrittenCopy};
 mod formatting;
 pub use formatting::{set_autofit_measurement, with_autofit_measurement};
 mod protection;
@@ -84,7 +84,7 @@ mod form_design;
 pub(crate) mod macro_code;
 pub(crate) mod macro_editor;
 mod module_text;
-mod link_values;
+pub(crate) mod link_values;
 mod local_text;
 mod mail_links;
 mod more_members;
@@ -224,6 +224,10 @@ pub trait AutomationHost: ApplicationHost {
 
     /// Get a control by its VBA code name on a worksheet owned by this scope.
     fn worksheet_control(&self, _sheet: SheetId, _name: &str) -> Option<Reply> {
+        None
+    }
+    /// Left, top, width and height in points of the running ActiveX control `name` of `sheet`, once code moved or sized it.
+    fn moved_control(&self, _sheet: SheetId, _name: &str) -> Option<[f64; 4]> {
         None
     }
 
@@ -1603,7 +1607,7 @@ impl WorkbookAutomation {
             self.guard_area(session, GridArea::cell(changing))?;
             let result = session.goal_seek(target, changing, goal);
             self.context_changed(session);
-            result.map(AutoValue::Bool)
+            result.map(|(found, _)| AutoValue::Bool(found))
         })
     }
 
@@ -2068,6 +2072,20 @@ impl WorkbookAutomation {
     }
 
     fn change_link(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let changed = self.retarget_link(target, call)?;
+        let Some(replacement) = call.arg(1).as_text() else { return Ok(changed) };
+        self.with_write(|session| {
+            let path = crate::linked_books::full_path(&replacement, session.file_full_name()).unwrap_or_else(|| replacement.clone());
+            if let Some(receipt) = session.join_links(&path) {
+                Self::settle(session, receipt.recalc, call)?;
+                self.context_changed(session);
+            }
+            Ok(AutoValue::Empty)
+        })?;
+        Ok(changed)
+    }
+
+    fn retarget_link(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if !(2..=3).contains(&call.args.len()) {
             return Err(geometry::bad_count());
         }
@@ -2138,7 +2156,7 @@ impl WorkbookAutomation {
             Ok(AutoValue::text(&sheet_name(meta, sheet)?))
         })
     }
-    fn active_sheet(&self, access: &Access<'_>, meta: &BookView) -> Reply {
+    fn active_sheet(&self, access: &mut Access<'_>, meta: &BookView) -> Reply {
         let sheet = match access {
             Access::Invocation(context) => context.user_view().map(|v| v.active_sheet),
             Access::Session(session, _) => session.active_chart()
@@ -2458,6 +2476,33 @@ impl WorkbookAutomation {
     }
 }
 
+/// Whether a worksheet function that uses this member still works on its arguments: it finds places, calls functions, or
+/// reads the values of cells, which the read itself tells apart ([`calc_func::BeyondArguments::Cells`]).
+fn works_on_arguments(call: &Call<'_>) -> bool {
+    if call.member.invoke != InvokeKind::Get && call.member.invoke != InvokeKind::Method {
+        return false;
+    }
+    let member = call.member.name.as_str();
+    match Descriptor::get().ty(call.interface).name.trim_start_matches('_') {
+        "WorksheetFunction" | "Areas" => true,
+        "Application" => matches!(
+            member,
+            "Application" | "Caller" | "Cells" | "Intersect" | "Name" | "Parent" | "Range" | "Run" | "ThisCell" | "ThisWorkbook"
+                | "Union" | "Version" | "Volatile" | "WorksheetFunction"
+        ),
+        "Range" => matches!(
+            member,
+            "_Default" | "_NewEnum" | "Address" | "AddressLocal" | "Application" | "Areas" | "Cells" | "Column" | "Columns"
+                | "Count" | "CountLarge" | "EntireColumn" | "EntireRow" | "Item" | "Offset" | "Parent" | "Range" | "Resize"
+                | "Row" | "Rows" | "Value" | "Value2" | "Worksheet"
+        ),
+        "Worksheet" => matches!(member, "Application" | "Cells" | "Columns" | "Name" | "Parent" | "Range" | "Rows"),
+        "Workbook" => matches!(member, "Application" | "Name" | "Sheets" | "Worksheets"),
+        "Worksheets" | "Sheets" => matches!(member, "_Default" | "Item"),
+        _ => false,
+    }
+}
+
 impl ObjectModel for WorkbookAutomation {
     fn application(&self) -> ObjectRef {
         self.fallback.application()
@@ -2489,6 +2534,12 @@ impl ObjectModel for WorkbookAutomation {
         let extended = form_design::as_extender(target, call);
         let call = extended.as_ref().or(newest.as_ref()).unwrap_or(call);
         self.policy.check(call)?;
+        let _ = self.host.with_invocation(&mut |context| {
+            if !works_on_arguments(call) {
+                context.asks_workbook();
+            }
+            Ok(AutoValue::Empty)
+        });
         // Also where another workbook, with a level of its own, answers.
         let code = matches!(target.key, ObjectKey::BookPart { part: calc_object_model::BookPart::Code(_), .. });
         if code || matches!(call.member.name.as_str(), "VBProject" | "VBE") && call.member.invoke == InvokeKind::Get {
@@ -2639,7 +2690,8 @@ impl ObjectModel for WorkbookAutomation {
         | ObjectKey::Characters { reference, .. }
         | ObjectKey::RangeEdge { reference, .. }
         | ObjectKey::RangeView { reference, .. }
-        | ObjectKey::Areas(reference) = &target.key
+        | ObjectKey::Areas(reference)
+        | ObjectKey::Report { item: calc_object_model::ReportItem::ListRow(_, reference), .. } = &target.key
         {
             self.release_stored(reference);
         }
@@ -3528,20 +3580,7 @@ impl calc_func::CellReader for SessionCells<'_> {
         Ok(())
     }
     fn subtotal_exclusions(&mut self, area: GridArea) -> Option<calc_func::SubtotalExclusions> {
-        let host = self.0.host();
-        let mut left_out = calc_func::SubtotalExclusions {
-            nested_subtotals: host.engine.subtotal_cells_in(area),
-            ..Default::default()
-        };
-        let rows = (area.first().row(), area.last().row());
-        for (row, why) in host.model().definitions().hidden_rows(area.sheet(), rows.0, rows.1) {
-            match why {
-                crate::RowHidden::Manual => left_out.hidden_rows.push(row),
-                crate::RowHidden::Filtered => left_out.filtered_rows.push(row),
-            }
-        }
-        left_out.hidden_rows.extend(host.engine.rows_hidden_by_default(host.model(), area));
-        Some(left_out)
+        Some(self.0.host().subtotal_exclusions(area))
     }
 }
 

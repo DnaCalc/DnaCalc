@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-pastegrid-reapply",
+  "shape": [
+    "pastegrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "AutoFilter.ApplyFilter",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.autofilter.applyfilter",
+    "statement": "ApplyFilter applies the current filter. Compare the actual paste before and after reapplying the criterion."
+  },
+  "description": "Change a rejected key, paste before and after applying the same criterion again.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "B1": "n",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "K1": "=SUM(F8:F10)",
+          "K2": "=SUBTOTAL(109,B2:B4)",
+          "K3": "=SUBTOTAL(9,B2:B4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:B4",1,"x"],
+    ["set","Grid!A3","x"],
+    ["paste-values","Grid!B2:B4","Grid!F8"],
+    ["filter-again","Grid"],
+    ["paste-values","Grid!B2:B4","Grid!F8"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

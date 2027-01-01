@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dep-window",
+  "shape": [
+    "dep"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "VDB function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/vdb-function",
+    "statement": "VDB supports partial periods and an optional switch to straight line. Compare the recorded amounts as the inputs change."
+  },
+  "description": "Change the start of a two-year window while leaving its end fixed.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B1": "=VDB(4*2^-1022,1.5*2^-1022,3,A1,2,1.5)",
+          "B2": "=VDB(4*2^-1022,1.5*2^-1022,3,A1,2,1.5,TRUE)",
+          "C1": "=B1*2^1022",
+          "C2": "=B2*2^1022"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",0.25],
+    ["set","Grid!A1",0.5],
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",1.25],
+    ["set","Grid!A1",1.5],
+    ["set","Grid!A1",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

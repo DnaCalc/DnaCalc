@@ -2951,3 +2951,28 @@ fn cells_call_the_functions_that_an_add_in_writes_into_the_workbook() {
         }
     }
 }
+
+/// An exclamation mark in the text that a button hands its macro names no workbook (docs/reviews/codex/button.md).
+#[test]
+fn a_button_hands_its_macro_a_text_with_an_exclamation_mark() {
+    for mark in ["?", "!", "Go!"] {
+        let module = format!(r#"Sub Make()
+ With ActiveSheet.Buttons.Add(20, 20, 90, 24)
+  .Name = "Go"
+  .OnAction = ThisWorkbook.Name & "!'MarkIt ""{mark}""'"
+  Range("B1").Value = .OnAction
+ End With
+End Sub
+Sub MarkIt(ByVal arg As String)
+ Range("A1").Value = arg
+End Sub
+"#);
+        let bench = Bench::trusted(&module, "", "");
+        bench.start("Make");
+        bench.settle();
+        assert!(bench.failures().is_empty());
+        bench.use_object("Go", ObjectUse::Press).unwrap();
+        assert_eq!(bench.cell(1, 1), mark);
+        assert!(bench.cell(1, 2).ends_with(&format!("!'MarkIt \"{mark}\"'")), "{}", bench.cell(1, 2));
+    }
+}

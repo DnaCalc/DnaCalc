@@ -39,6 +39,12 @@ list on a phone. All pages show the same workbook, so what is entered on one pag
 
 In the file this is the App page as before, with `tabs` as its root (`dna.page/1`), so an older DNA Calc also shows the pages.
 
+## When the worksheet changes
+
+A field, a result or a list on a page stays with its cells: rows, columns and cells can be inserted, deleted or moved around them, and the
+worksheet or the table can get another name. Only when the cells themselves are deleted does the field say *Source missing*, until Undo or
+another choice.
+
 ## A form that adds a row to a list
 
 An App can hold an **entry form** for a table of the workbook, as a questionnaire fills a sheet. It has a field for each column, and *Submit*
@@ -50,7 +56,9 @@ puts the row at the bottom of the table.
   field with the reason, and no row is added.
 - The row is one step for Undo. A table takes in the empty row under it. With a total row, or something else under it, it makes room first.
   A table on a protected worksheet takes no new row, as in Excel.
-- What is typed and not submitted stays while the person looks at another page, and is not saved.
+- A new row takes the formulas, formats and rules of the row above it.
+- What is typed and not submitted stays while the person looks at another page or another workbook, and is not saved. Before the
+  workbook is closed, DNA Calc says that something was not submitted.
 
 The rows are in the workbook, so this is for one person at a time, or for a file that goes round. Many people who fill in one list need a
 place where the workbook lives, which is the hosted service. The form then stays as it is, and only where Submit sends the row changes

@@ -323,8 +323,8 @@ fn cell(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
             }
             match caller {
                 Some(caller) if caller.sheet() == at.sheet() => Ok(text(&local)),
-                // Another sheet's union is not measured.
-                Some(_) if areas.len() > 1 => Err(site.not_modelled(place)),
+                // The later areas have no sheet's name, whatever sheet they are on (Excel 16.0.20729, engine cases
+                // ms-lookuprefs-*).
                 Some(_) => {
                     let sheet = qualified_sheet(site, at.sheet(), sv, place)?;
                     Ok(text(&format!("{sheet}!{local}")))
