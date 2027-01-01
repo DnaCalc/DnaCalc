@@ -1,0 +1,129 @@
+# DNA Calc at work for a long time on Windows: does memory, a handle, a drawing object or anything else grow with each round?
+# Only started by hand. tools/long-run/README.md says what is done and how to read it; the rules are those of
+# docs/maintenance/EVERY_SYSTEM.md: standard machines only, no secrets, nothing published.
+name: long-run
+on:
+  workflow_dispatch:
+    inputs:
+      page:
+        description: "The number of a run of `program` whose page is taken"
+        type: string
+        required: true
+      program:
+        description: "The number of an earlier run of this workflow whose built program is taken; empty builds this commit"
+        type: string
+        default: ""
+      minutes:
+        description: "Minutes for each scenario"
+        type: string
+        default: "4"
+      only:
+        description: "Scenarios with commas; empty takes all"
+        type: string
+        default: ""
+permissions:
+  contents: read
+  # To take the page of an earlier run.
+  actions: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+jobs:
+  build:
+    name: the program, the runner and two add-ins
+    if: "!inputs.program"
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo build --locked -p long-run
+      # A run that finds nothing says something only if a leak would be found.
+      - name: The runner finds leaks made on purpose
+        run: target/debug/long-run.exe planted --out target/kit/planted
+      - run: dotnet build -c Release tools/long-run/addin/LongRun.csproj
+      - run: cargo build --locked -p dna-calc-desktop -p calc-xll-demo
+        env:
+          CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+      - shell: bash
+        run: |
+          cp target/debug/long-run.exe target/debug/dna-calc-desktop.exe target/kit/
+          cp target/debug/calc_xll_demo.dll target/kit/demo.xll
+          cp "$(find tools/long-run/addin/bin -name 'LongRun*.xll' -path '*publish*' | head -1)" target/kit/LongRun.xll
+          cp target/debug/*Loader.dll target/kit/ 2>/dev/null || true
+          git rev-parse HEAD | tee target/kit/commit.txt
+          ls -la target/kit
+      - if: "!cancelled()"
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: kit
+          path: target/kit
+
+  work:
+    name: ${{ matrix.share }} of 5
+    needs: build
+    if: "!cancelled() && (needs.build.result == 'success' || inputs.program)"
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2, 3, 4, 5]
+    runs-on: windows-2025
+    timeout-minutes: 300
+    steps:
+      - &kit
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: kit
+          path: kit
+          run-id: ${{ inputs.program || github.run_id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: page
+          path: page
+          run-id: ${{ inputs.page }}
+          github-token: ${{ github.token }}
+      - name: Work, rest and count
+        shell: bash
+        env:
+          MINUTES: ${{ inputs.minutes }}
+          ONLY: ${{ inputs.only }}
+        # What grows is said by the report of all shares; here only a runner that can't do its work fails.
+        run: |
+          kit/long-run.exe work --program kit/dna-calc-desktop.exe --assets page/files --xll kit/demo.xll --dotnet-xll kit/LongRun.xll \
+            --minutes "$MINUTES" --only "$ONLY" --share ${{ matrix.share }}/5 --out result || test -f result/endings.tsv
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: share-${{ matrix.share }}
+          path: result
+
+  report:
+    name: what grows
+    needs: work
+    if: "!cancelled() && needs.work.result != 'skipped'"
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - *kit
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: share-*
+          path: shares
+      - name: One report from all shares
+        shell: bash
+        run: |
+          mkdir -p all
+          cp shares/*/*.png shares/*/*.log all/ 2>/dev/null || true
+          failed=0
+          kit/long-run.exe report all shares/* > /dev/null || failed=1
+          cat all/report.md >> "$GITHUB_STEP_SUMMARY"
+          exit $failed
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: report
+          path: all
