@@ -29014,6 +29014,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "An empty Notebook takes =SEQUENCE(10) in its first cell, shows it while typed, and is worked with Jupyter's keys",
         actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Click("[data-command='view.notebook']"),
             Action::Wait(Check::Js("the first cell is open and has the keyboard, and there is no formula bar",
                 "!!document.activeElement.closest('[data-notebook-new]') && !document.querySelector('[data-dnacalc=formula-bar]') \
