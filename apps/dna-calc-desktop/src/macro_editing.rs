@@ -1,11 +1,11 @@
-//! The open workbook's macros in a code editor: DNA Kode, or any editor the person chooses.
+//! The open workbook's macros in a code editor: DNA Calc IDE, or any editor the person chooses.
 //!
 //! [`MacroEditing::start`] writes the workbook's VBA project to a private folder, as a `.basproj`
 //! file with a source file for each module. The editor opens that folder. Its edits come back in
 //! two ways, and [`MacroEditing::tick`] takes both into the workbook:
 //!
 //! - **As they are typed**, from an editor on CalcVBA's shared service (`calcvba-service`), as DNA
-//!   Kode is, and every editor on `calcvba-cli lsp`. This program is a client of that service.
+//!   Calc IDE is, and every editor on `calcvba-cli lsp`. This program is a client of that service.
 //! - **When a file is saved**, from every other editor. An added, renamed or removed module comes
 //!   when the `.basproj` file is saved.
 //!
@@ -398,15 +398,14 @@ impl Drop for Service {
     }
 }
 
-/// The `calcvba-service` program: the one `CALCVBA_SERVICE` names, or the one beside this program.
+/// The `calcvba-service` program: the one `CALCVBA_SERVICE` names, or the one that came with this program.
 /// Editors must use the same one to share the text as it is typed.
 pub fn service_program() -> Option<PathBuf> {
     if let Some(named) = std::env::var_os("CALCVBA_SERVICE").filter(|named| !named.is_empty()) {
         // "off" and its like name no file: then nothing is shared.
         return Some(PathBuf::from(named)).filter(|program| program.is_file());
     }
-    let beside = std::env::current_exe().ok()?.with_file_name(format!("calcvba-service{}", std::env::consts::EXE_SUFFIX));
-    beside.is_file().then_some(beside)
+    crate::code_editor::service(std::env::current_exe().ok()?.parent()?)
 }
 
 #[cfg(test)]

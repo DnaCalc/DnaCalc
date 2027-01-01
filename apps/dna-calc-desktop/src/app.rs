@@ -287,7 +287,7 @@ struct App {
     /// refusal is reported once.
     vba_debugging: RefCell<Option<crate::vba_debug::VbaDebugging>>,
     vba_debug_tried: Cell<Option<calc_skin::WorkbookId>>,
-    dna_kode_start: macro_tools::DnaKodeStart,
+    calc_ide_start: macro_tools::CalcIdeStart,
     /// What opens once the person has chosen an editor in the Workshop.
     waiting: RefCell<Option<workshop::Waiting>>,
     /// The page's messages that arrived while VBA was stopped and wait for the stopped call to return,
@@ -1269,7 +1269,7 @@ Open the download page now?"
         debug_vba: Cell::new(o.debug_vba),
         vba_debugging: RefCell::new(None),
         vba_debug_tried: Cell::new(None),
-        dna_kode_start: macro_tools::DnaKodeStart::default(),
+        calc_ide_start: macro_tools::CalcIdeStart::default(),
         waiting: RefCell::default(),
         break_held: RefCell::default(),
         replaying: Cell::new(false),

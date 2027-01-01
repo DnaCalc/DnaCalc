@@ -12,7 +12,6 @@
 //!   announced to the thread that asked (`winhttp.rs`, `background.rs`);
 //! - [`dialogs`]: the native file open and save dialogs (`dialogs.rs`);
 //! - [`characters`]: a worksheet's characters, drawn by Windows as Excel's are (`characters.rs`);
-//! - [`start_menu`]: entries in the person's Start menu (`start_menu.rs`);
 //! - [`origin`]: a file's Mark of the Web and whether its path is on the network (`origin.rs`).
 //!
 //! With the feature `window`, a Linux build has the same shell over GTK and WebKitGTK (`window/`).
@@ -73,8 +72,6 @@ pub mod clipboard;
 pub mod dialogs;
 #[cfg(windows)]
 mod shell;
-#[cfg(windows)]
-pub mod start_menu;
 #[cfg(windows)]
 mod startup_paint;
 #[cfg(windows)]
