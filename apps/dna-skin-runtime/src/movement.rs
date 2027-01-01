@@ -189,7 +189,8 @@ impl Walk {
             let Area(from, to) = merge_at(merges, at).unwrap_or(Area(at, at));
             let row = layout.visible_row(from.2, true, to.2);
             let column = layout.visible_col(from.3, true, to.3);
-            let (row_hidden, column_hidden) = (layout.height(row) <= 0.0, layout.width(column) <= 0.0);
+            // With none visible that far these give one before.
+            let (row_hidden, column_hidden) = (row < from.2 || layout.height(row) <= 0.0, column < from.3 || layout.width(column) <= 0.0);
             if !row_hidden && !column_hidden {
                 return true;
             }

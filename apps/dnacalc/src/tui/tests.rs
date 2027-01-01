@@ -745,7 +745,7 @@ fn a_copy_of_the_visible_cells_leaves_out_the_hidden_ones() {
 fn enter_and_pointing_pass_hidden_cells() {
     let window = window();
     enter(&window, &["1", "2", "3"]);
-    press(&window, "Ctrl+Home ArrowDown Ctrl+9 Ctrl+Home Shift+ArrowDown Shift+ArrowDown Enter");
+    press(&window, "Ctrl+Home ArrowDown Ctrl+9 Ctrl+Home Shift+ArrowDown Enter");
     assert_eq!(at(&window).0, "A3", "{}", window.screen());
     press(&window, "Enter");
     assert_eq!(at(&window).0, "A1");
@@ -776,8 +776,7 @@ fn totals_of_a_line_take_the_same_cells() {
     assert_eq!(at(&window).1, "");
     enter(&window, &["5"]);
     assert_eq!(row(&window, 4), ["6", "15"]);
-    press(&window, "Ctrl+Home Ctrl+0 ArrowRight ArrowRight Shift+ArrowDown Shift+ArrowDown Alt+= Ctrl+Home");
-    press(&window, "ArrowRight");
+    press(&window, "Ctrl+Home Ctrl+0 ArrowRight ArrowRight Shift+ArrowDown Shift+ArrowDown Alt+= Ctrl+Home ArrowRight ArrowRight");
     assert_eq!(at(&window), ("C1".into(), "=SUM(B1)".into()), "{}", window.screen());
 }
 

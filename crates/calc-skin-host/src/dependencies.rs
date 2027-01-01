@@ -243,6 +243,10 @@ impl Graph<'_> {
                     if self.host.holds_formula(at) {
                         self.output.unbound.push(Key::of(at));
                     }
+                    // A cell that another cell's formula fills reads what that formula reads.
+                    for first in self.host.spills_outside(area) {
+                        self.connect(id, Node::Area(GridArea::cell(first)), DependencyKind::Member, left + 1)?;
+                    }
                     return Ok(());
                 };
                 let own_spill = self.host.spill_area(at).or_else(|| self.host.blocked_spill_area(at));

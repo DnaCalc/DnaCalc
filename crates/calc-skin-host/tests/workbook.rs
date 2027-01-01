@@ -11931,7 +11931,7 @@ fn dc_t8a64__direct_precedents_follow_the_formula() {
         areas: vec![one(5, 3), one(1, 1), one(3, 2)],
         active: key(5, 3),
     });
-    assert_eq!(find(first.areas.clone(), key(2, 1), SpecialCells::Dependents { all_levels: false }).areas, vec![one(3, 1)]);
+    assert_eq!(find(first.areas.clone(), key(2, 1), SpecialCells::Dependents { all_levels: false }).areas, vec![one(3, 1), one(6, 1)]);
     // Twice from A4.
     let back = find(vec![one(4, 1)], key(4, 1), reads);
     assert_eq!(back, SpecialCellsFound { areas: vec![one(3, 1)], active: key(3, 1) });
