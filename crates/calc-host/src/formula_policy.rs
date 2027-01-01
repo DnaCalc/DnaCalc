@@ -8,7 +8,12 @@
 use calc_doc_model::value::{CalcValue, WorksheetErrorCode};
 use calc_func::{FetchKind, FetchRequest, FetchRoute, ImportKind, ImportRoute};
 use calc_object_model::{descriptor::Capability, policy::MacroSecurity};
-use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::{BTreeSet, HashSet},
+    hash::{BuildHasher, RandomState},
+    rc::Rc,
+};
 
 /// The policy applied to formula routes that reach outside the workbook (`RTD`, `WEBSERVICE`,
 /// `IMAGE`, `IMPORTCSV`, `IMPORTTEXT`, and live external workbook links).
@@ -127,15 +132,50 @@ pub(crate) struct FormulaPolicyState {
     pub(crate) audit: Vec<FormulaAuditRecord>,
     /// Distinct `ROUTE target` texts denied under the current policy, in first-seen order.
     pub(crate) denied: Vec<String>,
+    /// A Guarded macro or add-in changed what this workbook calculates ([`Self::limit`]).
+    limited: bool,
+    /// What the formulas reached at Unguarded before that, each as [`Self::key`].
+    reached: HashSet<u64>,
+    keys: RandomState,
 }
 
 impl FormulaPolicyState {
     pub(crate) fn new(policy: FormulaPolicy) -> Self {
+        Self { policy, ..Self::default() }
+    }
+
+    /// The state of a copy of the workbook that calculates by itself: the same rights, with an audit of its own.
+    pub(crate) fn of_copy(&self) -> Self {
         Self {
-            policy,
-            audit: Vec::new(),
-            denied: Vec::new(),
+            limited: self.limited,
+            reached: self.reached.clone(),
+            keys: self.keys.clone(),
+            ..Self::new(self.policy.clone())
         }
+    }
+
+    /// A Guarded macro or add-in changed what this workbook calculates. It may reach nothing outside itself, and a
+    /// formula or value that it writes into a workbook with more rights would do that for it. So these formulas go on
+    /// reaching what they reached before, and nothing new, until the person decides ([`Self::lift_limit`]).
+    pub(crate) fn limit(&mut self) {
+        self.limited = true;
+    }
+
+    pub(crate) fn limited(&self) -> bool {
+        self.limited
+    }
+
+    /// The person decided about the workbook as it is now. Whether formulas were held back.
+    pub(crate) fn lift_limit(&mut self) -> bool {
+        let held = self.limited && self.policy.level() == MacroSecurity::Unguarded && !self.denied.is_empty();
+        if std::mem::take(&mut self.limited) {
+            self.denied.clear();
+        }
+        held
+    }
+
+    fn key(&self, route: &str, asked: &str) -> u64 {
+        self.keys.hash_one((route, asked))
     }
 
     /// Installs `policy`; returns whether it changed. A change forgets the denials taken under
@@ -187,8 +227,30 @@ impl FormulaPolicyState {
         route: &'static str,
         subject: String,
     ) -> bool {
-        let allowed = self.policy.decide(capability);
+        self.decide_about(capability, route, subject, "")
+    }
+
+    /// [`Self::decide_and_audit`] where `subject` does not name all that the request carries outside: `rest` does.
+    pub(crate) fn decide_about(&mut self, capability: Capability, route: &'static str, subject: String, rest: &str) -> bool {
+        let mut allowed = self.policy.decide(capability);
+        if allowed && self.policy.level() == MacroSecurity::Unguarded {
+            let key = self.key(route, &format!("{subject}\0{rest}"));
+            if self.limited {
+                allowed = self.reached.contains(&key);
+            } else {
+                self.reached.insert(key);
+            }
+        }
         self.record(capability, route, subject, allowed);
+        allowed
+    }
+
+    /// Whether the formulas may take values from a workbook that is open. Macros of every level read those themselves, so
+    /// [`Self::limit`] changes nothing here.
+    pub(crate) fn decide_open_workbook(&mut self, subject: String) -> bool {
+        let capability = external_link_capability(&subject);
+        let allowed = self.policy.decide(capability);
+        self.record(capability, "ExternalLink", subject, allowed);
         allowed
     }
 }

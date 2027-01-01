@@ -616,7 +616,11 @@ fn surface(link: Rc<dyn Link>, title_document: Option<web_sys::Document>) -> imp
             ))
         }
         Reply::Cancelled => {}
-        Reply::MacroPolicy(policy) => macro_policy.set(policy),
+        Reply::MacroPolicy(policy) => {
+            macro_policy.set(policy);
+            // At another level the formula may reach more, or less.
+            vba_generation.update(|generation| *generation += 1);
+        }
         Reply::Refused { message } => file_status.set(message),
         other => file_status.set(format!("Unexpected answer: {other:?}")),
     });
@@ -1449,6 +1453,29 @@ fn surface(link: Rc<dyn Link>, title_document: Option<web_sys::Document>) -> imp
                             "Unblock and enable"
                         </button>
                     </Show>
+                </p>
+            </Show>
+            // A file's formula names the program that gives it live data. Nothing starts that before the person says so.
+            <Show when=move || shown.with(|shown| !shown.held_servers.is_empty())>
+                <p role="alert" data-onecalc="rtd-bar">
+                    {move || format!(
+                        "Live data is held back. This file's formula asks to start {}, which runs a program on this computer.",
+                        shown.with(|shown| shown.held_servers.join(", ")),
+                    )}
+                    " "
+                    <button
+                        data-onecalc="rtd-allow"
+                        type="button"
+                        on:click=move |_| call(
+                            Request::AllowRtd,
+                            Box::new(move |reply| match reply {
+                                Reply::Accepted => vba_generation.update(|generation| *generation += 1),
+                                other => on_reply.run(other),
+                            }),
+                        )
+                    >
+                        "Allow"
+                    </button>
                 </p>
             </Show>
             // The macro security level, always visible and changeable here (dc-15dk); a level pinned

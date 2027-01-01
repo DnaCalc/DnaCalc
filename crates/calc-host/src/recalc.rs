@@ -504,10 +504,11 @@ impl calc_fml::RtdConnector for RecordingConnector {
         let in_process = topic.server.is_empty()
             && topic.progid.eq_ignore_ascii_case(calc_clock::PROG_ID);
         let allowed = if declared && !in_process {
-            policy.decide_and_audit(
+            policy.decide_about(
                 calc_object_model::descriptor::Capability::ComActivate,
                 "RTD",
                 subject.clone(),
+                &topic.strings.join("\0"),
             )
         } else {
             policy.decide_and_audit_addin(

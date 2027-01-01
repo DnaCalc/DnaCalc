@@ -3232,3 +3232,91 @@ fn a_chart_follows_the_other_workbook_and_its_undo() {
 fn first_sheet(session: &HostSession) -> calc_host::value::SheetId {
     session.host().sheets()[0].id()
 }
+
+/// Files that are asked for and never there.
+#[derive(Debug)]
+struct NoFiles;
+impl calc_func::ImportRoute for NoFiles {
+    fn read(&self, _path: &str) -> Option<Vec<u8>> {
+        None
+    }
+}
+
+/// What a Guarded macro put in a workbook at Unguarded waits for the person, who hears what it asks for. It waits again
+/// after the file was saved and opened, and no longer once the person allowed it. Native-only: runs a real VBA file.
+#[test]
+fn formulas_from_a_guarded_macro_wait_for_the_person() {
+    use calc_host_vba::FileOrigin;
+    use MacroSecurity::{Guarded, Unguarded};
+    let folder = std::env::temp_dir().join(format!("dna-calc-held-formulas-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = std::fs::canonicalize(folder).unwrap();
+    let path = |name: &str| folder.join(name).to_string_lossy().into_owned();
+    let bytes = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", r#"Public Sub Plant()
+    Workbooks.Add.Worksheets(1).Range("A1").Formula2 = "=IMPORTTEXT(""C:\Users\me\secret.txt"","","")"
+End Sub
+"#),
+        ("PrivateModule", "Option Private Module\n"),
+        ("Sheet1", ""),
+        ("ThisWorkbook", ""),
+    ]));
+    let mut session = HostSession::open_named(
+        Arc::new(MemorySource::new(bytes.clone())), &OpenPolicy::default(), HostOptions::default(), "Guarded.xlsm",
+    ).unwrap();
+    session.set_file_location(path("Guarded.xlsm"));
+    let kept = Rc::new(Kept::default());
+    let host = SkinHost::new(session);
+    host.follow_active_workbook();
+    host.remember_choices(kept.clone(), Some(&bytes));
+    host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::stored(Unguarded), FileOrigin::Local).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
+    let settle = || while page.next_frame().unwrap().is_some() {};
+    let held = || {
+        settle();
+        let budget = Budget { cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000 };
+        let summary = query::Summary::decode(page.ask(query::Summary.request(), budget).unwrap()).unwrap();
+        (summary.stamp.workbook, summary.body.file_macros)
+    };
+    let main = macro_status(&page).0;
+    page.run(Operation::SetWorkbookMacros { workbook: main, level: Some(Guarded), unblock: false }).unwrap();
+    let ask = WorkbookRequest::ReviewMacro { procedure: Some("Module1.Plant".into()) };
+    let Message::WorkbookReply(WorkbookReply::MacroReview(review)) = request(&page, 7, ask) else { panic!() };
+    page.run(Operation::RunMacro { approval: review.approval.unwrap() }).unwrap();
+
+    // The new workbook has the default level, which its maker doesn't.
+    settle();
+    let with_files = || {
+        host.with_session(SelectionCause::Open, |session| session.set_import_route(Rc::new(NoFiles)));
+        page.run(Operation::CalculateFull).unwrap();
+        held()
+    };
+    let (made, status) = with_files();
+    assert_ne!(made, main);
+    let status = status.expect("there is something to decide");
+    assert_eq!((status.policy.level(), status.policy.own(), status.formulas_only), (Unguarded, None, true));
+    assert_eq!(status.held_formulas, [r"IMPORTTEXT C:\Users\me\secret.txt"]);
+
+    let mut file = Vec::new();
+    let place = path("Made.xlsx");
+    assert!(host.save_as(&place, calc_host::SpreadsheetFormat::Xlsx, |bytes| { file = bytes.to_vec(); Ok(()) }).unwrap());
+    assert!(kept.0.borrow()[&place].formulas_limited);
+    let open = || {
+        host.stage_desktop_file("Made.xlsx".into(), place.clone(), file.clone(), FileOrigin::Local);
+        let packet = page.handle(Packet {
+            envelope: Envelope::new(8, Message::WorkbookRequest(WorkbookRequest::Open { name: "Made.xlsx".into() })),
+            bytes: Some(file.clone()),
+        });
+        assert!(matches!(packet.envelope.message, Message::WorkbookReply(WorkbookReply::Stamp(_))), "{packet:?}");
+        with_files()
+    };
+    let (again, status) = open();
+    assert_eq!(status.expect("still undecided").held_formulas, [r"IMPORTTEXT C:\Users\me\secret.txt"]);
+
+    page.run(Operation::SetWorkbookMacros { workbook: again, level: None, unblock: true }).unwrap();
+    assert_eq!(held().1, None);
+    assert!(!kept.0.borrow()[&place].formulas_limited);
+    assert_eq!(open().1, None);
+    std::fs::remove_dir_all(folder).unwrap();
+}

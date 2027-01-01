@@ -28,12 +28,18 @@ pub struct RtdAdmission {
 /// The most admissions kept for an owner that has not asked for them.
 const MOST_ADMISSIONS: usize = 1 << 16;
 
+/// The servers that the last evaluation was not given, by name.
+type Held = Rc<RefCell<Vec<String>>>;
+
 type Connected = Rc<RefCell<Vec<(TopicKey, RtdLease, u64, CalcValue)>>>;
 
 /// The session's RTD state.
 #[derive(Debug, Default)]
 pub(crate) struct SessionRtd {
     connector: Option<Rc<dyn RtdConnector>>,
+    /// The session's file named its servers, and the person has not allowed them: starting one runs a program.
+    holds: bool,
+    held: Held,
     pub(crate) ledger: RtdLedger,
     connected: Connected,
     reads: Vec<RtdRead>,
@@ -48,6 +54,8 @@ pub(crate) struct SessionRtd {
 pub(crate) struct Recording {
     inner: Rc<dyn RtdConnector>,
     queue: Connected,
+    /// Where the built-in `RTD` connects nothing: what it asked for.
+    held: Option<Held>,
 }
 
 impl std::fmt::Debug for Recording {
@@ -63,6 +71,15 @@ impl RtdConnector for Recording {
         caller: CellKey,
         declared: bool,
     ) -> Result<RtdConnection, String> {
+        // An add-in that the person loaded makes its own calls, which the file does not choose the server of.
+        if let Some(held) = self.held.as_ref().filter(|_| declared) {
+            let server = if topic.server.is_empty() { topic.progid.clone() } else { format!("{} on {}", topic.progid, topic.server) };
+            let mut held = held.borrow_mut();
+            if !held.contains(&server) {
+                held.push(server);
+            }
+            return Err("the file's RTD servers wait until the person allows them".to_owned());
+        }
         let connection = self.inner.connect(topic, caller, declared)?;
         if let Some((sequence, value)) = &connection.provisional {
             self.queue.borrow_mut().push((
@@ -89,11 +106,28 @@ impl SessionRtd {
         self.connector.clone()
     }
 
-    /// The connector for one evaluation, recording what it connects.
-    pub(crate) fn recording(&self) -> Option<Recording> {
+    /// The session comes from a file: its formula starts no server yet.
+    pub(crate) fn hold(&mut self) {
+        self.holds = true;
+    }
+
+    /// The person allows the servers that the formula names.
+    pub(crate) fn allow(&mut self) {
+        self.holds = false;
+        self.held.borrow_mut().clear();
+    }
+
+    pub(crate) fn held(&self) -> Vec<String> {
+        self.held.borrow().clone()
+    }
+
+    /// The connector for one evaluation, recording what it connects. `trusted`: the file may do what the person may.
+    pub(crate) fn recording(&self, trusted: bool) -> Option<Recording> {
+        self.held.borrow_mut().clear();
         self.connector.as_ref().map(|inner| Recording {
             inner: inner.clone(),
             queue: self.connected.clone(),
+            held: (self.holds && !trusted).then(|| self.held.clone()),
         })
     }
 

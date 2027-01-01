@@ -349,6 +349,30 @@ impl Session {
         self.functions.bind(None, name)
     }
 
+    /// The session comes from a file, which names what `RTD` starts: nothing is started before [`Session::allow_rtd`],
+    /// while the file's own macros may not do as much either.
+    pub(crate) fn hold_rtd(&mut self) {
+        self.rtd.hold();
+    }
+
+    /// The person allows the servers that this session's formula names.
+    pub fn allow_rtd(&mut self) {
+        self.rtd.allow();
+    }
+
+    /// The servers that the formula asked for in the last evaluation and did not get.
+    pub fn held_rtd(&self) -> Vec<String> {
+        self.rtd.held()
+    }
+
+    /// Whether the person gave the file all that they may do themselves: the level Unguarded, or its macros enabled.
+    fn file_trusted(&self) -> bool {
+        self.macro_policy.level() == calc_macro_security::MacroSecurity::Unguarded
+            || self.project.as_ref().is_some_and(|project| {
+                project.macros == MacroState::Enabled && project.vba_context.policy() == Some(calc_vba::policy::PolicyMode::Full)
+            })
+    }
+
     /// Whether the session has an RTD connector.
     pub fn has_rtd_connector(&self) -> bool {
         self.rtd.has_connector()
@@ -1349,7 +1373,7 @@ impl Session {
         // The session's sheets are the workbook context INDIRECT's text is bound in.
         let mut function_diagnostics = Vec::new();
         let references = self.references.pin();
-        let recording = if trial { None } else { self.rtd.recording() };
+        let recording = if trial { None } else { self.rtd.recording(self.file_trusted()) };
         let mut rtd_effects = calc_fml::UserFunctionEffects::default();
         let mut recorder = calc_fml::NodeRecorder::default();
         // The person's active sheet is the session's one sheet and what they have selected is the cell they are entering

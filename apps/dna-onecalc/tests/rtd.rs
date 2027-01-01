@@ -147,3 +147,55 @@ fn without_a_connector_rtd_is_excel_s_no_server_answer_and_a_part_of_the_formula
     assert_eq!(number(&mut session, "=RTD(\"P.Server\",,\"yyy\")"), 1.0);
     assert_eq!(leases(&mut session), vec![RtdLease(1)]);
 }
+
+/// Opening a file runs nothing that it names: its formula's server starts when the person allows it, and what they type
+/// in a session of their own needs no such word.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_file_starts_no_server_before_the_person_allows_it() {
+    use dna_onecalc::port::{LocalPort, Opened, Reply, Request, SessionPort};
+    use dna_onecalc::{FileOrigin, MacroSecurity};
+    let formula = "=RTD(\"Some.Server\",,\"a\")";
+    let (mut own, server) = session();
+    assert_eq!(number(&mut own, formula), 1.0);
+    assert_eq!(server.connected.borrow().len(), 1);
+    let bytes = dna_onecalc::file::save(&mut own).unwrap();
+
+    let open = |origin| {
+        let (session, server) = session();
+        let mut port = LocalPort::new(session);
+        let Reply::Opened(opened) = port.send(Request::Open { name: "Live.xlsx".into(), bytes: bytes.clone(), origin }) else { panic!() };
+        (port, server, *opened)
+    };
+    let evaluated = |port: &mut LocalPort, opened: &Opened| match port.send(Request::Evaluate(opened.authored.clone())) {
+        Reply::Shown(shown) => *shown,
+        other => panic!("{other:?}"),
+    };
+    for origin in [FileOrigin::Local, FileOrigin::Zone(3), FileOrigin::Unknown] {
+        let (mut port, server, opened) = open(origin);
+        assert_eq!(opened.shown.held_servers, ["some.server"], "{origin:?}");
+        assert_eq!(evaluated(&mut port, &opened).held_servers, ["some.server"]);
+        port.send(Request::EvaluatePart { authored: opened.authored.clone(), start: 1, len: formula.len() - 1 });
+        port.send(Request::Trace { authored: opened.authored.clone() });
+        assert!(server.connected.borrow().is_empty(), "{origin:?}");
+        // Guarded macros start no server either.
+        port.send(Request::SetMacroSecurity { level: MacroSecurity::Guarded });
+        evaluated(&mut port, &opened);
+        assert!(server.connected.borrow().is_empty(), "{origin:?}");
+
+        assert_eq!(port.send(Request::AllowRtd), Reply::Accepted);
+        let shown = evaluated(&mut port, &opened);
+        assert_eq!((shown.result.as_str(), shown.held_servers.len(), server.connected.borrow().len()), ("number 1", 0, 1));
+        // The word was for that file.
+        let Reply::Opened(again) = port.send(Request::Open { name: "Other.xlsx".into(), bytes: bytes.clone(), origin }) else { panic!() };
+        assert_eq!(again.shown.held_servers, ["some.server"]);
+
+        // At Unguarded files do what the person may.
+        port.send(Request::SetMacroSecurity { level: MacroSecurity::Unguarded });
+        assert_eq!(evaluated(&mut port, &opened).held_servers, [] as [&str; 0]);
+
+        port.send(Request::SetMacroSecurity { level: MacroSecurity::Off });
+        port.send(Request::New);
+        assert_eq!(evaluated(&mut port, &opened).held_servers, [] as [&str; 0], "typed in a session of one's own");
+    }
+}

@@ -377,6 +377,7 @@ impl HostSession {
     /// Writes what a control here puts into the cells of other workbooks there, and takes it out of `edits`. A workbook that
     /// isn't open, one that is calculating and a locked cell stay as they are.
     pub fn write_to_linked(&self, edits: &mut Vec<crate::CellEdit>, editor: crate::Editor) {
+        let guarded = self.host.guarded_code;
         edits.retain(|edit| {
             let crate::CellEdit::Set { at, input } = edit else { return true };
             let definitions = self.host.model.definitions();
@@ -391,7 +392,9 @@ impl HostSession {
                     let locked = session.host.protection_refuses_for(sheet, editor, crate::ProtectedEdit::Cells(&[GridArea::cell(at)]));
                     if locked == Ok(false) {
                         let edits = vec![crate::CellEdit::Set { at, input: input.clone() }];
+                        let before = std::mem::replace(&mut session.host.guarded_code, guarded);
                         session.dispatch_from(crate::CommandIngress::Automation, SkinIntent::Edit { edits });
+                        session.host.guarded_code = before;
                         // A macro reads what follows from it at once.
                         if editor == crate::Editor::Program {
                             crate::automation::link_values::calculate_to_the_end(session);
@@ -795,8 +798,7 @@ impl HostSession {
                 }
                 if before.is_none() && !self.followed.made.contains(&number) {
                     let subject = path.clone();
-                    let capability = crate::formula_policy::external_link_capability(&subject);
-                    if !self.host.formula_policy.borrow_mut().decide_and_audit(capability, "ExternalLink", subject) {
+                    if !self.host.formula_policy.borrow_mut().decide_open_workbook(subject) {
                         return;
                     }
                 }

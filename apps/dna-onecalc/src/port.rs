@@ -143,6 +143,8 @@ pub enum Request {
     /// The person's Unblock and enable, behind the page's warning, for a file with the Mark of the
     /// Web (dc-15dk); answers as [`Request::EnableMacros`] does.
     UnblockMacros,
+    /// The person lets the formula of the open file start the RTD servers it names ([`Shown::held_servers`]).
+    AllowRtd,
     /// The macro security level in force; answers [`Reply::MacroPolicy`] (the page asks at start).
     MacroPolicy,
     /// The person chose a macro security level (dc-15dk); answers [`Reply::MacroPolicy`], or
@@ -771,6 +773,10 @@ impl SessionPort for LocalPort {
                 },
             },
             Request::Save => self.save(true),
+            Request::AllowRtd => {
+                session.allow_rtd();
+                Reply::Accepted
+            }
             Request::MacroPolicy => Reply::MacroPolicy(session.macro_policy()),
             Request::SetMacroSecurity { level } => match session.choose_macro_security(level) {
                 Ok(()) => Reply::MacroPolicy(session.macro_policy()),
