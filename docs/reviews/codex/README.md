@@ -1,5 +1,7 @@
 # Independent DNA Calc findings
 
+**For current repair status see [master's register](../findings.tsv), source `reviewer`.** This index records what the independent review reproduced at the revision shown. An old Open label means the reviewer had not retested a repair then. It does not override the register. See [the January 1 checks](STATE.md#resume-here) for what ran again.
+
 Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://github.com/DnaCalc/CalcVBA/blob/codex/findings/docs/reviews/codex/README.md) covers the VBA engines. See [status](STATUS.md) and the [combined checkpoint](STATE.md).
 
 | State | What goes wrong | Reproduced on |
@@ -38,7 +40,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Undo restores a sale but leaves it out of another workbook's total](undo-linked-total.md), saving 20 instead of 51 | DNA Calc 851ef0fbf |
 | Open | [Copying a due date in PowerShell moves it forward 1,462 days](table-date.md) in a workbook using the 1904 calendar | DNA Calc 588c3093f |
 | Open | [A copied worksheet totals the archive instead of the current sales](copied-revenue.md) through a workbook name and reopens with 71 instead of 48 | DNA Calc 0354694cb |
-| Open | [A copied worksheet still counts the original table](copied-bird-count.md) when another tab shares its name, reopening with 107 instead of 129. [A new row in a pasted table](copied-bird-count.md#a-pasted-table-passes-the-mistake-to-new-rows) inherits the mistake and gives 107 instead of 120 | DNA Calc 416aede20 |
+| Repaired [5579646f2](https://github.com/DnaCalc/DnaCalc/commit/5579646f2b881f726711032c4d9b35acbf6bd61f) | [A copied worksheet still counts the original table](copied-bird-count.md) when another tab shares its name, reopening with 107 instead of 129. [A new row in a pasted table](copied-bird-count.md#a-pasted-table-passes-the-mistake-to-new-rows) inherits the mistake and gives 107 instead of 120 | DNA Calc 416aede20 |
 | Open | [Writing Formula2 back doubles three prices instead of one](offset-price.md) with OFFSET, saving 110 instead of 38 | DNA Calc c5ae92db9 |
 | Open | [Re-entering an INDEX total changes 24 to 76](index-total.md) when the zero that selects the range is in a cell | DNA Calc c5ae92db9 |
 | Open | [A space in a sheet name drops both sales from a named total](quoted-sales.md), saving 0 instead of 46 with IFERROR | DNA Calc 487f6c21b |
@@ -79,7 +81,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [The same filter on two tables leaves 48 instead of 5](second-filter.md) until the second filter is applied again or calculation is rebuilt | DNA Calc 8404e2875 |
 | Open | [A page add-in disappears when passed through LET or LAMBDA](page-value.md) and IFERROR gives 0 instead of 47 | DNA Calc 588c3093f |
 | Open | [A space changes which code a filter finds](filter-tilde.md), giving a subtotal of 12 instead of 24 with the right row count | DNA Calc 851ef0fbf |
-| Open | [Ticking either 7 in a filter selects both](filter-code-ticks.md) when one is a number and the other is text. [Confirming a Wednesday filter without changes](filter-code-ticks.md#a-wednesday-filter-can-keep-monday) lets Monday through on Reapply, saving 40 instead of 29 | DNA Calc 09dd44037 |
+| Repaired [5ce010bdf](https://github.com/DnaCalc/DnaCalc/commit/5ce010bdfab208c47a36f5a95274e2bfdc030da5) | [Ticking either 7 in a filter selects both](filter-code-ticks.md) when one is a number and the other is text. [Confirming a Wednesday filter without changes](filter-code-ticks.md#a-wednesday-filter-can-keep-monday) lets Monday through on Reapply, saving 40 instead of 29 | DNA Calc 09dd44037 |
 | Repaired [7b845bb04][batch] | [COUNT gives zero for a named range across sheets](named-span.md) even when the direct reference counts four numbers | DNA Calc ef08af54e |
 | Open | [Changing a caption changes the text of VBA code on reopen](form-caption.md) in a standalone Windows-1252 form | CalcForms 3c6bba2 |
 | Open | [Pasting a table heading and formula together keeps the old number](paste-header.md) in manual mode if the heading is Total and the old formula uses SUBTOTAL | DNA Calc 8404e2875 |
@@ -92,9 +94,9 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Finding the next blank after B4 goes back to A1](find-after.md) instead of C1 when a macro searches by column | DNA Calc 851ef0fbf |
 | Open | [Moving a paused clock breaks its next step](moved-clock.md) and formulas that read the tick give #N/A | DNA Calc 851ef0fbf |
 | Open | [Selecting code 007 on the Board shows the task for 7](board-filter.md) and hides both tasks the overview counted | DNA Calc 851ef0fbf |
-| Open | [A chart keeps the old table rows](chart-table-rows.md) after an unrelated row insertion, omitting a new count or plotting one removed from the table even after reopening | DNA Calc 8c5e88cbc |
-| Open | [A sparkline keeps a peak of 97 after filtering it out or collapsing its group](sparkline-filter.md) even though the visible counts only reach 23 and hidden data is off | DNA Calc 09dd44037 |
-| Open | [Hiding one count moves later points to earlier dates](sparkline-dates.md) when the sparkline takes its dates from separate rows or columns | DNA Calc 4c6ce7aca |
+| Repaired [75388e9f6](https://github.com/DnaCalc/DnaCalc/commit/75388e9f6c686fd6045426056dd8226d33fa1303) | [A chart keeps the old table rows](chart-table-rows.md) after an unrelated row insertion, omitting a new count or plotting one removed from the table even after reopening | DNA Calc 8c5e88cbc |
+| Repaired [de37b6b88](https://github.com/DnaCalc/DnaCalc/commit/de37b6b8888e7d25855d7f90683f47bfbf6d495f) | [A sparkline keeps a peak of 97 after filtering it out or collapsing its group](sparkline-filter.md) even though the visible counts only reach 23 and hidden data is off | DNA Calc 09dd44037 |
+| Repaired [b71c7dd8a](https://github.com/DnaCalc/DnaCalc/commit/b71c7dd8a6b62965ce7de946269eccd85f374037) | [Hiding one count moves later points to earlier dates](sparkline-dates.md) when the sparkline takes its dates from separate rows or columns | DNA Calc 4c6ce7aca |
 | Open | [A sales chart reopens labelled Costs](chart-label.md) when the title or axis is linked after inserting a row on another sheet | DNA Calc c9239e7d0 |
 | Open | [A sales chart loses both region names](series-pair.md) in the legend and all four column labels when the region comes from a second cell | DNA Calc 2bba8acff |
 | Open | [A macro copies Chart Title from a chart headed Revenue](title-reader.md) when the file has the link but no saved copy of the heading | DNA Calc 2bba8acff |
@@ -147,6 +149,8 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 ## Follow-ups to recorded differences
 
+All three cases passed on January 1 after the repairs to [SCAN](https://github.com/DnaCalc/DnaCalc/commit/0761021e890d0b9c105d6a83cd10c97d737608b1), [iteration](https://github.com/DnaCalc/DnaCalc/commit/4b42de8446b7d0a58f7a4b9feb8027cf6be06236) and [spill placement](https://github.com/DnaCalc/DnaCalc/commit/d964ab0764a2ed59e3cb614102183f4ca8de3610).
+
 [SCAN gives 2 instead of 9 before a copy](pasted-scan.md). Restoring the numeric input brings the formula back to 9 but leaves the pasted number at 2 after reopening. This extends the [SCAN recordings](../../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md#the-same-displayed-input-can-change-the-next-calculation) on DNA Calc 603d84bf3 and adds no separate count.
 
 [DNA Calc reports convergence while two cells still change](fixed-array-convergence.md). With the total unchanged, one pass gives 21 and 29 instead of 25 and 25. This extends the [fixed array recordings](../../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md#when-only-the-second-cell-keeps-changing) on DNA Calc 9dfabff33 and adds no separate count.
@@ -155,15 +159,17 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 ## Waiting for Excel
 
+Only the trend question is still pending in [master's register](../findings.tsv). The other four earlier questions below have repairs listed there and have not been independently rerun this round.
+
 - [Does Skip Blanks keep the invoice note and internal link?](excel-questions/skip-note.md)
 - [Does a blank source cell let someone type zero into a list?](excel-questions/list-blank.md)
 - [Removing subtotals when an original sale has a formula beginning with SUBTOTAL](excel-questions/remove-subtotal.md)
 - [Pasting into another workbook after changing the copied cells](excel-questions/paste-workbooks.md)
 - [Right-dragging a trend from two numbers below 98 or 99 blank rows](excel-questions/trend-menu.md)
-- [Does a hidden Total Row follow a moved input?](excel-questions/hidden-total.md)
-- [Does filtering for the first hour include the day's last half second?](excel-questions/midnight-filter.md)
 
 ## Answered by Excel
 
+- [A hidden Total Row follows a moved input](excel-questions/hidden-total.md). [Repaired](https://github.com/DnaCalc/DnaCalc/commit/10a924901537fce8fc1e642bd7615022b340f7ee) and checked again on January 1.
+- [A time rounded to midnight belongs to the next day](excel-questions/midnight-filter.md). [Repaired](https://github.com/DnaCalc/DnaCalc/commit/10a924901537fce8fc1e642bd7615022b340f7ee) and checked again on January 1.
 - [Cutting a formula keeps 26 and copies only the directly used names](excel-questions/cut-nested.md)
 - [COUNT sees all three sheets through a name, but zero inside parentheses around the range itself](excel-questions/span-wrappers.md)

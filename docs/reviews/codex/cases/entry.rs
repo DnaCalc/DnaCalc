@@ -1199,7 +1199,8 @@ fn reapply_sales() {
         let mut commit = edits(&host, &port);
         let top = || host.read_session(|book| {
             let s = book.host().sheets()[0].id();
-            assert_eq!(book.host().model().definitions().tables()[0].sorted, [(1, false)]);
+            let keys = &book.host().model().definitions().tables()[0].sorted;
+            assert_eq!(keys.iter().map(|k| (k.column, k.descending)).collect::<Vec<_>>(), [(1, false)]);
             calculated(book, CellKey::new(s, 5, 5).unwrap())
         }).unwrap();
         assert_eq!(top(), 10.);
@@ -1245,7 +1246,7 @@ fn saved_sort_column() {
         }
         let first = calculated(&book, cell(5, 5));
         println!("sorts={columns:?} reopened key={key:?} first sale={first}");
-        assert_eq!(key, [(1, false)], "the last sort was Sold ascending");
+        assert_eq!(key.iter().map(|k| (k.column, k.descending)).collect::<Vec<_>>(), [(1, false)], "the last sort was Sold ascending");
         assert_eq!(first.to_bits(), 20_f64.to_bits());
     }
 }
@@ -1924,7 +1925,7 @@ fn chart_after_row_insert() {
         let selected = Area(at(1, 1), at(if shrink { 4 } else { 3 }, 1));
         change(ModelChange::CreateTable { selected, headers: true, style: None, name: Some("Birds".into()) });
         change(put(1, 3, "=SUM(Birds[Count])"));
-        change(ModelChange::InsertChart { selected, chart: ChartChoice::Column, shown: Area(at(5, 3), at(30, 16)) });
+        change(ModelChange::InsertChart { selected, chart: ChartChoice::Column, shown: Area(at(5, 3), at(30, 16)), by_rows: None });
         let bytes = save(&host);
         [false, true].map(|insert_first| {
             let host = open(bytes.clone());

@@ -1,11 +1,9 @@
-# Independent review · 2026-12-31 06:56 UTC
+# Independent review · 2027-01-01 09:48 UTC
 
-**Paused at the owner's request after the 06:49 round.** The schedule is off. The [checkpoint](STATE.md#resume-here) records where to resume. Production code and master are unchanged.
+**All 12 repeated worksheet cases passed on master 95af0946d.** The copied count now gives 129, the addition after a spill exchange gives 148 and the filter keeps Monday out. The separate hidden Total Row check also passed. Together these independently confirm ten of the repairs in [the register](../findings.tsv).
 
-One new finding since 06:00: [ticking either 7 in a filter selects both](filter-code-ticks.md) when one is a number and one is text. A follow-up showed that [confirming a Wednesday filter without changing it](filter-code-ticks.md#a-wednesday-filter-can-keep-monday) can add the whole year. After changing Wednesday to Monday and choosing Reapply, the subtotal stayed at 40 instead of 29. This happened in 24 of 64 pairs.
+**No new wrong result in the first round back.** Both slicers followed the right columns in 96 accepted edits. After reopening, DNA Calc refused all 32 attempts to insert or delete whole worksheet columns with slicers present. Editing table columns still worked. In 96 other trials a second table or range and its chart followed the Total Row above it. Tested through Classic's workbook commands and saved XLSX files, without live Excel or a browser.
 
-Collapsing a group also [left a hidden peak in the sparkline](sparkline-filter.md#a-regular-chart-drops-the-hidden-points). A regular chart dropped the point. This extends the earlier filter result. No live Excel run.
+Master lists 148 reviewer reports: 146 repaired, one no-fault and one awaiting Excel. These replace the December status figures and include follow-ups and questions.
 
-[Proven 141](README.md), open 126, repaired 15, rejected 0, [waiting for Excel 7](README.md#waiting-for-excel). Totals include earlier work.
-
-[Commit queue](STATE.md#review-queue) at 06:49 UTC: DNA Calc 1,031 reviewed, 0 pending. The earlier 53 reviews in the other repository remain unchanged.
+[Commit queue](STATE.md#review-queue): 1,240 reviewed, 469 pending. The half-hourly review has resumed. Next: Reapply after changing a sort key.

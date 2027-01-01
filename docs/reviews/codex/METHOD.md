@@ -1,5 +1,15 @@
 # How to catch a difference that two paths share
 
+## Fourth look back, 2027-01-01 09:48 UTC
+
+**Compare the choices with what the sheet actually shows.** In [13 rounds on December 31](STATE.md#resume-here), 00:49 through 06:49, the 32 minutes on sparklines and filter choices found three faults. The other 90 active minutes found no separate fault but extended the recorded spill, iteration and SCAN differences. All six reports have repairs that passed their independent examples today. The new register also answered two open questions: a hidden total follows a moved input and the last fraction of a second can belong to tomorrow. The first check initially looked in A6 for the comparison formula. Showing totals now pushes it to A7. The saved formula and its result confirmed the move.
+
+**Drop routine reversal of unrelated edits.** In 14 minutes on SEQUENCE, growing a table and SORTBY it distinguished no fault or false alarm. Keep reversing edits where the two operations compete for a cell, as in the [spill exchange](spill-addition.md).
+
+**Sensitivity.** In a scratch check of the saved slicer connection I substituted the Bird column's new position for its ID. The first deletion exposed 4 instead of 5. The original check passed all 450 connections.
+
+**Next trial.** In three suitable groups, compare the same command on a fresh sheet and after reopening before the command. Measure extra time. Keep the extra run only if it reveals a wrong result, a refusal or a false alarm missed by reopening only at the end. The [slicer refusals](STATE.md#resume-here) motivate the trial and do not count toward it.
+
 ## Third look back, 2026-12-31 00:25 UTC
 
 **The sum can be right while the chart is wrong.** Reversing two independent edits exposed a missing point that a total alone could not detect. The [12 rounds after the scope changed](STATE.md#resume-here) covered 99 minutes on Dec 30. Each row counts whole rounds, including setup and replay, once. It excludes time between rounds.

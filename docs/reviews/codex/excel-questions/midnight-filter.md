@@ -1,6 +1,6 @@
 # Does the first hour include the day's last half second?
 
-**Waiting for Excel · 2026-12-30**
+**Answered and repaired · 2027-01-01.** [Excel for Windows lists 46022.999997 under 2026](../../findings.tsv#L252). With the [repair](https://github.com/DnaCalc/DnaCalc/commit/10a924901537fce8fc1e642bd7615022b340f7ee), DNA Calc gave 1 for the first hour of December 31, including after reopening and Reapply. The original question and measurements follow.
 
 DNA Calc's date filter keeps a sighting at 23:59:59.741 when I select only **00 on December 31**. The visible count is 8. Filtering by the value of the midnight cell instead gives 1.
 

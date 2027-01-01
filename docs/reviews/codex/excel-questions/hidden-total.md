@@ -1,6 +1,6 @@
 # Does a hidden Total Row follow a moved input?
 
-**Waiting for Excel · 2026-12-30**
+**Answered and repaired · 2027-01-01.** [Excel for Windows follows the input](../../findings.tsv#L251). With the [repair](https://github.com/DnaCalc/DnaCalc/commit/10a924901537fce8fc1e642bd7615022b340f7ee), DNA Calc restored 107 in all 32 trials, including after reopening. Turning on totals now moves the comparison formula from A6 to A7. The original question and measurements follow.
 
 1. In a blank worksheet put `Count` in A1, 7 in A2 and 100 in D1. Make A1:A2 a table with headers. Name it `Birds`.
 2. In A6 enter `=SUM(Birds[Count])+$D$1`. Turn on **Table Design > Total Row** and type the same formula in A3. Both give 107.
