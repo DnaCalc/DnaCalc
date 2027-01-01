@@ -1,4 +1,4 @@
-# What Try-Installer.ps1 and Try-OpenUpdate.ps1 share: they read it with `.`, so its names become theirs.
+# What Try-Installer.ps1, Try-OpenUpdate.ps1 and Try-OneFolder.ps1 share: they read it with `.`, so its names become theirs.
 $ErrorActionPreference = 'Stop'
 $script:failed = 0
 $folder = Join-Path $env:LOCALAPPDATA 'Programs\DNA Calc'
@@ -78,10 +78,10 @@ public static string Info(string product, string property) {
 }
 '@
 
-# The versions that Windows Installer lists for this user.
-function Get-Installed {
+# The versions of a product that Windows Installer lists for this user.
+function Get-Installed([string]$name = 'DNA Calc') {
     for ($at = 0; $product = [Msi.Native]::Product($at); $at++) {
-        if ([Msi.Native]::Info($product, 'InstalledProductName') -eq 'DNA Calc') { [Msi.Native]::Info($product, 'VersionString') }
+        if ([Msi.Native]::Info($product, 'InstalledProductName') -eq $name) { [Msi.Native]::Info($product, 'VersionString') }
     }
 }
 
@@ -145,6 +145,15 @@ function Get-Hashes([string]$at) {
 function Invoke-Sql([string]$file, [string[]]$sql) {
     $said = [Msi.Native]::Sql($file, $sql)
     if ($sql[-1] -like 'SELECT*') { $said }
+}
+
+# A copy of an installer that fails as one of its last steps, when the old files are gone and the new ones are there.
+function New-Failing([string]$file) {
+    $fails = Join-Path $work 'fails.msi'
+    Copy-Item $file $fails -Force
+    Invoke-Sql $fails "INSERT INTO ``CustomAction`` (``Action``,``Type``,``Source``,``Target``) VALUES ('FailsHere',1058,'TARGETDIR','cmd.exe /c exit 1')",
+        "INSERT INTO ``InstallExecuteSequence`` (``Action``,``Sequence``) VALUES ('FailsHere',6590)"
+    $fails
 }
 
 # The MSI, or a copy that removes the old version in the transaction. Versions up to 0.3.0.20825 have it removed before. They are

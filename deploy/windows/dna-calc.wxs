@@ -4,12 +4,15 @@
      Never change UpgradeCode or a component Guid: upgrades and uninstall depend on them. -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="$(var.ProductCode)" Name="DNA Calc" Language="1033" Version="$(var.Version)"
-           Manufacturer="DNA Calc" UpgradeCode="0E59C7BE-CF40-470C-8881-087095B36573">
+           Manufacturer="DNA Kode" UpgradeCode="0E59C7BE-CF40-470C-8881-087095B36573">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"
              Description="DNA Calc $(var.Version)" Comments="$(var.Version)+$(var.Commit)" />
     <!-- Version is MAJOR.MINOR.PATCH.BUILD and the ProductCode is new per build (installer.rs).
          MSI compares three fields, so same-version upgrades let each build replace the last. -->
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer DNA Calc is installed. Uninstall it first." />
+    <!-- Every file is written, whatever version is there. Windows Installer compares before it removes the old installation: a
+         file that is newer there would be passed over, and then go with the old one. -->
+    <Property Id="REINSTALLMODE" Value="amus" />
     <Media Id="1" Cabinet="dnacalc.cab" EmbedCab="yes" />
     <Icon Id="AppIcon" SourceFile="$(var.Icon)" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon" />
@@ -29,8 +32,8 @@
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="LocalAppDataFolder">
         <Directory Id="ProgramsDir" Name="Programs">
-          <Directory Id="INSTALLDIR" Name="DNA Calc">
-            <Component Id="App" Guid="E1F06607-F334-430E-A78B-B8089C5F3509">
+          <Directory Id="INSTALLDIR" Name="DnaCalc">
+            <Component Id="App" Guid="B3A0C1D4-52E7-4F0B-8C6E-1D9B7A2F4E31">
               <File Id="Exe" Name="dna-calc-desktop.exe" Source="$(var.Src)/dna-calc-desktop.exe" />
               <File Id="Shim" Name="XLCALL32.DLL" Source="$(var.Src)/XLCALL32.DLL" />
               <File Id="Readme" Name="README.txt" Source="$(var.Src)/README.txt" />
@@ -43,7 +46,7 @@
             </Component>
             <!-- The clock of models for Excel: Excel asks the registry for DnaCalc.Clock. The add-in writes the
                  same entry when it is opened in Excel (crates/calc-clock-addin). -->
-            <Component Id="Clock" Guid="7C0E3B52-1D8A-4B61-A7D4-93F5E2B06C18">
+            <Component Id="Clock" Guid="4E6F2B97-0A3C-4D15-9B82-C7D1E5A8F360">
               <File Id="ClockAddin" Name="DnaCalc.Clock.xll" Source="$(var.Src)/DnaCalc.Clock.xll" />
               <RegistryValue Root="HKCU" Key="Software\Classes\DnaCalc.Clock" Type="string"
                              Value="DNA Calc clock" KeyPath="yes" />
