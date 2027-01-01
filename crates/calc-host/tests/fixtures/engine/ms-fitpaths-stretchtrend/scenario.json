@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fitpaths-stretchtrend",
+  "shape": [
+    "fitpaths"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "TREND function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/trend-function",
+    "statement": "TREND fits a line and returns predicted values. Compare predictions when the size of the input or the intercept changes."
+  },
+  "description": "Grow and shrink the forecast by one row across the boundary.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A16": "=TREND({2;4},{1;2},SEQUENCE(C1))",
+          "A33": 1,
+          "B1": "=COUNTBLANK(A17)",
+          "C1": 1
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C1",2],
+    ["calculate-full"],
+    ["set","Grid!C1",1],
+    ["calculate-full"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

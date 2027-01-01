@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fillrows-remote-far",
+  "shape": [
+    "fillrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.CurrentRegion",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.currentregion",
+    "statement": "Microsoft describes a region bounded by blank rows and columns. Test how the location of one value affects AutoFilter at a blank separator."
+  },
+  "description": "Move the lone number from C4 to D4. Leave the same two data blocks in place.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "A2": "x",
+          "A3": "y",
+          "B1": "n",
+          "B2": 1,
+          "B3": 2,
+          "A5": "y",
+          "B5": 8,
+          "D4": 5,
+          "F1": "=SUBTOTAL(109,B2:B5)",
+          "F2": "=SUBTOTAL(9,B4:B5)",
+          "F3": "=SUBTOTAL(109,B4)",
+          "F4": "=SUBTOTAL(109,B5)",
+          "F5": "=AGGREGATE(9,5,B2:B5)",
+          "F6": "=SUM(B2:B5)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:B3",1,"x"],
+    ["calculate"],
+    ["filter-again","Grid"],
+    ["calculate"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

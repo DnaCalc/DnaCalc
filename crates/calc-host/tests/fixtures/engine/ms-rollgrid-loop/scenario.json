@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rollgrid-loop",
+  "shape": [
+    "rollgrid"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Passing the result to the next call",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/lambda_helpers.rs#L577-L620",
+    "statement": "The implementation stores a callback result for the next call and reads one cell for each SCAN output. Test whether a later call sees a value or a reference."
+  },
+  "description": "Return zero only when the preceding result is a reference.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": 4,
+          "A4": 5,
+          "D1": "=SCAN(0,A1:A4,LAMBDA(p,v,IF(ISREF(p),0,v)))",
+          "F1": "=REDUCE(0,A1:A4,LAMBDA(p,v,IF(ISREF(p),0,v)))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",9],
+    ["set","Grid!A2",10],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

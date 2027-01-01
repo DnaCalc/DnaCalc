@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lineedit-local",
+  "shape": [
+    "lineedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "LET function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/let-function",
+    "statement": "LET defines names within one formula. Compare two local names for the same range as the left operand of an intersection."
+  },
+  "description": "Bind Rate inside LET instead of defining a workbook name. Compare an ordinary local label.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A4": 2,
+          "A5": 4,
+          "A6": 8,
+          "B4": 20,
+          "B5": 40,
+          "B6": 80,
+          "D1": "=LET(Rate,A4:A6,SUM(Rate Band))",
+          "E1": "=ISFORMULA(D1)",
+          "F1": "=IFERROR(FORMULATEXT(D1),\"lost\")",
+          "G1": "=D1*10",
+          "H1": "=LET(Interest,A4:A6,SUM(Interest Band))"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Band",
+        "refers_to": "=Grid!$A$5:$B$5"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A5",9],
+    ["name","Band","=Grid!$A$6:$B$6"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

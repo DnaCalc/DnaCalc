@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-directindex",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "INDEX function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/index-function",
+    "statement": "INDEX can return a value or a reference. Check error selection when the result is supplied as one or both ends of a range."
+  },
+  "description": "Use FILTER in the row argument of INDEX without referring to a name.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 1,
+          "B1": 10,
+          "B2": 20,
+          "F1": "=SUM(B1:INDEX(B1:B2,FILTER(A1,A1)))",
+          "F2": "=IFERROR(ERROR.TYPE(F1),0)",
+          "F3": "=SUM(INDEX(B1:B2,FILTER(A1,A1)))",
+          "F4": "=ISREF(INDEX(B1:B2,FILTER(A1,A1)))",
+          "F5": "=IFERROR(ERROR.TYPE(F3),0)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",0],
+    ["calculate"],
+    ["set","Grid!A1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

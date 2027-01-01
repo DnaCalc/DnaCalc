@@ -38,6 +38,21 @@ fn select(page: &Page, first: (u32, u32), last: (u32, u32)) {
     page.settle();
 }
 
+/// What A2, A3 and A5 of every open workbook show, sorted.
+fn contents(page: &Page) -> Vec<[String; 3]> {
+    let books = query::OpenWorkbooksOf::decode(
+        page.port.ask(query::OpenWorkbooksOf {}.request(), page::BUDGET).unwrap(),
+    ).unwrap().body.workbooks;
+    let mut contents = Vec::new();
+    for book in books {
+        page.session.operate(calc_skin::Operation::SwitchWorkbook { to: book.workbook }, None);
+        page.settle();
+        contents.push([2, 3, 5].map(|row| page.shown(page.at(row, 1))));
+    }
+    contents.sort();
+    contents
+}
+
 /// The workbook as a file, which is how two sessions are compared exactly.
 fn saved(page: &Page) -> Vec<u8> {
     let mut bytes = Vec::new();
@@ -563,3 +578,137 @@ fn dc_iqu0m__steps_never_go_to_an_empty_workbook_when_their_file_is_open_in_anot
     assert_eq!((second.shown(second.at(1, 1)), second.shown(second.at(2, 1))), ("40".into(), "mine".into()));
     assert_eq!(recovery::offer(second.session), None);
 }
+
+/// Native-only: the copy of one workbook cannot be read the first time (docs/reviews/codex, recovery-retry.md).
+#[test]
+fn what_a_first_restore_brought_back_comes_back_with_the_rest() {
+    for blocked in [false, true] {
+        let store = Rc::new(MemoryStore::default());
+        let start = || {
+            let page = Page::following();
+            recovery::attach(page.session, store.clone());
+            page.settle();
+            page
+        };
+        let journal = |slot| store.text(slot).and_then(|text| Recovery::read(&text));
+        let file = calc_host::blank_package();
+        let lost = start();
+        enter(&lost, 2, 1, "first");
+        lost.session.open("Sales.xlsx".into(), file.clone());
+        lost.settle();
+        enter(&lost, 3, 1, "second");
+        assert_eq!(journal(Slot::Current).unwrap().books.len(), 2);
+        drop(lost);
+
+        let page = start();
+        assert_eq!(journal(Slot::Recovered).unwrap().books.len(), 2);
+        let restore = || {
+            page.session.command(recovery::RESTORE).unwrap();
+            page.settle();
+        };
+        if blocked {
+            // Simulate one unavailable read of the file copy. Neither journal is changed by the test.
+            let key = store.bases().pop().unwrap();
+            store.drop_base(&key);
+            restore();
+            assert_eq!(page.shown(page.at(2, 1)), "first");
+            assert_eq!(journal(Slot::Current).unwrap().books[0].name(), "Book1");
+            assert_eq!(journal(Slot::Recovered).unwrap().books[0].name(), "Sales.xlsx");
+            assert!(recovery::offer(page.session).is_some());
+            store.keep_base(&key, &file).unwrap();
+        }
+        // Work on the workbook that came back, before Restore is chosen again.
+        if blocked {
+            enter(&page, 5, 1, "newer");
+        }
+        restore();
+        drop(page);
+
+        // Honor the requested reload. In the control, recover the session once more by hand.
+        let next = start();
+        recovery::poll(next.session);
+        next.settle();
+        if recovery::offer(next.session).is_some() {
+            next.session.command(recovery::RESTORE).unwrap();
+            next.settle();
+        }
+        assert_eq!(contents(&next), [["", "second", ""], ["first", "", if blocked { "newer" } else { "" }]]);
+    }
+}
+
+/// A Notebook works on a hidden worksheet. Restore never leaves a person there, where no tab tells them.
+#[test]
+fn restored_work_on_a_hidden_worksheet_is_not_what_grid_opens_at() {
+    use calc_skin::{Change, ModelChange, grid::{Key, Sheet}};
+    use dna_kit::changes::{on_new_sheet, submit};
+    let store = Rc::new(MemoryStore::default());
+    let first = started(&store);
+    let session = first.session;
+    on_new_sheet(session, "Notes", "Add sheet", |_, _| vec![], || {}).unwrap();
+    first.settle();
+    let notes = leptos::prelude::untrack(|| session.summary().unwrap().sheets).iter().find(|sheet| sheet.name == "Notes").unwrap().sheet;
+    submit(session, "Hide", vec![Change::Model(ModelChange::SetSheetHidden { sheet: notes, hidden: true })], || {}).unwrap();
+    first.settle();
+    let at = Key(notes.0, notes.1, 2, 2);
+    session.select_cell(at);
+    first.settle();
+    session.begin_edit(at, Some("=16*150".into()));
+    session.commit_edit();
+    first.settle();
+    assert_eq!(first.shown(at), "2400");
+    drop(first);
+
+    let second = started(&store);
+    second.session.command(recovery::RESTORE).unwrap();
+    second.settle();
+    assert_eq!(second.shown(at), "2400");
+    let active = second.session.active().unwrap();
+    assert_eq!(Sheet(active.0, active.1), second.sheet);
+}
+
+/// A restore brought one of two workbooks back. Whatever ends the session then, a crash or a stopped workbook service, the
+/// other one still waits, with its file, and each comes back once.
+#[test]
+fn a_workbook_that_still_waits_is_kept_when_the_session_ends() {
+    for stopped in [false, true] {
+        let store = Rc::new(MemoryStore::default());
+        let start = || {
+            let page = Page::following();
+            recovery::attach(page.session, store.clone());
+            page.settle();
+            page
+        };
+        let file = calc_host::blank_package();
+        let lost = start();
+        enter(&lost, 2, 1, "first");
+        lost.session.open("Sales.xlsx".into(), file.clone());
+        lost.settle();
+        enter(&lost, 3, 1, "second");
+        drop(lost);
+
+        let page = start();
+        let key = store.bases().pop().unwrap();
+        store.drop_base(&key);
+        page.session.command(recovery::RESTORE).unwrap();
+        page.settle();
+        assert_eq!(page.shown(page.at(2, 1)), "first");
+        store.keep_base(&key, &file).unwrap();
+        enter(&page, 5, 1, "newer");
+        if stopped {
+            recovery::engine_stopped(page.session);
+            let _ = page.session.command(recovery::RESTORE);
+        }
+        drop(page);
+
+        let next = start();
+        recovery::poll(next.session);
+        next.settle();
+        assert_eq!(store.bases(), [key]);
+        if recovery::offer(next.session).is_some() {
+            next.session.command(recovery::RESTORE).unwrap();
+            next.settle();
+        }
+        assert_eq!(contents(&next), [["", "second", ""], ["first", "", "newer"]], "stopped: {stopped}");
+    }
+}
+

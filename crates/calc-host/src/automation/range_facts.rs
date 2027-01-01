@@ -270,12 +270,18 @@ impl WorkbookAutomation {
                 let mut found = Vec::new();
                 for area in areas {
                     if reads {
-                        for at in formula_keys(host, *area) {
+                        // A spilled cell reads what its formula in the first cell reads.
+                        for at in formula_keys(host, *area).into_iter().chain(host.spills_outside(*area)) {
                             found.extend(host.precedents(at).unwrap_or_default().into_iter().filter(|a| a.sheet() == sheet));
                         }
                     } else {
-                        let cells: BTreeSet<_> = host.dependency_readers(*area).filter(|at| at.sheet() == sheet)
-                            .map(|at| (at.row(), at.column())).collect();
+                        let mut cells = BTreeSet::new();
+                        for at in host.dependency_readers(*area).filter(|at| at.sheet() == sheet) {
+                            match host.spill_area(at) {
+                                Some(filled) => found.push(filled),
+                                None => drop(cells.insert((at.row(), at.column()))),
+                            }
+                        }
                         found.extend(crate::rectangles(sheet, &cells));
                     }
                 }
@@ -297,9 +303,16 @@ impl WorkbookAutomation {
                     break;
                 }
             }
-            if found.iter().all(|area| area.cell_count() == 1) {
-                let cells: BTreeSet<_> = found.iter().map(|area| (area.first().row(), area.first().column())).collect();
+            // Results that spill count with all their cells (Excel 16.0.20729: E2:F4,F6:F7).
+            const JOINED: u64 = 100_000;
+            if found.iter().all(|area| area.cell_count() == 1) || !reads && found.iter().map(|area| area.cell_count()).sum::<u64>() <= JOINED {
+                let cells: BTreeSet<_> = found.iter().flat_map(|area| {
+                    (area.first().row()..=area.last().row())
+                        .flat_map(|row| (area.first().column()..=area.last().column()).map(move |column| (row, column)))
+                }).collect();
                 found = crate::rectangles(sheet, &cells);
+            } else if reads {
+                found = joined(found);
             }
             union_of(found)
         })
@@ -374,6 +387,30 @@ impl WorkbookAutomation {
         self.define_name(&object("Names", ObjectKey::Names(book)), call, &name, &formula.as_text().unwrap_or_default())?;
         Ok(AutoValue::Empty)
     }
+}
+
+/// The areas with neighbours that share a whole side made one, in the place of the first of them (Excel 16.0.20729:
+/// D3:F4,A2:C4 for a formula that reads F3:F4, which reads D3:D4 and E3:E4, and these A2:A4, B2:B4 and C2:C4).
+fn joined(areas: Vec<GridArea>) -> Vec<GridArea> {
+    // Each is compared with all before it.
+    if areas.len() > 1_000 {
+        return areas;
+    }
+    let mut out: Vec<GridArea> = Vec::new();
+    for mut area in areas {
+        let mut place = out.len();
+        while let Some(at) = out.iter().position(|other| {
+            let (a, b, c, d) = (area.first(), area.last(), other.first(), other.last());
+            (a.column(), b.column()) == (c.column(), d.column()) && (b.row() + 1 == c.row() || d.row() + 1 == a.row())
+                || (a.row(), b.row()) == (c.row(), d.row()) && (b.column() + 1 == c.column() || d.column() + 1 == a.column())
+        }) {
+            let other = out.remove(at);
+            area = GridArea::new(other.first().min(area.first()), other.last().max(area.last())).expect("one sheet");
+            place = place.min(at);
+        }
+        out.insert(place, area);
+    }
+    out
 }
 
 /// The cells of the area with a formula of their own.

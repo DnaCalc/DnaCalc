@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rollgrid-vtext",
+  "shape": [
+    "rollgrid"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "REDUCE function",
+    "url": "https://exceljet.net/functions/reduce-function",
+    "statement": "Bruns uses VSTACK to collect results and shows how IF can either extend the list or keep it. Compare cleared cells with zeros when stacking inside and outside that choice."
+  },
+  "description": "Append x after stacking a single cleared cell.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 7,
+          "A2": 1,
+          "D1": "=SCAN(0,A1:A2,LAMBDA(p,v,IF(v=1,p&\"x\",VSTACK(v))))",
+          "F1": "=REDUCE(0,A1:A2,LAMBDA(p,v,IF(v=1,p&\"x\",VSTACK(v))))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["clear","Grid!A1"],
+    ["set","Grid!A1",0],
+    ["formula","Grid!A1","=\"\""],
+    ["set","Grid!A1",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

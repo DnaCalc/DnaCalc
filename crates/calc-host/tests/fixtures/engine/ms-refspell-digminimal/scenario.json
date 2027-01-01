@@ -1,0 +1,31 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-refspell-digminimal",
+  "shape": [
+    "refspell"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "INDIRECT function",
+    "url": "https://exceljet.net/functions/indirect-function",
+    "statement": "INDIRECT can build a reference from text assembled from several parts. Compare its result with a direct reference after editing the text or the target."
+  },
+  "description": "Use Arabic-Indic three in the address of A3 and edit its value.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A3": 9,
+          "E1": "=INDIRECT(\"A٣\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3",77],
+    ["set","Grid!A2",88],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

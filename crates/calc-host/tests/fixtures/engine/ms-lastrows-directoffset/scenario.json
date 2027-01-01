@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-directoffset",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "OFFSET function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/offset-function",
+    "statement": "OFFSET returns a reference to one cell or a rectangle. Pass multiple offsets and test which references reach the range, intersection and union operators."
+  },
+  "description": "Use FILTER as the row offset in an inline OFFSET endpoint.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 1,
+          "B1": 10,
+          "B2": 20,
+          "F1": "=SUM(B1:OFFSET(B1,FILTER(A1,A1),0))",
+          "F2": "=IFERROR(ERROR.TYPE(F1),0)",
+          "F3": "=SUM(OFFSET(B1,FILTER(A1,A1),0))",
+          "F4": "=ISREF(OFFSET(B1,FILTER(A1,A1),0))",
+          "F5": "=IFERROR(ERROR.TYPE(F3),0)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",0],
+    ["calculate"],
+    ["set","Grid!A1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

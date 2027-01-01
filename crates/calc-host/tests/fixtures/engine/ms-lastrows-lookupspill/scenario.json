@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-lookupspill",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Reading past the end of a LOOKUP result vector",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/lookup.rs#L1946-L1972",
+    "statement": "The implementation reads past the end of short result references and says the extra cell is recorded as an input. Test which edits actually recalculate the lookup."
+  },
+  "description": "Supply the three keys as a reference to a spilled SEQUENCE.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SEQUENCE(3)",
+          "B1": 10,
+          "B2": 20,
+          "B3": 30,
+          "F1": "=LOOKUP(3,A1#,B1:B2)",
+          "F2": "=F1+1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B3",33],
+    ["calculate"],
+    ["set","Grid!B1",11],
+    ["set","Grid!B3",39],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

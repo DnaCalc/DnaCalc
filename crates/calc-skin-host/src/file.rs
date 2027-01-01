@@ -61,10 +61,10 @@ impl SkinHost {
     pub fn save_as(
         &self,
         full_name: &str,
-        format: SpreadsheetFormat,
+        format: impl Into<SaveFormat>,
         write: impl FnOnce(&[u8]) -> Result<(), String>,
     ) -> Result<bool, String> {
-        self.save_shown(full_name, format, false, write)
+        self.save_shown(full_name, format.into(), false, write)
     }
 
     /// [`Self::save_as`] for a person who agreed that a format without macros leaves them out. The open workbook
@@ -72,16 +72,16 @@ impl SkinHost {
     pub fn save_without_macros(
         &self,
         full_name: &str,
-        format: SpreadsheetFormat,
+        format: impl Into<SaveFormat>,
         write: impl FnOnce(&[u8]) -> Result<(), String>,
     ) -> Result<bool, String> {
-        self.save_shown(full_name, format, true, write)
+        self.save_shown(full_name, format.into(), true, write)
     }
 
     fn save_shown(
         &self,
         full_name: &str,
-        format: SpreadsheetFormat,
+        format: SaveFormat,
         drop_macros: bool,
         write: impl FnOnce(&[u8]) -> Result<(), String>,
     ) -> Result<bool, String> {
@@ -96,7 +96,10 @@ impl SkinHost {
             let mut state = self.state.borrow_mut();
             state.saved_at = state.stamp();
             state.macros.edited = false;
-            state.save_format = Some(format);
+            state.save_format = match format {
+                SaveFormat::Spreadsheet(format) => Some(format),
+                _ => None,
+            };
             state.save_revision += 1;
         }
         saved
@@ -143,7 +146,7 @@ impl SkinHost {
     ) -> Result<bool, String> {
         let session = self.other_session(id).ok_or("The workbook has closed.")?;
         let mut session = session.try_borrow_mut().map_err(|_| "A macro is using the workbook.")?;
-        let saved = save_session(&self.runtime(), id, &mut session, full_name, (format, drop_macros), write);
+        let saved = save_session(&self.runtime(), id, &mut session, full_name, (format.into(), drop_macros), write);
         if saved == Ok(true) {
             self.state.borrow_mut().shelf.saved(id, &session, Some(format));
         }
@@ -170,17 +173,22 @@ fn save_session(
     workbook: u64,
     session: &mut HostSession,
     full_name: &str,
-    (format, drop_macros): (SpreadsheetFormat, bool),
+    (format, drop_macros): (SaveFormat, bool),
     write: impl FnOnce(&[u8]) -> Result<(), String>,
 ) -> Result<bool, String> {
     let name = full_name.rsplit(['/', '\\']).next().unwrap_or(full_name);
     // Excel refuses a file whose name says another format.
-    if format_of(full_name) != Some(format) {
-        return Err(format!("{name} is not a name for an .{} file. DNA Calc saves .xlsx, .xlsm, .xltx, .xltm and .xlam files.", format.extension()));
+    let macro_enabled = !matches!(format, SaveFormat::Spreadsheet(format) if !format.macro_enabled());
+    if SaveFormat::of_file(full_name) != Some(format) {
+        let extension = match format {
+            SaveFormat::Spreadsheet(format) => format.extension(),
+            _ => "xlsb",
+        };
+        return Err(format!("{name} is not a name for an .{extension} file. DNA Calc saves .xlsx, .xlsm, .xltx, .xltm and .xlam files."));
     }
     let mut bytes = Vec::new();
     let policy = SavePolicy {
-        format: SaveFormat::Spreadsheet(format),
+        format,
         relocation: session.relocation_to(full_name),
         drop_macros,
         ..SavePolicy::default()
@@ -197,7 +205,7 @@ fn save_session(
     session.notify_after_save(written.is_ok());
     written?;
     if session.file_location() != Some(full_name) {
-        session.set_file_identity(name, format.macro_enabled());
+        session.set_file_identity(name, macro_enabled);
         session.set_file_location(full_name.to_owned());
         recalculate(session);
     }

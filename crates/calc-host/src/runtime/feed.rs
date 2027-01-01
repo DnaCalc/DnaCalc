@@ -92,6 +92,17 @@ impl MarkedCopy {
     }
 }
 
+/// A copy or cut that a page put on the system clipboard, for the application's other pages to know it by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WrittenCopy {
+    /// The number its page gave it.
+    pub id: u64,
+    /// A name for its text, as the pages make it.
+    pub text: String,
+    /// Whether it was a cut, whose cells can be pasted once.
+    pub cut: bool,
+}
+
 /// The marked area of a copy or cut, in 1-based rows and columns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MarkedArea {
@@ -245,6 +256,42 @@ impl HostRuntime {
         Some((clip.page_of(workbook)?.clone(), clip.snapshots()))
     }
 
+    /// The cells `marked` in an open workbook as they are now, which `taken` was copied from.
+    pub(crate) fn marked_beside(self: &Rc<Self>, marked: MarkedArea, taken: &crate::CopySnapshot) -> Option<crate::CopySnapshot> {
+        let book = self.open_beside(None).into_iter().find(|book| book.id == marked.workbook)?;
+        book.look(|source| {
+            let host = source.host();
+            taken.is_of(host).then(|| crate::CopySnapshot::capture(host, marked.area()).ok()).flatten()
+        })?
+        .map(|now| now.of_copy(taken))
+    }
+
+    /// Takes the marked cells of a page's copy again when they changed since Copy, as a calculation or a macro changes them:
+    /// a paste gives them as they are then. `session` is the page's own workbook.
+    pub fn renew_page_copy(self: &Rc<Self>, workbook: u64, session: &crate::HostSession) {
+        let (marked, snapshots) = {
+            let clipboard = self.app.clipboard.borrow();
+            let Some(clip) = clipboard.as_ref().filter(|clip| !clip.is_cut()) else { return };
+            let (Some(page), Some(marked)) = (clip.page_of(workbook), clip.marked()) else { return };
+            if page.areas.len() != 1 {
+                return;
+            }
+            (marked, clip.snapshots())
+        };
+        let [taken] = &*snapshots else { return };
+        let now = if marked.workbook == workbook {
+            let host = session.host();
+            (taken.is_of(host) && !taken.is_as_copied(host)).then(|| crate::CopySnapshot::capture(host, marked.area()).ok()).flatten()
+        } else {
+            let source = self.open_beside(None).into_iter().find(|book| book.id == marked.workbook);
+            let changed = source.and_then(|book| book.look(|source| !taken.is_as_copied(source.host()))) == Some(true);
+            changed.then(|| self.marked_beside(marked, taken)).flatten()
+        };
+        if let (Some(now), Some(clip)) = (now, self.app.clipboard.borrow_mut().as_mut()) {
+            clip.renew(now.of_copy(taken));
+        }
+    }
+
     /// The number of the page copy or cut that is held, `None` when anyone else made what is held.
     pub fn page_copy_id(&self) -> Option<u64> {
         Some(self.app.clipboard.borrow().as_ref()?.page()?.id)
@@ -274,6 +321,22 @@ impl HostRuntime {
     /// The copy or cut that is marked now, whichever face made it.
     pub fn marked_copy(&self) -> Option<MarkedArea> {
         self.app.clipboard.borrow().as_ref()?.marked()
+    }
+
+    /// A page put this copy or cut on the system clipboard. A page that is told late that the clipboard took its older
+    /// copy changes nothing once another page's is marked.
+    pub fn wrote_copy(&self, written: WrittenCopy) {
+        let newer = self.app.clipboard.borrow().as_ref()
+            .is_some_and(|clip| clip.marked().is_some() && clip.page().is_some_and(|page| page.id != written.id));
+        if !newer {
+            *self.app.written.borrow_mut() = Some(written);
+        }
+    }
+
+    /// What a page put on the system clipboard last. It stays when the mark ends. `None` from a new Copy or Cut until
+    /// its page has written it.
+    pub fn written_copy(&self) -> Option<WrittenCopy> {
+        self.app.written.borrow().clone()
     }
 
     pub(crate) fn publish(&self, actor: Actor, event: RuntimeEvent) {
@@ -348,6 +411,7 @@ impl HostRuntime {
             AppCommand::MarkCopy(MarkedCopy { area, mut clip }) => {
                 clip.mark(area);
                 *self.app.clipboard.borrow_mut() = Some(clip);
+                self.app.written.borrow_mut().take();
                 self.app.copied_objects.borrow_mut().take();
                 Some(RuntimeEvent::CopyMark(Some(area)))
             }

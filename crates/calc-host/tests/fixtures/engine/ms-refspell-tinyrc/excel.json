@@ -1,0 +1,21 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"ms-refspell-tinyrc",
+ "scenario_sha256":"ad668e44c2ca204854b39412e5997ca62a53ac69d3e98851b8ef28a873a9f4ef","book_sha256":"e17ea4b05d82dcdf8b4cfd65b63a03a3eb0a51d5a36448ba0856dfe1c5ddeb4f",
+ "environment":{"excel_version":"16.0","excel_build":"20729","excel_file_version":"16.0.20729.20116","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"statements","time":"2026-12-31T05:16:16Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A1":"e:2023"},"formulas":{"A1":"=INDIRECT(\"R1.foo!R1C1\",FALSE)"},"spills":{}},
+   {"name":"R1.foo","cells":{"A1":"n:401c000000000000"},"formulas":{},"spills":{}}],
+   "counts":{"cells":2,"formulas":1,"spills":0},"digest":"ddf9ee7030f7e1043a922b78529d58bfbf772e7d80b0c69d7a1e102b8b4c3447"},
+  {"step":1,"op":["set","R1.foo!A1",9],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"R1.foo","cells":{"A1":"n:4022000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":2,"formulas":1,"spills":0},"digest":"9bdadd303ed0ed489f354a101baac699bc5c44e9cae4c2daa6b65b3fe75be58d"},
+  {"step":2,"op":"calculate-full","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"R1.foo","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":2,"formulas":1,"spills":0},"digest":"9bdadd303ed0ed489f354a101baac699bc5c44e9cae4c2daa6b65b3fe75be58d"},
+  {"step":3,"op":"calculate-rebuild","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"R1.foo","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":2,"formulas":1,"spills":0},"digest":"9bdadd303ed0ed489f354a101baac699bc5c44e9cae4c2daa6b65b3fe75be58d"}
+ ]}

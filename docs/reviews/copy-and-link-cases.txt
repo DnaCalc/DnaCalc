@@ -1,0 +1,19 @@
+Cases of the review of copying and links on 1 January 2027, for the open lines of findings.tsv with source `review`. They are in the form of crates/calc-host-vba/tests/fixtures/ordinary-macros: after the bar stands what is right.
+Take a case into links.txt or sheet_objects.txt there with the repair, and out of this file.
+
+
+## activex-copied-link. DNA Calc gives [macros.xlsm]Results!C5.
+# activex_linked_cell | 'Results (2)'!C5 / Results (2) / =6*7
+Dim s, there, b, a, o, t
+Set s = ThisWorkbook.Worksheets("Data"): Set there = ThisWorkbook.Worksheets("Results"): there.Range("C5").Value2 = False
+Set o = s.OLEObjects.Add("Forms.CheckBox.1", , False, False, , , , 10, 10, 80, 20): o.LinkedCell = "Results!C5"
+Set b = Workbooks.Add(xlWBATWorksheet): Set a = b.Worksheets(1): a.Name = "Results": a.Range("C5").Formula = "=6*7"
+ThisWorkbook.Worksheets(Array("Data", "Results")).Copy After:=a
+Set s = b.Worksheets("Data"): Set t = b.Worksheets(s.Index + 1): r = s.OLEObjects(1).LinkedCell & " / " & t.Name & " / " & a.Range("C5").Formula
+
+## change-link-twice. Excel is to be asked whether one link or two are left; DNA Calc leaves two.
+# change_link_to_one_already_linked | 86 43 ? / 100 50
+Dim a, b, k, t, p: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
+Set a = Workbooks.Add(xlWBATWorksheet): a.Worksheets(1).Range("A1").Value2 = 17: a.SaveAs p & "old.xlsx": Set b = Workbooks.Add(xlWBATWorksheet): b.Worksheets(1).Range("A1").Value2 = 43: b.SaveAs p & "new.xlsx"
+Set k = Workbooks.Add(xlWBATWorksheet): Set t = k.Worksheets(1): t.Range("A1").Formula = "=[old.xlsx]Sheet1!A1*2": t.Range("A2").Formula = "=[new.xlsx]Sheet1!A1"
+k.ChangeLink p & "old.xlsx", p & "new.xlsx": r = t.Range("A1").Value2 & " " & t.Range("A2").Value2 & " " & UBound(k.LinkSources(1)): b.Worksheets(1).Range("A1").Value2 = 50: r = r & " / " & t.Range("A1").Value2 & " " & t.Range("A2").Value2

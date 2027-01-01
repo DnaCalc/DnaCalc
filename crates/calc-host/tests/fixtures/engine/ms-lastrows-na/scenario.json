@@ -1,0 +1,51 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-na",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Reference operators",
+    "url": "https://support.microsoft.com/en-us/excel/using-calculation-operators-in-excel-formulas",
+    "statement": "The colon joins two references into a range. Can the name still serve as an endpoint after IFNA selects a fallback cell?"
+  },
+  "description": "Use IFNA with a missing value and the same reference fallback.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 1,
+          "B1": 10,
+          "B2": 20,
+          "B3": 30,
+          "F1": "=ISREF(TipHere)",
+          "F2": "=SUM(B1:TipHere)",
+          "F3": "=SUM(TipHere)",
+          "F4": "=ISREF(IFNA(IF($A$1,10,NA()),$B$2))",
+          "F5": "=SUM(IFNA(IF($A$1,10,NA()),$B$2))",
+          "F6": "=IFERROR(SUM(ROW(TipHere)),-1)",
+          "F7": "=SUBTOTAL(109,TipHere)",
+          "F8": "=IFERROR(CELL(\"address\",TipHere),\"-\")",
+          "F9": "=COUNT(TipHere)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "TipHere",
+        "refers_to": "=IFNA(IF(Grid!$A$1,10,NA()),Grid!$B$2)"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",0],
+    ["set","Grid!B2",25],
+    ["calculate"],
+    ["set","Grid!A1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

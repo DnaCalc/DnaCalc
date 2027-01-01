@@ -677,6 +677,9 @@ pub fn decode_html(html: &str) -> Result<Option<HtmlTable>, String> {
             column += across;
         }
     }
+    // A row with fewer cells than the others ends in empty ones. Safari leaves out the last cell of a table when it is empty.
+    let width = grid.iter().map(Vec::len).max().unwrap_or(0);
+    grid.iter_mut().filter(|row| !row.is_empty()).for_each(|row| row.resize(width, None));
     let mut rows = Vec::new();
     let mut styles = TableStyles::new();
     let mut offset = 0;

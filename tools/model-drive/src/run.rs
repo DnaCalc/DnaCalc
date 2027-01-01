@@ -151,6 +151,26 @@ fn whole(program: &mut dyn Program, case: &Case, when: &str, text: &mut String) 
     Ok(count)
 }
 
+/// A read of at most so many cells is kept value by value beside its digest, so that a comparison names the cell.
+const KEPT_CELLS: usize = 32;
+
+/// Adds what a step read to the digest, and to `text` cell by cell when it is short.
+fn keep(op: &Op, cells: &[Cell], when: &str, digest: &mut Digest, text: &mut String) -> Result<(), String> {
+    for cell in cells {
+        digest.add(cell);
+    }
+    let Op::Read { range, .. } = op else { return Ok(()) };
+    if cells.len() <= KEPT_CELLS {
+        let (sheet, area) = place(range)?;
+        let columns = area[3] - area[1] + 1;
+        for (at, cell) in cells.iter().enumerate() {
+            let (row, column) = (area[0] + at as u32 / columns, area[1] + at as u32 % columns);
+            let _ = writeln!(text, "{when}\t{sheet}!{}\t{}", case::a1(row, column), cell.written());
+        }
+    }
+    Ok(())
+}
+
 fn microseconds(since: Instant) -> f64 {
     since.elapsed().as_nanos() as f64 / 1000.0
 }
@@ -182,8 +202,13 @@ fn one(options: &Options, case: &Case) -> Result<(Value, String), String> {
     if let Some(threads) = options.threads {
         program.threads(threads)?;
     }
+    let mut digest = Digest::default();
     for op in &case.setup {
-        step(program.as_mut(), op, 0)?;
+        let cells = step(program.as_mut(), op, 0)?;
+        keep(op, &cells, "setup", &mut digest, &mut answers)?;
+    }
+    if case.setup.iter().any(|op| matches!(op, Op::Read { .. })) {
+        let _ = writeln!(answers, "setup\t\t{:016x}", digest.0);
     }
     let began = Instant::now();
     program.calculate(true)?;
@@ -192,6 +217,10 @@ fn one(options: &Options, case: &Case) -> Result<(Value, String), String> {
     program.calculate(true)?;
     let again = microseconds(began);
     let cells = whole(program.as_mut(), case, "before", &mut answers)?;
+    let reads = case.each.iter().chain(&case.setup).any(|op| matches!(op, Op::Read { .. }));
+    if cells == 0 && !reads {
+        return Err("it reads no value: \"whole\" and the steps name no cell that holds one".to_owned());
+    }
 
     let repeat = options.repeat.unwrap_or(case.repeat);
     let (mut rounds, mut kinds) = (Vec::new(), BTreeMap::<&str, Vec<f64>>::new());
@@ -201,9 +230,7 @@ fn one(options: &Options, case: &Case) -> Result<(Value, String), String> {
             let began = Instant::now();
             let cells = step(program.as_mut(), op, round)?;
             *took.entry(op.kind()).or_default() += microseconds(began);
-            for cell in &cells {
-                digest.add(cell);
-            }
+            keep(op, &cells, &format!("round {round}"), &mut digest, &mut answers)?;
         }
         rounds.push(took.values().sum());
         for (kind, time) in took {
@@ -249,6 +276,16 @@ pub fn main(args: &[String]) -> Result<bool, String> {
     let options = options(args)?;
     std::fs::create_dir_all(&options.out).map_err(|why| format!("{}: {why}", options.out.display()))?;
     let mut cases = cases(&options.cases)?.iter().map(|path| case::read(path)).collect::<Result<Vec<_>, _>>()?;
+    // What an earlier run left in the folder is not this run's, however this one ends, also where this run leaves the case out.
+    for case in &cases {
+        for ending in [".times.json", ".answers.tsv"] {
+            let path = options.out.join(format!("{}{ending}", case.name));
+            match std::fs::remove_file(&path) {
+                Err(why) if why.kind() != std::io::ErrorKind::NotFound => return Err(format!("{}: {why}", path.display())),
+                _ => {}
+            }
+        }
+    }
     if options.addins.is_none() {
         cases.retain(|case| {
             if !case.addins.is_empty() {

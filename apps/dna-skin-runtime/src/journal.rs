@@ -81,6 +81,9 @@ enum Record {
         /// The base is a copy that holds changes the file has not.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         changed: bool,
+        /// A restore could not open it: it goes on waiting beside what the session does.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        waits: bool,
     },
     /// The records after it belong to this workbook, which opened before.
     On(WorkbookId),
@@ -153,24 +156,52 @@ fn keys(text: Option<&str>) -> BTreeSet<String> {
 
 /// At the start of a session: sets the journal of the session before aside and returns what it
 /// holds. A journal with nothing to recover is dropped; an older one that was set aside and
-/// never decided stays unless newer work replaces it.
+/// never decided stays unless newer work replaces it. The workbooks that a restore could not open stay beside newer work.
 pub fn park(store: &dyn JournalStore) -> Option<Recovery> {
     let older = store.text(Slot::Recovered);
-    let last = store.text(Slot::Current);
-    let _ = store.set_text(Slot::Current, None);
-    match last.as_deref().and_then(Recovery::read) {
+    let mut last = store.text(Slot::Current);
+    let named: BTreeSet<_> = keys(older.as_deref()).into_iter().chain(keys(last.as_deref())).collect();
+    let mut recovery = last.as_deref().and_then(Recovery::read);
+    if recovery.is_some()
+        && let Some(older) = older.as_deref().and_then(Recovery::read)
+        && older.waits()
+    {
+        last = last.map(|last| together(last, older));
+        recovery = last.as_deref().and_then(Recovery::read);
+    }
+    match recovery {
         Some(recovery) => {
-            let named: BTreeSet<_> = keys(older.as_deref()).into_iter().chain(keys(last.as_deref())).collect();
-            named.difference(&recovery.keys()).for_each(|key| store.drop_base(key));
-            let _ = store.set_text(Slot::Recovered, last.as_deref());
+            // Set aside before the running one is forgotten: an exit between the two loses nothing.
+            if store.set_text(Slot::Recovered, last.as_deref()).is_ok() {
+                named.difference(&recovery.keys()).for_each(|key| store.drop_base(key));
+            }
+            let _ = store.set_text(Slot::Current, None);
             Some(recovery)
         }
         None => {
+            let _ = store.set_text(Slot::Current, None);
             // The headers alone name the bytes of workbooks that were opened and not changed.
             keys(last.as_deref()).difference(&keys(older.as_deref())).for_each(|key| store.drop_base(key));
             older.as_deref().and_then(Recovery::read)
         }
     }
+}
+
+/// The journal of a session, after the workbooks that waited beside it. Two sessions can have given their workbooks the same
+/// identity, so one that is taken gets another.
+fn together(session: String, waiting: Recovery) -> String {
+    let own: BTreeSet<_> = sections(&session).iter().map(|book| book.opened.workbook).collect();
+    let mut taken: BTreeSet<_> = own.iter().copied().chain(waiting.books.iter().map(|book| book.opened.workbook)).collect();
+    let mut text = String::new();
+    for book in waiting.books {
+        let mut opened = book.opened;
+        if own.contains(&opened.workbook) {
+            opened.workbook = WorkbookId(taken.last().map_or(0, |id| id.0) + 1);
+            taken.insert(opened.workbook);
+        }
+        text.push_str(&book.rewritten(opened, book.entries.len()));
+    }
+    text + &session
 }
 
 /// Forgets the journal that was set aside, and the workbook bytes only it names.
@@ -276,7 +307,7 @@ impl Writer {
             Base::Blank => None,
             Base::File { name, key, .. } => Some((name.clone(), key.clone())),
         };
-        let Some(line) = Self::line(&Record::Opened { schema: SCHEMA, base, at, changed }) else { return };
+        let Some(line) = Self::line(&Record::Opened { schema: SCHEMA, base, at, changed, waits: false }) else { return };
         if self.write(&format!("{line}\n")) {
             self.books.insert(at.workbook, Book { file, ..Book::default() });
             self.on = Some(at.workbook);
@@ -482,12 +513,12 @@ fn sections(text: &str) -> Vec<Recovered> {
     for line in text.lines() {
         // A line torn by the exit ends the journal: what follows it was never durable.
         let Ok(record) = serde_json::from_str::<Record>(line) else { break };
-        if let Record::Opened { schema, base, at, changed } = record {
+        if let Record::Opened { schema, base, at, changed, waits } = record {
             if schema != SCHEMA {
                 break;
             }
             open.retain(|book| book.opened.workbook != at.workbook);
-            open.push(Recovered { base, opened: at, changed, entries: Vec::new(), drafts: Vec::new(), selection: None });
+            open.push(Recovered { base, opened: at, changed, waits, entries: Vec::new(), drafts: Vec::new(), selection: None });
             continue;
         }
         if let Record::On(id) | Record::Closed(id) = record {
@@ -557,6 +588,7 @@ fn operation_label(operation: &Operation) -> &'static str {
         Operation::CheckStructurePassword { .. } => "Password",
         Operation::ChangeEditRange { .. } => "Allow Edit Ranges",
         Operation::UnlockRange { .. } => "Unlock Range",
+        Operation::WroteCopy { .. } => "Clipboard",
         Operation::ClearCopyMark { .. } => "Clear copy mark",
         Operation::Addin(_) => "Add-ins",
         Operation::PinBaseline { .. } => "Baseline",
@@ -587,6 +619,11 @@ impl Recovery {
             Base::File { key, .. } => Some(key.clone()),
             Base::Blank => None,
         }).collect()
+    }
+
+    /// Whether a restore could not open its workbooks.
+    pub fn waits(&self) -> bool {
+        self.books.iter().any(|book| book.waits)
     }
 
     pub fn committed(&self) -> usize {
@@ -642,6 +679,8 @@ pub struct Recovered {
     pub opened: Stamp,
     /// The base is a copy with changes of its own; see [`Writer::kept`].
     pub changed: bool,
+    /// A restore could not open it, and newer work does not take its place.
+    pub waits: bool,
     pub entries: Vec<Entry>,
     pub drafts: Vec<Draft>,
     pub selection: Option<Selection>,
@@ -657,7 +696,7 @@ impl Recovered {
 
     /// Its journal records, one on each line.
     fn records(&self) -> String {
-        let records = [Record::Opened { schema: SCHEMA, base: self.base.clone(), at: self.opened, changed: self.changed }].into_iter()
+        let records = [Record::Opened { schema: SCHEMA, base: self.base.clone(), at: self.opened, changed: self.changed, waits: self.waits }].into_iter()
             .chain(self.entries.iter().cloned().map(Record::Entry))
             .chain(self.selection.clone().map(|selection| Record::Selection(Box::new(selection))))
             .chain((!self.drafts.is_empty()).then(|| Record::Drafts(self.drafts.clone())));
@@ -763,7 +802,7 @@ impl Recovered {
         let steps = self.plan(now).into_iter().take(replayed);
         let entries = steps.map(|planned| Entry { step: planned.step, after: planned.after }).collect();
         let selection = None;
-        Self { base: self.base.clone(), opened: now, changed: self.changed, entries, drafts: self.drafts.clone(), selection }.records()
+        Self { base: self.base.clone(), opened: now, changed: self.changed, waits: false, entries, drafts: self.drafts.clone(), selection }.records()
     }
 
     /// Its journal as it was, for a workbook that could not be restored.

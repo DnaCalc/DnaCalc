@@ -129,7 +129,9 @@ fn bytes_name(part: &str, bytes: &[u8], names: &[String]) -> bool {
 }
 
 /// The top elements of `xml` that `kept` accepts name one of `names`: the element's name.
-fn element_naming(xml: &XmlPart, names: &[String], followed: &BTreeSet<String>, kept: impl Fn(&str) -> bool) -> Result<Option<String>, ()> {
+fn element_naming(
+    xml: &XmlPart, names: &[String], followed: &BTreeSet<String>, controls_follow: bool, kept: impl Fn(&str) -> bool,
+) -> Result<Option<String>, ()> {
     let mut reader = xml.reader();
     if !matches!(reader.next_event(), Ok(Some(XmlEvent::Start(_)))) {
         return Err(());
@@ -142,7 +144,14 @@ fn element_naming(xml: &XmlPart, names: &[String], followed: &BTreeSet<String>, 
                 let named = || {
                     let text = String::from_utf8_lossy(&xml.bytes()[start..end]);
                     names_a_sheet(&plain(&text), names)
-                        && (element.name.local != "extLst" || names_a_sheet(&plain(&without_rules(&text, followed)), names))
+                        && match element.name.local.as_str() {
+                            "extLst" => names_a_sheet(&plain(&without_rules(&text, followed)), names),
+                            // `AlternateContent` holds the sheet's `controls` in the files of Excel 2010 and later.
+                            "controls" | "AlternateContent" if controls_follow => {
+                                names_a_sheet(&plain(&without_control_cells(&text)), names)
+                            }
+                            _ => true,
+                        }
                 };
                 if kept(&element.name.local) && named() {
                     return Ok(Some(element.name.local.as_str().to_owned()));
@@ -209,12 +218,31 @@ fn without_text_links(bytes: &[u8]) -> Vec<u8> {
     out.into_bytes()
 }
 
+/// A worksheet's `controls`, a control's part or a legacy drawing without the linked cells and lists of controls.
+fn without_control_cells(text: &str) -> String {
+    let mut text = text.to_owned();
+    for (start, end) in [
+        (" linkedCell=\"", "\""), (" listFillRange=\"", "\""), (" fmlaLink=\"", "\""), (" fmlaRange=\"", "\""),
+        ("<x:FmlaLink>", "<"), ("<x:FmlaRange>", "<"),
+    ] {
+        let mut parts = text.split(start);
+        let mut out = parts.next().unwrap_or_default().to_owned();
+        for part in parts {
+            out.push_str(start);
+            out.push_str(part.find(end).map_or("", |at| &part[at..]));
+        }
+        text = out;
+    }
+    text
+}
+
 /// What names one of `names` in the parts that `source` relates to, in words.
 fn related(
     package: &Package,
     source: &str,
     names: &[String],
     charts_unread: bool,
+    controls_follow: bool,
     seen: &mut BTreeSet<String>,
 ) -> Option<&'static str> {
     let rels = package.relationships_of(Some(source))?;
@@ -248,11 +276,14 @@ fn related(
                 Ok(bytes) if kind == "pivotCacheDefinition" && !bytes_name(part, &without_source(&bytes), names) => {}
                 // The cell whose text a shape shows follows the sheet.
                 Ok(bytes) if kind == "drawing" && !bytes_name(part, &without_text_links(&bytes), names) => {}
+                // The cells of controls that were all read follow the sheet.
+                Ok(bytes) if controls_follow && matches!(kind, "vmlDrawing" | "ctrlProp")
+                    && !bytes_name(part, without_control_cells(&String::from_utf8_lossy(&bytes)).as_bytes(), names) => {}
                 Ok(bytes) if !bytes_name(part, &bytes, names) => {}
                 _ => return Some(what),
             }
         }
-        if let Some(found) = related(package, part, names, charts_unread, seen) {
+        if let Some(found) = related(package, part, names, charts_unread, controls_follow, seen) {
             return Some(found);
         }
     }
@@ -263,20 +294,21 @@ fn related(
 ///
 /// `unread_formulas` is whether the sheet has formulas that the model doesn't hold.
 /// `followed` are the formulas of the sheet's rules that the model holds, which a save writes anew, also in the
-/// extension list.
+/// extension list. `controls_follow` is whether every control of the sheet was read, so that a save writes its cells
+/// anew.
 pub(crate) fn on_sheet(
-    package: &Package, sheet: &LoadedSheet, unread_formulas: bool, followed: &BTreeSet<String>, names: &[String],
+    package: &Package, sheet: &LoadedSheet, unread_formulas: bool, followed: &BTreeSet<String>, controls_follow: bool, names: &[String],
 ) -> Option<&'static str> {
-    naming(package, sheet, unread_formulas, followed, names, false)
+    naming(package, sheet, unread_formulas, followed, controls_follow, names, false)
 }
 
 /// [`on_sheet`] for a move of cells on one of `names`, without extension lists and charts.
 pub(crate) fn to_cells(package: &Package, sheet: &LoadedSheet, unread_formulas: bool, names: &[String]) -> Option<&'static str> {
-    naming(package, sheet, unread_formulas, &BTreeSet::new(), names, true)
+    naming(package, sheet, unread_formulas, &BTreeSet::new(), false, names, true)
 }
 
 fn naming(
-    package: &Package, sheet: &LoadedSheet, unread_formulas: bool, followed: &BTreeSet<String>, names: &[String], cells: bool,
+    package: &Package, sheet: &LoadedSheet, unread_formulas: bool, followed: &BTreeSet<String>, controls_follow: bool, names: &[String], cells: bool,
 ) -> Option<&'static str> {
     let part = sheet.part().name();
     let unread_rules = sheet.conditional_formats().iter().any(|block| block.unread_container);
@@ -290,7 +322,7 @@ fn naming(
         "extLst" if cells => false,
         name => !REWRITTEN.contains(&name),
     };
-    match element_naming(&xml, names, followed, kept) {
+    match element_naming(&xml, names, followed, controls_follow, kept) {
         Ok(None) => {}
         Ok(Some(element)) => {
             return Some(match element.as_str() {
@@ -303,7 +335,7 @@ fn naming(
         }
         Err(()) => return Some("a part of the file"),
     }
-    related(package, part, names, !cells && sheet.charts().unread != 0, &mut BTreeSet::new())
+    related(package, part, names, !cells && sheet.charts().unread != 0, controls_follow, &mut BTreeSet::new())
 }
 
 /// What outside the sheets names one of the sheets `names` and would keep the old name, in words.
@@ -314,8 +346,8 @@ pub(crate) fn in_workbook(package: &Package, workbook: &str, names: &[String]) -
     if let Some(what) = crate::xlsb::unread_part(package, |kind| kind.contains("pivotCache") || kind.contains("slicerCache")) {
         return Some(what);
     }
-    match element_naming(&xml, names, &BTreeSet::new(), |name| !matches!(name, "sheets" | "definedNames")) {
-        Ok(None) => related(package, workbook, names, false, &mut BTreeSet::new()),
+    match element_naming(&xml, names, &BTreeSet::new(), false, |name| !matches!(name, "sheets" | "definedNames")) {
+        Ok(None) => related(package, workbook, names, false, false, &mut BTreeSet::new()),
         _ => Some("a setting of the workbook"),
     }
 }

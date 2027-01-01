@@ -62,6 +62,8 @@ mod fetch;
 #[path = "formula_policy.rs"]
 mod formula_policy;
 
+#[path = "entered_again.rs"]
+mod entered_again;
 #[path = "held_arrays.rs"]
 mod held_arrays;
 
@@ -155,6 +157,7 @@ mod stepping;
 #[path = "threads.rs"]
 mod threads;
 mod trials;
+mod solver;
 mod gradients;
 mod uncertain;
 

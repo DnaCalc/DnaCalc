@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rollgrid-chooseif",
+  "shape": [
+    "rollgrid"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "REDUCE function",
+    "url": "https://exceljet.net/functions/reduce-function",
+    "statement": "Bruns uses VSTACK to collect results and shows how IF can either extend the list or keep it. Compare cleared cells with zeros when stacking inside and outside that choice."
+  },
+  "description": "Replace IF with CHOOSE and keep the stack.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 7,
+          "A2": 1,
+          "D1": "=ISNUMBER(CHOOSE(1,VSTACK(A1),0))",
+          "F1": "=ISBLANK(CHOOSE(1,VSTACK(A1),0))",
+          "H1": "=COUNT(CHOOSE(1,VSTACK(A1),0))",
+          "I1": "=ARRAYTOTEXT(CHOOSE(1,VSTACK(A1),0),1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["clear","Grid!A1"],
+    ["set","Grid!A1",0],
+    ["formula","Grid!A1","=\"\""],
+    ["set","Grid!A1",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

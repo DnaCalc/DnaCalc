@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-sortkeys-rebase",
+  "shape": [
+    "sortkeys"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Circular references and maximum iterations",
+    "url": "https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel",
+    "statement": "Maximum Iterations limits recalculation of circular formulas. With a fixed limit, test whether an accumulated value follows its formula to a different row."
+  },
+  "description": "Increment two counters by their current row numbers. Sort twice to separate old values from new increments.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 1,
+          "B1": "=B1+ROW()",
+          "B2": "=B2+ROW()"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      1e-06
+    ]
+  },
+  "steps": [
+    ["sort","Grid!A1:B2",1,"asc",false],
+    ["calculate"],
+    ["sort","Grid!A1:B2",1,"desc",false],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

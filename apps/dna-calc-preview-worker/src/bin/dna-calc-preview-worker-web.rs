@@ -6,7 +6,11 @@ mod worker {
     use calc_skin_host::{Connection, Pace, SkinHost};
     use calc_xll_page::{AddinLink, Serve};
     use dna_calc_preview_worker::Hosted;
-    use std::{cell::Cell, rc::Rc, time::Duration};
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+        time::Duration,
+    };
     use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::wasm_bindgen};
     use web_sys::{DedicatedWorkerGlobalScope, MessageEvent, MessagePort};
 
@@ -25,8 +29,27 @@ mod worker {
         Ok(())
     }
 
+    thread_local! {
+        /// Whether the program waits for a file ([`fetch`]). Safari lets timers and messages come meanwhile, in the middle
+        /// of what asked for it.
+        static FETCHES: Cell<bool> = const { Cell::new(false) };
+        /// What came meanwhile, in its order. The clock comes soon after and takes it along.
+        static LATER: RefCell<Vec<Box<dyn FnOnce()>>> = const { RefCell::new(Vec::new()) };
+    }
+
     /// Run what may start or go on with a macro: one on the JIT can wait for the page only inside this.
     fn enter(body: impl FnOnce() + 'static) {
+        if FETCHES.get() {
+            LATER.with_borrow_mut(|later| later.push(Box::new(body)));
+            return;
+        }
+        let earlier = LATER.take();
+        let body = move || {
+            for one in earlier {
+                one();
+            }
+            body();
+        };
         thread_local! {
             /// What is thrown inside only rejects the promise. The page listens for errors of this Worker.
             static REPORT: Closure<dyn FnMut(JsValue)> = Closure::new(|error: JsValue| {
@@ -224,12 +247,17 @@ mod worker {
         let drive = Closure::<dyn FnMut()>::new({
             let scope = scope.clone();
             move || {
+                if FETCHES.get() {
+                    return;
+                }
                 let now = time.now();
                 let elapsed = Duration::from_secs_f64((now - last).max(0.0) / 1000.0);
                 last = now;
                 let (scope, hosted, port, workers) = (scope.clone(), hosted.clone(), port.clone(), workers.clone());
                 enter(move || {
-                    let ran = (addins_ready(&hosted, &workers) && hosted.serve_addins()) | hosted.run_due_macro();
+                    let ran = (addins_ready(&hosted, &workers) && hosted.serve_addins())
+                        | hosted.run_due_macro()
+                        | hosted.take_waiting_form_input();
                     let streamed = hosted.tend_streams();
                     if hosted.host.advance_model_clock(elapsed) || ran || streamed {
                         advance(scope, hosted.host.clone(), port);
@@ -343,7 +371,10 @@ mod worker {
 
     /// The bytes of a file that is published beside the worker's script.
     fn fetch(name: &str) -> Result<Vec<u8>, String> {
-        own_file(name).map(|bytes| bytes.to_vec()).map_err(|error| {
+        FETCHES.set(true);
+        let file = own_file(name);
+        FETCHES.set(false);
+        file.map(|bytes| bytes.to_vec()).map_err(|error| {
             error.dyn_ref::<js_sys::Error>().map_or_else(
                 || format!("request for {name} failed: {error:?}"),
                 |error| String::from(error.message()),

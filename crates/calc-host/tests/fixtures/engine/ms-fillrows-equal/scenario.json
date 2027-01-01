@@ -1,0 +1,51 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fillrows-equal",
+  "shape": [
+    "fillrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.FillRight",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.fillright",
+    "statement": "FillRight copies the leftmost column across the specified range. Check participation of a filtered row and whether its destination remains live."
+  },
+  "description": "Fill right through a filtered row whose destination already equals the formula result. Change its input after removing the filter.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": "units",
+          "C1": "price",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "C3": "=B3*10",
+          "C4": "=B4*10",
+          "A1": "key",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "D2": 100,
+          "D3": 200,
+          "D4": 400,
+          "C2": "=B2*10",
+          "F1": "=SUM(D2:D4)",
+          "F2": "=SUBTOTAL(109,D2:D4)",
+          "F3": "=ISFORMULA(D3)",
+          "F4": "=IFERROR(FORMULATEXT(D3),\"plain\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:C4",1,"x"],
+    ["fill-right","Grid!C2:D4"],
+    ["filter-off","Grid"],
+    ["set","Grid!B3",7],
+    ["fill-right","Grid!C2:D4"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

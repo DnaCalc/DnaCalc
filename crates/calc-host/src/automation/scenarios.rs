@@ -57,8 +57,8 @@ impl WorkbookAutomation {
                 }
                 _ => usize::try_from(geometry::integer(index)?).ok().and_then(|at| held.entries.get(at.checked_sub(1)?)),
             };
-            let name = found.ok_or_else(|| AutoError::excel(1004, "Unable to get the Scenarios property of the Worksheet class"))?.name.clone();
-            Self::scenario_object(t, name)
+            let found = found.ok_or_else(|| AutoError::excel(1004, "Unable to get the Scenarios property of the Worksheet class"))?;
+            Self::scenario_object(t, found)
         });
         handlers.on("Scenarios", "Add", Method, |m, t, c| {
             if !(2..=6).contains(&c.args.len()) {
@@ -81,13 +81,12 @@ impl WorkbookAutomation {
             let (locked, hidden) = (flag(4, !protected)?, flag(5, false)?);
             let user = m.invoke_named(&m.application(), "UserName", Get, &[])?.as_text();
             let comment = match c.arg(3) { AutoValue::Missing => m.made_by(user.as_deref().unwrap_or_default())?, words => Some(text_arg(words)?) };
+            let made = WorksheetScenario { source_index: None, name, user, comment, hidden, locked, inputs, serial: Default::default() };
             m.change_scenarios(t, c, |entries| {
-                entries.push(WorksheetScenario {
-                    source_index: None, name: name.clone(), user: user.clone(), comment: comment.clone(), hidden, locked, inputs: inputs.clone(),
-                });
+                entries.push(made.clone());
                 Ok(())
             })?;
-            Self::scenario_object(t, name)
+            Self::scenario_object(t, &made)
         });
         for member in ["Name", "Comment", "Hidden", "Locked", "Index"] {
             handlers.on("Scenario", member, Get, |m, t, c| {
@@ -281,7 +280,7 @@ impl WorkbookAutomation {
         let mut columns = vec![("Current Values:".to_owned(), String::new(), before, read(&results, "Value2")?)];
         let mut failed = None;
         for entry in &held {
-            let shown = Self::scenario_object(target, entry.name.clone()).and_then(|scenario| match scenario {
+            let shown = Self::scenario_object(target, entry).and_then(|scenario| match scenario {
                 AutoValue::Object(scenario) => self.invoke_named(&scenario, "Show", Method, &[]),
                 _ => Err(busy()),
             });
@@ -377,9 +376,9 @@ impl WorkbookAutomation {
         Ok(date.map(|date| format!("Created by {user} on {date}")))
     }
 
-    fn scenario_object(target: &ObjectRef, name: String) -> Reply {
+    fn scenario_object(target: &ObjectRef, held: &WorksheetScenario) -> Reply {
         let (workbook, sheet, _) = Self::report_key(target)?;
-        Ok(report(workbook, sheet, "Scenario", ReportItem::Scenario(name)))
+        Ok(report(workbook, sheet, "Scenario", ReportItem::Scenario(held.serial.get())))
     }
 
     fn scenarios_held(&self, target: &ObjectRef) -> Result<WorksheetScenarios, AutoError> {
@@ -388,8 +387,8 @@ impl WorkbookAutomation {
 
     /// The scenario that `target` is, and its place among those of the sheet.
     fn scenario(&self, target: &ObjectRef) -> Result<(usize, WorksheetScenario), AutoError> {
-        let ObjectKey::Report { item: ReportItem::Scenario(name), .. } = &target.key else { return Err(geometry::type_mismatch()) };
-        self.scenarios_held(target)?.entries.into_iter().enumerate().find(|(_, entry)| entry.name == *name)
+        let ObjectKey::Report { item: ReportItem::Scenario(serial), .. } = &target.key else { return Err(geometry::type_mismatch()) };
+        self.scenarios_held(target)?.entries.into_iter().enumerate().find(|(_, entry)| entry.serial.get() == *serial)
             .ok_or_else(|| AutoError::excel(424, "Object required"))
     }
 

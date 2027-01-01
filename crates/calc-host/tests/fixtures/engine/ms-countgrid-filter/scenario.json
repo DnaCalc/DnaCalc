@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-countgrid-filter",
+  "shape": [
+    "countgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "FILTER function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/filter-function",
+    "statement": "FILTER selects data using criteria. Keep the blank row selected while changing whether a second row qualifies."
+  },
+  "description": "Keep one blank row in a filtered schedule. Change the second flag, then compare an empty result and an explicit zero fallback.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 4,
+          "B1": 1,
+          "B2": 1,
+          "D1": "=LCM(6,FILTER(A1:A2,B1:B2))",
+          "D2": "=GCD(FILTER(A1:A2,B1:B2))",
+          "D3": "=LCM(6,FILTER(A1:A2,B1:B2,0))",
+          "D4": "=ROWS(FILTER(A1:A2,B1:B2))",
+          "D5": "=IFERROR(SEQUENCE(12/D1),-1)",
+          "E1": "=FILTER(A1:A2,B1:B2)",
+          "F1": "=LCM(6,E1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B2",0],
+    ["set","Grid!B1",0],
+    ["set","Grid!B2",1],
+    ["set","Grid!B1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-switchret",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Reading past the end of a LOOKUP result vector",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/lookup.rs#L1946-L1972",
+    "statement": "The implementation reads past the end of short result references and says the extra cell is recorded as an input. Test which edits actually recalculate the lookup."
+  },
+  "description": "Keep the long result range in an unselected IF branch.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "B1": 10,
+          "B2": 20,
+          "B3": 30,
+          "B4": 40,
+          "C1": 1,
+          "C2": 3,
+          "F1": "=LOOKUP(C2,A1:A3+0,IF(C1,B1:B2,B1:B3))",
+          "H1": "=ISREF(A1:A3+0)",
+          "H2": "=ISREF(IF(C1,B1:B2,B1:B3))",
+          "H3": "=SUM(F1:F2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B3",33],
+    ["set","Grid!C1",0],
+    ["set","Grid!B3",36],
+    ["set","Grid!C1",1],
+    ["set","Grid!B3",39],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

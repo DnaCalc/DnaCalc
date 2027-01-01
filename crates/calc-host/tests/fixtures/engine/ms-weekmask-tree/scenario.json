@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-weekmask-tree",
+  "shape": [
+    "weekmask"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "WEEKNUM function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/weeknum-function",
+    "statement": "Microsoft specifies #NUM! for an out-of-range return type. Supply one after a valid call in the same formula and vary the calculation between them."
+  },
+  "description": "Apply and remove a filter beside a SUBTOTAL before changing the initial week start.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 44928,
+          "A2": 2,
+          "A3": 21,
+          "B1": "Key",
+          "B2": 1,
+          "C1": "Amount",
+          "C2": 3,
+          "D1": ">0",
+          "D2": 1,
+          "B3": 2,
+          "C3": 4,
+          "F1": "=0*WEEKNUM(A1,A2)+0*IFERROR(SUBTOTAL(109,C1:C2),0)+WEEKNUM(A1,A3)",
+          "F2": "=IFERROR(F1,-1)+1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3",99],
+    ["filter","Grid!B1:C3",1,">1"],
+    ["filter-off","Grid"],
+    ["set","Grid!A2",1],
+    ["set","Grid!A3",21],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

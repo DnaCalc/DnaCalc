@@ -46,7 +46,8 @@ public unsafe partial class DnaCalcFunctions : IDisposable
     public int ExcelVersion => (int)Native.dna_excel_version(Handle);
 
     /// <summary>Calls a worksheet function. An answer is a double, string, bool or <see cref="DnaCalcError"/>, or an object[,] of them.
-    /// Arrays go in cells where a parameter takes only cells.</summary>
+    /// Arrays go in cells where a parameter takes only cells. An object[] given alone is the list of the arguments, as C# has it;
+    /// to give it as one argument, write `(object)values`.</summary>
     public object Call(string function, params ReadOnlySpan<object?> arguments)
     {
         while (arguments.Length > 0 && arguments[^1] is DnaCalcMissing or System.Reflection.Missing) arguments = arguments[..^1];
@@ -96,9 +97,11 @@ public unsafe partial class DnaCalcFunctions : IDisposable
 
     internal static int Int(object? number) => (int)(double)number!;
 
+    /// <summary>Frees the engine with all that belongs to it. Refused, with everything left open, on another thread than the
+    /// engine's and from a function that a calculation calls.</summary>
     public virtual void Dispose()
     {
-        if (Handle != 0) Native.dna_engine_free(Handle);
+        if (Handle != 0) Check(Native.dna_engine_free(Handle));
         Handle = 0;
         GC.SuppressFinalize(this);
     }

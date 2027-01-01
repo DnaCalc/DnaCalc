@@ -1,0 +1,55 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-hidemask",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "OFFSET function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/offset-function",
+    "statement": "OFFSET returns a reference to one cell or a rectangle. Pass multiple offsets and test which references reach the range, intersection and union operators."
+  },
+  "description": "Pass two vertical offsets, then hide and show rows in the overlap.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "A2": 1,
+          "B1": 10,
+          "B2": 20,
+          "B3": 40,
+          "B4": 80,
+          "C1": 1,
+          "C2": 0,
+          "E1": "=SUM(PartsHere)",
+          "E2": "=SUM(B1:PartsHere)",
+          "E3": "=SUM(PartsHere:B4)",
+          "E4": "=SUM(PartsHere B2:B3)",
+          "E5": "=SUM((PartsHere,B4))",
+          "E6": "=ISREF(PartsHere)",
+          "E7": "=ROWS(PartsHere)",
+          "E8": "=SUM(ROW(PartsHere))",
+          "E9": "=SUM(SUBTOTAL(109,PartsHere))",
+          "E10": "=SUM(B1:OFFSET($B$1,{0;1},0,2))"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "PartsHere",
+        "refers_to": "=OFFSET(Grid!$B$1,{0;1},0,2)"
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",2,1],
+    ["hide-rows","Grid",3,1],
+    ["show-rows","Grid",2,1],
+    ["show-rows","Grid",3,1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

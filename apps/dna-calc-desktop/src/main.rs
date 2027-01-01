@@ -13,6 +13,9 @@
 //! Each exports its own `MdCallBack12` and carries its own version resource.
 #[cfg(target_arch = "wasm32")]
 compile_error!("dna-calc-desktop is native-only");
+#[allow(unused_imports)]
+#[macro_use(eprintln, println)]
+extern crate calc_platform_desktop;
 #[cfg(any(windows, feature = "window", test))]
 mod addins;
 #[cfg(any(windows, feature = "window"))]
@@ -239,6 +242,7 @@ fn run() -> Result<(), String> {
     )?;
     let session = std::rc::Rc::new(std::cell::RefCell::new(book));
     let runtime = calc_host::automation::HostRuntime::thread_default();
+    runtime.set_linked_files(std::rc::Rc::new(calc_skin_host::read_linked_file));
     let workbook = runtime.adopt(session.clone());
     let (_automation, observer) = automation::bind_automation(
         &addins,
@@ -336,6 +340,7 @@ fn main() -> std::process::ExitCode {
     #[cfg(windows)]
     {
         calc_addin_host::prepare_process();
+        calc_platform_desktop::keep_output();
         match run() {
             Ok(()) => {
                 calc_xll_host::end_process(0);

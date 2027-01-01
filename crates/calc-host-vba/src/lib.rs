@@ -62,6 +62,11 @@ pub struct WorkbookEvents {
     sheet_controls: Vec<(SheetId, String, ControlPlaces)>,
     /// The state from which each control on a sheet was made.
     control_states: Vec<ControlState>,
+    /// The controls that go with the cells of the edit being made.
+    moving: std::cell::RefCell<MovingControls>,
+    /// The cells under each control that the last such edit placed, and where it put it. A hidden row has no points, so they
+    /// can't be told from the place.
+    placed: std::cell::RefCell<Vec<(SheetId, String, [f32; 4], calc_doc::model::ChartAnchor)>>,
     /// The cells of the controls on each sheet's module as they were last told, and what they were read from.
     followed: std::cell::RefCell<(Option<calc_host::ActiveXCellsState>, Vec<(String, String)>)>,
     /// The event just delivered waits.
@@ -280,6 +285,10 @@ impl AutomationHost for VbaAutomationHost {
             format!("Worksheet ActiveX control {control}"),
             "dc-9zeyv",
         )))
+    }
+
+    fn moved_control(&self, sheet: SheetId, name: &str) -> Option<[f64; 4]> {
+        self.owner.borrow().upgrade()?.moved_control(sheet, name)
     }
 
     fn default_file_path(&self) -> Option<&str> {
@@ -1148,6 +1157,31 @@ struct SheetDesign {
     controls: Vec<calc_doc::SheetActiveXControl>,
 }
 
+/// The running controls that go with the rows and columns an edit moves.
+#[derive(Default)]
+struct MovingControls {
+    /// Those made before it.
+    edits: Vec<calc_doc::model::AxisEdit>,
+    controls: Vec<MovingControl>,
+}
+
+struct MovingControl {
+    sheet: SheetId,
+    module: String,
+    name: String,
+    /// In points, before the edit.
+    place: [f32; 4],
+    anchor: calc_doc::model::ChartAnchor,
+    edit_as: Option<String>,
+}
+
+/// Whether the control `name`, which is at `place`, is where the file has it. The controls keep their places as Single. One
+/// without a place in the file was moved before it was made.
+fn stands_in_file(in_file: &[(String, [f64; 4])], name: &str, place: [f32; 4]) -> bool {
+    let held = in_file.iter().find(|(own, _)| own.eq_ignore_ascii_case(name));
+    held.is_some_and(|(_, held)| held.iter().zip(place).all(|(held, now)| (held - f64::from(now)).abs() <= 0.1))
+}
+
 /// The state from which a control on a sheet was made.
 struct ControlState {
     sheet: SheetId,
@@ -1366,12 +1400,16 @@ fn prepare_project_compiled(
     let mut sheets = BTreeSet::new();
     let mut documents = Vec::new();
     let mut workbook = false;
-    let named_pages = calcforms::named_pages(form_designs.values());
+    let page_modules: Vec<_> = modules
+        .iter()
+        .map(|module| calcforms::PageModule { name: &module.name, form: is_form(&module), standard: matches!(module.target, ModuleTarget::Standard), source: &module.source })
+        .collect();
+    let sources = calcforms::pages_by_name(&page_modules, form_designs);
     let own_control = modules.iter().any(|module| module.name.eq_ignore_ascii_case("Control"));
     let modules = modules
         .iter()
-        .map(|module| {
-            let source = calcforms::pages_by_name(&module.source, &named_pages);
+        .zip(sources)
+        .map(|(module, source)| {
             let kind = match module.target {
                 ModuleTarget::Standard => ModuleKind::Standard,
                 ModuleTarget::Class => ModuleKind::Class,
@@ -1537,6 +1575,8 @@ fn prepare_project_compiled(
         sheet_controls: control_modules,
         control_states,
         followed: Default::default(),
+        moving: Default::default(),
+        placed: Default::default(),
         paused: Cell::new(false),
         click_cancelled: Cell::new(false),
         waiting_macro: Default::default(),
@@ -1610,7 +1650,8 @@ impl WorkbookEvents {
     /// Take the cells of the controls as they are now, if rows, columns or code moved them since the last look.
     /// Whether anything did.
     fn see_moved_cells(&self, host: &HostState) -> bool {
-        if self.control_states.is_empty() {
+        let modules = self.control_modules();
+        if modules.is_empty() {
             return false;
         }
         let now = Some(host.active_x_cells_state());
@@ -1619,16 +1660,17 @@ impl WorkbookEvents {
             return false;
         }
         let mut told = Vec::new();
-        for (sheet, module, _) in &self.sheet_controls {
+        for (sheet, module) in modules {
             let mut lines = Vec::new();
-            for made in self.control_states.iter().filter(|made| made.sheet == *sheet) {
-                let [cell, list] = host.active_x_cells(*sheet, &made.cells);
-                let held = |text: &str| !text.is_empty();
-                if held(&cell) || held(&list) || held(&made.cells.linked_cell) || held(&made.cells.list_fill_range) {
+            // Also those that the macro running now has made.
+            let runs = |id: u32| host.active_x_is_new(sheet, id) || self.control_states.iter().any(|own| own.sheet == sheet && own.id == id);
+            for made in host.active_x_controls(sheet).into_iter().filter(|made| runs(made.id)) {
+                let [cell, list] = host.active_x_cells(sheet, &made);
+                if [&cell, &list, &made.linked_cell, &made.list_fill_range].into_iter().any(|text| !text.is_empty()) {
                     lines.push(format!("{}\t{cell}\t{list}", made.name));
                 }
             }
-            told.push((module.clone(), lines.join("\n")));
+            told.push((module, lines.join("\n")));
         }
         *followed = (now, told);
         true
@@ -1640,6 +1682,16 @@ impl WorkbookEvents {
         }
         self.tell_cells();
         self.project.build_sheet_controls();
+    }
+    /// The modules of the sheets that have running controls.
+    fn control_modules(&self) -> Vec<(SheetId, String)> {
+        let of_the_file = self.sheet_controls.iter().map(|(sheet, module, _)| (*sheet, module.clone()));
+        of_the_file.chain(self.project.new_control_sheets()).collect()
+    }
+    /// Where the running control `name` of `sheet` is, once code moved or sized it.
+    fn moved_control(&self, sheet: SheetId, name: &str) -> Option<[f64; 4]> {
+        let (_, module) = self.control_modules().into_iter().find(|(own, _)| *own == sheet)?;
+        self.project.sheet_control_states(&module)?.iter().find(|state| state.name.eq_ignore_ascii_case(name))?.place()
     }
     fn tell_cells(&self) {
         let told = self.followed.borrow().1.clone();
@@ -2015,10 +2067,51 @@ impl WorkbookEventHandler for WorkbookEvents {
             self.automation.with_event_session(session, self.file_project, || self.tell_cells());
         }
     }
+    fn rows_will_move(&self, session: &mut calc_host::HostSession, sheets: &[SheetId]) {
+        let mut moving = MovingControls { edits: session.host().axis_edits().to_vec(), controls: Vec::new() };
+        for (sheet, module) in self.control_modules().into_iter().filter(|(sheet, _)| sheets.contains(sheet)) {
+            let places = self.automation.with_event_session(session, self.file_project, || self.project.sheet_control_places(&module));
+            let host = session.host();
+            let in_file = self.sheet_controls.iter().find(|(own, ..)| *own == sheet).map_or(&[][..], |(_, _, places)| places);
+            for (name, place) in places.into_iter().flatten() {
+                // One that stands as in the file goes by the anchor there.
+                if stands_in_file(in_file, &name, place) {
+                    continue;
+                }
+                let Some(shape) = host.shapes(sheet).iter().find(|shape| shape.name.eq_ignore_ascii_case(&name)) else { continue };
+                let placed = self.placed.borrow();
+                let known = placed.iter().find(|own| own.0 == sheet && own.1 == name && own.2.iter().zip(place).all(|(then, now)| (then - now).abs() < 0.05));
+                let anchor = known.map_or_else(|| host.rectangle_anchor(sheet, place.map(f64::from)), |own| own.3.clone());
+                moving.controls.push(MovingControl { sheet, module: module.clone(), name, place, anchor, edit_as: shape.edit_as.clone() });
+            }
+        }
+        self.moving.replace(moving);
+    }
+    fn rows_have_moved(&self, session: &mut calc_host::HostSession) {
+        let moving = self.moving.take();
+        let edits = session.host().axis_edits_from(&moving.edits);
+        for control in moving.controls {
+            let host = session.host();
+            let own = edits.iter().filter(|edit| edit.sheet() == control.sheet);
+            let anchor = own.copied().try_fold(control.anchor.clone(), |anchor, edit| calc_doc::model::moved_anchor(edit, &anchor, control.edit_as.as_deref()));
+            // Where all its cells went it stays, and so does one that doesn't move with its cells.
+            let Some(anchor) = anchor.filter(|_| control.edit_as.as_deref() != Some("absolute")) else { continue };
+            let (left, top, width, height) = host.anchor_rectangle(control.sheet, &anchor);
+            let [_, _, wide, high] = control.place;
+            let size = if control.edit_as.is_none() { [width.max(0.0) as f32, height.max(0.0) as f32] } else { [wide, high] };
+            let place = [left as f32, top as f32, size[0], size[1]];
+            let mut placed = self.placed.borrow_mut();
+            placed.retain(|own| own.0 != control.sheet || own.1 != control.name);
+            placed.push((control.sheet, control.name.clone(), place, anchor));
+            drop(placed);
+            self.automation.with_event_session(session, self.file_project, || {
+                self.project.place_sheet_control(&control.module, &control.name, control.place, place);
+            });
+        }
+    }
     fn keep_controls(&self, session: &mut calc_host::HostSession) {
         self.cells_moved(session);
-        let new_sheets = self.project.new_control_sheets();
-        for (sheet, module) in self.sheet_controls.iter().map(|(sheet, module, _)| (sheet, module)).chain(new_sheets.iter().map(|(sheet, module)| (sheet, module))) {
+        for (sheet, module) in &self.control_modules() {
             let states = self
                 .automation
                 .with_event_session(session, self.file_project, || self.project.sheet_control_states(module));

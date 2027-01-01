@@ -60,3 +60,29 @@ Dim r
 Dim c As Chart, d: Range("A1:B3").Value = 5: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B3"): c.ChartType = 51
 c.SeriesCollection(1).HasDataLabels = True: Set d = c.SeriesCollection(1).DataLabels: d.Type = xlDataLabelsShowNone: r = c.SeriesCollection(1).HasDataLabels
 d.ShowValue = True: r = r & "/" & c.SeriesCollection(1).HasDataLabels & " " & c.SeriesCollection(1).Points(1).DataLabel.Text
+# a_field_name_written_as_text_stays_text | Net [VALUE]: /Net [VALUE]: East/Net [VALUE]: East/Net [VALUE]: East
+Dim b As Workbook, w As Worksheet, c As Chart, s As Series, p As String
+Set b = Workbooks.Add(xlWBATWorksheet): Set w = b.Worksheets(1)
+w.Range("A1:B1").Value = Array("Region", "Amount")
+w.Range("A2:B2").Value = Array("East", 47): w.Range("A3:B3").Value = Array("West", 11)
+Set c = w.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData w.Range("A1:B3"): c.ChartType = 51
+Set s = c.SeriesCollection(1): s.HasDataLabels = True
+s.Points(1).DataLabel.Text = "Net [VALUE]: "
+r = s.Points(1).DataLabel.Text
+s.Points(1).DataLabel.Format.TextFrame2.TextRange.InsertChartField msoChartFieldCategoryName
+r = r & "/" & s.Points(1).DataLabel.Text
+p = ThisWorkbook.Path & "\labels.xlsx": b.SaveAs p, xlOpenXMLWorkbook: b.Close False
+Set b = Workbooks.Open(p): Set w = b.Worksheets(1)
+Set s = w.ChartObjects(1).Chart.SeriesCollection(1)
+r = r & "/" & s.Points(1).DataLabel.Text
+w.Range("B2").Value = 19
+r = r & "/" & s.Points(1).DataLabel.Text
+# a_label_linked_to_a_cell_follows_it | =Sheet1!#REF! #REF!/=Sheet1!$D$2 SHIP
+Dim w As Workbook, s As Worksheet, c As Chart, i As Long
+Set w = Workbooks.Add: Set s = w.Worksheets(1): s.Range("A1:B1").Value = Array("Order", "Hours"): s.Range("D1").Value = "State"
+For i = 2 To 4: s.Cells(i, 1).Value = "Job " & i: s.Cells(i, 2).Value = i: s.Cells(i, 4).Value = Array("HOLD", "SHIP", "WAIT")(i - 2): Next i
+Set c = s.ChartObjects.Add(10, 90, 300, 200).Chart: c.SetSourceData s.Range("A1:B4"): c.ChartType = 51: c.SeriesCollection(1).HasDataLabels = True
+For i = 1 To 3: c.SeriesCollection(1).Points(i).DataLabel.Formula = "=Sheet1!$D$" & (i + 1): Next i
+s.Rows(2).Delete
+For i = 1 To 2: r = r & IIf(i = 2, "/", "") & c.SeriesCollection(1).Points(i).DataLabel.Formula & " " & c.SeriesCollection(1).Points(i).DataLabel.Text: Next i
+w.Close False

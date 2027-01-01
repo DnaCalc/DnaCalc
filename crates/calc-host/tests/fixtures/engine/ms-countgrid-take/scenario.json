@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-countgrid-take",
+  "shape": [
+    "countgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "TAKE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/take-function",
+    "statement": "TAKE selects contiguous rows or columns from one end of its input. Compare a reference with an array containing the same cells."
+  },
+  "description": "Take one row from a reference and from a stack. Grow both to two rows and select the last row alone.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 4,
+          "B1": 2,
+          "D1": "=LCM(6,TAKE(VSTACK(A1:A2),B1))",
+          "D2": "=LCM(6,TAKE(A1:A2,B1))",
+          "D3": "=ISREF(TAKE(A1:A2,B1))",
+          "D4": "=ISREF(TAKE(VSTACK(A1:A2),B1))",
+          "D5": "=LCM(6,CHOOSEROWS(A1:A2,B1))",
+          "D6": "=LCM(6,DROP(A1:A2,-1))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",1],
+    ["set","Grid!B1",-1],
+    ["set","Grid!B1",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

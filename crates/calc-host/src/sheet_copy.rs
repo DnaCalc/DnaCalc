@@ -219,13 +219,17 @@ fn on_sheet(area: GridArea, sheet: SheetId) -> GridArea {
 }
 
 /// Plan a copy of `source` before the sheet `before`, or at the end. The sheet is one of the workbook `from`, or of the
-/// workbook itself.
+/// workbook itself. The worksheets `with` of `from` come at the same time, and `leave` it.
 pub(crate) fn prepare(
     session: &crate::HostSession,
     from: Option<&crate::HostSession>,
     source: SheetId,
     before: Option<SheetId>,
+    with: &[SheetId],
+    leave: bool,
 ) -> Result<SheetCopy, SheetCopyRefusal> {
+    // After a move everything here reads the sheets here, so nothing has to be kept for it.
+    let together = if leave { &[] } else { with };
     let own = session.host();
     let host = from.map_or(own, |from| from.host());
     let model = host.model();
@@ -248,14 +252,9 @@ pub(crate) fn prepare(
     let moved = |at: CellKey| CellKey::new(added, at.row(), at.column()).expect("a cell of a sheet");
 
     let source_name = host.full_name();
-    let between = from.map(|_| crate::between_books::Between::new(own, added, model, &source_name, source).whole_sheet(&name));
-    let (tables, renamed) = tables(host, own, source, added);
-    // A formula names the copy's tables where it named the sheet's own.
-    let of_tables = |text: &str| {
-        renamed.iter().fold(None, |now: Option<String>, (old, new)| {
-            calc_fml::reference::rename_table(now.as_deref().unwrap_or(text), old, new).ok().flatten().or(now)
-        })
-    };
+    let (mut tables, renamed) = tables(host, own, source, added);
+    let between = from.map(|_| crate::between_books::Between::new(own, added, model, &source_name, source).tables(&renamed).whole_sheet(&name, together));
+    let of_tables = |text: &str| of_copied_tables(text, &renamed);
     let copied = |text: &str| {
         let moved = match &between {
             Some(between) => between.text(text),
@@ -268,6 +267,12 @@ pub(crate) fn prepare(
     }
 
     let looks = styles(host, own, source, added, &mut edits)?;
+    if let Some(looks) = &looks {
+        for table in &mut tables {
+            let sorted = table.sorted.iter_mut().filter_map(calc_doc_model::SortedKey::format_mut);
+            sorted.chain(table.filter.iter_mut().flat_map(|filter| filter.formats_mut())).for_each(|format| looks.renumber(format));
+        }
+    }
 
     // Cells: a formula reads the copy where it read the source. A legacy array is entered once, over its area.
     for (at, input) in model.sheet_cells(source).into_iter().flatten() {
@@ -336,7 +341,9 @@ pub(crate) fn prepare(
     if !merges.is_empty() {
         edits.push(CellEdit::Merges { sheet: added, areas: merges });
     }
+    let stays_behind = |texts: Vec<&String>| from.is_some() && crate::between_books::rule_stays_behind(model, with, texts.into_iter());
     let mut validations = defs.validations(source).to_vec();
+    validations.retain(|rule| !stays_behind(rule.formula1.iter().chain(&rule.formula2).collect()));
     if !validations.is_empty() {
         for rule in &mut validations {
             if from.is_some() {
@@ -353,6 +360,7 @@ pub(crate) fn prepare(
         edits.push(CellEdit::Validations { sheet: added, rules: validations });
     }
     let mut rules = defs.conditional_rules(source).to_vec();
+    rules.retain(|rule| !stays_behind(rule.formulas.iter().chain(&rule.threshold_formulas).collect()));
     if !rules.is_empty() {
         for rule in &mut rules {
             for area in &mut rule.areas {
@@ -378,6 +386,9 @@ pub(crate) fn prepare(
     }
     if let Some(mut filter) = defs.auto_filter(source).cloned() {
         filter.area = on_sheet(filter.area, added);
+        if let Some(looks) = &looks {
+            filter.formats_mut().for_each(|format| looks.renumber(format));
+        }
         edits.push(CellEdit::AutoFilter { sheet: added, filter: Some(filter) });
     }
     if let Some(panes) = defs.frozen_panes(source) {
@@ -419,6 +430,10 @@ pub(crate) fn prepare(
     let first = defs.controls(source).iter().map(|control| control.id).chain(host.active_x_controls(source).iter().map(|control| control.id)).min();
     let numbered = |id: u32| block * 1024 + id - first.map_or(0, |first| first / 1024 * 1024);
     for shape in shapes.iter_mut().filter(|shape| shape.kept.is_some()) {
+        // The copy of a control stands where code moved the running control.
+        if let Some(anchor) = host.active_x_place(source, shape.id).and_then(|place| place.anchor) {
+            shape.anchor = anchor;
+        }
         shape.id = numbered(shape.id);
     }
     // A button's macro stays that of the source where this has macros. Else it is looked for in the workbook of the copy.
@@ -442,6 +457,10 @@ pub(crate) fn prepare(
     if from.is_some() {
         let home = host.model().definitions().macro_enabled().then_some(source_name.as_str());
         controls.iter_mut().for_each(|control| crate::shapes::macro_of_book(&mut control.macro_name, home));
+        // Those of sheets that come along are read there, once all have come.
+        if together.len() < 2 {
+            crate::sparklines::controls_read_from(host, source, &mut controls, source_name.rsplit(['\\', '/']).next().unwrap_or(&source_name));
+        }
     }
     for control in &mut controls {
         control.id = numbered(control.id);
@@ -449,8 +468,8 @@ pub(crate) fn prepare(
     if !controls.is_empty() {
         edits.push(CellEdit::Controls { sheet: added, controls });
     }
-    // The order that a session gave the objects goes along.
-    if !defs.stacking(source).is_empty() {
+    // The order that the file or a session gave the objects goes along.
+    if !defs.stacking(source).is_empty() || host.loaded().sheet(source).is_some_and(|sheet| sheet.shapes().layers.len() > 1) {
         use calc_doc_model::DrawnObject;
         let parts: Vec<String> = edits.iter().filter_map(|edit| if let CellEdit::Charts { charts, .. } = edit { Some(charts) } else { None })
             .flatten().map(|chart| chart.part.clone()).collect();
@@ -511,10 +530,6 @@ pub(crate) fn prepare(
                 control.auto_load = place.auto_load.unwrap_or(control.auto_load);
                 control.hidden = place.hidden.unwrap_or(control.hidden);
             }
-            // Where its drawing object stands now, unless code moved the running control.
-            let shape = host.shapes(source).iter().find(|shape| shape.id == control.id);
-            let moved = host.active_x_place(source, control.id).and_then(|place| place.anchor.clone());
-            control.anchor = moved.or_else(|| shape.map(|shape| shape.anchor.clone())).or(control.anchor);
             control.id = numbered(control.id);
             control.data_part = Some(crate::state::new_active_x_part(added, control.id));
             control
@@ -556,6 +571,14 @@ fn tables(host: &HostState, own: &HostState, source: SheetId, added: SheetId) ->
     (copies, renamed)
 }
 
+/// A formula with the copy's tables where it named the sheet's own.
+pub(crate) fn of_copied_tables(text: &str, renamed: &[(String, String)]) -> Option<String> {
+    // The last table first: a copy can get the name that a later table of the sheet had, never that of an earlier one.
+    renamed.iter().rev().fold(None, |now: Option<String>, (old, new)| {
+        calc_fml::reference::rename_table(now.as_deref().unwrap_or(text), old, new).ok().flatten().or(now)
+    })
+}
+
 pub(crate) fn names_hold(host: &HostState, name: &str) -> bool {
     host.model().definitions().names().iter().any(|own| calc_value::workbook_names_equal(&own.name, name))
 }
@@ -565,14 +588,14 @@ struct Looks {
     table: calc_doc_model::StyleTable,
     /// Where each cell format went.
     cells: Vec<u32>,
-    /// Where the formats of the conditional rules went.
+    /// Where the formats of the conditional rules went, and those of the colors that filters and sorts go by.
     rules: std::collections::BTreeMap<u32, u32>,
 }
 
 impl Looks {
     fn new(
         before: &calc_doc_model::StyleTable, after: &calc_doc_model::StyleTable, used: &std::collections::BTreeSet<u32>,
-        conditions: &[calc_doc_model::ConditionalRuleSource],
+        conditions: &[calc_doc_model::ConditionalRuleSource], colors: &[u32],
     ) -> Result<Self, SheetCopyRefusal> {
         let (mut table, cells) = crate::copy::styles_of_another_book(before, after, &|format| used.contains(&format)).map_err(refused)?;
         let mut rules = std::collections::BTreeMap::new();
@@ -584,7 +607,19 @@ impl Looks {
                 table.differential_formats.len() as u32 - 1
             });
         }
+        for &id in colors {
+            let Some(value) = before.differential_formats.get(id as usize) else { continue };
+            rules.entry(id).or_insert_with(|| {
+                table.differential_formats.push(value.clone());
+                table.differential_formats.len() as u32 - 1
+            });
+        }
         Ok(Self { table, cells, rules })
+    }
+
+    /// The differential format of the other workbook as it is numbered here.
+    fn renumber(&self, format: &mut u32) {
+        *format = self.rules.get(format).copied().unwrap_or(*format);
     }
 
     /// The conditional rule as a new one of this workbook.
@@ -599,6 +634,18 @@ impl Looks {
     }
 }
 
+/// The differential formats with the colors that the filters and the remembered sorts of `source` go by.
+fn colors(host: &HostState, source: SheetId) -> Vec<u32> {
+    let definitions = host.model().definitions();
+    let mut found = Vec::new();
+    for table in definitions.tables().iter().filter(|table| table.sheet == source) {
+        found.extend(table.sorted.iter().filter_map(calc_doc_model::SortedKey::format));
+        found.extend(table.filter.clone().iter_mut().flat_map(|filter| filter.formats_mut()).map(|format| *format));
+    }
+    found.extend(definitions.auto_filter(source).cloned().iter_mut().flat_map(|filter| filter.formats_mut()).map(|format| *format));
+    found
+}
+
 /// Row and column formats become style runs; a cell with a format record keeps one of its own.
 fn styles(host: &HostState, own: &HostState, source: SheetId, added: SheetId, edits: &mut Vec<CellEdit>) -> Result<Option<Looks>, SheetCopyRefusal> {
     let (defaults, cells) = crate::format::sheet_format_records(host, source);
@@ -608,7 +655,7 @@ fn styles(host: &HostState, own: &HostState, source: SheetId, added: SheetId, ed
         None
     } else {
         let used: std::collections::BTreeSet<u32> = runs.iter().map(|run| run.format).chain(cells.iter().map(|&at| host.cell_style(at))).collect();
-        Some(Looks::new(host.model().definitions().styles(), own.styles(), &used, host.model().definitions().conditional_rules(source))?)
+        Some(Looks::new(host.model().definitions().styles(), own.styles(), &used, host.model().definitions().conditional_rules(source), &colors(host, source))?)
     };
     let format = |format: u32| looks.as_ref().and_then(|looks| looks.cells.get(format as usize).copied()).unwrap_or(format);
     if !runs.is_empty() || looks.is_some() {
@@ -684,6 +731,20 @@ fn layout(host: &HostState, source: SheetId, added: SheetId, edits: &mut Vec<Cel
     }
 }
 
+/// Give the copy its ActiveX controls. Their cells are those of now: only the rows and columns that go in or out from now
+/// on move them.
+fn add_active_x(session: &mut crate::HostSession, copy: &SheetCopy) {
+    for control in &copy.active_x {
+        let mut control = control.clone();
+        let [linked_cell, list_fill_range] = [&mut control.linked_cell, &mut control.list_fill_range]
+            .map(|cells| Some(std::mem::take(cells)).filter(|cells| !cells.is_empty()).map(|cells| session.host().control_cells(copy.sheet, cells)));
+        if linked_cell.is_some() || list_fill_range.is_some() {
+            session.set_active_x_place(copy.sheet, control.id, calc_doc::ActiveXPlace { linked_cell, list_fill_range, ..Default::default() });
+        }
+        session.add_active_x(copy.sheet, control);
+    }
+}
+
 /// [`finish`] for a sheet of the workbook `from`.
 pub(crate) fn finish_from(session: &mut crate::HostSession, from: &HostState, copy: &SheetCopy) {
     let host = &mut session.host;
@@ -695,7 +756,7 @@ pub(crate) fn finish_from(session: &mut crate::HostSession, from: &HostState, co
         host.sheet_protection_saves.insert(copy.sheet, Some(protection.of_copy()));
     }
     host.take_edit_ranges(from, copy.source, copy.sheet);
-    copy.active_x.iter().for_each(|control| session.add_active_x(copy.sheet, control.clone()));
+    add_active_x(session, copy);
     session.remember_selection(copy.sheet, copy.selection.clone());
 }
 
@@ -711,7 +772,7 @@ pub(crate) fn finish(session: &mut crate::HostSession, copy: &SheetCopy) {
         host.sheet_protection_saves.insert(copy.sheet, Some(protection.of_copy()));
     }
     host.copy_edit_ranges(copy.source, copy.sheet);
-    copy.active_x.iter().for_each(|control| session.add_active_x(copy.sheet, control.clone()));
+    add_active_x(session, copy);
     // Excel leaves the sheet's custom properties behind.
     session.remember_selection(copy.sheet, copy.selection.clone());
 }

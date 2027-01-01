@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fitpaths-manualhide",
+  "shape": [
+    "fitpaths"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "COUNTBLANK and 16-row blocks",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/aggregate.rs#L616-L662",
+    "statement": "The counter tests whether a 16-row block is empty and whether another cell exists below it. Compare counts across changes in sheet contents and row visibility."
+  },
+  "description": "Calculate the count and its readers separately in manual mode.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A33": 9,
+          "B1": "=COUNTBLANK(A17:A18)",
+          "B2": "=B1*10",
+          "B3": "=COUNTIF(A17:A18,\"\")",
+          "B4": "=2-COUNTA(A17:A18)",
+          "B5": "=SUBTOTAL(103,A17:A18)",
+          "B6": "=COUNTBLANK(A1:A17)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["hide-rows","Grid",17,1],
+    ["calculate-range","Grid!B1"],
+    ["calculate-range","Grid!B2:B6"],
+    ["show-rows","Grid",17,1],
+    ["calculate-range","Grid!B1"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

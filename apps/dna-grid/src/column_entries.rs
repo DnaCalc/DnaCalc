@@ -243,7 +243,8 @@ fn open_for(session: Session, stamp: Stamp, (at, from): (Key, Key), (x, y): (i32
 /// Keys that come before the list has the keyboard are the list's.
 fn list_takes_keys(session: Session) {
     let list = session.mounted::<Picker>().list;
-    session.menu_opens("#dna-column-entry-list", move || list.try_with_untracked(Option::is_some) == Some(true));
+    // The submenus of a filter's menu stand beside it, with the same name.
+    session.menu_opens("[data-dnacalc=column-entry-list]", move || list.try_with_untracked(Option::is_some) == Some(true));
 }
 
 /// Show the items of `field`, or of the arrow's first field.
@@ -341,6 +342,8 @@ fn apply(session: Session, invocation: &Invocation) -> Result<(), String> {
         RawValue::Text(text) if choices.typed => {
             ModelChange::Enter { at, text: String::from_utf16_lossy(&text), over: false }
         }
+        // A blank cell of the list's source empties the cell.
+        RawValue::Blank => ModelChange::ClearContents { areas: vec![Area(at, at)] },
         value => ModelChange::EnterLiteral { at, areas: vec![Area(at, at)], value },
     };
     submit(session, list.request, "Pick Cell Entry", change);
@@ -525,17 +528,18 @@ pub(super) fn view(session: Session) -> impl IntoView {
             };
             let names: Vec<String> = match choices.totals {
                 Some(totals) => totals.functions.into_iter().map(|(name, _)| name).chain(["More Functions…".to_owned()]).collect(),
-                None => choices.entries.iter().map(|value| match value {
-                    RawValue::Blank => "Blank".into(),
-                    value => value.display(),
-                }).collect(),
+                None => choices.entries.iter().map(|value| if *value == RawValue::Blank { String::new() } else { value.display() }).collect(),
             };
             let options = names
                 .into_iter()
                 .enumerate()
                 .map(|(index, label)| {
+                    // An empty item, as a blank cell of a list's source gives, is as high as the others.
+                    let empty = label.is_empty();
+                    let label = if empty { "\u{a0}".to_owned() } else { label };
                     view! {
                         <button type="button" role="option" tabindex="-1" id=option_id(index)
+                            aria-label=empty.then_some("Blank")
                             aria-selected=move || (picker.selected.get() == index).to_string()
                             on:click=move |_| { let _ = session.run(&Invocation {
                                 command: CommandId::new(APPLY), args: serde_json::json!(index),
@@ -662,6 +666,7 @@ fn pivot_list(
         <div id=PICKER_ID class="dna-worksheet-menu dna-filter-menu"
             role="dialog" aria-label=format!("Filter {name}") tabindex="0" data-depth="0"
             data-dnacalc=COMPONENT data-dna-key-component=FILTER_COMPONENT
+            on:keydown:capture=move |event| super::filter_menu::in_order(session, &event)
             on:keydown=move |event| super::filter_menu::on_key(session, &event)
             style:left=format!("{}px", x.max(0)) style:top=format!("{}px", y.max(0))
             style:translate=super::filter_menu::inside(x.max(0), y.max(0))>

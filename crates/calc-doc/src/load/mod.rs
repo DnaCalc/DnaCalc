@@ -1085,7 +1085,7 @@ impl LoadedWorkbook {
             .flat_map(|source| source.formulas.iter().chain(&source.threshold_formulas));
         let checks = definitions.validations(sheet).iter().flat_map(|rule| rule.formula1.iter().chain(&rule.formula2));
         let followed = rules.chain(checks).map(|formula| formula.trim().to_owned()).collect();
-        sheet_names::on_sheet(&self.package, self.sheet(sheet)?, unread_formulas, &followed, names)
+        sheet_names::on_sheet(&self.package, self.sheet(sheet)?, unread_formulas, &followed, self.all_controls_read(sheet), names)
     }
 
     /// [`Self::unread_sheet_reference`] for a move of cells: without the links, which keep the address they were given,
@@ -1106,6 +1106,17 @@ impl LoadedWorkbook {
         slicers::unread_filter(&self.package, name)
     }
 
+    /// Whether every control of `sheet`, a Forms or an ActiveX one, was read.
+    fn all_controls_read(&self, sheet: SheetId) -> bool {
+        let Some(part) = self.sheet(sheet).map(|sheet| sheet.part().name()) else { return false };
+        let count = |kind: &str| {
+            let links = self.package.relationships_of(Some(part)).into_iter().flat_map(|rels| rels.items());
+            links.filter(|rel| rel.kind.rsplit('/').next() == Some(kind)).count()
+        };
+        let active = self.worksheet_active_x_controls(sheet).iter().filter(|control| control.data.is_some() && control.anchor.is_some()).count();
+        count("ctrlProp") == self.model().definitions().controls(sheet).len() && count("control") == active
+    }
+
     /// What the worksheet part of `sheet` holds that no model record carries, in words for "it has ...", so a
     /// copy made from the model can refuse instead of leaving it out. `None` when there is no such content.
     pub fn sheet_content_outside_model(&self, sheet: SheetId) -> Option<&'static str> {
@@ -1113,10 +1124,9 @@ impl LoadedWorkbook {
         const OBJECTS: &str = "embedded objects or controls";
         let part = self.sheet(sheet)?.part().name();
         let links = || self.package.relationships_of(Some(part)).into_iter().flat_map(|rels| rels.items());
-        let count = |kind: &str| links().filter(|rel| rel.kind.rsplit('/').next() == Some(kind)).count();
         // Controls that were all read go with the sheet: buttons and the like, and ActiveX controls with their pictures.
         let active = self.worksheet_active_x_controls(sheet).iter().filter(|control| control.data.is_some() && control.anchor.is_some()).count();
-        if count("ctrlProp") != self.model().definitions().controls(sheet).len() || count("control") != active {
+        if !self.all_controls_read(sheet) {
             return Some(OBJECTS);
         }
         for rel in links() {
@@ -2894,12 +2904,17 @@ fn load_as_it_is(
                         .map(|row| (id, *row, loaded.auto_filter)),
                 );
                 if let Some(mut filter) = loaded.filter {
+                    let unknown = |key: &calc_doc_model::SortedKey| key.format().is_some_and(|id| styles.differential_formats.get(id as usize).is_none());
+                    filter.unsupported |= filter.sorted.iter().any(unknown);
                     filter.unsupported |= filter.columns.values().any(|c|matches!(c,calc_doc_model::FilterCriteria::Color{dxf_id,..} if styles.differential_formats.get(*dxf_id as usize).is_none()));
                     let manual = loaded.filter_manual;
                     auto_filters.push((id, filter, manual));
                 }
                 unloaded.extend(loaded.unloaded);
                 for (mut table, manual) in sheet_tables {
+                    if table.sorted.iter().any(|key| key.format().is_some_and(|id| styles.differential_formats.get(id as usize).is_none())) {
+                        table.sorted.clear();
+                    }
                     if let Some(f) = &mut table.filter {
                         f.unsupported|=f.columns.values().any(|c|matches!(c,calc_doc_model::FilterCriteria::Color{dxf_id,..}if styles.differential_formats.get(*dxf_id as usize).is_none()));
                         table_visibility.push((id, f.clone(), manual));

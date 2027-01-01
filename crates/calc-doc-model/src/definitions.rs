@@ -146,6 +146,23 @@ pub struct ExternalSheet {
     /// blank and not #REF!: a public workbook that Excel saved holds
     /// `=SUM(F57+F74+[1]Second!F57)` as 0 where the link has `<cell r="F57"/>`.
     pub blanks: BTreeSet<(u32, u32)>,
+    /// The cells whose formula DNA Calc cannot calculate in the open workbook the link reads. A formula that
+    /// reads one cannot be calculated either.
+    pub unsupported: BTreeSet<(u32, u32)>,
+    /// What SUBTOTAL and AGGREGATE leave out of the sheet while its workbook is open. Not in a file.
+    pub left_out: LeftOutOfSubtotals,
+}
+
+/// What SUBTOTAL and AGGREGATE leave out of a sheet of another open workbook, as of one of their own (Excel 16.0.20729,
+/// 1 January 2027).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LeftOutOfSubtotals {
+    /// The cells whose formula calls one of the two, and those that it fills, by row and column.
+    pub subtotals: BTreeSet<(u32, u32)>,
+    /// The rows hidden by hand.
+    pub hidden: BTreeSet<u32>,
+    /// The rows that a filter hides.
+    pub filtered: BTreeSet<u32>,
 }
 
 /// A workbook's connections and data model, as `xl/connections.xml` and `xl/model/item.data` hold
@@ -213,7 +230,21 @@ pub struct ModelMeasure {
     pub expression: String,
 }
 
+const UNNUMBERED: u32 = 1 << 31;
+
 impl Table {
+    /// What tells the column at `index` from the others while columns come, go and are renamed.
+    pub fn column_key(&self, index: u32) -> u32 {
+        match self.column_ids.get(index as usize) {
+            Some(id) if *id != 0 && *id < UNNUMBERED => *id,
+            // A file that doesn't number its columns: the place has to do.
+            _ => UNNUMBERED | index,
+        }
+    }
+    /// Where the column with that [`Table::column_key`] is now.
+    pub fn column_place(&self, key: u32) -> Option<u32> {
+        (0..self.columns.len() as u32).find(|index| self.column_key(*index) == key)
+    }
     /// The id of a new column, one that no column of this table has had: a record of the file that a deleted column left
     /// goes to no other one.
     pub fn new_column_id(&mut self) -> u32 {
@@ -247,9 +278,8 @@ pub struct Table {
     /// The formula of each column whose totals function is `custom`. While the total row shows, its cell has the
     /// current one ([`ModelRoot::totals_formula`](crate::ModelRoot::totals_formula)).
     pub totals_formulas: Vec<Option<String>>,
-    /// The table's last sort: its columns by their place in the table, first key first, and whether each is from the
-    /// largest down. Empty also where the file tells of a sort by more than the values.
-    pub sorted: Vec<(u32, bool)>,
+    /// The table's last sort, the first key first. Empty also where the file tells of a sort that can't be read.
+    pub sorted: Vec<crate::SortedKey>,
     /// The table has no data rows: the one it shows is empty and stands ready for the first entry (`insertRow`). Ask
     /// [`crate::ModelRoot::table_is_empty`], which also looks at the cells.
     pub insert_row: bool,
@@ -925,8 +955,15 @@ impl Definitions {
     pub fn with_conditional_rules(
         mut self,
         sheet: SheetId,
-        rules: Vec<crate::ConditionalRuleSource>,
+        mut rules: Vec<crate::ConditionalRuleSource>,
     ) -> Self {
+        // A rule that an edit split, or copied, is one more rule from now on.
+        let mut held = std::collections::HashSet::new();
+        for rule in &mut rules {
+            if !held.insert(rule.serial.get()) {
+                rule.serial = crate::Serial::new();
+            }
+        }
         self.conditional.insert(sheet, rules);
         self
     }
@@ -1066,11 +1103,24 @@ impl Definitions {
 
     /// Whether one row or column is hidden, by hand, by a filter or in a collapsed group.
     pub fn band_hidden(&self, sheet: SheetId, axis: crate::Axis, index: u32) -> bool {
-        let format = self.axis_layouts.get(sheet, axis, index);
-        format.hidden()
-            || (axis == crate::Axis::Rows && self.hidden_rows.get(&(sheet, index)) == Some(&RowHidden::Filtered))
-            || (format.outline_level() > 0
-                && self.axis_layouts.outline_groups(sheet, axis).iter().any(|group| group.collapsed && (group.first..=group.last).contains(&index)))
+        self.bands_hidden(sheet, axis, index, index)[0]
+    }
+
+    /// [`Self::band_hidden`] of each row or column from `first` to `last`. The groups are looked for once.
+    pub fn bands_hidden(&self, sheet: SheetId, axis: crate::Axis, first: u32, last: u32) -> Vec<bool> {
+        let collapsed = std::cell::LazyCell::new(|| {
+            let mut groups = self.axis_layouts.outline_groups(sheet, axis);
+            groups.retain(|group| group.collapsed);
+            groups
+        });
+        (first..=last)
+            .map(|index| {
+                let format = self.axis_layouts.get(sheet, axis, index);
+                format.hidden()
+                    || (axis == crate::Axis::Rows && self.hidden_rows.get(&(sheet, index)) == Some(&RowHidden::Filtered))
+                    || (format.outline_level() > 0 && collapsed.iter().any(|group| (group.first..=group.last).contains(&index)))
+            })
+            .collect()
     }
 
     /// Physical visibility and dimensions for one sheet.
@@ -1261,10 +1311,20 @@ impl Definitions {
     }
 
     /// Each link's number and the file name of the book it targets, for a typed formula's
-    /// reference that names the book by file name (dc-ylr).
+    /// reference that names the book by file name (dc-ylr). The folder stands before it as far as the link says it: two
+    /// links can go to files with one name.
     pub fn external_file_names(&self) -> Vec<(u32, String)> {
+        let folder = |book: &ExternalBook| {
+            let target = book.target.as_deref().unwrap_or_default();
+            let path = target.strip_prefix("file:///").filter(|path| path.get(1..2) == Some(":"));
+            let path = path.or_else(|| target.strip_prefix("file://")).unwrap_or(target);
+            path[..path.rfind(['/', '\\']).map_or(0, |at| at + 1)].to_owned()
+        };
         self.external_books()
-            .filter_map(|(number, book)| Some((number, book.file_name.clone()?)))
+            .filter_map(|(number, book)| {
+                let place = book.folder.clone().unwrap_or_else(|| folder(book));
+                Some((number, place + book.file_name.as_deref()?))
+            })
             .collect()
     }
 
@@ -1389,6 +1449,11 @@ impl Definitions {
             .map(|((sheet, row), why)| (*sheet, *row, *why))
     }
 
+    /// The names of `before` as an edit left them: each keeps the identity that a macro or a dependent holds it by.
+    pub(crate) fn with_names_of(mut self, before: &Definitions, names: Vec<DefinedName>) -> Self {
+        self.names = before.names.replaced(names);
+        self
+    }
     /// These definitions with `names` as the defined names.
     pub fn with_names(mut self, names: Vec<DefinedName>) -> Self {
         self.names = self.names.replaced(names);

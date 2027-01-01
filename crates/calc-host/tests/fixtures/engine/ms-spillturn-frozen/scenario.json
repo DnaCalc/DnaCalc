@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-spillturn-frozen",
+  "shape": [
+    "spillturn"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.CalculateRowMajorOrder",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculaterowmajororder",
+    "statement": "This method calculates cells in row order from the top left. Compare the result with ordinary range calculation when a spill changes size."
+  },
+  "description": "Keep every shared value unchanged with TAKE. Compare the outgoing and incoming sums under ordinary and row-major calculation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "D3": "=TAKE(SEQUENCE(3,3,10),A1,5-A1)",
+          "H1": "=SUM(F3:F4)",
+          "H2": "=SUM(D5:E5)",
+          "H3": "=E4",
+          "H4": "=SUM(H1:H3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",3],
+    ["calculate-range","Grid!D1:H5"],
+    ["set","Grid!A1",2],
+    ["calculate-range","Grid!D1:H5"],
+    ["set","Grid!A1",3],
+    ["calculate-row-major","Grid!D1:H5"],
+    ["calculate-sheet","Grid"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

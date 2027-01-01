@@ -156,7 +156,7 @@ impl HostState {
 | `RAND`, `RANDBETWEEN`, `RANDARRAY` | With the numbers as shown now. Goal Seek uses sheet-calc instead | With those numbers held |
 | `IRR`, `RATE`, `XIRR`, `YIELD` | Yes | By larger steps. Fewer digits are sure |
 | D functions, `COUNTBLANK` | Yes | By steps |
-| VBA or add-in function that only uses its arguments | Yes. It is called for each trial, as sheet-calc would (5.3) | By steps, so it is called twice more for each number it reads |
+| VBA or add-in function that only uses its arguments | Yes. It is called for each trial, as sheet-calc would (5.3) | By steps, so it is called two or three times more for each number it reads |
 | VBA or add-in function that does anything else: volatile, `RTD`, reads other cells | Not answered. Sheet-calc runs it (5.3) | None. Whole trials by sheet-calc |
 | Asynchronous add-in function | Not answered. It gives its value later, and fast-calc doesn't wait | None |
 | `#` functions that may read other cells or act on Excel | Not answered | None |
@@ -395,7 +395,7 @@ Three sources, tried in this order:
 2. **A sum.** `SUM`, `SUMPRODUCT` and `AVERAGE` over ranges, where the slope is 1, the other factor, or one part of the count. The range can be cells of a spill. An array elsewhere in the calculation doesn't switch off rules or sums.
 3. **Small steps in one formula.** For everything else, that one formula is evaluated again by the ordinary evaluator with one number it reads moved a little up and then down. Nothing else is calculated. So every function works, and a rule only makes it faster and more exact.
 
-The steps are 6.055E-6 of the number's size, the cube root of 2⁻⁵². If the slopes to both sides differ by more than a thousandth, steps 100 and 10,000 times as large are tried. A gap that grows with the step only means that the formula is strongly curved, and the slope of the smaller step stands. This matters: near the minimum of a square every step looks uneven, and that is where a search ends. A gap that stays is a kink or a jump. Functions that solve an equation themselves (`IRR`, `RATE`, `XIRR`, `YIELD`) stop when they are near enough, so they begin with the larger step.
+The steps are 6.055E-6 of the number's size, the cube root of 2⁻⁵². If the slopes to both sides differ by more than a thousandth, steps 100 and 10,000 times as large are tried. A gap that grows with the step only means that the formula is strongly curved, and the slope of the smaller step stands. This matters: near the minimum of a square every step looks uneven, and that is where a search ends. A gap that stays is a kink or a jump. A jump that is as high to both sides leaves no gap, so where both agree on a slope the upper side is asked once more, with a hundredth of the step: a slope leaves a hundredth of the change, a jump all of it. Functions that solve an equation themselves (`IRR`, `RATE`, `XIRR`, `YIELD`) stop when they are near enough, so they begin with the larger step.
 
 ### 6.3 What the answer says
 
@@ -494,7 +494,7 @@ Trying the 3,002 inputs one at a time takes at least 3,002 trials, about 12 s. T
 
 - **Precision as displayed.** Every cell is then rounded and every slope is 0 or a jump. The answer is "none", with that reason.
 - **Rules for more functions** come when a real workbook spends its time in steps. A formula that is stepped over a range of 10,000 moving cells is evaluated 20,000 times, and that is where a rule pays first. Until there is one, the survey says so.
-- **Large array formulas.** One that is stepped is worked out twice, as a whole, for each moving cell it reads. If it is most of the model, the tape costs about as much as trying the inputs one at a time. With 200 moving cells it took the time of about 140 to 450 trials. The slopes are right, but nothing is gained. Rules for arithmetic element by element, `MMULT` and the functions that only move values would change that, and come first when a real model needs them.
+- **Large array formulas.** One that is stepped is worked out two or three times, as a whole, for each moving cell it reads. If it is most of the model, the tape costs about as much as trying the inputs one at a time. With 200 moving cells it took the time of about 140 to 450 trials. The slopes are right, but nothing is gained. Rules for arithmetic element by element, `MMULT` and the functions that only move values would change that, and come first when a real model needs them.
 - **User functions.** One that only uses its arguments is stepped like any other, with two calls for each number it reads. It can't give its own slopes.
 - **An array that changes its size exactly at the point**, as `=SEQUENCE(A1)` does where A1 is a whole number. A formula that asks for its size says so. One that only counts its cells, `=COUNT(D1:D3)`, has the slope 0 without a warning.
 

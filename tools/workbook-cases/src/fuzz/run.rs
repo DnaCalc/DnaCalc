@@ -686,6 +686,9 @@ pub(crate) struct Except {
     pub same_way: bool,
     /// One of the two went through a file, which says of a deleted sheet only `#REF!`, without the address.
     pub filed: bool,
+    /// A name got another meaning. The `@` before it stays as the formula was entered, and a file has it by what the
+    /// name means now, as in Excel (engine cases other-areaorder-*).
+    pub redefined: bool,
 }
 
 /// `text` without the addresses after the `#REF!` of a deleted sheet.
@@ -707,6 +710,12 @@ fn as_filed(text: &str) -> String {
 }
 
 pub(crate) const SPILL: &str = "e:2045";
+
+/// The number a cell shows.
+fn number(cell: &DnaCell) -> Option<f64> {
+    let bits = cell.value.as_deref()?.strip_prefix("n:")?;
+    u64::from_str_radix(bits, 16).ok().map(f64::from_bits)
+}
 
 /// The first difference of `a` and `b`, or `Err` when two arrays that contend for the same cells came out
 /// the other way round: the first to fill them keeps them, which depends on the order of calculation.
@@ -747,6 +756,13 @@ pub(crate) fn difference(a: &State, b: &State, except: Except) -> Result<Option<
             return found("definitions", String::new(), left, right);
         }
     }
+    // A rounding past the largest number is a number in its cell and #NUM! in a file, as Excel writes it, and what reads
+    // the cell tells the two apart.
+    let past_the_largest = |state: &State| {
+        (state.book.sheets.iter().flat_map(|sheet| sheet.cells.values())).any(|cell| number(cell).is_some_and(f64::is_nan))
+    };
+    let values = except.values
+        || except.filed && except.uncalculated && (past_the_largest(a) || past_the_largest(b));
     for (x, y) in a.book.sheets.iter().zip(&b.book.sheets) {
         let places = x
             .cells
@@ -769,7 +785,10 @@ pub(crate) fn difference(a: &State, b: &State, except: Except) -> Result<Option<
                 );
             }
             let formula = |cell: Option<&DnaCell>| {
-                let text = cell?.formula.clone()?;
+                let mut text = cell?.formula.clone()?;
+                if except.filed && except.redefined {
+                    text = text.replace('@', "");
+                }
                 Some(if except.filed && text.contains("#REF!") {
                     as_filed(&text)
                 } else {
@@ -789,7 +808,7 @@ pub(crate) fn difference(a: &State, b: &State, except: Except) -> Result<Option<
                     format!("{:?}", formula(right)),
                 );
             }
-            if except.values {
+            if values {
                 continue;
             }
             // A value from a file is not marked when an edit under manual calculation leaves it behind.
@@ -806,6 +825,14 @@ pub(crate) fn difference(a: &State, b: &State, except: Except) -> Result<Option<
                 },
             };
             if except.uncalculated {
+                // A file has 0 for a subnormal result, as Excel writes it, and shows it until the cell is calculated.
+                let saved_as_zero = |held: Option<&DnaCell>, filed: Option<&DnaCell>| {
+                    filed.is_some_and(|cell| cell.standing == Standing::FileCache && number(cell) == Some(0.0))
+                        && held.and_then(number).is_some_and(f64::is_subnormal)
+                };
+                if saved_as_zero(left, right) || saved_as_zero(right, left) {
+                    continue;
+                }
                 let refused = |cell: Option<&DnaCell>| {
                     cell.is_some_and(|cell| matches!(cell.standing, Standing::Refused(_)))
                 };

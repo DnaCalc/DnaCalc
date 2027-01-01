@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-digitkey-maskclock",
+  "shape": [
+    "digitkey"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "Excel custom number formats",
+    "url": "https://exceljet.net/articles/custom-number-formats",
+    "statement": "A custom number format can use separate sections for positive numbers, negative numbers, zero and text. Test which filters select the resulting labels."
+  },
+  "description": "Display three hours with and without a whole day in the stored value.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Key",
+          "B1": "Val",
+          "D1": "=SUBTOTAL(9,B2:B6)",
+          "E1": "=SUBTOTAL(103,A2:A6)",
+          "F1": "=SUBTOTAL(109,B2:B6)",
+          "A2": 0.125,
+          "B2": 1,
+          "A3": 1.125,
+          "B3": 2,
+          "A4": 3,
+          "B4": 4,
+          "A5": 0,
+          "B5": 8,
+          "A6": "=\"03:00\"",
+          "B6": 16
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["number-format","Grid!A2:A6","hh:mm"],
+    ["filter","Grid!A1:B6",1,"=03:00"],
+    ["filter","Grid!A1:B6",1,"=0.125"],
+    ["filter","Grid!A1:B6",1,"=3:00"],
+    ["filter","Grid!A1:B6",1,"=03*"],
+    ["filter","Grid!A1:B6",1,"<>03:00"],
+    ["filter","Grid!A1:B6",1,">0.125"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

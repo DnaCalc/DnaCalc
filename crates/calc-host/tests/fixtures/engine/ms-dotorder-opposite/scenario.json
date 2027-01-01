@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dotorder-opposite",
+  "shape": [
+    "dotorder"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Reading a previous spill",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/recalc.rs#L10637-L10656",
+    "statement": "The engine checks reads of the previous spill in manual calculation. Test which earlier cells are available when an input switches a formula to its own output."
+  },
+  "description": "Select the previous pair in reverse order with INDEX.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B1": "=IF(A1,INDEX(B1:B2,{2;1}),{1;2})"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      1e-06
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["calculate"],
+    ["calculate"],
+    ["set","Grid!A1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

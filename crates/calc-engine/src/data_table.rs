@@ -429,9 +429,11 @@ pub(crate) fn evaluate_cell(
         Some(node) => what_if.outcome(node).and_then(|outcome| match outcome {
             SpillOutcome::Scalar(value) => Ok(value),
             SpillOutcome::Blocked { .. } => Ok(CalcValue::error(calc_value::WorksheetErrorCode::Spill)),
-            SpillOutcome::Fills(_) => {
-                Err(refusal("a data table whose formula's value is an array or a LAMBDA value"))
-            }
+            // The table shows the first value of an array (Excel, engine cases ms-fitpaths-recover and -horhead).
+            SpillOutcome::Fills(spill) => match spill.value_at(formula).clone() {
+                value if value.callable_value().is_some() => Err(refusal("a data table whose formula's value is a LAMBDA value")),
+                value => Ok(value),
+            },
         }),
         None => what_if
             .cell(formula)
@@ -461,6 +463,12 @@ pub(crate) fn value_with(
     overrides: BTreeMap<CellKey, CalcValue>,
 ) -> Result<Option<CalcValue>, NotModeled> {
     let node = state.node_at(at).ok_or_else(|| refusal("a changed input of a cell without a formula"))?;
+    if let Some(Binding::Placed(instance, _)) = state.bindings.get(&node)
+        && instance.plan().has_user_calls()
+    {
+        // The functions are not at hand here, and IFERROR would hide that one is missing.
+        return Err(refusal("a changed input of a formula that calls a macro or an add-in"));
+    }
     let (uncomputed, external) = (Cell::new(None), Cell::new(false));
     let what_if = WhatIf {
         state,
@@ -1298,13 +1306,13 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
         self.note(&base);
     }
 
-    /// A trial counts the cells as they are after an entry. What a data table counts waits for Excel's answer.
-    fn rows_hold_a_cell(&mut self, sheet: calc_value::SheetId, first_row: u32, last_row: u32) -> Option<bool> {
-        self.what_if.trial?;
+    /// A trial counts the cells as they are after an entry, and so does a what-if table (Excel 16.0.20729, engine cases
+    /// ms-fitpaths-small, -dead and -far).
+    fn holds_a_cell(&mut self, area: GridArea) -> Option<bool> {
         let mut reader = WorkbookReader::new(self.what_if.view, self.what_if.uncomputed);
         reader.tried = Some(&self.what_if.overrides);
         reader.entered = true;
-        reader.rows_hold_a_cell(sheet, first_row, last_row)
+        reader.holds_a_cell(area)
     }
 
     fn is_dynamic_array(&self, anchor: CellKey) -> Option<bool> {

@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fitpaths-predict",
+  "shape": [
+    "fitpaths"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "TREND function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/trend-function",
+    "statement": "TREND fits a line and returns predicted values. Compare predictions when the size of the input or the intercept changes."
+  },
+  "description": "Predict three values with TREND directly across the formula row of a data table.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "C2": 2,
+          "D1": "=TREND({1;2;3},{1;2;3},A1+{1,2,3})",
+          "C3": 1,
+          "C4": 3
+        },
+        "data_tables": [
+          [
+            "C1:F4",
+            null,
+            "A1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,29 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"ms-fillrows-remote-far",
+ "scenario_sha256":"43b017ad891d4a6bc3212fee0ab967e686ea64104b81376c6c9a63f2897410bd","book_sha256":"a8fc6335dfa24aed2fd3d2c16c7df1033e59b5a7f164d7d8f5ec003ec2c629d1",
+ "environment":{"excel_version":"16.0","excel_build":"20729","excel_file_version":"16.0.20729.20116","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"statements","time":"2026-12-30T20:43:31Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A1":"s:key","B1":"s:n","F1":"n:4026000000000000","A2":"s:x","B2":"n:3ff0000000000000","F2":"n:4020000000000000","A3":"s:y","B3":"n:4000000000000000","F3":"n:0000000000000000","D4":"n:4014000000000000","F4":"n:4020000000000000","A5":"s:y","B5":"n:4020000000000000","F5":"n:4026000000000000","F6":"n:4026000000000000"},"formulas":{"F1":"=SUBTOTAL(109,B2:B5)","F2":"=SUBTOTAL(9,B4:B5)","F3":"=SUBTOTAL(109,B4)","F4":"=SUBTOTAL(109,B5)","F5":"=AGGREGATE(9,5,B2:B5)","F6":"=SUM(B2:B5)"},"spills":{}}],
+   "counts":{"cells":15,"formulas":6,"spills":0},"digest":"d8abdaa1d0afc7f4c5b0963f2e94fac286fbcd05bd4055a5e74980f6644960e2"},
+  {"step":1,"op":["filter","Grid!A1:B3",1,"x"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"F1":"n:4022000000000000","F5":"n:4022000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":15,"formulas":6,"spills":0},"digest":"705b964e81d14d0301f373d82a31fde34ab7cb608a6cadf8a8ac8ab9c27ca4d4"},
+  {"step":2,"op":"calculate","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":15,"formulas":6,"spills":0},"digest":"705b964e81d14d0301f373d82a31fde34ab7cb608a6cadf8a8ac8ab9c27ca4d4"},
+  {"step":3,"op":["filter-again","Grid"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":15,"formulas":6,"spills":0},"digest":"705b964e81d14d0301f373d82a31fde34ab7cb608a6cadf8a8ac8ab9c27ca4d4"},
+  {"step":4,"op":"calculate","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":15,"formulas":6,"spills":0},"digest":"705b964e81d14d0301f373d82a31fde34ab7cb608a6cadf8a8ac8ab9c27ca4d4"},
+  {"step":5,"op":["filter-off","Grid"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"F1":"n:4026000000000000","F5":"n:4026000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":15,"formulas":6,"spills":0},"digest":"d8abdaa1d0afc7f4c5b0963f2e94fac286fbcd05bd4055a5e74980f6644960e2"},
+  {"step":6,"op":"calculate-full","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":15,"formulas":6,"spills":0},"digest":"d8abdaa1d0afc7f4c5b0963f2e94fac286fbcd05bd4055a5e74980f6644960e2"},
+  {"step":7,"op":"calculate-rebuild","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":15,"formulas":6,"spills":0},"digest":"d8abdaa1d0afc7f4c5b0963f2e94fac286fbcd05bd4055a5e74980f6644960e2"}
+ ]}

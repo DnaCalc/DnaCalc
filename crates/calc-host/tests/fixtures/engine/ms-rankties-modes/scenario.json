@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankties-modes",
+  "shape": [
+    "rankties"
+  ],
+  "source": {
+    "author": "TrueCalc",
+    "section": "Issue 700",
+    "url": "https://github.com/truecalc/core/issues/700",
+    "statement": "The report compares a scalar MODE.MULT result with multiple modes in Google Sheets. Test Windows Excel independently with ties and changing spill sizes."
+  },
+  "description": "Switch the second mode from one list to the other with a reference between them.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "D1": 2,
+          "B1": "=MODE.MULT(H1:H4)+0*A2",
+          "A2": "=TRANSPOSE(MODE.MULT(I1:I4))",
+          "H1": 1,
+          "H2": 1,
+          "H3": 2,
+          "H4": "=D1",
+          "I1": 5,
+          "I2": 5,
+          "I3": 6,
+          "I4": "=7-D1",
+          "F1": "=SUM(B1#)",
+          "F2": "=SUM(A2#)",
+          "F3": "=B2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!D1",1],
+    ["set","Grid!D1",2],
+    ["set","Grid!D1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

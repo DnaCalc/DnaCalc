@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-refspell-loadmodes",
+  "shape": [
+    "refspell"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Dynamic references",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/reference_text.rs#L1-L14",
+    "statement": "INDIRECT is volatile and the engine tracks what its text resolves to. Compare a change to the selected range with a change to its dependents."
+  },
+  "description": "Change calculation mode twice without editing the cells.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 4,
+          "A3": 8,
+          "B1": 3,
+          "B2": 5,
+          "B3": 7,
+          "E1": "=SUM(INDIRECT(\"A1.A2\"))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["calc-mode","automatic"],
+    ["calc-mode","manual"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

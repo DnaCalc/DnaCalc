@@ -76,6 +76,7 @@ fn scenario(
         hidden: flag(&element, "hidden"),
         locked: flag(&element, "locked"),
         inputs,
+        serial: Default::default(),
     }))
 }
 

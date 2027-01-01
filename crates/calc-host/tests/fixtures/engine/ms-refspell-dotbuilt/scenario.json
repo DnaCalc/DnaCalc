@@ -1,0 +1,33 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-refspell-dotbuilt",
+  "shape": [
+    "refspell"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "ADDRESS function",
+    "url": "https://exceljet.net/functions/address-function",
+    "statement": "ADDRESS produces text in either A1 or R1C1 notation. Bruns suggests using INDIRECT to turn the text into a reference. Test the pair when the coordinates or sheet change."
+  },
+  "description": "Join two addresses with a single period and calculate.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "D1": "=SUM(INDIRECT(ADDRESS(1,1,4)&C1&ADDRESS(2,1,4)))",
+          "C1": "."
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calculate"],
+    ["set","Grid!A2",5],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

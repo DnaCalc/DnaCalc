@@ -178,7 +178,7 @@ fn export_workbook(session: &mut Session, trial: Trial, native: bool) -> Result<
         let body = formula.strip_prefix('=').unwrap_or(formula);
         let entered =
             FormulaText::with_form(excel_text(body), FormulaForm::Dynamic).map_err(codec)?;
-        let form = calc_doc::file_form(&entered, model.definitions().names()).map_err(codec)?;
+        let form = calc_doc::file_form_on_sheet(&entered, &model, output).map_err(codec)?;
         let spelling = ExcelText::from_utf16_code_units(form.text);
         let operation = if form.dynamic && !trial.legacy {
             let input = CellInput::Formula(

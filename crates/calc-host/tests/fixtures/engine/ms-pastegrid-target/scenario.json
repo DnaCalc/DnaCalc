@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-pastegrid-target",
+  "shape": [
+    "pastegrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Copy visible cells only",
+    "url": "https://support.microsoft.com/en-us/excel/copy-visible-cells-only",
+    "statement": "The desktop guidance describes copying hidden cells by default and pasting into consecutive cells, even through hidden rows. Test which rows participate in the automated operation."
+  },
+  "description": "Paste consecutive values down through an excluded row and total the destination before and after removing the filter.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "B1": "n",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "D6": 6,
+          "D7": 7,
+          "D8": 8,
+          "K1": "=SUM(F2:F4)",
+          "K2": "=SUBTOTAL(109,F2:F4)",
+          "K3": "=F3+1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:B4",1,"x"],
+    ["paste-values","Grid!D6:D8","Grid!F2"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

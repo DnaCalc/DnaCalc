@@ -221,7 +221,9 @@ In order of how soon a person misses it:
    *Done in code and in a unit test; not tried by hand with each keyboard layout.*
 5. **Trackpad, Retina and dark mode.** Smooth scrolling, pinch, sharp text on a screen of scale 2, and the window moved
    between two screens of different scale.
+   *Scrolling, pinch and a second screen are tried by hand (section 7). Not tried: a screen of scale 1 beside one of scale 2, and dark mode.*
 6. **Input methods.** Japanese or Chinese input in a cell and in the formula bar; press and hold for accents.
+   *Press and hold works in a cell. Not tried: Japanese, Chinese, and the formula bar.*
 7. **Fonts.** Workbooks name Calibri and Aptos, which a Mac lacks. Office keeps its fonts inside its own programs, so
    other programs lack them there too. The page then takes fonts of the same widths where we ship them.
    *Done: the page loads Carlito (`web/boot.js`), and Cambria, Consolas and Segoe UI have stand-ins that every Mac has. On a
@@ -612,6 +614,7 @@ Add a line for each step you did: date, macOS version, Mac model, commit, what y
 | 2026-12-27 | step 5 | Mac with M3 Ultra, macOS 27.3 | 196bb99b8 | Finder's Open With starts the program with the workbook, and opens a second one in a window of its own |
 | 2026-12-28 | tests and values, `every-system` | GitHub's machines: M Mac (macOS 15), Intel Mac (macOS 26), Linux and Windows, each on x64 and ARM | 638c58ea5 (values), 9473b9aad (tests) | the same questions on all six: 2.6 million answers of the engine, functions, macros and models, and 38 printed pages; no answer and no page differs. All tests pass on the Intel Mac in run 52246197915; on the M Mac two of three parts so far, because no machine was free for the third |
 | 2026-12-28 | the page in Safari | the same Mac with macOS 15 | c5a55689b | The machine has no graphics chip, so Safari waits 15 seconds for each WebGL drawing. With the sheet as a table its cases run (`program.yml`, part `safari`) |
+| 2026-12-29 | step 5 | MacBook Pro with M1 Pro (MacBookPro18,1), macOS 27.3, a person at its own trackpad and keyboard | 15435c2b8 for pinch, e04089867 for the rest, each with pull requests that were open then | Scrolling with two fingers works. Pinch to zoom was slow and jerky; with pull request 18 it is quick. Press and hold for an accent works, in an open cell and in one that is only selected. The window works on a second screen, an iPad Pro. The disk images were made on the Mac with M3 Ultra. Not tried: a second screen of scale 1, Japanese and Chinese input, accents in the formula bar |
 | 2026-12-30 | step 4 | Mac with M3 Ultra, macOS 27.3 | 588c3093ff, with changes | the process of a window's page was ended by hand: the window stayed blank for good. Now it loads its page again, with the workbook as it was. Tried: a new workbook, a file (then saved), two windows, before the page had connected, twice within 30 seconds (it says so first), and the program ended afterwards (the recovery offers all edits). Whether this was the blank window of 25 December is not known |
 
 The project's own work item is dc-17spk.23. Commit messages of its own people begin with it; yours need not.

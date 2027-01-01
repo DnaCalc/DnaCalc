@@ -1,0 +1,70 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-take",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "Tutorials Center",
+    "section": "Dynamic chart ranges and rolling windows",
+    "url": "https://tutorialscenter.com/excel/dynamic-and-interactive-charts",
+    "statement": "The guide uses column A to set the size of the data range in B and describes OFFSET and INDEX approaches. Test the source formulas as the last included row changes."
+  },
+  "description": "Use TAKE and FILTER for the last two records. Clear the final qualifying rows, inspect the name both alone and between two INDEX endpoints, then restore one match.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "A4": 4,
+          "B1": 10,
+          "B2": 20,
+          "B3": 30,
+          "B4": 40,
+          "B5": 50,
+          "B6": 60,
+          "B7": 70,
+          "B8": 80,
+          "B9": 90,
+          "D1": "=COUNTA(A1:A8)",
+          "D2": "=XMATCH(TRUE,A1:A8<>\"\",0,-1)",
+          "D3": "=LOOKUP(2,1/(A1:A8<>\"\"),ROW(A1:A8))",
+          "K1": "=PointsHere",
+          "G1": "=ROWS(PointsHere)",
+          "G2": "=SUM(PointsHere)",
+          "G3": "=SUBTOTAL(109,PointsHere)",
+          "G4": "=ISREF(PointsHere)",
+          "G5": "=INDEX(PointsHere,1)",
+          "G6": "=ROW(INDEX(PointsHere,1))",
+          "G7": "=CELL(\"address\",PointsHere)",
+          "G8": "=SUM(INDEX(PointsHere,1):INDEX(PointsHere,ROWS(PointsHere)))",
+          "G9": "=MAX(PointsHere)",
+          "G10": "=SUM(K1#)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "PointsHere",
+        "refers_to": "=TAKE(FILTER(Grid!$B$1:$B$8,Grid!$A$1:$A$8<>\"\"),-2)"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A5",1],
+    ["set","Grid!B5",51],
+    ["hide-rows","Grid",5,1],
+    ["show-rows","Grid",5,1],
+    ["clear","Grid!A4:A5"],
+    ["set","Grid!B5",52],
+    ["set","Grid!B3",31],
+    ["clear","Grid!A1:A3"],
+    ["set","Grid!B9",91],
+    ["set","Grid!A4",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

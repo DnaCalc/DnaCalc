@@ -388,7 +388,23 @@ fn resolved_workbook(book: &Path) -> Result<PathBuf, String> {
     // Excel shows the drive letter a person opened the file by, also where that is a folder of another computer.
     let folder = if cfg!(windows) { None } else { std::fs::canonicalize(folder).ok() }.unwrap_or_else(|| folder.to_owned());
     let name = absolute.file_name().ok_or_else(|| fail("the workbook has no file name"))?;
-    Ok(folder.join(name))
+    Ok(whole_name(folder.join(name)))
+}
+
+/// `path` with its accents whole on a Mac, where a file's name may have them apart (`e` and U+0301 for `\u{e9}`): Finder
+/// stores it so. A macro's text has the accented letter whole, as the names on Windows do. A disk that tells the two
+/// apart keeps its own name.
+pub fn whole_name(path: PathBuf) -> PathBuf {
+    #[cfg(target_os = "macos")]
+    if let Some(text) = path.to_str().filter(|text| !text.is_ascii()) {
+        use std::os::unix::fs::MetadataExt;
+        let whole = PathBuf::from(&*icu_normalizer::ComposingNormalizerBorrowed::new_nfc().normalize(text));
+        let entry = |path: &Path| std::fs::symlink_metadata(path).map(|entry| (entry.dev(), entry.ino())).ok();
+        if whole != path && entry(&path).is_some_and(|own| entry(&whole) == Some(own)) {
+            return whole;
+        }
+    }
+    path
 }
 
 impl MacroFiles<'_> {

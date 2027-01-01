@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fitpaths-trailchild",
+  "shape": [
+    "fitpaths"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "What-if row occupancy",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/data_table.rs#L1301-L1308",
+    "statement": "The reader distinguishes an entry from a what-if data table when asked which rows contain cells. Test whether the model and its trial agree for identical inputs."
+  },
+  "description": "Let the second trial extend a spill to the counted row, then change the trial size and restore it.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A33": 1,
+          "C2": 1,
+          "C3": 2,
+          "D1": "=COUNTBLANK(B17:B18)",
+          "A1": 1,
+          "B16": "=SEQUENCE(A1)"
+        },
+        "data_tables": [
+          [
+            "C1:D3",
+            null,
+            "A1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C3",1],
+    ["calculate-full"],
+    ["set","Grid!C3",2],
+    ["calculate-full"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

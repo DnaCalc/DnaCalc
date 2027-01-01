@@ -6,7 +6,7 @@
 
 mod f1_support;
 
-use calc_func::value::WorksheetErrorCode::{Blocked, Calc, Connect, Div0, NA, Name, Null, Num, Ref, Value};
+use calc_func::value::WorksheetErrorCode::{Blocked, Calc, Connect, Div0, NA, Name, Null, Num, Ref, Spill, Value};
 use f1_support::*;
 
 /// Excel 20527 rounds this numeric text value above its 15-digit midpoint.
@@ -2611,6 +2611,9 @@ fn fn1_excel_regex_unicode_and_newline_controls() {
         ("😀", ".", 0.0, true),
         ("a\nb", "a.b", 0.0, false),
         ("中", "\\w", 0.0, true),
+        // docs/reviews/smart-fuzzer/flag-pairs.md, Excel 16.0.20729: flags pair from the start of their run.
+        ("🇿🇦🇳🇱", "^.\\X.\\X$", 0.0, true),
+        ("🇿🇦🇳", "^.\\X$", 0.0, false),
     ] {
         let result = call("REGEXTEST", vec![t(input), t(pattern), n(mode)]).unwrap();
         assert_eq!(
@@ -3535,6 +3538,10 @@ fn value_text_is_calc_past_the_text_limit() {
     error(call("ARRAYTOTEXT", vec![pair(16381), n(1.0)]), Calc);
     error(call("ARRAYTOTEXT", vec![t(&"a".repeat(32766)), n(1.0)]), Calc);
     assert_eq!(len(call("ARRAYTOTEXT", vec![t(&"a".repeat(32767))])), Some(32767));
+    // The errors that came with spills stand in quotes in the strict text (16.0.20729, engine cases ms-numtxt-*).
+    let errors = || arr_values(vec![vec![e(NA), e(Calc), e(Spill)]]);
+    assert_eq!(call("ARRAYTOTEXT", vec![errors(), n(1.0)]).unwrap(), t("{#N/A,\"#CALC!\",\"#SPILL!\"}"));
+    assert_eq!(call("ARRAYTOTEXT", vec![errors()]).unwrap(), t("#N/A, #CALC!, #SPILL!"));
 }
 
 /// ENCODEURL reads what a cell holds, and its result is shorter than a cell's text (Excel
@@ -3577,6 +3584,41 @@ fn side_pieces_past_the_text_limit_are_value() {
     error(call("MIDB", vec![long.clone(), n(5000.0), n(32768.0)]), Value);
     assert_eq!(units(call("MIDB", vec![long.clone(), n(39000.0), n(32768.0)])), Some(1001));
     assert_eq!(units(call("LEFT", vec![t(&"a".repeat(32767)), n(40000.0)])), Some(32767));
+}
+
+/// Paths as Excel reads them (16.0.20729, docs/reviews/smart-fuzzer/: xml-any-tag, xml-later-value,
+/// xml-numeric-filter, xml-attributes, xml-language, xml-code-position and xml-timestamp).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn filterxml_compares_and_orders_as_excel() {
+    let grid = |result: Result<calc_func::value::CalcValue, _>, expected: &[f64]| {
+        assert_eq!(result.expect("an answer"), arr(expected.iter().map(|&v| vec![v]).collect()));
+    };
+    let filter = |xml: &str, path: &str| call("FILTERXML", vec![t(xml), t(path)]);
+    let tags = "<r><o p='10'><x>A</x><x>B</x></o><o p='20'><x>B</x></o></r>";
+    grid(filter(tags, "//o[x!='A']/@p"), &[10.0, 20.0]);
+    exact(filter(tags, "//o[not(x='A')]/@p"), 20.0);
+    exact(filter(tags, "//o[x='A']/@p"), 10.0);
+    error(filter("<o>1</o>", "/o[x!='A']"), Value);
+    let quantities = "<r><o p='10'><x>1</x><x>5</x></o><o p='20'><x>6</x></o></r>";
+    grid(filter(quantities, "//o[x>3]/@p"), &[10.0, 20.0]);
+    grid(filter(quantities, "//o[3<x]/@p"), &[10.0, 20.0]);
+    exact(filter(quantities, "//o[x=5]/@p"), 10.0);
+    exact(filter(quantities, "//o[x[1]>3]/@p"), 20.0);
+    exact(filter("<r><x>+2</x><x>3</x></r>", "//x[.>0]"), 3.0);
+    exact(filter("<r><x>2E1</x><x>3</x></r>", "//x[number(.)>0]"), 3.0);
+    error(filter("<x>+2</x>", "//x[.>0]"), Value);
+    grid(filter("<x a='1' b='2'/>", "//@*"), &[1.0, 2.0]);
+    let sales = "<sales><i amount='45' id='12'/><i amount='75' id='34'/></sales>";
+    grid(filter(sales, "//i/@id | //i/@amount"), &[45.0, 12.0, 75.0, 34.0]);
+    exact(filter("<x xml:lang='en'>5</x>", "/x[lang('en')]"), 5.0);
+    let names = "<p xml:lang='en-GB'><n>1</n><n xml:lang='fr'>2</n></p>";
+    exact(filter(names, "//n[lang('en')]"), 1.0);
+    exact(filter(names, "//n[lang('fr')]"), 2.0);
+    let codes = "<r><i n='3' s='\u{1F600}A'/><i n='5' s='XA'/></r>";
+    exact(filter(codes, "//i[substring(@s,2)='A']/@n"), 5.0);
+    exact(filter(codes, "//i[substring(@s,3)='A']/@n"), 3.0);
+    grid(filter(codes, "//i[string-length(@s)=2]/@n"), &[3.0, 5.0]);
 }
 
 /// Text from anywhere as FILTERXML's document and path: `#VALUE!` or a refusal, never a stop of the program.

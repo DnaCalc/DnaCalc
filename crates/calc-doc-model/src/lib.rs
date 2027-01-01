@@ -58,7 +58,7 @@ mod cache;
 mod chart;
 pub use chart::{ChartDataTable, ChartMarker, ChartPaint, ChartShape, ChartShapeEnd};
 pub use chart::{
-    Binning, Chart, ChartAnchor, ChartBorder, ChartAxis, ChartData, ChartPlot, ChartErrorBars, ChartGradient, ChartEdge, ChartPlace, ChartLabels, LABEL_FIELDS, ChartBlanks, ChartLooks, ChartSeries, MovedPoint, ChartTextStyle, ChartTrendline, DrawingPoint,
+    Binning, Chart, ChartAnchor, ChartBorder, ChartAxis, ChartData, ChartPlot, ChartErrorBars, ChartGradient, ChartEdge, ChartPlace, ChartLabels, LABEL_FIELDS, label_field_mark, label_field_of, label_with_fields, ChartBlanks, ChartLooks, ChartSeries, MovedPoint, ChartTextStyle, ChartTrendline, DrawingPoint,
     SheetCharts,
 };
 mod drawing;
@@ -72,6 +72,8 @@ mod cells;
 mod validation;
 pub use validation::Validation;
 mod scenario;
+mod serial;
+pub use serial::Serial;
 pub use scenario::{ScenarioInput, WorksheetScenario, WorksheetScenarios};
 mod review;
 pub use review::{
@@ -85,7 +87,7 @@ pub use shared::Shared;
 mod definitions;
 mod filter;
 pub use conditional::ConditionalRuleSource;
-pub use filter::{AutoFilter, CALENDAR_PERIODS, FilterCriteria, FilterOperator, FilterPredicate};
+pub use filter::{AutoFilter, CALENDAR_PERIODS, FilterCriteria, FilterOperator, FilterPredicate, SortedKey, SortedLook};
 mod formula_block;
 mod input;
 pub use calc_syntax::{AnchorId, DocId, FormulaForm, NoteId, SemanticTemplateKey, TemplatePlacement};
@@ -119,7 +121,7 @@ pub use calc_value as value;
 pub use cells::{CellPage, OccupiedCells, PAGE_COLUMNS, PAGE_ROWS};
 pub use definitions::{
     ArrayFormula, ArrayKind, DataModel, DataTable, DataTableInputs, DefinedName, Definitions,
-    ExternalBook, ExternalName, ExternalSheet, IterationSettings, ModelMeasure, ModelRelationship, ModelSnapshot,
+    ExternalBook, ExternalName, ExternalSheet, LeftOutOfSubtotals, IterationSettings, ModelMeasure, ModelRelationship, ModelSnapshot,
     ModelSnapshotProvenance, ModelSnapshotTable, NameScope, RowHidden, Table, TableSource, TableStyle, TableWords,
     UnloadedCell,
 };

@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-spillturn-neighbour",
+  "shape": [
+    "spillturn"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Spilled range operator",
+    "url": "https://support.microsoft.com/en-us/excel/spilled-range-operator",
+    "statement": "The # operator references the whole spill. Compare a reader of the anchor with a reader of only the newly occupied cells."
+  },
+  "description": "Put a reader of D3# between identical sums. Also give a sum an explicit dependency on D3.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "D3": "=SEQUENCE(A1,5-A1,10)",
+          "G1": "=SUM(F3:F4)",
+          "H1": "=SUM(D3#)",
+          "I1": "=SUM(F3:F4)",
+          "J1": "=SUM(F3:F4)+0*D3"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",2],
+    ["calculate-range","Grid!D1:J5"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

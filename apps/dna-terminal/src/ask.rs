@@ -15,8 +15,9 @@ type Then<T> = Rc<dyn Fn(&Window, T) -> Result<(), String>>;
 pub(crate) enum Ask {
     /// The commands that can run now, narrowed by what is typed.
     Palette { text: String, selected: usize },
-    /// One of a few choices.
-    Choice { title: String, choices: Vec<String>, selected: usize, then: Then<usize> },
+    /// One of a few choices. The first letter of one picks it, except in a list of values (`typed` is what was typed of
+    /// one): there the letters lead to the first that begins with them, and Enter takes it.
+    Choice { title: String, choices: Vec<String>, selected: usize, typed: Option<String>, then: Then<usize> },
     /// One line of text.
     Line { title: String, text: String, caret: usize, secret: bool, then: Then<String> },
     Help { from: usize },
@@ -41,6 +42,14 @@ fn value_of(spec: &CommandSpec) -> Option<Vec<(String, Value)>> {
     }
     let text = |kind: &Value| kind == "string";
     (text(&schema["type"]) || schema["type"].as_array().is_some_and(|kinds| kinds.iter().any(text))).then(Vec::new)
+}
+
+/// What is typed of a value with `key` after it, and the first of `choices` that begins with that. `None` when none does.
+fn led_to(choices: &[String], typed: &str, key: &str) -> Option<(String, usize)> {
+    let typed = format!("{typed}{key}");
+    let begins = typed.to_lowercase();
+    let at = choices.iter().position(|choice| choice.to_lowercase().starts_with(&begins)).filter(|_| !begins.is_empty())?;
+    Some((typed, at))
 }
 
 impl Window {
@@ -78,7 +87,14 @@ impl Window {
 
     pub(crate) fn ask_choice(&self, title: &str, choices: &[&str], selected: usize, then: impl Fn(&Self, usize) -> Result<(), String> + 'static) {
         let choices = choices.iter().map(|choice| (*choice).to_owned()).collect();
-        self.open(Ask::Choice { title: title.into(), choices, selected, then: Rc::new(then) });
+        self.open(Ask::Choice { title: title.into(), choices, selected, typed: None, then: Rc::new(then) });
+    }
+
+    /// Asks for one of a list of values. `typed` is the letter that opened the list.
+    pub(crate) fn ask_item(&self, title: &str, choices: &[&str], selected: usize, typed: Option<String>, then: impl Fn(&Self, usize) -> Result<(), String> + 'static) {
+        let choices: Vec<String> = choices.iter().map(|choice| (*choice).to_owned()).collect();
+        let (typed, selected) = typed.and_then(|typed| led_to(&choices, "", &typed)).unwrap_or((String::new(), selected));
+        self.open(Ask::Choice { title: title.into(), choices, selected, typed: Some(typed), then: Rc::new(then) });
     }
 
     /// The commands the palette offers for `text`: the ones this window can do and that need nothing more than a value
@@ -94,6 +110,17 @@ impl Window {
                     label: spec.label.to_string(),
                     keys: keymap.chords_for(&spec.id, &context).first().map(|chord| crate::keys::shown(&chord.to_string())).unwrap_or_default(),
                 })
+                .collect()
+        })
+    }
+
+    /// The commands with these words that exist, but that this window can't do or not now.
+    pub(crate) fn unavailable(&self, text: &str) -> Vec<String> {
+        let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
+        self.commands(|commands, _| {
+            commands.iter()
+                .filter(|spec| { let label = spec.label.to_lowercase(); !words.is_empty() && words.iter().all(|word| label.contains(word)) })
+                .map(|spec| format!("{}: {}", spec.label, if commands.is_declared(&spec.id) { "not in the terminal yet" } else { "not possible now" }))
                 .collect()
         })
     }
@@ -115,7 +142,23 @@ impl Window {
                 };
                 self.open(Ask::Help { from: from.min(crate::draw::help_lines(self).len().saturating_sub(5)) });
             }
-            Ask::Choice { title, choices, selected, then } => {
+            Ask::Choice { title, choices, selected, typed: Some(typed), then } => {
+                let count = choices.len();
+                let (typed, selected) = match input.key.as_str() {
+                    "ArrowDown" | "Tab" => (String::new(), (selected + 1) % count),
+                    "ArrowUp" => (String::new(), (selected + count - 1) % count),
+                    "Home" => (String::new(), 0),
+                    "End" => (String::new(), count - 1),
+                    "PageDown" => (String::new(), (selected + 10).min(count - 1)),
+                    "PageUp" => (String::new(), selected.saturating_sub(10)),
+                    "Enter" => return self.answered(|window| then(window, selected)),
+                    "Backspace" => (String::new(), selected),
+                    // A letter that leads nowhere changes nothing.
+                    _ => input.text().and_then(|key| led_to(&choices, &typed, key)).unwrap_or((typed, selected)),
+                };
+                self.open(Ask::Choice { title, choices, selected, typed: Some(typed), then });
+            }
+            Ask::Choice { title, choices, selected, typed: None, then } => {
                 let count = choices.len();
                 let selected = match input.key.as_str() {
                     "ArrowDown" | "Tab" => (selected + 1) % count,
@@ -131,7 +174,7 @@ impl Window {
                     }
                     _ => selected,
                 };
-                self.open(Ask::Choice { title, choices, selected, then });
+                self.open(Ask::Choice { title, choices, selected, typed: None, then });
             }
             Ask::Palette { mut text, selected } => {
                 let found = self.found(&text);

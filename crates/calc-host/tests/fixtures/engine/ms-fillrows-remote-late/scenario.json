@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fillrows-remote-late",
+  "shape": [
+    "fillrows"
+  ],
+  "source": {
+    "author": "halma562",
+    "section": "AutoFilter outside the set range",
+    "url": "https://stackoverflow.com/questions/76410245/vba-autofilter-filtering-out-rows-outside-of-set-range",
+    "statement": "The author reported filtering rows below the supplied range. Probe the effective extent through formula results and edits on the same rows."
+  },
+  "description": "Add a key to a blank separator row after filtering, reapply, then switch the filter off and on again.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "A2": "x",
+          "A3": "y",
+          "B1": "n",
+          "B2": 1,
+          "B3": 2,
+          "A5": "y",
+          "B5": 8,
+          "F1": "=SUBTOTAL(109,B2:B5)",
+          "F2": "=SUBTOTAL(9,B4:B5)",
+          "F3": "=SUBTOTAL(109,B4)",
+          "F4": "=SUBTOTAL(109,B5)",
+          "F5": "=AGGREGATE(9,5,B2:B5)",
+          "F6": "=SUM(B2:B5)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:B3",1,"x"],
+    ["set","Grid!A4","y"],
+    ["filter-again","Grid"],
+    ["calculate"],
+    ["filter-off","Grid"],
+    ["filter","Grid!A1:B3",1,"x"],
+    ["calculate"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-resultequal",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "LOOKUP function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/lookup-function",
+    "statement": "Microsoft specifies result and lookup vectors of equal size. The experiment deliberately shortens the result reference and checks the result and its dependencies."
+  },
+  "description": "Use the entire result range alongside computed keys.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "B1": 10,
+          "B2": 20,
+          "B3": 30,
+          "F1": "=LOOKUP(3,A1:A3+0,B1:B3)",
+          "F2": "=F1+1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B3",33],
+    ["calculate"],
+    ["set","Grid!B1",11],
+    ["set","Grid!B3",39],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

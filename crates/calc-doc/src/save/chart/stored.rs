@@ -158,7 +158,7 @@ fn rewritable(stored: &Shape, now: &Shape) -> bool {
     (same.text, same.body) = (stored.text.clone(), stored.body.clone());
     (same.name, same.description, same.title) = (stored.name.clone(), stored.description.clone(), stored.title.clone());
     same.link = stored.link.clone();
-    (same.macro_name, same.text_link) = (stored.macro_name.clone(), stored.text_link.clone());
+    (same.macro_name, same.text_link, same.text_link_now) = (stored.macro_name.clone(), stored.text_link.clone(), stored.text_link_now);
     (same.hidden, same.lock_aspect) = (stored.hidden, stored.lock_aspect);
     (same.prints, same.locked, same.locks_text) = (stored.prints, stored.locked, stored.locks_text);
     // `save/slicers.rs` writes what a slicer shows.
@@ -581,27 +581,48 @@ fn object_patches(
     let link = |shape: &Shape| shape.text_link.clone().unwrap_or_default();
     let locks = |shape: &Shape| if shape.locks_text { "1" } else { "0" }.to_owned();
     for (name, was, is) in [("macro", name(stored), name(now)), ("textlink", link(stored), link(now)), ("fLocksText", locks(stored), locks(now))] {
-        if was == is {
-            continue;
+        // The drawing may have been moved through the session's rows and columns already.
+        if was != is || name == "textlink" && now.text_link_now {
+            out.push(attribute_patch(ix, obj, name, &is));
         }
-        let tag = String::from_utf8_lossy(&ix.source[obj.start..obj.tag_end]).into_owned();
-        let mut value = Vec::new();
-        super::super::text::attribute_value(&is, &mut value);
-        let value = String::from_utf8(value).expect("macro names and references are UTF-8");
-        let held = tag_attributes(&tag).into_iter().find(|(held, _)| *held == name).map(|(_, span)| span);
-        let patch = match held {
-            Some(span) => ((obj.start + span.start, obj.start + span.end), value.into_bytes()),
-            None => {
-                let at = obj.start + 1 + obj.name.len();
-                ((at, at), format!(" {name}={value}").into_bytes())
-            }
-        };
-        out.push(patch);
     }
     if (now.begin, now.end) != (stored.begin, stored.end) {
         glue_patches(ix, at, now, remap, out)?;
     }
     Ok(())
+}
+
+/// Gives the object `obj` the attribute.
+fn attribute_patch(ix: &Index<'_>, obj: &El, name: &str, text: &str) -> Patch {
+    let tag = String::from_utf8_lossy(&ix.source[obj.start..obj.tag_end]).into_owned();
+    let mut value = Vec::new();
+    super::super::text::attribute_value(text, &mut value);
+    let held = tag_attributes(&tag).into_iter().find(|(held, _)| *held == name).map(|(_, span)| span);
+    match held {
+        Some(span) => ((obj.start + span.start, obj.start + span.end), value),
+        None => {
+            let at = obj.start + 1 + obj.name.len();
+            ((at, at), [format!(" {name}=").as_bytes(), &value].concat())
+        }
+    }
+}
+
+/// The drawing, moved through the session's rows and columns, with the links that name their cells where those are now.
+pub(crate) fn with_current_links(xml: &XmlPart, edits: &BTreeMap<u32, StoredEdit<'_>>) -> Result<Vec<u8>, SaveRefusal> {
+    let mut left: Vec<&Shape> = edits.values().filter_map(|edit| if let StoredEdit::Changed(_, now) = edit { Some(*now) } else { None }).collect();
+    let mut linked = Vec::new();
+    while let Some(shape) = left.pop() {
+        left.extend(&shape.children);
+        linked.extend(shape.text_link.as_ref().filter(|_| shape.text_link_now).map(|link| (shape.id, link)));
+    }
+    if linked.is_empty() {
+        return Ok(xml.bytes().to_vec());
+    }
+    let ix = index(xml)?;
+    let patches = linked.into_iter()
+        .flat_map(|(id, link)| ix.objects(id).into_iter().map(move |at| (at, link)))
+        .map(|(at, link)| attribute_patch(&ix, &ix.els[at], "textlink", link)).collect();
+    Ok(apply(ix.source, (0, ix.source.len()), patches))
 }
 
 /// The object's `a:effectLst` as `now` has it, in the schema's order: an effect that changed is written anew, the others,

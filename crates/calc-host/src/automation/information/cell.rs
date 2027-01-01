@@ -192,15 +192,18 @@ impl Asking<'_> {
 
     /// What the formula bar shows for a cell, its references in the A1 or the R1C1 form.
     fn formula(&self, at: CellKey, r1c1: bool) -> Answer {
+        use calc_fml::reference::ReferenceNotation;
         let host = self.host;
-        if r1c1 && let Some(formula) = host.formula_r1c1(at) {
-            return Ok(text(&crate::shown::shown_without_intersections(host.model(), at, &formula)));
-        }
         if let Some(formula) = host.shown_formula(at) {
-            if r1c1 {
-                return Err(unmodelled("this formula in the R1C1 form"));
+            let formula = self.own_names(formula);
+            if !r1c1 {
+                return Ok(text(&formula));
             }
-            return Ok(text(&formula));
+            let converted = calc_engine::convert_formula_notation(host.model(), &formula[1..], at, ReferenceNotation::A1, ReferenceNotation::R1C1);
+            return match converted {
+                Some(body) => Ok(text(&format!("={body}"))),
+                None => self.ordinary_formula(at).ok_or_else(|| unmodelled("this formula in the R1C1 form")),
+            };
         }
         // The other cells of an array show its formula too.
         if let Some(array) = range_facts::legacy_arrays(host, GridArea::cell(at)).next() && array.first() != at {
@@ -216,7 +219,28 @@ impl Asking<'_> {
         Ok(text(&formula::constant_entry_text(host.model().cell(at))))
     }
 
-    /// GET.FORMULA: the same, always in the R1C1 form.
+    /// The formula of a cell in the R1C1 form without the `@` of an ordinary one, as `Range.FormulaR1C1` gives it.
+    fn ordinary_formula(&self, at: CellKey) -> Option<CalcValue> {
+        let formula = self.host.formula_r1c1(at)?;
+        Some(text(&self.own_names(crate::shown::shown_without_intersections(self.host.model(), at, &formula))))
+    }
+
+    fn own_names(&self, shown: String) -> String {
+        let loaded = |name: &str| self.program.xll_functions.contains(&name.to_lowercase());
+        calc_fml::assist::shown_add_in_calls(&shown, &loaded).unwrap_or(shown)
+    }
+
+    /// The question [`super::ORDINARY_FORMULA`].
+    pub(super) fn get_ordinary_formula(&mut self, reference: &CalcValue) -> Answer {
+        let at = self.cell_of(Some(reference))?;
+        match self.ordinary_formula(at) {
+            Some(formula) => Ok(formula),
+            None => self.formula(at, true),
+        }
+    }
+
+    /// GET.FORMULA: the same, always in the R1C1 form. The example workbook of Jinx, saved by Excel, holds its answers:
+    /// `=@jinx.multiplyAndAdd(R[-3]C,R[-2]C,R[-1]C)`, and `=jinx.transpose(R[-4]C:R[-2]C[1])` for an array formula.
     pub(super) fn get_formula(&mut self, reference: &CalcValue) -> Answer {
         // Microsoft's reference gives `S2` as the second series of the active chart. Excel 16.0.20729 answers an empty text
         // to it and to any other text while a chart sheet is active.

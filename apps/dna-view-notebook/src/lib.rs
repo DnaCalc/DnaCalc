@@ -10,6 +10,7 @@ mod links;
 mod markdown;
 mod panel;
 mod preview;
+mod prose_links;
 mod spill;
 mod stage;
 
@@ -62,7 +63,7 @@ impl Default for Held {
 }
 
 /// The Notebooks of a workbook. Each keeps its own formulas on a worksheet of its own.
-const NOTEBOOKS: dna_kit::kept::Kept = dna_kit::kept::Kept { view: ID, schema: SCHEMA, noun: "Notebook", copies: false };
+pub const NOTEBOOKS: dna_kit::kept::Kept = dna_kit::kept::Kept { view: ID, schema: SCHEMA, noun: "Notebook", copies: false };
 
 fn state(session: Session) -> State {
     let held = session.local::<Held>();
@@ -129,6 +130,8 @@ struct State {
     /// Commands given while a change was on its way, such as keys typed fast. They run in order after it.
     queue: StoredValue<std::collections::VecDeque<Box<dyn FnOnce() -> Result<(), String>>>, LocalStorage>,
     links: Memo<links::Links>,
+    /// What the names of its results are in the workbook now.
+    names: Memo<names::Current>,
     /// The Notebook that is to be deleted, while the person is asked about its worksheet.
     leaving: RwSignal<Option<home::Leaving>>,
     /// Text is being typed somewhere in the Notebook.
@@ -222,9 +225,16 @@ enum Kind {
         text: String,
     },
     Formula,
-    Function { name: String, #[serde(default)] owns_name: bool },
+    Function {
+        name: String,
+        #[serde(default)]
+        owns_name: bool,
+        /// What the Notebook defined under this name. Older ones don't say.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        formula: Option<String>,
+    },
     Table { name: Option<String> },
-    Prose { markdown: String },
+    Prose { markdown: String, #[serde(default, skip_serializing_if = "Vec::is_empty")] links: Vec<prose_links::Link> },
 }
 
 #[derive(Clone, Copy)]
@@ -292,13 +302,16 @@ impl State {
             accepted: RwSignal::new(None),
             queue: StoredValue::new_local(Default::default()),
             links: links::follow(session, part),
+            names: names::follow(session, part),
             leaving: RwSignal::new(None),
             typing: session.local::<dna_kit::view::FieldEntry>().0,
         }
     }
 
     fn snapshot(self) -> Result<Snapshot, String> {
-        snapshot(self.session, self.part)
+        let mut snapshot = snapshot(self.session, self.part)?;
+        self.names.with(|names| names.correct(&mut snapshot.chain));
+        Ok(snapshot)
     }
 
     /// Sends a change and notes when the workbook has taken it.
@@ -312,6 +325,9 @@ impl State {
     /// A change is on its way, or taken and not on the page yet: what is asked now would act on the old Notebook.
     fn unsettled(self) -> bool {
         if self.author.asking.get() || matches!(self.session.seam(), Seam::Queued | Seam::Previewing | Seam::Committing) {
+            return true;
+        }
+        if self.names.with(|names| *names == names::Current::Reading) {
             return true;
         }
         let Some(at) = self.accepted.get() else { return false };
@@ -456,7 +472,8 @@ impl State {
         };
         let saved = untrack(|| self.snapshot()).is_ok_and(|snapshot| {
             snapshot.chain.cells.iter().find(|item| item.id == open).is_none_or(|item| {
-                matches!(&item.kind, Kind::Prose { markdown } if self.prose_text.with_untracked(|text| text == markdown))
+                untrack(|| prose_links::words(self.session, &snapshot, &item.kind))
+                    .is_some_and(|words| self.prose_text.with_untracked(|text| *text == words))
             })
         });
         if saved {

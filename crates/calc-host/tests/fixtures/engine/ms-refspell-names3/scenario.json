@@ -1,0 +1,86 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-refspell-names3",
+  "shape": [
+    "refspell"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Quoting sheet names in ADDRESS",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/ported/address.rs#L41-L91",
+    "statement": "The formatter tests for possible A1 and R1C1 references when quoting a sheet label. Check whether the generated spelling selects the intended sheet."
+  },
+  "description": "Compare a dotted suffix and a complete R1C1 token.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "R1.foo",
+          "B1": "=ADDRESS(1,1,4,TRUE,A1)",
+          "C1": "=INDIRECT(B1)",
+          "D1": "=INDIRECT(A1&\"!A1\")",
+          "E1": "=ADDRESS(1,1,1,FALSE,A1)",
+          "F1": "=INDIRECT(E1,FALSE)",
+          "G1": "=INDIRECT(A1&\"!R1C1\",FALSE)",
+          "H1": "=INDIRECT(\"'\"&A1&\"'!R1C1\",FALSE)",
+          "A2": "C1.foo",
+          "B2": "=ADDRESS(1,1,4,TRUE,A2)",
+          "C2": "=INDIRECT(B2)",
+          "D2": "=INDIRECT(A2&\"!A1\")",
+          "E2": "=ADDRESS(1,1,1,FALSE,A2)",
+          "F2": "=INDIRECT(E2,FALSE)",
+          "G2": "=INDIRECT(A2&\"!R1C1\",FALSE)",
+          "H2": "=INDIRECT(\"'\"&A2&\"'!R1C1\",FALSE)",
+          "A3": "RC1.foo",
+          "B3": "=ADDRESS(1,1,4,TRUE,A3)",
+          "C3": "=INDIRECT(B3)",
+          "D3": "=INDIRECT(A3&\"!A1\")",
+          "E3": "=ADDRESS(1,1,1,FALSE,A3)",
+          "F3": "=INDIRECT(E3,FALSE)",
+          "G3": "=INDIRECT(A3&\"!R1C1\",FALSE)",
+          "H3": "=INDIRECT(\"'\"&A3&\"'!R1C1\",FALSE)",
+          "A4": "R1C1.foo",
+          "B4": "=ADDRESS(1,1,4,TRUE,A4)",
+          "C4": "=INDIRECT(B4)",
+          "D4": "=INDIRECT(A4&\"!A1\")",
+          "E4": "=ADDRESS(1,1,1,FALSE,A4)",
+          "F4": "=INDIRECT(E4,FALSE)",
+          "G4": "=INDIRECT(A4&\"!R1C1\",FALSE)",
+          "H4": "=INDIRECT(\"'\"&A4&\"'!R1C1\",FALSE)"
+        }
+      },
+      {
+        "name": "R1.foo",
+        "cells": {
+          "A1": 10
+        }
+      },
+      {
+        "name": "C1.foo",
+        "cells": {
+          "A1": 11
+        }
+      },
+      {
+        "name": "RC1.foo",
+        "cells": {
+          "A1": 12
+        }
+      },
+      {
+        "name": "R1C1.foo",
+        "cells": {
+          "A1": 13
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calculate"],
+    ["set","Grid!A1","C1.foo"],
+    ["set","Grid!A2","R1.foo"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

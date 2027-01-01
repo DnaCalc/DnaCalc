@@ -1,0 +1,192 @@
+[
+ {
+  "reset_result": 0,
+  "setup_case": "max",
+  "invocation": "PowerShell COM Application.Run SolverOk with recorded positional arguments",
+  "arguments": { "SetCell": "$B$1", "MaxMinVal": 1, "ByChange": "$A$1", "Engine": 2 },
+  "result": 0,
+  "names_before": {
+   "solver_eng": "=2",
+   "solver_lhs1": "=Capture!$A$1",
+   "solver_neg": "=1",
+   "solver_num": "=0",
+   "solver_rel1": "=1",
+   "solver_rhs1": "=5",
+   "solver_typ": "=1",
+   "solver_val": "=0",
+   "solver_ver": "=3"
+  },
+  "names_after": { "solver_adj": "=Capture!$A$1", "solver_opt": "=Capture!$B$1" },
+  "names_after_save_reopen": "same"
+ },
+ {
+  "reset_result": 0,
+  "setup_case": "min",
+  "invocation": "PowerShell COM Application.Run SolverOk with recorded positional arguments",
+  "arguments": { "SetCell": "$B$1", "MaxMinVal": 2, "ByChange": "$A$1", "Engine": 2 },
+  "result": 0,
+  "names_before": {
+   "gone": [ "solver_adj", "solver_opt" ]
+  },
+  "names_after": { "solver_adj": "=Capture!$A$1", "solver_opt": "=Capture!$B$1", "solver_typ": "=2" },
+  "names_after_save_reopen": "same"
+ },
+ {
+  "reset_result": 0,
+  "setup_case": "target",
+  "invocation": "PowerShell COM Application.Run SolverOk with recorded positional arguments",
+  "arguments": { "SetCell": "$B$1", "MaxMinVal": 3, "ValueOf": 7, "ByChange": "$A$1", "Engine": 2 },
+  "result": 0,
+  "names_before": {
+   "solver_typ": "=1",
+   "gone": [ "solver_adj", "solver_opt" ]
+  },
+  "names_after": { "solver_adj": "=Capture!$A$1", "solver_opt": "=Capture!$B$1", "solver_typ": "=3", "solver_val": "=7" },
+  "names_after_save_reopen": "same"
+ },
+ {
+  "reset_result": 0,
+  "setup_case": "target-missing",
+  "invocation": "PowerShell COM Application.Run SolverOk with recorded positional arguments",
+  "arguments": { "SetCell": "$B$1", "MaxMinVal": 3, "ByChange": "$A$1", "Engine": 2 },
+  "result": 0,
+  "names_before": {
+   "solver_typ": "=1",
+   "solver_val": "=0",
+   "gone": [ "solver_adj", "solver_opt" ]
+  },
+  "names_after": { "solver_adj": "=Capture!$A$1", "solver_opt": "=Capture!$B$1", "solver_typ": "=3" },
+  "names_after_save_reopen": "same"
+ },
+ {
+  "reset_result": 0,
+  "setup_case": "range",
+  "invocation": "PowerShell COM Application.Run SolverOk with recorded positional arguments",
+  "arguments": { "SetCell": "$B$1", "MaxMinVal": 1, "ByChange": "$A$1:$A$2", "Engine": 2 },
+  "result": 0,
+  "names_before": {
+   "solver_typ": "=1",
+   "gone": [ "solver_adj", "solver_opt" ]
+  },
+  "names_after": { "solver_adj": "=Capture!$A$1:$A$2", "solver_opt": "=Capture!$B$1" },
+  "names_after_save_reopen": "same"
+ },
+ {
+  "reset_result": 0,
+  "setup_case": "list",
+  "invocation": "PowerShell COM Application.Run SolverOk with recorded positional arguments",
+  "arguments": { "SetCell": "$B$1", "MaxMinVal": 1, "ByChange": "$A$1,$C$1", "Engine": 2 },
+  "result": 0,
+  "names_before": {
+   "gone": [ "solver_adj", "solver_opt" ]
+  },
+  "names_after": { "solver_adj": "=Capture!$A$1,Capture!$C$1", "solver_opt": "=Capture!$B$1" },
+  "names_after_save_reopen": "same"
+ },
+ {
+  "reset_result": 0,
+  "setup_case": "engine-one",
+  "invocation": "PowerShell COM Application.Run SolverOk with recorded positional arguments",
+  "arguments": { "SetCell": "$B$1", "MaxMinVal": 1, "ByChange": "$A$1", "Engine": 1 },
+  "result": 0,
+  "names_before": {
+   "gone": [ "solver_adj", "solver_opt" ]
+  },
+  "names_after": { "solver_adj": "=Capture!$A$1", "solver_eng": "=1", "solver_opt": "=Capture!$B$1" },
+  "names_after_save_reopen": "same"
+ },
+ {
+  "reset_result": 0,
+  "setup_case": "engine-three",
+  "invocation": "PowerShell COM Application.Run SolverOk with recorded positional arguments",
+  "arguments": { "SetCell": "$B$1", "MaxMinVal": 1, "ByChange": "$A$1", "Engine": 3 },
+  "result": 0,
+  "names_before": {
+   "solver_eng": "=2",
+   "gone": [ "solver_adj", "solver_opt" ]
+  },
+  "names_after": { "solver_adj": "=Capture!$A$1", "solver_eng": "=3", "solver_opt": "=Capture!$B$1" },
+  "names_after_save_reopen": "same"
+ },
+ {
+  "reset_result": 0,
+  "setup_case": "engine-omitted",
+  "invocation": "PowerShell COM Application.Run SolverOk with recorded positional arguments",
+  "arguments": { "SetCell": "$B$1", "MaxMinVal": 1, "ByChange": "$A$1" },
+  "result": 0,
+  "names_before": {
+   "solver_eng": "=2",
+   "gone": [ "solver_adj", "solver_opt" ]
+  },
+  "names_after": { "solver_adj": "=Capture!$A$1", "solver_opt": "=Capture!$B$1" },
+  "names_after_save_reopen": "same"
+ },
+ {
+  "reset_result": 0,
+  "setup_case": "engine-description",
+  "invocation": "PowerShell COM Application.Run SolverOk with recorded positional arguments",
+  "arguments": { "SetCell": "$B$1", "MaxMinVal": 1, "ByChange": "$A$1", "EngineDesc": "Simplex LP" },
+  "result": 0,
+  "names_before": {
+   "gone": [ "solver_adj", "solver_opt" ]
+  },
+  "names_after": { "solver_adj": "=Capture!$A$1", "solver_opt": "=Capture!$B$1" },
+  "names_after_save_reopen": "same"
+ },
+ {
+  "reset_result": 0,
+  "setup_case": "engine-conflict",
+  "invocation": "PowerShell COM Application.Run SolverOk with recorded positional arguments",
+  "arguments": { "SetCell": "$B$1", "MaxMinVal": 1, "ByChange": "$A$1", "Engine": 1, "EngineDesc": "Simplex LP" },
+  "result": 0,
+  "names_before": {
+   "gone": [ "solver_adj", "solver_opt" ]
+  },
+  "names_after": { "solver_adj": "=Capture!$A$1", "solver_opt": "=Capture!$B$1" },
+  "names_after_save_reopen": "same"
+ },
+ {
+  "reset_result": 0,
+  "setup_case": "engine-invalid",
+  "invocation": "PowerShell COM Application.Run SolverOk with recorded positional arguments",
+  "arguments": { "SetCell": "$B$1", "MaxMinVal": 1, "ByChange": "$A$1", "Engine": 4 },
+  "result": 5,
+  "names_before": {
+   "gone": [ "solver_adj", "solver_opt" ]
+  },
+  "names_after": "same",
+  "names_after_save_reopen": "same"
+ },
+ {
+  "reset_result": 0,
+  "setup_case": "mode-invalid",
+  "invocation": "PowerShell COM Application.Run SolverOk with recorded positional arguments",
+  "arguments": { "SetCell": "$B$1", "MaxMinVal": 4, "ByChange": "$A$1", "Engine": 2 },
+  "result": 2,
+  "names_before": "same",
+  "names_after": "same",
+  "names_after_save_reopen": "same"
+ },
+ {
+  "reset_result": 0,
+  "setup_case": "objective-missing",
+  "invocation": "PowerShell COM Application.Run SolverOk with recorded positional arguments",
+  "arguments": { "MaxMinVal": 1, "ByChange": "$A$1", "Engine": 2 },
+  "result": 0,
+  "names_before": "same",
+  "names_after": { "solver_adj": "=Capture!$A$1" },
+  "names_after_save_reopen": "same"
+ },
+ {
+  "reset_result": 0,
+  "setup_case": "changing-missing",
+  "invocation": "PowerShell COM Application.Run SolverOk with recorded positional arguments",
+  "arguments": { "SetCell": "$B$1", "MaxMinVal": 1, "Engine": 2 },
+  "result": 4,
+  "names_before": {
+   "gone": [ "solver_adj" ]
+  },
+  "names_after": "same",
+  "names_after_save_reopen": "same"
+ }
+]

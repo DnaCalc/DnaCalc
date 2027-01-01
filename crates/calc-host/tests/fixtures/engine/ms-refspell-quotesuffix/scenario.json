@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-refspell-quotesuffix",
+  "shape": [
+    "refspell"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Quoting sheet names in ADDRESS",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/ported/address.rs#L41-L91",
+    "statement": "The formatter tests for possible A1 and R1C1 references when quoting a sheet label. Check whether the generated spelling selects the intended sheet."
+  },
+  "description": "Add a suffix to a label beginning with an axis letter and a non-ASCII digit.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "R٣foo",
+          "B1": "=ADDRESS(1,1,4,TRUE,A1)",
+          "C1": "=ADDRESS(2,2,1,FALSE,A1)",
+          "D1": "=LEFT(B1,1)=CHAR(39)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1","C\u0663foo"],
+    ["set","Grid!A1","RC\u0663foo"],
+    ["set","Grid!A1","A\u0663foo"],
+    ["set","Grid!A1","R3foo"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

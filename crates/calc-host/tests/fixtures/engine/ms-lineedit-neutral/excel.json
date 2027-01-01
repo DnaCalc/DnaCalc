@@ -1,0 +1,17 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"ms-lineedit-neutral",
+ "scenario_sha256":"a1cb1d5c2bc87250a45d273a6e6546d5edf9058b89ddf1505c504bf62342561b","book_sha256":"534add3e6bb09ad66c23aa699d6a0a7ff5f614fa3f6d9a0082d483692a325bb2",
+ "environment":{"excel_version":"16.0","excel_build":"20729","excel_file_version":"16.0.20729.20116","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"statements","time":"2026-12-30T19:44:20Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"D1":"n:4010000000000000","E1":"b:1","G1":"n:4044000000000000","A4":"n:4000000000000000","A5":"n:4010000000000000","B5":"n:4044000000000000","A6":"n:4020000000000000"},"formulas":{"D1":"=SUM(Band FixedRate)","E1":"=ISFORMULA(D1)","G1":"=D1*10"},"spills":{}}],
+   "counts":{"cells":7,"formulas":3,"spills":0},"digest":"54b6c6ac9a2c1990092227876070715b74f0f0eeb3f39e9d63a7b51e01cac871"},
+  {"step":1,"op":["set","Grid!A5",9],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"D1":"n:4022000000000000","G1":"n:4056800000000000","A5":"n:4022000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":7,"formulas":3,"spills":0},"digest":"69d548c05c37d409815c33d9b1ae8d07a3b0d526c35b82f66d48975db6c396dd"},
+  {"step":2,"op":"calculate-full","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":7,"formulas":3,"spills":0},"digest":"69d548c05c37d409815c33d9b1ae8d07a3b0d526c35b82f66d48975db6c396dd"},
+  {"step":3,"op":"calculate-rebuild","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":7,"formulas":3,"spills":0},"digest":"69d548c05c37d409815c33d9b1ae8d07a3b0d526c35b82f66d48975db6c396dd"}
+ ]}

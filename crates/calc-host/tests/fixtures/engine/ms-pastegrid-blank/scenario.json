@@ -1,0 +1,57 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-pastegrid-blank",
+  "shape": [
+    "pastegrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.PasteSpecial",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.pastespecial",
+    "statement": "PasteSpecial takes a paste type and an option to skip blanks. Test the values path with SkipBlanks false and a filtered source."
+  },
+  "description": "Paste an empty string, a genuinely blank cell and an error into occupied cells. Test which row clears the target.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "B1": "Qty",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "C1": "result",
+          "D1": "other",
+          "F8": 11,
+          "G8": 12,
+          "F9": 13,
+          "G9": 14,
+          "F10": 15,
+          "G10": 16,
+          "C2": "=\"\"",
+          "D2": "=TRUE",
+          "C3": "=0",
+          "D3": "=\"00\"",
+          "D4": "=NA()",
+          "K1": "=ISBLANK(F8)",
+          "K2": "=ISBLANK(F9)",
+          "K3": "=IFERROR(ERROR.TYPE(G9),0)",
+          "K4": "=COUNTA(F8:G10)",
+          "K5": "=TYPE(F8)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:C4",1,"x"],
+    ["paste-values","Grid!C2:D4","Grid!F8"],
+    ["filter-off","Grid"],
+    ["paste-values","Grid!C2:D4","Grid!F8"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -9,6 +9,9 @@
 //! `dna-calc-desktop`; each exports its own `MdCallBack12` and carries its own version resource.
 #[cfg(target_arch = "wasm32")]
 compile_error!("dna-onecalc-desktop is native-only");
+#[allow(unused_imports)]
+#[macro_use(eprintln, println)]
+extern crate calc_platform_desktop;
 
 #[cfg(windows)]
 #[unsafe(no_mangle)]
@@ -57,6 +60,7 @@ fn run() -> Result<(), String> {
     if raw.first().map(String::as_str) == Some(calc_platform_desktop::surrogate::SURROGATE_ARG) {
         return app::run_surrogate_role(&raw[1..]);
     }
+    calc_platform_desktop::keep_output();
     // `--measure-surrogate`: the add-in process's cost against the in-process mode (src/measure.rs).
     if raw.first().map(String::as_str) == Some("--measure-surrogate") {
         return measure::run(&raw[1..]);

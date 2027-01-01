@@ -241,7 +241,7 @@ impl HostSession {
         let sheet = selected.sheet();
         let title = self.next_chart_sheet_name();
         let (id, insert, host) = self.with_new_chart_sheet(sheet, &title)?;
-        let create = chart::prepare_insert(&host, selected, kind, selected)?;
+        let create = chart::prepare_insert(&host, selected, kind, selected, None)?;
         let model = self.for_staged_edits(host.model().clone()).preview_edits(&create).map_err(|error| error.to_string())?;
         let staged = self.for_staged_edits(model);
         let host = staged.host();

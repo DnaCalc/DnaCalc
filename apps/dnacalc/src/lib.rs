@@ -78,9 +78,10 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
   skin schema <dna.view/1|dna.arrangement/1|dna.skin/1|dna.page/1>   print a document's JSON Schema
   recalc <book> [--out <file>]            recalculate; save the result with --out,
                                           whose name says the format: .xlsx and .xltx hold no macros, .xlsm does
-  diff   <book> [--cells]                 recalculate; compare every formula cell with the file's cached values
+  diff   <book> [--cells]                 recalculate; compare every formula cell, and the cells its result fills, with the file's cached values
   get    <book> <cell>...                 a cell's formula, cached value and calculated value
-  text   <book>                           the names, cells and VBA code as saved, one line each. For git diff:
+  text   <book>                           the names, cells, filters, hidden rows and columns, validation rules, links, scenarios
+                                          and VBA code as saved, one line each. For git diff:
              git config --global diff.dnacalc.textconv \"dnacalc text\"
              and in .gitattributes: *.xls[xmb] diff=dnacalc
   set    <book> <cell> <text> [<cell> <text>]... [--out <file>]   enter cells as typed, recalculate, save with --out
@@ -88,7 +89,7 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
          --select <cell>, --enter <cell> <text>, --key <Excel key>, --click <[Sheet!]button, shape or Module.Proc>, --show <Form[!Button][!Box=text]...>, --calculate   actions after --open, in argument order
   run    <book> --macro <Module.Proc> [--arg <value>]... [--out <file>]   run a public VBA Sub or Function of the file's project
   run    <book> --macro <Command> --addin <file> [<cell>...] [--out <file>]   run a command that a native add-in registered
-         --vba-backend vm3|jit  explicitly select the file project's VBA execution engine (default vm3)
+         --vba-backend vm3|jit  select what runs the file's VBA: the JIT compiler (default) or the interpreter vm3, which gives the same results more slowly
          --jit-report  list each procedure the JIT does not compile, with its line and reason, in macros.jit_declines
   run    <book> --all [--fixtures] [--steps <n>]   run every public entry, each in its own session; --fixtures gives required scalar arguments a documented value (Number 1, Boolean True, Text 1); --steps <n> is the most steps one VBA call may take (default 50000000)
          --answers <file>  JSON answers for VBA command calls. Prompts match by exact text.
@@ -103,12 +104,13 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
 workbook options: --json  one JSON document on stdout;  --macro-level off|guarded|unguarded  (default off)
          --addin <file>  load an add-in in run, recalc, diff, get, set, print or serve (repeatable)
                          Excel VBA add-ins (.xlam or .xla) require --macro-level guarded or unguarded.
-                         Office manifests use local resources relative to the manifest. For a script,
+                         An Office add-in is its .zip, or its manifest. Files are found beside the manifest, also those it
+                         names by a web address, by the end of that address, and never fetched. For a script,
                          use Namespace.js or Namespace.mjs beside Namespace.json.
                          Office add-ins require --macro-level guarded or unguarded.
                          Native add-ins (.xll, on Linux also .so) require --macro-level unguarded.
          --wait <seconds>  how long a calculation waits for a native add-in's asynchronous functions, and for its live
-                         data while a cell that reads it shows #N/A or #GETTING_DATA (default 30). \"waiting\" in
+                         data until its first value, or while a cell that reads it shows #N/A or #GETTING_DATA (default 30). \"waiting\" in
                          the report counts the cells that got no answer. After an add-in's command it is how long
                          the program takes the macros that the command's tasks queue later (default 0).
          --macro-code-access  let macros in run read and change macro code (Workbook.VBProject), as Excel's
@@ -123,7 +125,7 @@ workbook options: --json  one JSON document on stdout;  --macro-level off|guarde
                           $XDG_CONFIG_HOME/dnacalc/mounts.toml, where there is one.
                           Each [[mount]] has windows, host and optional mode (read or read-write). The same file's
                           native_library_dirs, where a Declare finds its library, hold without these options too.
-         NOW and TODAY read this machine's clock (UTC)
+         NOW and TODAY read this machine's local date and time, as in Excel; with TZ=UTC they are the same on every machine
 A cell is A1 or Sheet1!A1 (the first sheet when unqualified).
 exit: 0 done (diff: all cells matched), 1 done with differing or refused cells, 2 usage or refusal
 for an AI agent: https://dnacalc.com/SKILL.md";
@@ -313,7 +315,8 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
         }
     }
     let mut books = books.into_iter();
-    cli.book = books.next().ok_or_else(|| fail(USAGE))?;
+    let book = books.next().ok_or_else(|| fail(USAGE))?;
+    cli.book = calc_host_vba::macro_files::whole_name(book.into()).to_string_lossy().into_owned();
     cli.positional = books.collect();
     if !cli.run_actions.is_empty() && !cli.run_open {
         return Err(fail("--select, --enter, --key and --calculate require run --open"));
@@ -386,12 +389,13 @@ pub unsafe fn run_process(args: Vec<String>) -> u8 {
             return write_result(&args, &mut std::io::stdout(), &mut std::io::stderr(), Err(error));
         }
     };
+    calc_platform_desktop::keep_output();
     // The VBA runtime and evaluator need a larger stack than the main thread provides.
     let child = std::thread::Builder::new()
         .stack_size(256 * 1024 * 1024)
         .spawn(move || {
             calc_host::use_deep_stack_evaluation();
-            let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
+            let (mut out, mut err) = (calc_platform_desktop::own_stdout(), calc_platform_desktop::own_stderr());
             #[cfg(target_os = "linux")]
             if let Some(cli) = setup {
                 return write_result(&args, &mut out, &mut err, workbook_command(cli));

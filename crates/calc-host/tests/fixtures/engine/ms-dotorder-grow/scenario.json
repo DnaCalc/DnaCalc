@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dotorder-grow",
+  "shape": [
+    "dotorder"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "section": "Circular references with iteration enabled",
+    "url": "https://www.decisionmodels.com/calcsecretsk.htm",
+    "statement": "Williams suggests switching a circular calculation with IF and testing it in manual mode one iteration at a time. Compare array and scalar formulas under the same edits."
+  },
+  "description": "Expand the output into a third row during the increment.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B1": "=IF(A1,B1:B3+1,{1;2})"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      1e-06
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["calculate"],
+    ["calculate"],
+    ["set","Grid!A1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -49,19 +49,24 @@
 //!    without its slow steps), with a column of its own that holds nothing back. Windows and the Mac are tested by the
 //!    workflow `every-system` (docs/maintenance/EVERY_SYSTEM.md), not here.
 //!
+//! 10. Last the engine's work is counted for workbooks of eighteen shapes at three sizes (`bench --growth --counts`) and held
+//!     against the recorded counts. Counts don't vary with the machine, so more of them is a change of the code. A column of
+//!     its own that holds nothing back. Speed itself is measured elsewhere (docs/maintenance/TESTS.md).
+//!
 //! A red night files nothing here: the morning loose-ends run reads the line (AGENTS.md, "Red
 //! master").
 use crate::cargo::{self, Workspace};
 use crate::check::{self, Failure, Options, Report};
 use crate::libraries;
 use crate::test_output;
+use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::Instant;
 
 pub const USAGE: &str = "usage: cargo xtask nightly [--no-repair] [--no-publish] | --commit <commit> [--hold] | --publish | --calcvba | --rules | --differences\n       (--commit takes that commit of master instead of its tip and repairs nothing; --hold packs and\n       tries the site but leaves the publish to --publish; --calcvba only tests CalcVBA,\n       --rules only checks the architecture rules, and\n       --differences only compares with Excel's kept answers; these four\n       put their result in the newest night)";
-const HEADER: &str = "date\tcommit\tresult\tpassed\tfailed\tminutes\tnote\trepaired\tpublished\tcalcvba\tlibraries\taddins\tdifferences\trules";
+const HEADER: &str = "date\tcommit\tresult\tpassed\tfailed\tminutes\tnote\trepaired\tpublished\tcalcvba\tlibraries\taddins\tdifferences\trules\tgrowth";
 const FREE_GB: u64 = 30;
 /// CalcVBA's build output was 18 GB with debug information, which this build leaves out.
 const CALCVBA_FREE_GB: u64 = 25;
@@ -73,6 +78,10 @@ const ADDINS_FREE_GB: u64 = 25;
 const DIFFERENCES_FREE_GB: u64 = 25;
 /// The harness, and the native-only packages checked for the browser.
 const RULES_FREE_GB: u64 = 20;
+/// The harness with the profile `perf`.
+const GROWTH_FREE_GB: u64 = 15;
+/// The work that `bench --growth --counts` counted when somebody last looked at it.
+const GROWTH: &str = "docs/architecture/review-2026-12-engine/growth-counts.tsv";
 /// What a comparison writes in the repository.
 const MEASURED: [&str; 5] = [
     "crates/calc-func/witness-status.tsv",
@@ -110,6 +119,8 @@ pub struct Night {
     pub differences: String,
     /// How many places break the architecture rules, by rule, or `-`.
     pub rules: String,
+    /// Whether the engine's work grows with a workbook's size as it did: `passed`, the shapes that need more, or `-`.
+    pub growth: String,
 }
 
 impl Night {
@@ -133,13 +144,14 @@ impl Night {
             clean(&self.addins),
             clean(&self.differences),
             clean(&self.rules),
+            clean(&self.growth),
         ]
         .join("\t")
     }
 
     /// Lines written before 22 December 2026 have seven columns, before the 24th nine, before the 25th ten,
     /// before the 26th eleven, before the 28th twelve,
-    /// before the 29th thirteen.
+    /// before the 29th thirteen, before 1 January 2027 fourteen.
     fn parse(line: &str) -> Option<Self> {
         let f: Vec<&str> = line.split('\t').collect();
         if f.len() < 7 || !f[0].starts_with("20") {
@@ -161,6 +173,7 @@ impl Night {
             addins: rest(11),
             differences: rest(12),
             rules: rest(13),
+            growth: rest(14),
         })
     }
 }
@@ -697,6 +710,59 @@ fn rules_result(text: &str, before: &str) -> String {
     format!("{total} findings: {}{more}", list.join(", "))
 }
 
+/// Counts the engine's work and names the shapes that need more than recorded.
+fn growth(root: &Path, log: &Path) -> Result<String, String> {
+    let free = free_gb()?;
+    if free < GROWTH_FREE_GB {
+        return Ok(format!("did not run: only {free} GB free, {GROWTH_FREE_GB} needed"));
+    }
+    let out = root.join("target/growth");
+    let mut command = Command::new("timeout");
+    command.args(["2h", "cargo", "xtask", "bench", "--growth", "--counts", "--out"]).arg(&out);
+    let (code, _) = check::run_logged(root, &mut command, log)?;
+    let read = |path: PathBuf| fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()));
+    let result = growth_result(&read(root.join(GROWTH))?, &read(out.join("counts.tsv"))?);
+    Ok(if code == Some(0) || result != "passed" { result } else { "failed: see the log".into() })
+}
+
+/// The cells visited and the formulas compiled by shape, size and calculation.
+fn growth_work(text: &str) -> BTreeMap<String, [u64; 2]> {
+    text.lines()
+        .skip(1)
+        .map(|line| {
+            let fields: Vec<&str> = line.split('\t').collect();
+            let sum = |first: usize| fields.iter().skip(first).step_by(2).filter_map(|n| n.parse::<u64>().ok()).sum();
+            (fields.iter().take(3).copied().collect::<Vec<_>>().join(" "), [sum(5), sum(6)])
+        })
+        .collect()
+}
+
+/// More than a tenth more work counts, and only from a thousand cells or formulas on.
+fn growth_result(recorded: &str, tonight: &str) -> String {
+    let tonight = growth_work(tonight);
+    let mut worse = Vec::new();
+    let mut missing = Vec::new();
+    for (key, before) in growth_work(recorded) {
+        let Some(now) = tonight.get(&key) else {
+            missing.push(key);
+            continue;
+        };
+        for (what, before, now) in [("visited", before[0], now[0]), ("compiled", before[1], now[1])] {
+            if now > before + before / 10 + 1000 {
+                worse.push(format!("{key} {what} {now} instead of {before}"));
+            }
+        }
+    }
+    let mut said = Vec::new();
+    if !worse.is_empty() {
+        said.push(format!("{} need more work: {}", worse.len(), worse.iter().take(5).cloned().collect::<Vec<_>>().join(", ")));
+    }
+    if !missing.is_empty() {
+        said.push(format!("{} not counted, the first {}", missing.len(), missing[0]));
+    }
+    if said.is_empty() { "passed".into() } else { said.join("; ") }
+}
+
 type Ran = (Option<i32>, String);
 
 fn addins_result(built: &Ran, tested: Option<&Ran>) -> String {
@@ -905,6 +971,7 @@ fn start(raw: &[String]) -> Result<(), String> {
             addins: "-".into(),
             differences: "-".into(),
             rules: "-".into(),
+            growth: "-".into(),
             ..Default::default()
         },
         root,
@@ -953,6 +1020,9 @@ fn start(raw: &[String]) -> Result<(), String> {
         .unwrap_or_else(|e| format!("did not run: {e}"));
     record(&nights, &run.night, false)?;
     run.clear_target();
+    run.night.growth = growth(&run.root, &run.log("growth.log")).unwrap_or_else(|e| format!("did not run: {e}"));
+    record(&nights, &run.night, false)?;
+    run.clear_target();
     result
 }
 
@@ -999,6 +1069,7 @@ mod tests {
             addins: "passed: 25 tests, 22 samples built".into(),
             differences: "191 cases differ, 2 of them new".into(),
             rules: "2 findings: os-imports 2".into(),
+            growth: "passed".into(),
         };
         let read = Night::parse(&night.line()).unwrap();
         assert_eq!(read.note, "a tab and a newline");
@@ -1008,9 +1079,27 @@ mod tests {
         assert_eq!(read.addins, night.addins);
         assert_eq!(read.differences, night.differences);
         assert_eq!(read.rules, night.rules);
+        assert_eq!(read.growth, night.growth);
         let old = Night::parse("2026-12-20\td1a8e99ee\tred\t1\t0\t14\t-").unwrap();
         assert_eq!((old.repaired.as_str(), old.published.as_str()), ("-", "-"));
         assert!(Night::parse(HEADER).is_none());
+    }
+
+    #[test]
+    fn work_that_grew_is_named_and_the_recorded_counts_can_be_read() {
+        let head = "shape\trung\tcalculation\tchecked\tcertified\ta_visited\ta_compiled\tb_visited\tb_compiled\n";
+        let recorded = format!("{head}chain\t4000\tfirst\t4000\t4000\t8000\t1\t12000\t0\n");
+        assert_eq!(growth_result(&recorded, &recorded), "passed");
+        let little = recorded.replace("12000", "14000");
+        assert_eq!(growth_result(&recorded, &little), "passed");
+        let much = recorded.replace("12000", "24000");
+        assert_eq!(
+            growth_result(&recorded, &much),
+            "1 need more work: chain 4000 first visited 32000 instead of 20000"
+        );
+        assert_eq!(growth_result(&recorded, head), "1 not counted, the first chain 4000 first");
+        let kept = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(GROWTH)).unwrap();
+        assert!(growth_work(&kept).len() > 100);
     }
 
     #[test]

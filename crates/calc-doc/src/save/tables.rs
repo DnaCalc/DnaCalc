@@ -11,7 +11,7 @@ use crate::{
     opc::Package,
     xml::{XmlEvent, XmlLimits, XmlPart},
 };
-use calc_doc_model::{ModelRoot, Table, TableSource};
+use calc_doc_model::{ModelRoot, SortedKey, Table, TableSource};
 use std::{borrow::Cow, collections::BTreeSet};
 const TABLE_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/table";
 const REL_ATTR: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -68,20 +68,20 @@ fn root(xml: &XmlPart, table: &Table, empty: bool) -> Result<Vec<u8>, SaveRefusa
 fn sort_state(table: &Table) -> Vec<u8> {
     let (first, last) = (table.area.first(), table.area.last());
     let (top, bottom) = (first.row() + table.header_rows, last.row() - table.totals_rows);
-    if table.sorted.is_empty() || top > bottom {
+    if table.sorted.is_empty() || top > bottom || !table.sorted.iter().all(SortedKey::in_files) {
         return Vec::new();
     }
     let body = |from: u32, to: u32| format!("{}:{}", super::text::a1(top, from), super::text::a1(bottom, to));
-    let mut out = format!("<sortState xmlns=\"{MAIN_NAMESPACE}\" ref=\"{}\">", body(first.column(), last.column()));
-    for &(column, descending) in &table.sorted {
-        let column = first.column() + column;
-        let descending = if descending { " descending=\"1\"" } else { "" };
-        out.push_str(&format!("<sortCondition{descending} ref=\"{}\"/>", body(column, column)));
+    let case = super::filter::sort_case(&table.sorted);
+    let mut out = format!("<sortState xmlns=\"{MAIN_NAMESPACE}\" ref=\"{}\"{case}>", body(first.column(), last.column())).into_bytes();
+    for key in &table.sorted {
+        let column = first.column() + key.column;
+        super::filter::sort_condition("", key, &body(column, column), &mut out);
     }
-    out.push_str("</sortState>");
-    out.into_bytes()
+    out.extend(b"</sortState>");
+    out
 }
-/// The record of a sort that the model doesn't hold (by color, by a list, with case, of columns), for the place and the
+/// The record of a sort that the model doesn't hold (of columns, or in a way that isn't known), for the place and the
 /// columns that `table` has now: a key follows its column, and goes with it. `xml` is the part with the old place `was`.
 fn kept_sort_state(xml: &XmlPart, was: &str, table: &Table) -> Result<Vec<u8>, SaveRefusal> {
     let source = |xml: &XmlPart, name: &str| super::reader::element_sources(xml, |e| e.name.is(MAIN_NAMESPACE, name));
@@ -132,7 +132,7 @@ fn totals_formulas(table: &Table, model: &ModelRoot) -> Vec<Option<String>> {
 }
 
 /// The `tableColumn` `part` with `source` in its child `name`, or without that child.
-fn formula_child(part: &XmlPart, name: &str, source: Option<&str>, after: &[&str], model: &ModelRoot) -> Result<Vec<u8>, SaveRefusal> {
+fn formula_child(part: &XmlPart, name: &str, source: Option<&str>, after: &[&str], model: &ModelRoot, sheet: calc_doc_model::value::SheetId) -> Result<Vec<u8>, SaveRefusal> {
     let old = super::reader::element_sources(part, |e| e.name.is(MAIN_NAMESPACE, name))?;
     let mut formula = Vec::new();
     let Some(source) = source else {
@@ -155,8 +155,7 @@ fn formula_child(part: &XmlPart, name: &str, source: Option<&str>, after: &[&str
     let invalid = |detail: String| SaveRefusal::InvalidPart { part: part.name().into(), detail };
     let text = calc_doc_model::value::ExcelText::from_utf16_code_units(source.encode_utf16().collect());
     let input = calc_doc_model::FormulaText::new(text).map_err(|_| invalid("The formula of a table column is empty".into()))?;
-    let definitions = model.definitions();
-    let form = super::file_form::file_form_with_links(&input, definitions.names(), &definitions.external_file_names())
+    let form = super::file_form::file_form_on_sheet(&input, model, sheet)
         .map_err(|error| invalid(format!("The formula of a table column has no file form: {error:?}")))?;
     super::text::xstring(&form.text, &mut formula);
     // A source prefix can differ from the column's namespace prefix.
@@ -271,9 +270,9 @@ fn columns(xml: &XmlPart, opened: Option<&Table>, table: &Table, model: &ModelRo
         let bytes = splice.finish();
         let part = part.with_bytes(bytes);
         let calculated = table.column_formulas.get(index).and_then(Option::as_deref);
-        let part = part.with_bytes(formula_child(&part, "calculatedColumnFormula", calculated, &["totalsRowFormula", "xmlColumnPr", "extLst"], model)?);
+        let part = part.with_bytes(formula_child(&part, "calculatedColumnFormula", calculated, &["totalsRowFormula", "xmlColumnPr", "extLst"], model, table.sheet)?);
         let total = totals.get(index).and_then(Option::as_deref);
-        out.extend(formula_child(&part, "totalsRowFormula", total, &["xmlColumnPr", "extLst"], model)?);
+        out.extend(formula_child(&part, "totalsRowFormula", total, &["xmlColumnPr", "extLst"], model, table.sheet)?);
     }
     let old = super::reader::element_sources(xml, |e| e.name.is(MAIN_NAMESPACE, "tableColumns"))?
         .into_iter()
@@ -466,6 +465,7 @@ pub(super) fn finish(
     sheets: &[Cow<'_, LoadedSheet>],
     base: &ModelRoot,
     model: &ModelRoot,
+    shifted: &dyn Fn(calc_doc_model::value::SheetId) -> bool,
     out: &mut Changes,
 ) -> Result<(), SaveRefusal> {
     for table in model.definitions().tables() {
@@ -479,7 +479,9 @@ pub(super) fn finish(
         // A total's own formula follows the cells it reads, also where nothing else of the table changes.
         let totals_changed = old.is_some_and(|t| totals_formulas(t, base) != totals_formulas(table, model));
         let filled = old.is_some_and(|t| base.table_is_empty(t) != model.table_is_empty(table));
+        let shifted = shifted(table.sheet);
         if old == Some(table)
+            && !shifted
             && !totals_changed
             && !filled
             && (!visibility_changed || table.filter.as_ref().is_none_or(|f| f.unsupported))
@@ -517,7 +519,7 @@ pub(super) fn finish(
             )?);
         }
         if !table.filter.as_ref().is_some_and(|f| f.unsupported)
-            && (old.is_none_or(|t| t.filter != table.filter)
+            && (shifted || old.is_none_or(|t| t.filter != table.filter)
                 || (visibility_changed && table.filter.is_some()))
         {
             let source =

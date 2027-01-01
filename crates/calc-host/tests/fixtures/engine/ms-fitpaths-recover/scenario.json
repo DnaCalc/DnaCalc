@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fitpaths-recover",
+  "shape": [
+    "fitpaths"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "What-if formula at a spill anchor",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/data_table.rs#L428-L439",
+    "statement": "The trial evaluator distinguishes scalar, blocked and spilling results for an affected table formula. Test how Excel reads the anchor and adjacent cells as the spill changes."
+  },
+  "description": "Replace the spill with a scalar, re-enter it and then select just its first value.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "C2": 2,
+          "D1": "=SEQUENCE(1,2,A1)"
+        },
+        "data_tables": [
+          [
+            "C1:E2",
+            null,
+            "A1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!D1","=A1"],
+    ["formula","Grid!D1","=SEQUENCE(1,2,A1)"],
+    ["formula","Grid!D1","=INDEX(SEQUENCE(1,2,A1),1,1)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

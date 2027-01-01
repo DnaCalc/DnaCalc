@@ -52,9 +52,9 @@ struct Prepared {
     rule: ConditionalRule,
     areas: Vec<GridArea>,
     /// The formula whose truth the rule tests, compiled at the block's origin.
-    condition: Option<Result<DetachedFormula, ()>>,
+    condition: Option<Result<Formula, ()>>,
     /// Each threshold's formula, for colour scales, data bars and icon sets.
-    threshold_formulas: Vec<Option<DetachedFormula>>,
+    threshold_formulas: Vec<Option<Formula>>,
     stats: Option<Stats>,
     /// Aggregate threshold evaluated once through CalcFml, not once for every painted cell.
     average: Option<Result<f64, ()>>,
@@ -82,6 +82,23 @@ impl ConditionalFormats {
     /// How many rule evaluations so far did not hold because their formula was refused.
     pub fn refused(&self) -> usize {
         self.refused.get()
+    }
+
+    /// The first cell in use that a rule could not decide about, because its formula could not be calculated.
+    pub fn undecided(&self, host: &HostState) -> Option<CellKey> {
+        let used = host.used_area(self.sheet)?;
+        let areas = self.rules.iter().flat_map(|rule| &rule.areas).filter_map(|area| area.intersection(used));
+        let saved = self.refused.get();
+        let found = areas.flat_map(|area| {
+            let (first, last) = (area.first(), area.last());
+            (first.row()..=last.row()).flat_map(move |row| (first.column()..=last.column()).map(move |column| (row, column)))
+        }).filter_map(|(row, column)| CellKey::new(self.sheet, row, column).ok()).find(|at| {
+            let before = self.refused.get();
+            self.look(host, *at);
+            self.refused.get() != before
+        });
+        self.refused.set(saved);
+        found
     }
 
     /// What the conditional formats give the cell `at`, reading `host` (the revision they were
@@ -233,16 +250,51 @@ impl ConditionalFormats {
     }
 }
 
+/// A rule's formula, compiled at `origin`.
+struct Formula {
+    compiled: DetachedFormula,
+    /// Its text, when it calls a function of an add-in, of a library's caller or of VBA.
+    calls: Option<(std::rc::Rc<str>, CellKey)>,
+}
+
+/// What the functions that conditional formats call gave. A screen is drawn much more often than it changes, and a
+/// function may be slow or count its calls, so each cell asks once until an entry or a calculation: as in Excel, where a
+/// function that reads something else than cells is asked again by F9.
+#[derive(Debug, Default)]
+pub(crate) struct CalledValues {
+    of: Option<(crate::AuthoredRevision, u64, u64)>,
+    values: std::collections::HashMap<(std::rc::Rc<str>, CellKey, CellKey), Option<CalcValue>>,
+}
+
 fn evaluate_formula(
     host: &HostState,
-    formula: &DetachedFormula,
+    formula: &Formula,
     at: CellKey,
     context: Option<&calc_engine::DetachedEvaluationContext<'_>>,
-) -> Result<CalcValue, calc_engine::NotModeled> {
-    match context {
-        Some(context) => formula.evaluate_in(context, at),
-        None => formula.evaluate(&host.engine, &host.model, at),
+) -> Result<CalcValue, ()> {
+    let compiled = &formula.compiled;
+    if let Some(context) = context {
+        return compiled.evaluate_in(context, at).map_err(|_| ());
     }
+    let Some((text, origin)) = &formula.calls else {
+        return compiled.evaluate(&host.engine, &host.model, at).map_err(|_| ());
+    };
+    let now = (host.revision(), host.skin_calc, host.base_functions.identity());
+    let key = (text.clone(), *origin, at);
+    {
+        let mut called = host.called_values.borrow_mut();
+        if called.of != Some(now) {
+            *called = CalledValues { of: Some(now), ..Default::default() };
+        }
+        if let Some(value) = called.values.get(&key) {
+            return value.clone().ok_or(());
+        }
+    }
+    let value = calc_engine::DetachedEvaluationContext::new(&host.engine, &host.model, calc_engine::DetachedReadPolicy::PublishedValues)
+        .and_then(|context| compiled.evaluate_asked(&context, at, &host.base_functions))
+        .ok();
+    host.called_values.borrow_mut().values.insert(key, value.clone());
+    value.ok_or(())
 }
 
 /// A style colour as a look's colour, against the workbook's theme.
@@ -302,6 +354,7 @@ impl HostState {
         area: Option<GridArea>,
         context: Option<&calc_engine::DetachedEvaluationContext<'_>>,
     ) -> ConditionalFormats {
+        let functions = self.base_functions.registrations().next().is_some().then(|| self.base_functions.bindings());
         let mut rules = Vec::new();
         for (index, source) in self
             .model
@@ -315,7 +368,7 @@ impl HostState {
         {
             if let (Ok(rule), Some(origin)) = (calc_doc::conditional_rule(source), source.origin())
             {
-                let mut prepared = self.prepare(&rule, &source.areas, origin, context);
+                let mut prepared = self.prepare(&rule, &source.areas, origin, context, functions.as_ref());
                 prepared.source_index = index;
                 rules.push(prepared);
             }
@@ -385,13 +438,18 @@ impl HostState {
         areas: &[GridArea],
         origin: CellKey,
         context: Option<&calc_engine::DetachedEvaluationContext<'_>>,
+        functions: Option<&calc_fml::CallableBindings>,
     ) -> Prepared {
         let compile = |text: &str| {
-            match context {
-                Some(context) => context.compile(text, origin, calc_fml::FormulaForm::Legacy),
-                None => DetachedFormula::compile(&self.model, text, origin),
+            // A filter by color changes the workbook by what the rules say, and calls no function for it.
+            let compiled = match (context, functions) {
+                (Some(context), _) => context.compile(text, origin, calc_fml::FormulaForm::Legacy),
+                (None, Some(functions)) => DetachedFormula::compile_with_bindings(&self.model, text, origin, functions),
+                (None, None) => DetachedFormula::compile(&self.model, text, origin),
             }
-            .map_err(|_| ())
+            .map_err(|_| ())?;
+            let calls = (functions.is_some() && compiled.has_user_calls()).then(|| (std::rc::Rc::from(text), origin));
+            Ok(Formula { compiled, calls })
         };
         let condition = match rule.kind.as_str() {
             "cellIs" => Some(match cell_is_formula(rule, origin) {

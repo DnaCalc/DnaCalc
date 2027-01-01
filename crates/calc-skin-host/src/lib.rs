@@ -73,7 +73,7 @@ mod workbook_choices;
 pub use addin_functions::AddinFunctions;
 pub use addin_macros::{AddinMacros, LendInvocation};
 #[cfg(not(target_arch = "wasm32"))]
-pub use computer_files::ComputerFiles;
+pub use computer_files::{ComputerFiles, read_linked_file};
 pub use addin_ribbon::{LivePress, RibbonPress, RibbonRun, XllRibbon, live_press, ribbon_controls};
 pub use addins::{
     AddinChoice, AddinDesk, AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, PageAddins, addin_kind, guide_says_it_loads, page_addin_routes,
@@ -904,6 +904,7 @@ impl SkinHost {
                 last_chart_sheet: None,
                 last_status: state.status.is_none().then_some(state.status_seq),
                 last_copy_mark: state.copy_mark.is_none().then_some(state.copy_mark_seq),
+                last_written: None,
                 last_rtd: 0,
                 last_controls: 0,
                 last_baseline: 0,
@@ -1194,6 +1195,8 @@ struct Local {
     /// first frame is still to say what they are.
     last_status: Option<u64>,
     last_copy_mark: Option<u64>,
+    /// What this connection was told is on the system clipboard.
+    last_written: Option<calc_host::automation::WrittenCopy>,
     last_rtd: u64,
     last_controls: u64,
     last_baseline: u64,
@@ -1320,6 +1323,7 @@ fn dispatch(state: &mut State, intent: SkinIntent) -> Result<Stamp, Refusal> {
 /// What a page's Copy left on the runtime's clipboard (the one owner of the marked copy): `None` once anything cleared it
 /// or a macro's own `Range.Copy` replaced it.
 fn copied_cells(state: &State) -> Option<CopiedCells> {
+    state.runtime.renew_page_copy(state.workbook, &state.session());
     let (page, snapshots) = state.runtime.page_copy(state.workbook)?;
     Some(CopiedCells { workbook: state.stamp().workbook, id: page.id, snapshots })
 }
@@ -1334,10 +1338,11 @@ impl State {
     }
 }
 
-fn capture_copy(state: &State, areas: &[GridArea]) -> Result<Vec<CopySnapshot>, Refusal> {
+fn capture_copy(state: &State, areas: &[GridArea], cut: bool) -> Result<Vec<CopySnapshot>, Refusal> {
     let first = areas.first().ok_or_else(|| invalid("Select cells to copy."))?;
     let session = state.session();
-    let capture = |ranges| CopySnapshot::capture_areas(session.host(), ranges)
+    let take = if cut { CopySnapshot::capture_areas } else { CopySnapshot::capture_copy };
+    let capture = |ranges: &[GridArea]| take(session.host(), ranges)
         .map_err(|error| Refusal::Excel { reason: error.to_string() });
     if areas.iter().all(|area| area.sheet() == first.sheet()) {
         return Ok(vec![capture(areas)?]);
@@ -1587,6 +1592,18 @@ impl WorkbookPort for Connection {
 
     fn navigate(&self, target: Target) -> Result<(), Refusal> {
         let mut state = self.host.borrow_mut();
+        // Excel 16.0.20729 stays where it is when a name leads to a hidden sheet.
+        if let Target::Typed(SourceRef::Cells { sheet, .. }) = &target {
+            let held = state.session();
+            let host = held.host();
+            let id = query::checked_sheet(host, *sheet)?;
+            let hidden = host.model().sheet_by_id(id).filter(|tab| tab.visibility() != calc_doc_model::SheetVisibility::Visible);
+            if let Some(tab) = hidden {
+                return Err(Refusal::Excel {
+                    reason: format!("These cells are on the hidden sheet {}. Unhide the sheet to go there.", tab.name().text().to_string_lossy()),
+                });
+            }
+        }
         // A sheet comes back with its own selection, a key goes where protection lets it, and the Name Box anywhere.
         let checked = !matches!(target, Target::Sheet(_) | Target::LimitedKey(_) | Target::Typed(_));
         let (source, active) = match target {
@@ -1897,6 +1914,7 @@ impl WorkbookPort for Connection {
                     let there = session.host().sheets().iter().any(|held| held.id() == sheet);
                     (session.sheet_in_front(), !there && prepared.copied.is_none())
                 });
+                state.session_mut().set_agent_edits(!matches!(self.origin, Origin::User { .. }));
                 let mut receipt = match prepared.change {
                     batch::PreparedChange::Paste(paste, _) => state.session_mut().dispatch_skin_paste(paste, entry),
                     batch::PreparedChange::Moves(moves) => state.session_mut().dispatch_skin_moves(moves, entry),
@@ -1904,7 +1922,7 @@ impl WorkbookPort for Connection {
                         Some(sheet) => {
                             state.session_mut().dispatch_skin_edit_showing(edits, sheet, prepared.selection, entry)
                         }
-                        None => state.session_mut().dispatch_skin_edit(edits, entry),
+                        None => state.session_mut().dispatch_skin_edit_from(edits, prepared.shown_from, entry),
                     },
                 };
                 if let Some(error) = receipt.error {
@@ -2344,6 +2362,13 @@ impl WorkbookPort for Connection {
                 };
                 SkinIntent::Command(calc_host::WorkbookCommand::FreezePanes { sheet, rows, columns })
             }
+            Operation::WroteCopy { workbook, written } => {
+                if workbook != before.workbook {
+                    return Err(Refusal::StaleSelection);
+                }
+                state.runtime.wrote_copy(calc_host::automation::WrittenCopy { id: written.copy, text: written.text, cut: written.cut });
+                return Ok(before);
+            }
             Operation::ClearCopyMark { workbook } => {
                 if workbook != before.workbook {
                     return Err(Refusal::StaleSelection);
@@ -2433,7 +2458,7 @@ impl WorkbookPort for Connection {
                         return Err(invalid("The clipboard request has expired."));
                     }
                 }
-                let snapshots = capture_copy(&state, &areas)?;
+                let snapshots = capture_copy(&state, &areas, cut)?;
                 let page = calc_host::automation::PageCopy { workbook: state.workbook, id: copy, areas };
                 let mark = calc_host::automation::MarkedCopy::from_page(state.workbook, snapshots, page, cut)
                     .ok_or_else(|| invalid("Select cells to copy."))?;
@@ -2602,6 +2627,13 @@ impl WorkbookPort for Connection {
             let stamp = prior.unwrap_or(stamp);
             return Ok((!updates.is_empty() || !events.is_empty()).then_some(Frame { stamp, events, updates }));
         }
+        let written = state.runtime.written_copy();
+        if local.last_written != written {
+            local.last_written.clone_from(&written);
+            events.push(Event::ClipboardWritten {
+                written: written.map(|held| calc_skin::WrittenCopy { copy: held.id, text: held.text, cut: held.cut }),
+            });
+        }
         if local.last_copy_mark != Some(state.copy_mark_seq) {
             local.last_copy_mark = Some(state.copy_mark_seq);
             let own = state.page_mark.filter(|mark| mark.connection == self.id).map(|mark| mark.copy);
@@ -2736,6 +2768,7 @@ impl Connection {
             local.last_chart_sheet = None;
             local.last_status = None;
             local.last_copy_mark = None;
+            local.last_written = None;
             local.last_look = state.look_revision;
             local.awaiting_tiles = None;
             local.last_client_seq = 0;
@@ -2977,6 +3010,7 @@ impl Connection {
             || local.last_selection != state.selection_seq
             || local.last_status != Some(state.status_seq)
             || local.last_copy_mark != Some(state.copy_mark_seq)
+            || local.last_written != state.runtime.written_copy()
             || state.controls.due
             || local.last_controls != state.controls.revision
             || local.last_rtd != session.host().rtd_revision()
@@ -3243,14 +3277,14 @@ impl Connection {
 
     /// What a committed change to the sheets left this window on, for a client that knows the reply. A macro that
     /// turned screen updating off holds selections back, here too.
-    fn receipt(&self, stamp: Stamp) -> Option<EditReceipt> {
+    fn receipt(&self, stamp: Stamp, notice: Option<String>) -> Option<EditReceipt> {
         let state = self.host.borrow();
         if !state.session().screen_updating() {
             return None;
         }
         let selection = state.selection();
         let sheet = state.chart_sheet.or_else(|| state.selection.active.map(|at| Sheet::of(at.sheet())));
-        let receipt = EditReceipt { stamp, sheet, selection };
+        let receipt = EditReceipt { stamp, sheet, selection, notice };
         let agreed = self.agreement.borrow();
         agreed.as_ref()?.admits(&WorkbookReply::Receipt(receipt.clone())).ok()?;
         Some(receipt)
@@ -3383,7 +3417,8 @@ impl Connection {
                 if !elsewhere {
                     self.host.borrow_mut().journals(before, stamp);
                 }
-                match sheets.then(|| self.receipt(stamp)).flatten() {
+                let notice = self.host.borrow_mut().session_mut().take_unread_link();
+                match (sheets || notice.is_some()).then(|| self.receipt(stamp, notice)).flatten() {
                     Some(receipt) => WorkbookReply::Receipt(receipt),
                     None => WorkbookReply::Stamp(stamp),
                 }

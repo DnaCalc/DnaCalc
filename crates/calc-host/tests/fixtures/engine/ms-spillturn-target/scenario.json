@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-spillturn-target",
+  "shape": [
+    "spillturn"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.CalculateRowMajorOrder",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculaterowmajororder",
+    "statement": "This method calculates cells in row order from the top left. Compare the result with ordinary range calculation when a spill changes size."
+  },
+  "description": "Calculate the spill and its readers together, then just the readers. Repeat the growth using row-major calculation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "D3": "=SEQUENCE(A1,5-A1,10+IF(A1=2,0,E5))",
+          "G1": "=SUM(D3#)",
+          "G2": "=F4",
+          "G3": "=E5",
+          "G4": "=D3",
+          "G5": "=E4",
+          "G6": "=ROWS(D3#)",
+          "G7": "=D5",
+          "G8": "=D4"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",3],
+    ["calculate-range","Grid!D3:G8"],
+    ["calculate-range","Grid!G1:G8"],
+    ["set","Grid!A1",2],
+    ["calculate"],
+    ["set","Grid!A1",3],
+    ["calculate-row-major","Grid!D3:G8"],
+    ["set","Grid!A1",2],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

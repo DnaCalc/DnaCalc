@@ -30,7 +30,7 @@ host level (skin 0). The Formula Explorer is also a tool inside DNA Calc.
 
 | Directory | Packages |
 |---|---|
-| `crates/` | `calc-value`, `calc-catalogue` and `calc-func` (CalcFunc); `calc-fml` (CalcFml); `calc-doc-model`, `calc-xml` and `calc-doc` (CalcDoc; `calc-xml` is the XML reader and RibbonX grammar the add-in host reads too); `calc-engine` (CalcEngine); `calc-host` (CalcHost); `calc-addin-host` (the loaded add-in set both desktop applications share); `calc-surrogate-wire` (the add-in surrogate's message envelope); `calc-identity` (who a build is: name, updates, reports, folders, COM class; a fork changes its `this.rs`, we never do); `calc-vba-debug` (DNA Calc's host of the CalcVBA debug agent, native-only) |
+| `crates/` | `calc-value`, `calc-catalogue` and `calc-func` (CalcFunc); `calc-fml` (CalcFml); `calc-doc-model`, `calc-xml` and `calc-doc` (CalcDoc; `calc-xml` is the XML reader and RibbonX grammar the add-in host reads too); `calc-engine` (CalcEngine); `calc-solver` (the Solver's methods, which know no cells); `calc-host` (CalcHost); `calc-addin-host` (the loaded add-in set both desktop applications share); `calc-surrogate-wire` (the add-in surrogate's message envelope); `calc-identity` (who a build is: name, updates, reports, folders, COM class; a fork changes its `this.rs`, we never do); `calc-vba-debug` (DNA Calc's host of the CalcVBA debug agent, native-only) |
 | `apps/` | `dna-onecalc`; `dna-calc-preview` (DNA Calc's page: Classic and the other views on `dna-shell`, `dna-grid`, `dna-kit` and `dna-view-*`); `dna-calc-desktop` (DNA Calc with its own window: Windows, and Linux with `--features window`) and `dna-onecalc-desktop` (Windows); `dna-formula-ui` (the formula UI both show) and `dna-strand` (design tokens) |
 | `platform/` | `calc-platform-desktop` (window, web view, dialogs, HTTP: WebView2 on Windows, WebKitGTK and WKWebView in `src/window/`; no product dependency), `calc-oracle-excel` (native-only adapters) |
 | `tools/` | `calc-verdict` (capture records and the verdict path), `xtask` (repository tooling) |
@@ -123,6 +123,8 @@ required for every commit.
 
 ## How lanes build
 
+- Tests by area, and a quick group of a few from each: `cargo xtask tests quick`, `cargo xtask tests area <area>`
+  (docs/maintenance/TESTS.md). They are for reviews and merges; before a push it is `cargo xtask check`.
 - While editing, use `cargo test -p <package>` with the name of a test. Before pushing, run `cargo xtask check` once. It
   looks at the changed files, chooses one of three levels (Govert, 2026-12-27) and prints which one and why:
   - **documents** (no source of a package changed, also Markdown and the tracker): nothing is compiled or tested. You

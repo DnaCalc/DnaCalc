@@ -73,7 +73,7 @@ fn value_of(cell: &crate::ProjectedCell) -> Result<Option<Cow<'_, CalcValue>>, S
     if matches!(cell.value(), crate::ProjectedValue::Empty) {
         return Ok(None);
     }
-    let value = cell.value().shown().ok_or("The source ranges are still being calculated.")?;
+    let value = cell.value().shown().ok_or("A cell of the source ranges has no result: it is still being calculated, or DNA Calc cannot calculate it.")?;
     Ok(Some(value).filter(|value| !value.is_empty()))
 }
 
@@ -101,14 +101,15 @@ impl HostSession {
             let cell = |row: u32, column: u32| {
                 &page.cells()[((row - first.row()) * width + (column - first.column())) as usize]
             };
-            let label = |row, column| crate::shown_text(host, cell(row, column)).to_lowercase();
+            // A label without a result is no blank one: it could be any.
+            let label = |row, column| value_of(cell(row, column)).map(|_| crate::shown_text(host, cell(row, column)).to_lowercase());
             let body = (first.row() + u32::from(asked.top_labels), first.column() + u32::from(asked.left_labels));
             let own_columns: Vec<u32> = (body.1..=source.last().column()).map(|column| {
-                let key = if asked.top_labels { label(first.row(), column) } else { format!("{:05}", column - body.1) };
-                columns.place(key, cell(first.row(), column).at())
-            }).collect();
+                let key = if asked.top_labels { label(first.row(), column)? } else { format!("{:05}", column - body.1) };
+                Ok(columns.place(key, cell(first.row(), column).at()))
+            }).collect::<Result<_, String>>()?;
             for row in body.0..=source.last().row() {
-                let key = if asked.left_labels { label(row, first.column()) } else { format!("{:07}", row - body.0) };
+                let key = if asked.left_labels { label(row, first.column())? } else { format!("{:07}", row - body.0) };
                 let place = rows.place(key, cell(row, first.column()).at());
                 for (column, own) in (body.1..).zip(&own_columns) {
                     let read = cell(row, column);

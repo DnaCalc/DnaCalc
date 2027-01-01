@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lineedit-missing",
+  "shape": [
+    "lineedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Correct a #NULL! error",
+    "url": "https://support.microsoft.com/en-us/excel/correct-a-null-error",
+    "statement": "Disjoint references joined with a space give #NULL!. Change one reference to create an overlap and then separate them again."
+  },
+  "description": "Start with disjoint names, move Band over the data, then separate them again.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A4": 2,
+          "A5": 4,
+          "A6": 8,
+          "B5": 40,
+          "D1": "=SUM(Band Rate)",
+          "E1": "=ISFORMULA(D1)",
+          "F1": "=IFERROR(FORMULATEXT(D1),\"lost\")",
+          "G1": "=D1*10",
+          "H1": "=IFERROR(ERROR.TYPE(D1),0)",
+          "I1": "=SUM(A4:A6 Band)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Rate",
+        "refers_to": "=Grid!$A$4:$A$6"
+      },
+      {
+        "name": "Band",
+        "refers_to": "=Grid!$B$4:$B$6"
+      }
+    ]
+  },
+  "steps": [
+    ["name","Band","=Grid!$A$5:$B$5"],
+    ["set","Grid!A5",9],
+    ["name","Band","=Grid!$B$4:$B$6"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

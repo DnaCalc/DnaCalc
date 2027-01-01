@@ -9,16 +9,16 @@ use leptos::prelude::*;
 
 /// For the saved case of this name.
 pub(crate) fn of_case(session: Session, state: State, reading: Reading, name: Signal<Option<String>>) -> impl IntoView {
-    let act = move |act: fn(Session, State, &Case) -> Result<(), String>| {
+    let act = move |act: fn(Session, State, Reading, &Case) -> Result<(), String>| {
         let found = reading.cases.with_untracked(|cases| cases.iter().find(|case| Some(&case.name) == name.get_untracked().as_ref()).cloned());
         if let Some(found) = found {
-            told(session, act(session, state, &found));
+            told(session, act(session, state, reading, &found));
         }
     };
     view! {
         <span class="dna-whatif-acts">
-            <button type="button" data-what-if="enter" title="Put these values in the cells of the worksheet. Undo takes them back." on:click=move |_| act(|session, state, case| edits::enter_case(session, state, &case.name, &case.values))>"Enter in cells"</button>
-            <button type="button" data-what-if="delete" on:click=move |_| act(edits::remove)>"Delete"</button>
+            <button type="button" data-what-if="enter" title="Put these values in the cells of the worksheet. Undo takes them back." on:click=move |_| act(|session, state, reading, case| edits::enter_case(session, state, reading, &case.name, &case.values))>"Enter in cells"</button>
+            <button type="button" data-what-if="delete" on:click=move |_| act(|session, state, _, case| edits::remove(session, state, case))>"Delete"</button>
         </span>
     }
 }
@@ -58,7 +58,7 @@ pub(crate) fn of_trial(session: Session, state: State, reading: Reading) -> impl
                 <button type="button" data-what-if="save" on:click=move |_| keep()>"Save"</button>
             }.into_any() } else { view! {
                 <button type="button" data-what-if="keep" title="Save these values as an Excel scenario (K)" on:click=move |_| state.naming.set(true)>"Keep"</button>
-                <button type="button" data-what-if="enter" title="Put these values in the cells of the worksheet. Undo takes them back." on:click=move |_| told(session, edits::enter_case(session, state, "the values tried", &values()))>"Enter in cells"</button>
+                <button type="button" data-what-if="enter" title="Put these values in the cells of the worksheet. Undo takes them back." on:click=move |_| told(session, edits::enter_case(session, state, reading, "the values tried", &values()))>"Enter in cells"</button>
                 <button type="button" data-what-if="drop" title="Let these values go (Esc)" on:click=move |_| state.go(state.case.get_untracked())>"Drop"</button>
             }.into_any() }}
         </span>

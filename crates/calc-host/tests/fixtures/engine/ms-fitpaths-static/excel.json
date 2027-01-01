@@ -1,0 +1,17 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"ms-fitpaths-static",
+ "scenario_sha256":"f8295cf762aa3ad4f01cf8c64db8b59e8758c266be41fa308f01188b38dfdac8","book_sha256":"2b8e3ef0dc6bcf559c1b06a2eecb73ba0b9882de3b535e8cc3d1d29ac18c0bfc",
+ "environment":{"excel_version":"16.0","excel_build":"20729","excel_file_version":"16.0.20729.20116","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"statements","time":"2026-12-31T02:15:23Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A1":"n:3ff0000000000000","D1":"n:4022000000000000","E1":"n:4024000000000000","C2":"n:4000000000000000","D2":"n:4022000000000000","E2":"n:4024000000000000"},"formulas":{"D1":"=SEQUENCE(1,2,9+0*A1)","D2":"=TABLE(,A1)","E2":"=TABLE(,A1)"},"spills":{"D1":"D1:E1"}}],
+   "counts":{"cells":6,"formulas":3,"spills":1},"digest":"2abce0d8d68bbef6f6a453c2b8c8d409ebd26339f1318b13c5423c30d9d80fb1"},
+  {"step":1,"op":["set","Grid!C2",1],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"C2":"n:3ff0000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":6,"formulas":3,"spills":1},"digest":"f53d2854cb6a083a79a307959bc2ca170fde2d06eddacba3ab922820fa33b56e"},
+  {"step":2,"op":"calculate-full","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":6,"formulas":3,"spills":1},"digest":"f53d2854cb6a083a79a307959bc2ca170fde2d06eddacba3ab922820fa33b56e"},
+  {"step":3,"op":"calculate-rebuild","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":6,"formulas":3,"spills":1},"digest":"f53d2854cb6a083a79a307959bc2ca170fde2d06eddacba3ab922820fa33b56e"}
+ ]}

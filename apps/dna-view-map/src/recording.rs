@@ -26,8 +26,16 @@ pub(super) struct Recording {
 }
 
 impl Recording {
+    /// Goes along with cells that have moved. What nobody can tell the place of is let go, or it would be taken for
+    /// what stands there now.
+    pub fn moved(&mut self, to: impl Fn(Key) -> Option<Key>) {
+        for run in std::iter::once(&mut self.now).chain(&mut self.before) {
+            run.series = std::mem::take(&mut run.series).into_iter().filter_map(|(at, series)| Some((to(at)?, series))).collect();
+        }
+    }
+
     /// Takes the values of one calculation. `tick` is `None` in a model without a clock: each calculation that
-    /// changes something then counts as one.
+    /// changes something then counts as one. A value is `NAN` where the cell shows no number.
     pub fn take(&mut self, workbook: WorkbookId, tick: Option<f64>, values: impl IntoIterator<Item = (Key, f64)>) {
         if self.workbook != Some(workbook) {
             *self = Self { workbook: Some(workbook), ..Self::default() };
@@ -47,6 +55,10 @@ impl Recording {
         }
         let count = self.now.ticks.len();
         for (at, value) in values {
+            // A cell that never showed a number has nothing to draw.
+            if value.is_nan() && !self.now.series.contains_key(&at) {
+                continue;
+            }
             let series = self.now.series.entry(at).or_default();
             series.resize(count - 1, f64::NAN);
             series.push(value);
@@ -220,6 +232,10 @@ mod tests {
         assert!(log.now.series[&at(3)][0].is_nan() && log.now.series[&at(2)][1].is_nan());
         log.take(WorkbookId(2), None, [(at(1), 1.0)]);
         assert_eq!((log.now.ticks.len(), &log.before), (1, &None));
+        // An error within a tick takes the number away, and a cell that never had one is not kept.
+        log.take(WorkbookId(2), Some(0.0), [(at(1), f64::NAN), (at(2), f64::NAN)]);
+        assert_eq!((log.now.ticks.len(), log.now.series.len()), (1, 1));
+        assert!(log.now.series[&at(1)][0].is_nan());
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -368,6 +368,15 @@ impl ApplicationAddins {
         Vec::new()
     }
 
+    /// How many of the topics they read have given no value yet.
+    pub(crate) fn unanswered_topics(&self) -> usize {
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        if let Some(rtd) = &self.rtd {
+            return rtd.unanswered();
+        }
+        0
+    }
+
     /// The registered name of a native add-in's command, whatever the case of `name`.
     pub(crate) fn command(&self, name: &str) -> Option<String> {
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]

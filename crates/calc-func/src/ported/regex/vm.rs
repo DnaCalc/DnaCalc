@@ -1059,7 +1059,13 @@ impl<'a> Vm<'a> {
 pub(super) fn grapheme_end(text: &[char], pos: usize) -> Option<usize> {
     let first = *text.get(pos)?;
     let mut prev = unicode::grapheme_break(first);
-    let mut regional = usize::from(prev == Gcb::RegionalIndicator);
+    // Flags pair from the start of their run, also where the cluster begins inside it (GB12 and GB13; Excel
+    // 16.0.20729, docs/reviews/smart-fuzzer/flag-pairs.md).
+    let mut regional = if prev == Gcb::RegionalIndicator {
+        1 + text[..pos].iter().rev().take_while(|ch| unicode::grapheme_break(**ch) == Gcb::RegionalIndicator).count()
+    } else {
+        0
+    };
     // An Extended_Pictographic character and Extend characters after it, so far; and a ZWJ
     // straight after such a run (GB11: Excel keeps U+1F600 ZWJ U+1F600 together, not U+1F600 ZWJ
     // ZWJ U+1F600).

@@ -1,0 +1,69 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fillrows-outside",
+  "shape": [
+    "fillrows"
+  ],
+  "source": {
+    "author": "halma562",
+    "section": "AutoFilter outside the set range",
+    "url": "https://stackoverflow.com/questions/76410245/vba-autofilter-filtering-out-rows-outside-of-set-range",
+    "statement": "The author reported filtering rows below the supplied range. Probe the effective extent through formula results and edits on the same rows."
+  },
+  "description": "Fill only rows below A2:B5, with every one of those rows rejected by the criterion.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 9,
+          "A2": "key",
+          "A3": "x",
+          "A4": "y",
+          "A5": "x",
+          "A6": "z",
+          "A7": "t",
+          "A8": "u",
+          "B1": 10,
+          "B2": "value",
+          "B3": 3,
+          "B4": 4,
+          "B5": 5,
+          "B6": 6,
+          "B7": 7,
+          "B8": 8,
+          "C1": 10,
+          "C2": 20,
+          "C3": 30,
+          "C4": 40,
+          "C5": 50,
+          "C6": 60,
+          "C7": 70,
+          "C8": 80,
+          "D1": 1,
+          "D2": 2,
+          "D3": 3,
+          "D4": 4,
+          "D5": 5,
+          "D6": 6,
+          "D7": 7,
+          "D8": 8,
+          "F1": "=SUM(C1:C8)",
+          "F2": "=SUBTOTAL(109,C1:C8)",
+          "F3": "=SUM(D1:D8)",
+          "F4": "=SUBTOTAL(109,D1:D8)",
+          "F5": "=SUM(C6:C8)",
+          "F6": "=SUM(D6:D8)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A2:B5",1,"x"],
+    ["fill-down","Grid!C6:C8"],
+    ["fill-right","Grid!C6:D8"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -222,6 +222,9 @@ pub trait RtdConnector: fmt::Debug {
     fn provisional_pending(&self, _topic: &TopicKey, _lease: RtdLease, _sequence: u64) -> bool {
         false
     }
+    /// The workbook's cells moved since the connector was last asked: `to` gives where each is now, None for one that
+    /// is gone. For a connector that keeps its callers.
+    fn cells_moved(&self, _to: &dyn Fn(CellKey) -> Option<CellKey>) {}
 }
 /// What the one read-or-connect rule gives a reader: the lease it read at and the value with the
 /// sequence it was admitted (or provisionally observed) at, if there is one.

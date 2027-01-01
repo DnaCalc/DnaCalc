@@ -27,6 +27,8 @@ pub(crate) struct FindState {
     order: i64,
     what: Option<String>,
     match_case: bool,
+    /// In the text of `Formula2`, for a Replace.
+    formula2: bool,
     /// Only cells with `Application.FindFormat`, which `FindNext` does not ask for again.
     format: bool,
 }
@@ -40,6 +42,7 @@ impl Default for FindState {
             order: XL_BY_ROWS,
             what: None,
             match_case: false,
+            formula2: false,
             format: false,
         }
     }
@@ -80,6 +83,7 @@ impl HostRuntime {
             order: if settings.by_columns { XL_BY_COLUMNS } else { XL_BY_ROWS },
             what: settings.what,
             match_case: settings.match_case,
+            formula2: false,
             format: false,
         };
     }
@@ -163,6 +167,7 @@ impl WorkbookAutomation {
             order,
             what: Some(what),
             match_case,
+            formula2: false,
             format: flag(8)?,
         };
         *self.runtime().app.find.borrow_mut() = FindState { format: false, ..state.clone() };
@@ -221,13 +226,14 @@ impl WorkbookAutomation {
     }
 
     /// The cells of the range with the text and the format that Replace looks for.
-    pub(super) fn sought_cells(&self, target: &ObjectRef, settings: &FindSettings, format: bool) -> Result<Vec<CellKey>, AutoError> {
+    pub(super) fn sought_cells(&self, target: &ObjectRef, settings: &FindSettings, formula2: bool, format: bool) -> Result<Vec<CellKey>, AutoError> {
         let state = FindState {
             look_in: XL_FORMULAS,
             look_at: if settings.whole { XL_WHOLE } else { XL_PART },
             order: XL_BY_ROWS,
             what: settings.what.clone(),
             match_case: settings.match_case,
+            formula2,
             format,
         };
         let mut cells = Vec::new();
@@ -316,6 +322,7 @@ impl WorkbookAutomation {
                     Some(host) => candidates.extend(host.occupied_areas(sheet)),
                 }
             }
+            let passed = host.map(|host| crate::search::passed_by(host, sheet, state.look_in == XL_VALUES));
             let mut count = 0u64;
             for (number, part) in areas.iter().enumerate().flat_map(|(number, area)| {
                 candidates.iter().filter_map(move |occupied| Some((number, occupied.intersection(*area)?)))
@@ -328,7 +335,7 @@ impl WorkbookAutomation {
                         }
                         // A cell of two areas is found in the first of them.
                         let at = CellKey::new(sheet, row, column).expect("cell in valid area");
-                        if areas[..number].iter().any(|area| area.contains(at)) {
+                        if areas[..number].iter().any(|area| area.contains(at)) || passed.as_ref().is_some_and(|passed| passed(at)) {
                             continue;
                         }
                         cells.insert(key(number, at));
@@ -384,6 +391,8 @@ impl WorkbookAutomation {
             if blank {
                 // Empty cells are found down to the row under the used range, in every column (Excel 16.0.20729).
                 let under = host.used_extent(sheet).map_or(1, |used| used.last().row() + 1).min(calc_value::MAX_ROWS);
+                let asked = areas.iter().position(|area| area.contains(start)).expect("After is one of the cells");
+                let (before, below) = (areas[..asked].iter().filter(|area| area.first().row() <= under).count(), areas[asked].first().row() > under);
                 let areas: Vec<GridArea> = areas.iter().filter(|area| area.first().row() <= under).map(|area| {
                     let last = CellKey::new(sheet, area.last().row().min(under), area.last().column()).expect("a cell of the area");
                     GridArea::new(area.first(), last).expect("one sheet")
@@ -391,10 +400,24 @@ impl WorkbookAutomation {
                 if areas.is_empty() {
                     return Ok(AutoValue::Empty);
                 }
-                let pivot = match areas.iter().position(|area| area.contains(start)) {
-                    Some(area) => key(area, start),
-                    None if previous => key(0, areas[0].first()),
-                    None => key(areas.len() - 1, areas[areas.len() - 1].last()),
+                // From a cell under the searched rows the way goes on where it stands: down the columns in its own column,
+                // along the rows after the last row.
+                let by_rows = state.order == XL_BY_ROWS;
+                let pivot = if below {
+                    // Its whole area is under them: from the areas beside it.
+                    if previous {
+                        let next = before % areas.len();
+                        key(next, areas[next].first())
+                    } else {
+                        let last = before.checked_sub(1).unwrap_or(areas.len() - 1);
+                        key(last, areas[last].last())
+                    }
+                } else if start.row() <= under || !by_rows {
+                    key(before, start)
+                } else if previous {
+                    (before, areas[before].last().row() + 1, areas[before].first().column())
+                } else {
+                    key(before, areas[before].last())
                 };
                 let areas = &areas[..];
                 let mut full = BTreeSet::new();
@@ -414,14 +437,14 @@ impl WorkbookAutomation {
                         full.extend(areas.iter().enumerate().filter(|(_, area)| area.contains(at)).map(|(number, _)| (number, line, place)));
                     }
                 }
-                hits.extend(first_gap(areas, state.order == XL_BY_ROWS, pivot, previous, &full).map(to_cell));
+                hits.extend(first_gap(areas, by_rows, pivot, previous, &full).map(to_cell));
                 return Ok(AutoValue::Empty);
             }
             // Projection answers in the order asked; match each cell's text.
             for (cell, &k) in projected.cells().iter().zip(&order) {
                 let at = to_cell(k);
                 let text = if state.look_in == XL_FORMULAS {
-                    super::formula::formula_entry_text(cell.input(), &own)
+                    super::formula::sought_by_macros(host, at, cell.input(), &own, state.formula2).0
                 } else {
                     Self::text_of_cell(host, cell, at)?
                 };
@@ -459,7 +482,7 @@ impl WorkbookAutomation {
     }
 }
 
-/// The first place that is not in `full`, on the way through the areas from `start`, which comes last.
+/// The first place that is not in `full`, on the way through the areas from `start`, which comes last or lies under them.
 fn first_gap(
     areas: &[GridArea],
     by_rows: bool,
@@ -474,7 +497,8 @@ fn first_gap(
         if by_rows { (rows, columns) } else { (columns, rows) }
     };
     let mut at = start;
-    loop {
+    let cells: u64 = areas.iter().map(|area| area.cell_count()).sum();
+    for _ in 0..cells {
         let (area, line, place) = at;
         let (lines, places) = spans(area);
         at = if previous {
@@ -499,8 +523,6 @@ fn first_gap(
         if !full.contains(&at) {
             return Some(at);
         }
-        if at == start {
-            return None;
-        }
     }
+    None
 }
