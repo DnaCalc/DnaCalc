@@ -13,8 +13,9 @@ See the measurements and reproduction commands for
 [GROUPBY and PIVOTBY](GROUPING.md),
 [repeated use of defined names](NAMES.md),
 [many searches in one spill](GATHER.md),
-[histograms and bin counts](HISTOGRAM.md) and
-[shared ranges in single-cell arrays](ROLES.md).
+[histograms and bin counts](HISTOGRAM.md),
+[shared ranges in single-cell arrays](ROLES.md) and
+[order statistics in a spill](ORDER.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -797,3 +798,52 @@ For `twice` and `reverse` with `plain`, `marked` or `legacy`, append
 `-kK` to hold the search positions fixed with K distinct keys, from
 2 through M. For example, `twice-marked-k128` keeps 1 through 127
 at the start and M at the end. It fills the intervening cells with 1.
+
+## Order statistics in a spill
+
+```powershell
+./tools/scale-suite/run.ps1 -OrderStats -Readers '8,32,128' -Inputs '513,2049,8193' -Shapes 'small-shuffled-vector,large-shuffled-vector,sort-shuffled-vector,index-shuffled-vector' -Excel
+```
+
+[Results and controls](ORDER.md) · [Workbook generator](order.ps1)
+
+N requests in B select positions in a list of M numbers in C.
+The default query asks for positions 1 through N, then 2 through
+N + 1 when A1 changes from 1 to 2. It adds one to each selected
+number so B at row i must equal i + A1. Restore 1 and repeat the
+edit. The suite checks every result, including the saved workbook
+on DNA and the first blank below the output in Excel.
+
+Choose 2–4,096 requests, N < M ≤ 65,537 and N × M ≤ 4,200,000.
+For `sort-*-map`, keep N × M at or below 262,144. Use
+`method-order-variant` for each shape.
+
+| Method | How to get position k |
+| --- | --- |
+| small, aggregate | SMALL or AGGREGATE with function 15 and option 4 |
+| large | Subtract the k-th largest from M + 1 |
+| percent, exclusive | PERCENTILE at (k − 1)/(M − 1) or PERCENTILE.EXC at k/(M + 1). Use a power of two for the denominator to make the fraction exact |
+| rank, equal, average | Ascending RANK, RANK.EQ or RANK.AVG of k in the permutation |
+| binary | Exact XMATCH with binary search in SORT(C). The inputs are distinct, so the position equals the ascending rank |
+| sort, index | INDEX into SORT(C) or into D, a copy already in ascending order |
+
+C holds 1 through M in one of six orders. Use `shuffled` for a
+repeatable permutation, `ascending` or `descending` for monotone data,
+`swap` to exchange one adjacent pair in the middle, `pairs` to exchange
+all adjacent pairs or `rotate` to move 1 to the end.
+
+| Variant | What changes |
+| --- | --- |
+| vector | One spill with SEQUENCE as the positions |
+| head, middle, tail | Repeat position 1, floor(M/2) or M − 1 across the vector, then advance by one. Adjust each result for its output row |
+| once, cycle | Ask for the first position once and broadcast the answer, or alternate positions 1 and 2. Both advance by one |
+| cells, map | Separate ordinary formulas or MAP over SEQUENCE. The cells variant excludes sort |
+| cached | For sort, use LET to sort once outside MAP |
+| array | Add zero to C to pass values instead of a reference |
+| shift | Add A1 to every value before selecting fixed positions. Adjust the LARGE complement accordingly |
+| edit | Use A1 and the remaining values 3 through M + 1 in A. Check the changing minimum directly and adjust the other rows by A1 − 1. LARGE uses positions M downwards |
+
+The last three variants exclude the rank methods, binary and index.
+Binary also excludes map and cells. Each workbook has
+one formula unless the variant is cells, which publishes N results
+from N formulas.
