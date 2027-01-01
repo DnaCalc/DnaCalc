@@ -1689,9 +1689,14 @@ impl HostState {
         (areas, false)
     }
 
-    /// Returns the area of the spill published at this anchor.
+    /// Returns the area of the spill at this anchor: the published one or, while the formula keeps the values of its
+    /// file, the one these fill.
     pub fn spill_area(&self, anchor: CellKey) -> Option<GridArea> {
-        self.engine.spill(anchor).map(|spill| spill.area())
+        let of_file = || {
+            let kept = self.engine.cached_array_covering(anchor)?;
+            (kept.anchor() == anchor && !kept.is_fixed() && kept.area().cell_count() > 1).then_some(kept)
+        };
+        self.engine.spill(anchor).or_else(of_file).map(|spill| spill.area())
     }
 
     /// What the formula in the cell `at` reads (dc-gf0, a skin's dependency trace): each placed
