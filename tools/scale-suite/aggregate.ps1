@@ -117,17 +117,21 @@ function Read-FanPoint($Job,[string]$Line,$Threads){
         $phases[$phase]=1e6*$seconds
         if($phase -ne 'save'){$phases[$phase+'_published']=$r.($phase+'_published')}
     }
-    # The raw growth record describes the fan oracle. The spill cases have one anchor.
-    if($Job.window){
+    # The fan oracle counts checked B cells. A wave also publishes one C anchor per row.
+    if($Job.window -or $Job.wave){
+        $expected=if($Job.wave){2*$Job.outputs}else{$Job.outputs}
         foreach($phase in 'edit','restore','reedit'){
             $seconds=$r.($phase+'_s')
             $sent=$r.($phase+'_dispatch_s')
             if($null -eq $seconds -or $null -eq $sent -or $sent -lt 0 -or $sent -gt $seconds -or
-                $r.($phase+'_published') -ne $Job.outputs){throw "Invalid window result for $phase"}
+                $r.($phase+'_published') -ne $expected){throw "Invalid edit cycle result for $phase"}
             $phases[$phase]=1e6*$seconds
             $phases[$phase+'_published']=$r.($phase+'_published')
             $phases[$phase+'_dispatch']=1e6*$sent
         }
+    }
+    if($Job.wave -and ($r.first_published -ne $expected -or $r.full_published -ne $expected)){
+        throw 'Expected two formulas per spill row'
     }
     if(($Job.window -or $Job.lookup -or ($Job.aggregate -and $Job.shape -cin $GapShapes)) -and
         ($r.first_published -ne $Job.outputs -or $r.full_published -ne $Job.outputs -or $r.edit_published -ne $Job.outputs)){

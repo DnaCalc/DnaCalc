@@ -3,8 +3,9 @@
 See the measurements and reproduction commands for
 [spills and navigation](FINDINGS.md), [repeated aggregates](AGGREGATES.md),
 [UNIQUE on mixed keys](UNIQUE.md), [sparse range selection](SLICE.md),
-[shared text lookups](LOOKUP.md), [runs of blank cells](GAPS.md) and
-[sliding references between formulas](WINDOW.md).
+[shared text lookups](LOOKUP.md), [runs of blank cells](GAPS.md),
+[sliding references between formulas](WINDOW.md) and
+[blocked spills and linked arrays](WAVE.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own single-sheet, macro-free workbooks and never needs a user workbook.
@@ -339,3 +340,48 @@ Both engines check all M + N values after each change. DNA must publish
 M + N results each time and pass both saved-file checks. The three DNA
 `*_dispatch` timings are included in `edit`, `restore` and `reedit`
 respectively. These cases omit navigation.
+
+## Blocked spills and linked arrays
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Wave -Shapes 'error,denied3,denied3-flip' -Depth 1 -Chains '128,512' -Runs 3 -Excel
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Wave -Shapes 'anchor,tail,tail-up,blocked-tail-up' -Depth '8,32,128' -Chains '1,4' -Runs 3 -Excel
+```
+
+Each of the `-Chains` groups occupies `-Depth` rows. Use depth 1 for
+independent rows. Defaults are depths 8, 32 and 64 with 1 and 4 groups.
+Use 1–256 rows per group, 1–4,096 groups, 4–4,096 rows in total and
+depth × total rows ≤ 131,072. The saved rows and cols fields mean depth
+and group count here.
+
+Each row has a formula in C, a potential spill cell in D and a
+literal 99 in E. A1 goes from 1 to 2, back to 1, then to 2 again. The
+first state depends on the shape. In the second state C returns 2,
+optionally spilling another 2 into D. Append `-flip` to swap states.
+
+| Shape | First state | Second state | Signal |
+| --- | --- | --- | --- |
+| scalar, error | 1 or #N/A respectively | Single cell | A1 |
+| denied3, denied4, denied64, denied256 | #SPILL! at the specified request width | Single cell | A1 |
+| one, quarter, half, last, even | First row, first quarter, first half, last half or even rows request three cells. Others return #N/A | Single cell | A1 |
+| independent, anchor, tail, hash | 1 with D blank | Two cells | See below |
+| fixed-anchor, fixed-tail | Two ones | Two cells | See below |
+| blocked-independent, blocked-anchor, blocked-tail | #SPILL! from a three-cell request | Two cells | See below |
+
+For `error`, `one`, `quarter`, `half`, `last` and `even`, the optional
+`plain-` and `marked-` prefixes replace the non-blocked formulas with
+the same scalar expression returning #N/A or 2. Only `marked-` gives
+those formulas dynamic array metadata. These pairs omit `-flip`.
+
+The first formula in each group reads A1. The others read A1
+(`independent`), the preceding C (`anchor`), the preceding D (`tail`)
+or the column count of the preceding C# (`hash`). Append `-up` before
+any `-flip` to run these groups from bottom to top.
+
+Each B formula uses only its own C and D to encode the observed state.
+It checks blank tails, both values of a two-cell result and the expected
+error type as applicable. Both engines must see the row number plus the
+current input in every B cell after every phase. DNA must publish two
+formulas per row each time and pass the saved-file checks. These cases
+use the same edit cycle and timing conventions as the window tests.
+See [the measurements and full commands](WAVE.md).
