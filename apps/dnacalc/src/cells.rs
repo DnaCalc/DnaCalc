@@ -112,9 +112,13 @@ pub(crate) fn set(cli: &Cli) -> Result<(Value, u8), Failure> {
     };
     let after = session::project(&session, at);
     let cells: Vec<Value> = after.iter().map(|c| cell_json(&session, c)).collect();
+    let notice = session.take_unread_link();
     drop(session);
     let (mut report, code) = summary(&book, cli, saved);
     report["cells"] = json!(cells);
+    if let Some(notice) = notice {
+        report["notice"] = json!(notice);
+    }
     Ok((report, code))
 }
 

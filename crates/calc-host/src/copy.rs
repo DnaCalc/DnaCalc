@@ -530,9 +530,16 @@ pub struct CopySnapshot {
     /// The cells whose format shows a date or a time.
     shown: BTreeMap<CellKey, FillShown>,
     spills: Vec<GridArea>,
+    /// The results that the values came from.
+    results: calc_engine::contract::ReadViewId,
 }
 
 impl CopySnapshot {
+    /// Whether nothing of the workbook changed since the copy, no result either.
+    pub(crate) fn is_as_copied(&self, host: &HostState) -> bool {
+        Arc::ptr_eq(&self.model, &host.model) && self.results == host.engine.result_view()
+    }
+
     /// Whether the cells are of the workbook `host` holds.
     pub fn is_of(&self, host: &HostState) -> bool {
         self.model.same_lineage(&host.model)
@@ -705,6 +712,7 @@ impl CopySnapshot {
             styles,
             shown,
             spills: spill_areas(host).collect(),
+            results: host.engine.result_view(),
         })
     }
 

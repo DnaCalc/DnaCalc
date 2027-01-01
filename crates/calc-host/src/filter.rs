@@ -1503,8 +1503,51 @@ pub fn prepare_filter_header(
             && chosen.is_subset(&listed.values.iter().map(|value| value.text.as_str()).collect())
             && (!listed.has_blank || listed.blank == blank)
     });
-    let criteria = held.cloned().unwrap_or_else(|| menu::chosen_criteria(&listed.values, values.clone(), blank));
+    let criteria = match held {
+        Some(held) => without_gone_values(host, &AutoFilter { area: reached(host, filter.area, table), ..filter.clone() }, at.column(), held)?,
+        None => menu::chosen_criteria(&listed.values, values.clone(), blank),
+    };
     prepare_filter_criteria(host, at, Some(criteria))
+}
+
+/// The criterion `held` of a column without what no cell of it has any more: OK in the unchanged list drops that (Excel
+/// 16.0.20729, 1 January 2027).
+fn without_gone_values(host: &HostState, filter: &AutoFilter, column: u32, held: &FilterCriteria) -> Result<FilterCriteria, String> {
+    let same = |text: &str| text.trim_end_matches(' ').to_lowercase();
+    let cells = (filter.area.first().row() + 1..=filter.area.last().row())
+        .map(|row| CellKey::new(filter.area.sheet(), row, column).unwrap())
+        .collect();
+    let page = crate::project(host, &ProjectionRequest { cells }).map_err(|e| e.to_string())?;
+    let (mut texts, mut days, mut empty) = (BTreeSet::new(), BTreeSet::new(), false);
+    for cell in page.cells() {
+        let text = filter_value_text(host, cell.at(), cell.value())?;
+        empty |= text.is_empty();
+        texts.insert(same(&text));
+        if let Some(CoreRef::Number(number)) = cell.value().shown().as_ref().map(|value| value.core_ref())
+            && dated(host, cell.at())
+            && let Some(parts) = menu::date_parts(host, number)
+        {
+            days.extend((1..=parts.len()).map(|length| parts[..length].to_vec()));
+        }
+    }
+    let left = |values: &[String]| values.iter().filter(|value| texts.contains(&same(value))).cloned().collect::<Vec<_>>();
+    let kept = match held {
+        FilterCriteria::Values { values, blank } => FilterCriteria::Values { values: left(values), blank: *blank && empty },
+        FilterCriteria::Dates { groups, values, blank } => FilterCriteria::Dates {
+            groups: groups.iter().filter(|group| days.contains(*group)).cloned().collect(),
+            values: left(values),
+            blank: *blank && empty,
+        },
+        other => other.clone(),
+    };
+    Ok(match &kept {
+        FilterCriteria::Values { values, blank: false } if values.is_empty() => held.clone(),
+        FilterCriteria::Dates { groups, values, blank } if groups.is_empty() => match values.is_empty() && !blank {
+            true => held.clone(),
+            false => FilterCriteria::Values { values: values.clone(), blank: *blank },
+        },
+        _ => kept,
+    })
 }
 
 /// Distinct texts the cells show, including rows excluded by other columns. A cell without a

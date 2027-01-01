@@ -50,13 +50,17 @@ impl WorkbookAutomation {
         }
     }
 
-    /// The marked cells of this workbook as they are now, which is what a paste takes. `None` where the cells taken at
-    /// Copy are all there is: those of another workbook, or of several areas.
-    pub(super) fn marked_now(session: &HostSession, clip: &clipboard::Clip) -> Option<CopySnapshot> {
+    /// The marked cells as they are now, here or in another open workbook, which is what a paste takes (Excel 16.0.20729,
+    /// 1 January 2027). `None` where the cells taken at Copy are all there is: those of a workbook that closed since, or of
+    /// several areas.
+    pub(super) fn marked_now(&self, session: &HostSession, clip: &clipboard::Clip) -> Option<CopySnapshot> {
         let snapshots = clip.snapshots();
         let ([taken], Some(marked)) = (&*snapshots, clip.marked()) else { return None };
         if !taken.is_of(session.host()) {
-            return None;
+            return match clip.is_cut() {
+                true => None,
+                false => self.runtime().marked_beside(marked, taken),
+            };
         }
         let area = marked.area();
         if clip.cut { CopySnapshot::capture(session.host(), area) } else { CopySnapshot::capture_copy(session.host(), &[area]) }.ok()

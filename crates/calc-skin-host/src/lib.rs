@@ -73,7 +73,7 @@ mod workbook_choices;
 pub use addin_functions::AddinFunctions;
 pub use addin_macros::{AddinMacros, LendInvocation};
 #[cfg(not(target_arch = "wasm32"))]
-pub use computer_files::ComputerFiles;
+pub use computer_files::{ComputerFiles, read_linked_file};
 pub use addin_ribbon::{LivePress, RibbonPress, RibbonRun, XllRibbon, live_press, ribbon_controls};
 pub use addins::{
     AddinChoice, AddinDesk, AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, PageAddins, addin_kind, guide_says_it_loads, page_addin_routes,
@@ -1323,6 +1323,7 @@ fn dispatch(state: &mut State, intent: SkinIntent) -> Result<Stamp, Refusal> {
 /// What a page's Copy left on the runtime's clipboard (the one owner of the marked copy): `None` once anything cleared it
 /// or a macro's own `Range.Copy` replaced it.
 fn copied_cells(state: &State) -> Option<CopiedCells> {
+    state.runtime.renew_page_copy(state.workbook, &state.session());
     let (page, snapshots) = state.runtime.page_copy(state.workbook)?;
     Some(CopiedCells { workbook: state.stamp().workbook, id: page.id, snapshots })
 }
@@ -1901,6 +1902,7 @@ impl WorkbookPort for Connection {
                     let there = session.host().sheets().iter().any(|held| held.id() == sheet);
                     (session.sheet_in_front(), !there && prepared.copied.is_none())
                 });
+                state.session_mut().set_agent_edits(!matches!(self.origin, Origin::User { .. }));
                 let mut receipt = match prepared.change {
                     batch::PreparedChange::Paste(paste, _) => state.session_mut().dispatch_skin_paste(paste, entry),
                     batch::PreparedChange::Moves(moves) => state.session_mut().dispatch_skin_moves(moves, entry),
@@ -3263,14 +3265,14 @@ impl Connection {
 
     /// What a committed change to the sheets left this window on, for a client that knows the reply. A macro that
     /// turned screen updating off holds selections back, here too.
-    fn receipt(&self, stamp: Stamp) -> Option<EditReceipt> {
+    fn receipt(&self, stamp: Stamp, notice: Option<String>) -> Option<EditReceipt> {
         let state = self.host.borrow();
         if !state.session().screen_updating() {
             return None;
         }
         let selection = state.selection();
         let sheet = state.chart_sheet.or_else(|| state.selection.active.map(|at| Sheet::of(at.sheet())));
-        let receipt = EditReceipt { stamp, sheet, selection };
+        let receipt = EditReceipt { stamp, sheet, selection, notice };
         let agreed = self.agreement.borrow();
         agreed.as_ref()?.admits(&WorkbookReply::Receipt(receipt.clone())).ok()?;
         Some(receipt)
@@ -3403,7 +3405,8 @@ impl Connection {
                 if !elsewhere {
                     self.host.borrow_mut().journals(before, stamp);
                 }
-                match sheets.then(|| self.receipt(stamp)).flatten() {
+                let notice = self.host.borrow_mut().session_mut().take_unread_link();
+                match (sheets || notice.is_some()).then(|| self.receipt(stamp, notice)).flatten() {
                     Some(receipt) => WorkbookReply::Receipt(receipt),
                     None => WorkbookReply::Stamp(stamp),
                 }
