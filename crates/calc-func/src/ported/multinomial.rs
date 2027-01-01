@@ -7,11 +7,27 @@ use crate::value::WorksheetErrorCode;
 /// reverse flattened argument order, and stages `POWER(10.0, acc)` through
 /// [`power_kernel`].
 pub fn multinomial_kernel(items: &[i64]) -> Result<f64, WorksheetErrorCode> {
+    multinomial_of_groups(&items.iter().copied().map(Some).collect::<Vec<_>>())
+}
+
+/// MULTINOMIAL where `None` is a count past the double range (ROUND(8E+307*2,-308)). The total starts
+/// anew after it, every group still divides, and the result is 0 when the sum of the logarithms is
+/// then below 0, #NUM! otherwise. Excel 16.0.20729, engine cases ms-countgrid-*, with B1 the number:
+/// (2,B1), (B1,4) and (4,B1,2,3) are 0, 4! by the rounding of its logarithm; (1,B1), (B1,3) and
+/// (3,B1,2,3) are #NUM!, and (B1,q) for q from 0 to 170 is 0 at exactly the 80 q where MULTINOMIAL(q)
+/// comes out below 1.
+pub fn multinomial_of_groups(items: &[Option<i64>]) -> Result<f64, WorksheetErrorCode> {
     // Excel rejects a factorial numerator above 170!, even when cancellation
     // would leave a finite multinomial (including a single positive argument).
     // Bound the total before either loop or integer summation.
     let mut total = 0i64;
+    let mut past_range = false;
     for &item in items {
+        let Some(item) = item else {
+            past_range = true;
+            total = 0;
+            continue;
+        };
         if item < 0 || item > 170 - total {
             return Err(WorksheetErrorCode::Num);
         }
@@ -22,10 +38,13 @@ pub fn multinomial_kernel(items: &[i64]) -> Result<f64, WorksheetErrorCode> {
     for k in 2..=total {
         acc += excel_log10(k as f64);
     }
-    for &item in items.iter().rev() {
-        for k in 2..=item {
+    for item in items.iter().rev().flatten() {
+        for k in 2..=*item {
             acc -= excel_log10(k as f64);
         }
+    }
+    if past_range {
+        return if acc < 0.0 { Ok(0.0) } else { Err(WorksheetErrorCode::Num) };
     }
     power_kernel(10.0, acc)
 }

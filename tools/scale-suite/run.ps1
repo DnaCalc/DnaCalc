@@ -12,6 +12,7 @@ param(
     [string]$Runner='target/perf/xtask-harness.exe',
     [switch]$Excel,
     [switch]$Aggregate,
+    [switch]$Lookup,
     [switch]$Unique,
     [switch]$Slice
 )
@@ -20,12 +21,18 @@ if (!$IsWindows -or !(Test-Path tools/excel-session/submit.ps1)) {throw 'Use Win
 $exe=(Resolve-Path -LiteralPath $Runner).Path
 $Out=[IO.Path]::GetFullPath($Out)
 if(Test-Path -LiteralPath $Out){throw 'Choose a new output folder.'}
-if(($Aggregate -and $Unique) -or ($Slice -and ($Aggregate -or $Unique))){throw 'Choose one benchmark family.'}
-if($Aggregate -or $Unique -or $Slice){
+$families=@($Aggregate,$Unique,$Slice,$Lookup|Where-Object {$_})
+if($families.Count -gt 1){throw 'Choose one benchmark family.'}
+if($families.Count){
     . "$PSScriptRoot/aggregate.ps1"
 }
 if($Unique -or $Slice){. "$PSScriptRoot/spill-book.ps1"}
-if($Slice){
+if($Lookup){
+    . "$PSScriptRoot/lookup.ps1"
+    if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='match-plain,match-key,match-other,match-pipe'}
+    if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='16,64,256'}
+    if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='64,256,1024'}
+}elseif($Slice){
     . "$PSScriptRoot/slice.ps1"
     if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='direct,index,choose,take,filter,compact'}
     if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='128,512,1024'}
@@ -36,21 +43,28 @@ if($Slice){
     if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='512,2048,8192'}
     if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='1'}
 }elseif($Aggregate){
+    . "$PSScriptRoot/gaps.ps1"
     if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='sum,zero,inside,split,average,extra-one'}
     if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='128,512,2048'}
     if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='128,512,2048'}
 }
 $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
-    if($Slice){
+    if($Lookup){
+        if($shape -cnotin $LookupShapes){throw "Unknown lookup shape $shape"}
+    }elseif($Slice){
         if($shape -cnotin $SliceVariants){throw "Unknown slice variant $shape"}
     }elseif($Unique){
         if($shape -cnotin $UniqueVariants){throw "Unknown UNIQUE variant $shape"}
     }elseif($Aggregate){
-        if($shape -cnotin $AggregateShapes){throw "Unknown aggregate shape $shape"}
+        if($shape -cnotin $AggregateShapes -and $shape -cnotin $GapShapes){throw "Unknown aggregate shape $shape"}
     }elseif($shape -cnotin 'grid','spill','strips','resize','direct','index','hash'){throw "Unknown shape $shape"}
     foreach($c in ($Columns.Split(',')|ForEach-Object {[int]$_}|Sort-Object -Unique)){
         foreach($n in ($Rows.Split(',')|ForEach-Object {[int]$_}|Sort-Object -Unique)){
-            if($Slice){
+            if($Lookup){
+                if($c -lt 4 -or $c -gt 16384 -or $n -lt 4 -or $n -gt 8192 -or [long]$n*$c -gt 1048576){
+                    throw "Invalid lookup sizes, $n readers of $c keys"
+                }
+            }elseif($Slice){
                 if($c -lt 2 -or $c -gt 8192 -or $n -lt 4 -or $n -gt 8192 -or [long]$n*$c -gt 2097152){
                     throw "Invalid slice sizes, $n results from $c source lines"
                 }
@@ -61,6 +75,15 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
                 if($shape.StartsWith('once-') -and $c -ne 1){throw 'Exactly-once variants need one copy'}
                 if($shape.StartsWith('paired-') -and $c -ne 2){throw 'Paired variants need two copies'}
             }elseif($Aggregate){
+                if($shape -cin $GapShapes){
+                    $half=$shape -match '-(packed|alternating)$'
+                    $budget=if($half){1048576}else{8388608}
+                    if($n -lt 4 -or $n -gt 8192 -or $c -lt 130 -or $c -gt 65536 -or
+                        ($half -and $c%2) -or [long]$n*$c -gt $budget -or
+                        ($shape -match '-row' -and $c -gt 16382) -or ($shape -match '-box' -and $c%16)){
+                        throw "Invalid gap sizes, $n readers of $c inputs"
+                    }
+                }
                 $limit=if($shape -match '-(aligned|below)$'){8192*8192}else{32000000}
                 if($c -lt 4 -or $c -gt 100000 -or $n -lt 4 -or $n -gt 100000 -or [long]$n*$c -gt $limit){
                     throw "Invalid aggregate sizes, $n readers of $c inputs"
@@ -77,7 +100,7 @@ $null=New-Item -ItemType Directory -Path $Out
 $meta=[ordered]@{revision=(git rev-parse HEAD);exe_sha256=(Get-FileHash -LiteralPath $exe).Hash
     started=[datetime]::UtcNow.ToString('O');shapes=$Shapes;rows=$Rows;columns=$Columns
     threads=$Threads;runs=$Runs;seconds=$Seconds;private_mib=$PrivateMiB;excel=[bool]$Excel;aggregate=[bool]$Aggregate;unique=[bool]$Unique;slice=[bool]$Slice
-    cpu=$env:PROCESSOR_IDENTIFIER;logical_cores=[Environment]::ProcessorCount;units='microseconds'}
+    lookup=[bool]$Lookup;cpu=$env:PROCESSOR_IDENTIFIER;logical_cores=[Environment]::ProcessorCount;units='microseconds'}
 $meta|ConvertTo-Json|Set-Content -LiteralPath "$Out/meta.json"
 $jobs=[Collections.Generic.List[object]]::new()
 $blocked=@{}
@@ -87,9 +110,11 @@ function Invoke-ScalePoint($Job){
     $psi.CreateNoWindow=$true
     $psi.RedirectStandardOutput=$true
     $psi.RedirectStandardError=$true
-    if($Job.aggregate -or $Job.unique -or $Job.slice){
+    if($Job.aggregate -or $Job.unique -or $Job.slice -or $Job.lookup){
         if($Job.slice){New-SliceBook $Job $template}
         elseif($Job.unique){New-UniqueBook $Job $template}
+        elseif($Job.lookup){New-LookupBook $Job}
+        elseif($Job.shape -cin $GapShapes){New-GapBook $Job}
         else{New-AggregateBook $Job}
         $arguments='bench','--one-growth','--fixture',$Job.path,'--shape','fan','--rung',$Job.rows,'--threads',$Threads
     }else{
@@ -108,7 +133,7 @@ function Invoke-ScalePoint($Job){
         }
         if($clock.Elapsed.TotalSeconds -gt $Seconds){throw "Exceeded $Seconds seconds"}
         if($p.ExitCode){throw "Exit $($p.ExitCode) $($stderr.Result)"}
-        if($Job.aggregate -or $Job.unique -or $Job.slice){
+        if($Job.aggregate -or $Job.unique -or $Job.slice -or $Job.lookup){
             $v=Read-FanPoint $Job $stdout.Result $Threads
         }else{
             $v=$stdout.Result|ConvertFrom-Json
@@ -132,6 +157,7 @@ foreach($sample in 1..$Runs){
         $stem="$key-$($point.rows)-$sample"
         $job=[ordered]@{shape=$point.shape;cols=$point.cols;rows=$point.rows;sample=$sample;path="$Out/$stem.xlsx"}
         if($Aggregate){$job.aggregate=$true}
+        if($Lookup){$job.lookup=$true}
         if($Unique){$job.unique=$true}
         if($Slice){$job.slice=$true}
         if($blocked.ContainsKey($key) -and $point.rows -ge $blocked[$key]){

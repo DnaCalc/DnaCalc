@@ -997,7 +997,7 @@ impl WorkbookAutomation {
     /// Whether this workbook's session is lent to a running macro or event, so other workbooks'
     /// macros reach it through that loan.
     pub fn is_lent(&self) -> bool {
-        event_loan(self, |_| ()).is_some()
+        self.runtime().call_stack.holds(self)
     }
     /// Run `call` on the session a running macro or event lent this workbook ([`Self::is_lent`]):
     /// `None` when nothing is lent or the loan is in use (VBA stopped inside a calculation or a

@@ -882,6 +882,16 @@ fn two_callers_of_one_workbook_share_its_state() {
         let selection = obj_of(get(&com, "Selection"));
         assert_eq!(member(&com, &selection, "Address", InvokeKind::Get, vec![]).as_text().as_deref(), Some(back));
     }
+
+    // A macro of the VBA scope holds the session and calls an add-in, whose scope reads and writes through that loan.
+    let mut held = host.session.borrow_mut();
+    vba.with_event_session(&mut held, false, || {
+        assert!(vba.is_lent() && !com.is_lent());
+        member(&com, &com_sheet, "Unprotect", InvokeKind::Method, vec![]);
+        let cell = obj_of(member(&com, &com_sheet, "Range", InvokeKind::Get, vec![AutoValue::text("C3")]));
+        member(&com, &cell, "Value", InvokeKind::Put, vec![AutoValue::R8(7.0)]);
+        assert!(matches!(member(&vba, &cell, "Value2", InvokeKind::Get, vec![]), AutoValue::R8(7.0)));
+    });
 }
 
 /// dc-w9w0r: a workbook's file name is the runtime's record of it, not a scope's cache: a Save As the VBA scope

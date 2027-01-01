@@ -722,6 +722,8 @@ pub(crate) fn invalidated(
         WorkbookQuery::ReviewedCells | WorkbookQuery::Comments { .. } | WorkbookQuery::SparklineSources { .. } | WorkbookQuery::SparklineStyles { .. } => authored,
         WorkbookQuery::DuplicateRows { .. } | WorkbookQuery::InvalidCells { .. } => authored || recalculated,
         WorkbookQuery::Statistics { .. } => authored,
+        // It is asked once, when a key puts it into an entry.
+        WorkbookQuery::NowText { .. } => false,
         // Any of them may have changed.
         WorkbookQuery::OpenWorkbooks => true,
         WorkbookQuery::WatchedCells => authored || recalculated || rtd_changed,
@@ -2121,6 +2123,12 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             let found = crate::statistics::statistics(host, checked_sheet(host, *sheet)?);
             meter.work(1 + u64::from(found.book.cells), 0, 0)?;
             query::StatisticsOf::encode(&found)?
+        }
+        WorkbookQuery::NowText { time } => {
+            meter.work(1, 0, 0)?;
+            let now = state.wall_clock.and_then(|source| source()).ok_or_else(|| invalid("This program has no clock."))?;
+            let text = calc_host::search::now_text(host, now, *time).ok_or_else(|| invalid("The region of this workbook has no form for it."))?;
+            query::NowTextOf::encode(&text)?
         }
         WorkbookQuery::Properties => {
             meter.work(1, 0, 0)?;

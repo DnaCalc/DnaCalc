@@ -525,7 +525,6 @@ fn compile_analyzed_as(
         in_name: false,
         name_ranges: Vec::new(),
         gives_references: Vec::new(),
-        called: Vec::new(),
         scope: Vec::new(),
         floor: 0,
         names: HashMap::new(),
@@ -641,8 +640,6 @@ struct Lowering<'c> {
     name_ranges: Vec<(usize, usize)>,
     /// The calls in a dynamic form that stand where a function takes a reference ([`Instruction::KeepReferences`]).
     gives_references: Vec<TextSpan>,
-    /// The LAMBDAs called where they are written.
-    called: Vec<TextSpan>,
     /// The LET names and LAMBDA parameters in scope, innermost last, each with its local slot.
     scope: Vec<(String, u32)>,
     /// The first entry of `scope` the tree being lowered sees: a defined name's formula sees none
@@ -845,6 +842,14 @@ impl<'c> Lowering<'c> {
     /// `=SUM(ABS(Owed))` as `=SUM(ABS(@Owed))`, `=SUM(IFERROR(Owed,0))` as `=SUM(IFERROR(@Owed,0))` and `=SUM(IF(TRUE,Owed*1))` as `=SUM(IF(TRUE,@Owed*1))`,
     /// each taking the first value; `=SUMPRODUCT(Owed*2)` stays and takes all).
     fn take_operand(&self, operand: &SyntaxNode, place: Place, block: usize, tasks: &mut Vec<Task<'_>>) {
+        // An ordinary formula takes one value of a range in the body of a LAMBDA too; a parameter has its `@` in the text:
+        // `=SUM(MAP(B2:B4,LAMBDA(x,@x+@C2:C4)))` (Excel 16.0.20729, engine case shown-lambda-helpers).
+        if self.form == FormulaForm::Legacy
+            && place == Place::Lambda
+            && super::legacy::spelled_reference_is_range(operand) == Some(true)
+        {
+            tasks.push(Task::Emit { block, instruction: Instruction::Implicit });
+        }
         if self.form == FormulaForm::Legacy && place == Place::Aggregate {
             // `=SUM(TAKE(B2:B4,3)+1)` adds three cells (Excel 16.0.20729, engine cases ms-typehash-take and -drop).
             if gives_a_value(operand) {
@@ -1371,11 +1376,6 @@ impl<'c> Lowering<'c> {
                 for argument in arguments.into_iter().rev() {
                     self.lower_given_value(argument, block, Place::Unknown, tasks);
                 }
-                // An ordinary formula reads the body of a LAMBDA called where it is written as its own part:
-                // `=@LAMBDA(x,SUM(@x+1))(B2:B4)` (see `Readback::invoked`).
-                if self.form == FormulaForm::Legacy && !matches!(place, Place::Unknown | Place::Lambda) {
-                    self.called.push(callee.span());
-                }
                 tasks.push(Task::Lower {
                     node: callee,
                     tail: false,
@@ -1670,23 +1670,33 @@ impl<'c> Lowering<'c> {
                             && (!gives_a_value(argument)
                                 || self.form == FormulaForm::Legacy
                                     && legacy == calc_func::LegacyPlace::IntersectReference
+                                    && place == Place::Value
                                     && super::legacy::fills_from_cell(argument))
                     })
                 {
-                    let one = self.form == FormulaForm::Legacy
-                        && calc_catalogue::arguments::takes_one_choice(spelled, index)
-                        && super::legacy::gives_a_choice(argument);
+                    let takes_one =
+                        self.form == FormulaForm::Legacy && calc_catalogue::arguments::takes_one_choice(spelled, index);
+                    let one = takes_one && super::legacy::gives_a_choice(argument);
                     tasks.push(Task::Emit {
                         block,
                         instruction: if one { Instruction::Implicit } else { Instruction::ImplicitReference },
                     });
+                    if takes_one {
+                        tasks.push(Task::NamedOperand { block });
+                    }
+                }
+                // In a name OFFSET takes of a range of offsets the one in the row of the formula's cell, as an
+                // ordinary formula does: `=OFFSET($B$1,$A$2:$A$3,0,2)` is #VALUE! in row 1 (Excel 16.0.20729, engine
+                // cases ms-lastrows-aligned and -location).
+                if self.in_name
+                    && index > 0
+                    && target.0.id() == calc_catalogue::offset::OFFSET
+                    && matches!(argument.kind(), SyntaxKind::RangeExpr | SyntaxKind::QualifiedReferenceExpr)
+                {
+                    tasks.push(Task::Emit { block, instruction: Instruction::Implicit });
                 }
                 let class = target.0.parameter_class(index);
-                let mut under = place.argument(spelled, index, class, false);
-                if self.form == FormulaForm::Legacy && index + 1 == argc && super::legacy::reads_body(spelled) {
-                    self.called.push(argument.span());
-                    under = Place::Value;
-                }
+                let under = place.argument(spelled, index, class, false);
                 if class == Some(ParameterClass::Value) {
                     self.take_operand(argument, under, block, tasks);
                 } else if self.form == FormulaForm::Dynamic
@@ -2131,10 +2141,11 @@ impl<'c> Lowering<'c> {
         // as a dynamic array LET's calculation is at a place of its own, as the formula's root is, also
         // below a place that takes an array (Excel 16.0.20625, eval1 q15, q16, B the array {3;9;4} a
         // group's cell holds: `=LET(b,B,SUMPRODUCT(TYPE(b)))` 64, `=SUMPRODUCT(LET(b,B,TYPE(b)))` 1).
-        let place = match (self.form, place) {
-            (FormulaForm::Legacy, place) => place,
-            (FormulaForm::Dynamic, Place::Lambda) => Place::Lambda,
-            (FormulaForm::Dynamic, _) => Place::Value,
+        let (given, place) = match (self.form, place) {
+            // What a name is given stands there too: `=LET(t,WRAPCOLS(C1#,2,(B1,B2)),SUM(t))` (ms-delimgrid-unionlet).
+            (FormulaForm::Legacy, _) => (place, place),
+            (FormulaForm::Dynamic, Place::Lambda) => (Place::Unknown, Place::Lambda),
+            (FormulaForm::Dynamic, _) => (Place::Unknown, Place::Value),
         };
         let pairs = argc / 2;
         tasks.push(Task::Unbind(pairs));
@@ -2157,7 +2168,7 @@ impl<'c> Lowering<'c> {
             // A value left out is an omitted argument, as a LAMBDA's left-out argument is
             // (sweep280 money r17 NM1, Excel 16.0.20625: `=LET(x,,ISOMITTED(x))` is TRUE, and
             // `x` reads as blank: `=LET(x,,x+1)` 1, `=LET(x,,ISBLANK(x))` TRUE).
-            self.lower_given_value(arguments[2 * pair + 1], block, Place::Unknown, tasks);
+            self.lower_given_value(arguments[2 * pair + 1], block, given, tasks);
         }
         Ok(())
     }
@@ -2197,8 +2208,8 @@ impl<'c> Lowering<'c> {
             }
             names.push(name);
         }
-        // The body is no legacy place, whatever place the LAMBDA has ([`Place::Lambda`]), unless it is called here.
-        let place = if self.called.contains(&span) { place } else { Place::Lambda };
+        let _ = place;
+        // The body is no legacy place, whatever place the LAMBDA has ([`Place::Lambda`]).
         let body_block = self.blocks.len();
         self.blocks.push(Vec::new());
         let captured = self.depth();
@@ -2217,7 +2228,7 @@ impl<'c> Lowering<'c> {
             node: body,
             tail: true,
             block: body_block,
-            place,
+            place: Place::Lambda,
         });
         for name in names.into_iter().rev() {
             tasks.push(Task::Bind { name });
@@ -2547,6 +2558,10 @@ impl<'c> Lowering<'c> {
             });
             return;
         }
+        // A name that gives several references gives its first one here: `=SUM(B1:Parts)` with Parts
+        // `=OFFSET(B1,{0;1},0,2)` adds B1:B2, and so in a union and an intersection (Excel 16.0.20729, engine cases
+        // ms-lastrows-*). Written in the formula itself the same call is #VALUE!.
+        tasks.push(Task::NamedOperand { block });
         tasks.push(Task::Lower {
             node: operand,
             tail: false,

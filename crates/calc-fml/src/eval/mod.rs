@@ -66,6 +66,7 @@ pub use entry::{
 };
 pub use legacy::{
     display_legacy_formula, display_saved_reference_operators, explicit_legacy_intersections, name_shows_intersection,
+    with_lambda_intersections, without_lambda_intersections,
 };
 pub use run::{
     ContinuationProgress, EvalContinuation, EvalFault, EvalStep, EXCEL_CALL_DEPTH, MAX_CALL_DEPTH, call_depth_limit,
