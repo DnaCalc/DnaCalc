@@ -73,15 +73,16 @@ fn execute(raw: &[String]) -> Result<(), String> {
         // The folder's files beyond those that the source names are added to a copy of it.
         let copy = out.join(format!("{source}.wxs"));
         let fork = calc_identity::THIS != calc_identity::OURS;
+        let mut whole = String::new();
         if !extra.is_empty() || fork {
-            let mut whole = fs::read_to_string(&source_file).map_err(|e| e.to_string())?;
+            whole = fs::read_to_string(&source_file).map_err(|e| e.to_string())?;
             if !extra.is_empty() {
                 whole = with_extra_files(&whole, &extra)?;
             }
             if fork {
                 whole = of_a_fork(&whole, &calc_identity::THIS);
             }
-            fs::write(&copy, whole).map_err(|e| e.to_string())?;
+            fs::write(&copy, &whole).map_err(|e| e.to_string())?;
         }
         let built = cargo::output(
             Command::new(&wixl)
@@ -119,6 +120,7 @@ fn execute(raw: &[String]) -> Result<(), String> {
         }
         if !extra.is_empty() {
             remove_what_updates_added(&wixl, &out.join(&name), &extra)?;
+            put_upgrades_in_order(&wixl, &out.join(&name), &whole)?;
         }
         keep_the_old_until_the_new_is_in(&wixl, &out.join(&name))?;
         artifacts.push(record_file(&out, &name)?);
@@ -314,7 +316,10 @@ fn with_extra_files(source: &str, names: &[String]) -> Result<String, String> {
     }
     let feature = "    <Feature Id=\"Main\" Level=\"1\">\n";
     let (before, after) = source.split_once(feature).ok_or("the installer's source has no feature Main")?;
-    Ok(format!("{before}{replaces}{directories}{components}{feature}{features}{after}"))
+    // Before `MajorUpgrade`, for `put_upgrades_in_order`.
+    let major = "    <MajorUpgrade ";
+    let (first, rest) = before.split_once(major).ok_or("the installer's source has no MajorUpgrade")?;
+    Ok(format!("{first}{replaces}{major}{rest}{directories}{components}{feature}{features}{after}"))
 }
 
 /// The installer of a fork: its own name, and Guids made from ours and that name, the same from build to build. With ours it
@@ -354,6 +359,17 @@ fn remove_what_updates_added(wixl: &OsStr, msi: &Path, names: &[String]) -> Resu
         ));
     }
     let done = cargo::output(&mut write)?;
+    if done.status.success() { Ok(()) } else { Err(format!("msibuild: {}", cargo::text(&done.stderr))) }
+}
+
+/// Windows refuses a table whose rows are not in the order in which the file has their texts (error 2229). In the table Upgrade each
+/// new row comes before the others, so the product that was written first goes in again. msiinfo does not show this; the trial
+/// in Try-OneFolder.ps1 does.
+fn put_upgrades_in_order(wixl: &OsStr, msi: &Path, source: &str) -> Result<(), String> {
+    let Some(code) = source.split_once("<Upgrade Id=\"").and_then(|(_, rest)| rest.split('"').next()) else { return Ok(()) };
+    let out = "DELETE FROM `Upgrade` WHERE `ActionProperty`='IDE_ALONE'";
+    let back = format!("INSERT INTO `Upgrade` (`UpgradeCode`,`VersionMin`,`Attributes`,`ActionProperty`) VALUES ('{{{code}}}','0.0.0',256,'IDE_ALONE')");
+    let done = cargo::output(msi_tool(wixl, "msibuild").arg(msi).args(["-q", out, "-q", &back]))?;
     if done.status.success() { Ok(()) } else { Err(format!("msibuild: {}", cargo::text(&done.stderr))) }
 }
 
@@ -570,7 +586,7 @@ mod tests {
         assert_eq!(made.matches("<ComponentRef Id=\"Files").count(), 3, "a folder without files has none");
         assert_eq!(made, with_extra_files(source, &names).unwrap());
         assert!(made.contains("Key=\"Software\\DNA Calc\\IDE\" Name=\"InstallDir\" Type=\"string\" Value=\"[Extra2]\""), "{made}");
-        assert!(made.contains(&format!("<Upgrade Id=\"{IDE_ALONE}\">")));
+        assert!(made.find(&format!("<Upgrade Id=\"{IDE_ALONE}\">")).unwrap() < made.find("<MajorUpgrade").unwrap());
         assert!(!made.contains("IdeShortcut"), "without the loader the IDE has no Start menu entry");
         let made = with_extra_files(source, &["IDE/CalcIDE.Loader.exe".to_owned()]).unwrap();
         assert!(made.contains("Target=\"[Extra1]CalcIDE.Loader.exe\""), "{made}");

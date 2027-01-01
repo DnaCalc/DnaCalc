@@ -140,12 +140,15 @@ into an empty workbook when a workbook of the same name is open in another windo
 On the branch `one-folder`:
 - the installer, with a trial on GitHub's Windows machine (`program.yml`, part `one-folder`): small stand-in programs in installers with the
   real folders and identities, made by `tools/release/stand-ins/make.sh`, and `tools/release/Try-OneFolder.ps1`;
+- its first run showed that Windows Installer refuses an MSI whose table `Upgrade` has the codes of two products in the wrong order, which
+  wixl writes and no tool on Linux complains about. `put_upgrades_in_order` in `installer.rs` repairs it. So every change of the MSI is
+  tried on Windows before it is published;
 - the updater: the new product `dnacalc-windows-x64`, the end of the old one, helpers in `CalcVBA`;
-- the program: **New version** in the old folder, CreateObject, Visual Studio's entry, and the state of the old installation.
+- the program: **New version** in the old folder, CreateObject, Visual Studio's entry, the state of the old installation,
+  and the code that finds and starts the IDE and CalcVBA, with the name people see.
 
 Next, in this order:
-1. The thread for macro and add-in coding changes the code that finds and starts the IDE and CalcVBA: the first four lines of the table "The
-   program". Without this the branch must not be merged: DNA Calc would not find the IDE it installs.
+1. A package of this branch with the IDE of the rename, made and tried on Windows: DNA Calc starts the IDE, and both use `CalcVBA`.
 2. The owner confirms the layout. The branch is merged, with the version 0.3.1 in the same push.
 3. A first installer with the real IDE, tried with `program.yml`, part `installer`, before it is published.
 4. Better behaviour when an installer finds DNA Calc open: close without the question, keep the changes in the journal, and start
