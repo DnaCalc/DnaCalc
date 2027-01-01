@@ -745,6 +745,7 @@ impl WorkbookAutomation {
                 "Formula1" | "Formula2" => {
                     let place = usize::from(member == "Formula2");
                     match source.formulas.get(place) {
+                        // As people write it: the rule keeps the function prefixes of a file.
                         Some(f) => Ok(AutoValue::text(&calc_fml::assist::display_formula(&format!("={f}")))),
                         None if place == 1 => Err(refused()),
                         None => Err(AutoError::not_modelled(

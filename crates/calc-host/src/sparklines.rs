@@ -265,10 +265,8 @@ impl HostState {
                             .and_then(|column| CellKey::new(sheet, at.row(), column).ok())
                     }
                 };
-                match moved {
-                    Some(next) => at = next,
-                    None => break,
-                }
+                // What stands at A1 for its sheet (a control's link, a group's dates) goes on when that cell is deleted.
+                at = moved.unwrap_or(at);
             }
         }
         text
@@ -283,13 +281,14 @@ impl HostState {
     ) -> Vec<Option<Option<f64>>> {
         let sheet = sheet_of(area);
         let definitions = self.model.definitions();
-        let shown = |axis, index| hidden || !definitions.band_hidden(sheet, axis, index);
         let (first, last) = (area.first(), area.last());
+        let rows = definitions.bands_hidden(sheet, calc_doc_model::Axis::Rows, first.row(), last.row());
+        let columns = definitions.bands_hidden(sheet, calc_doc_model::Axis::Columns, first.column(), last.column());
         (first.row()..=last.row())
             .flat_map(|row| (first.column()..=last.column()).map(move |column| (row, column)))
             .filter_map(|(row, column)| CellKey::new(sheet, row, column).ok())
             .map(|at| {
-                if !shown(calc_doc_model::Axis::Rows, at.row()) || !shown(calc_doc_model::Axis::Columns, at.column()) {
+                if !hidden && (rows[(at.row() - first.row()) as usize] || columns[(at.column() - first.column()) as usize]) {
                     return None;
                 }
                 Some(crate::conditional::cell_value(self, at).as_ref().and_then(|v| match v.core_ref() {

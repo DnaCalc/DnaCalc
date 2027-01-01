@@ -516,6 +516,50 @@ End Sub
     assert_eq!([1, 2, 3, 4, 5].map(|row| cell(&session, row)), expected.map(|text| Some(text.to_owned())));
 }
 
+/// `With MultiPage1` and then `.Page1` is the page too, and a class may have a public variable with the name of a form.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_page_is_a_member_of_a_multipage_in_a_with_block() {
+    let mut book = control("Report", ControlKind::MultiPage, 4.0, "");
+    book.pages = ["Sales", "\u{dc}bersicht"].map(|name| calc_vba::calcforms::PersistedPage { name: name.into(), caption: name.into(), ..Default::default() }).into();
+    let design = FormDesign { saved: SavedForm { controls: vec![book], ..Default::default() }, ..Default::default() };
+    let module = |name: &str, target, source: &str| ModuleSource { name: name.into(), target, source: source.into() };
+    let modules = [
+        module("Picker", ModuleTarget::Form, "\
+Public Function Own() As String
+    With Me.Report
+        Own = .Sales.Caption & Len(.\u{fc}bersicht.Caption)
+    End With
+    With Report: Own = Own & .Sales.Caption: End With
+End Function
+"),
+        module("Statement", ModuleTarget::Class, "Public Sales As Long\n"),
+        module("Folder", ModuleTarget::Class, "Public Picker As Collection, Report As New Statement\n"),
+        module("Module1", ModuleTarget::Standard, "\
+Public Sub Run()
+    Dim Desk As New Folder
+    With Picker.Report
+        ThisWorkbook.Worksheets(1).Range(\"A1\").Value2 = .Sales.Caption & Picker.Report.Sales.Caption & Picker.Own()
+        With Desk.Report
+            .Sales = 175
+            ThisWorkbook.Worksheets(1).Range(\"A2\").Value2 = \"sold \" & .Sales
+        End With
+    End With
+End Sub
+"),
+    ];
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let project = prepare_with_forms(
+        &calc_host_vba::Placement::new_book_in(&runtime), session.host(), "Forms.xlsm", &modules,
+        &BTreeMap::from([("Picker".to_owned(), design)]), 1_000_000, None,
+    ).unwrap();
+    project.clone().install(&mut session);
+    let record = project.run_procedure(&mut session, "Module1.Run", &[]);
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?}", record.outcome);
+    assert_eq!([1, 2].map(|row| cell(&session, row)), ["SalesSalesSales9Sales", "sold 175"].map(|text| Some(text.to_owned())));
+}
+
 /// A procedure asks for a `ByRef Control`, and a form gives it a control or a variable of the type Control. Excel's answers of
 /// 28 December 2026 (form-types Q01).
 #[cfg_attr(not(target_arch = "wasm32"), test)]

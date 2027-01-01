@@ -188,6 +188,34 @@ Set t = c.ChartTitle: Set a = c.Axes(2).AxisTitle: Set p = c.SeriesCollection(1)
 r = r & "; "
 r = r & t.Formula & " " & t.Text & "/" & a.Formula & " " & a.Text & "/" & p.Formula & " " & p.Text & "/" & c.SeriesCollection(1).Formula
 b.Close False
+# change an opened chart after a row insert and a longer table | =SERIES(Data!$B$2,Data!$A$3:$A$5,Data!$B$3:$B$5,1) bold; =SERIES(Data!$B$2,Data!$A$3:$A$5,Data!$B$3:$B$5,1)/=Data!$F$2 Sales; =SERIES(Data!$B$2,Data!$A$3:$A$5,Data!$B$3:$B$5,1)/=Data!$F$2 Sales; =SERIES(Data!$B$3,Data!$A$4:$A$6,Data!$B$4:$B$6,1)/=Data!$F$3 Sales
+Dim s, b, c, y
+Set s = ThisWorkbook.Worksheets("Data"): s.Cells.Clear: s.Range("F1").Value = "Sales": s.Range("F2").Value = "Costs"
+s.Range("A1:B1").Value = Array("Item", "Amount"): s.Range("A2:B2").Value = Array("East", 12): s.Range("A3:B3").Value = Array("West", 37)
+s.ListObjects.Add xlSrcRange, s.Range("A1:B3"), , xlYes
+Set c = s.ChartObjects.Add(180, 90, 260, 160).Chart
+c.SetSourceData s.Range("A1:B3"), 2: c.ChartType = 51: c.HasTitle = True
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\longer-start.xlsm"
+Set b = Workbooks.Open(ThisWorkbook.Path & "\longer-start.xlsm"): Set y = b.Worksheets("Data"): Set c = y.ChartObjects(1).Chart
+y.Rows(1).Insert: y.Range("A5:B5").Value = Array("North", 5): y.ListObjects(1).Resize y.Range("A2:B5")
+c.ChartTitle.Font.Bold = True: r = c.SeriesCollection(1).Formula & " bold; "
+c.ChartTitle.Formula = "=Data!$F$2": c.SeriesCollection(1).HasDataLabels = True
+r = r & c.SeriesCollection(1).Formula & "/" & c.ChartTitle.Formula & " " & c.ChartTitle.Text
+b.SaveCopyAs ThisWorkbook.Path & "\longer-end.xlsm"
+y.Rows(1).Insert: c.ChartTitle.Font.Bold = False: s = c.SeriesCollection(1).Formula & "/" & c.ChartTitle.Formula & " " & c.ChartTitle.Text: b.Close False
+Set b = Workbooks.Open(ThisWorkbook.Path & "\longer-end.xlsm"): Set c = b.Worksheets("Data").ChartObjects(1).Chart
+r = r & "; " & c.SeriesCollection(1).Formula & "/" & c.ChartTitle.Formula & " " & c.ChartTitle.Text & "; " & s: b.Close False
+# new gridlines of an opened chart keep their dashes | -4115/-4118; -4115/-4118
+Dim s, b, c, a
+Set s = ThisWorkbook.Worksheets("Data"): Set c = s.ChartObjects.Add(180, 90, 260, 160).Chart
+c.SetSourceData s.Range("A1:B3"), 2: c.ChartType = 51: c.Axes(2).HasMajorGridlines = False: c.Axes(2).HasMinorGridlines = False
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\grid-start.xlsm"
+Set b = Workbooks.Open(ThisWorkbook.Path & "\grid-start.xlsm"): Set a = b.Worksheets("Data").ChartObjects(1).Chart.Axes(2)
+a.HasMajorGridlines = True: a.HasMinorGridlines = True: a.MajorGridlines.Border.LineStyle = xlDash: a.MinorGridlines.Border.LineStyle = xlDot
+r = a.MajorGridlines.Border.LineStyle & "/" & a.MinorGridlines.Border.LineStyle
+b.SaveCopyAs ThisWorkbook.Path & "\grid-end.xlsm": b.Close False
+Set b = Workbooks.Open(ThisWorkbook.Path & "\grid-end.xlsm"): Set a = b.Worksheets("Data").ChartObjects(1).Chart.Axes(2)
+r = r & "; " & a.MajorGridlines.Border.LineStyle & "/" & a.MinorGridlines.Border.LineStyle: b.Close False
 # type_before_cells | 5/2/5
 Dim c As Chart: Set c = Plot(xlPie): c.HasLegend = True: r = c.ChartType & "/" & c.SeriesCollection.Count & "/" & c.Legend.LegendEntries.Count
 # linked_title_new_text | Plain/Plain
