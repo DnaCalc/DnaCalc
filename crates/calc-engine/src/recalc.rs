@@ -7955,6 +7955,12 @@ fn settle_placement(
     }
     work.settled.insert(settled);
     work.ready.push_back(settled);
+    #[cfg(feature = "schedule-trace")]
+    schedule_trace::record(work, || ScheduleStep::Settle {
+        node: chain[0].slot(),
+        on: chain.get(1).unwrap_or(&chain[0]).slot(),
+        settled: settled.slot(),
+    });
     Some(settled)
 }
 

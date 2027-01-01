@@ -518,7 +518,8 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
     let mut session = Some(session);
     checker.out.refused_entries = refused_entries;
     checker.out.slow = properties.len() > 1 && began.elapsed() > SLOW;
-    let by_the_way = array_reformatted(case, &states) || spill_row_hidden(case, &states);
+    let by_the_way = array_reformatted(case, &states) || spill_row_hidden(case, &states) || format_read(case, &states);
+    let whole_lines = fills_from_whole_lines(case);
     for property in properties {
         if checker.out.slow
             && !matches!(
@@ -547,6 +548,10 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
                     | Property::Slices
             )
         {
+            checker.out.skipped += 1;
+            continue;
+        }
+        if whole_lines && matches!(property, Property::Loaded | Property::Reopened) {
             checker.out.skipped += 1;
             continue;
         }
@@ -659,6 +664,24 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
     checker.out.states = states;
     checker.out.states.truncate(own_steps + 1);
     checker.out
+}
+
+/// Whether a number format was changed while CELL reads one: it keeps its text until something calculates it, as in Excel
+/// (engine cases ms-cellformat-*), so the values tell the way there.
+fn format_read(case: &Case, states: &[State]) -> bool {
+    (case.steps.iter().zip(states)).any(|(step, before)| {
+        step[0] == "number-format"
+            && (before.book.sheets.iter().flat_map(|sheet| sheet.cells.values()))
+                .filter_map(|cell| cell.formula.as_deref())
+                .any(|text| text.contains("CELL("))
+    })
+}
+
+/// Whether a range written over every row or column, `A1:A1048576`, may be copied to another place: it gives #REF! there,
+/// but not once it was in a file, which has `A:A` for it (Excel 16.0.20729, engine cases wholelines-*).
+fn fills_from_whole_lines(case: &Case) -> bool {
+    let copies = |step: &Vec<Value>| step[0].as_str().is_some_and(|op| op.contains("fill") || op.contains("copy") || op.contains("paste"));
+    case.steps.iter().any(copies) && case.formulas().any(|text| text.contains("1048576") || text.contains("XFD"))
 }
 
 /// Whether a row was hidden or shown while a subtotal reads a spill as `B2#`: it keeps its value until its spill's first
@@ -1398,6 +1421,7 @@ impl Checker<'_> {
                 iterates: way.iterates,
                 same_way: way.threads > 0 || way.iterates,
                 filed: way.loaded || way.reopened.is_some_and(|place| k >= place),
+                redefined: self.redefines(),
                 ..Except::default()
             };
             self.alike(state, again, except)
@@ -1719,6 +1743,7 @@ impl Checker<'_> {
         let except = Except {
             values: last.book.manual,
             filed: true,
+            redefined: self.redefines(),
             ..Except::default()
         };
         for calculated in [false, true] {
