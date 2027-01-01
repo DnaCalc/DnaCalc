@@ -3007,3 +3007,49 @@ fn fill_spilled_count() {
     assert_eq!(fill(true, false), expected);
     assert_eq!(fill(true, true), expected);
 }
+
+#[test]
+fn switched_error_length() {
+    let results = [false, true].map(|full| {
+        let (host, s) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&host, &port);
+        let at = |c| Key(s.0, s.1, 1, c);
+        let put = |c, text: &str| Change::Model(ModelChange::Enter {
+            at: at(c), text: text.into(), over: false,
+        });
+        edit(vec![
+            put(1, "0"), put(2, "=IF(A1,REGEXEXTRACT(\"Owl\",\"[0-9]+\"),NA())"),
+            put(3, "=LEN(VALUETOTEXT(B1,1))"),
+        ]).unwrap();
+        let length = |h: &SkinHost| h.with_session(SelectionCause::Open, |book| {
+            assert!(!book.has_unfinished_calculation());
+            calculated(book, CellKey::new(book.host().sheets()[0].id(), 1, 3).unwrap())
+        });
+        assert_eq!(length(&host), 4.);
+        edit(vec![put(1, "1")]).unwrap();
+        if full {
+            port.run(Operation::CalculateFull).unwrap();
+            while host.advance() {}
+        }
+        let live = length(&host);
+        let workbook = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+        port.run(Operation::CopyCells { workbook, copy: 1, from: Area(at(3), at(3)) }).unwrap();
+        edit(vec![Change::Model(ModelChange::PasteCopied {
+            copy: 1, to: Area(at(4), at(4)),
+            contents: PasteContents::Special { part: PastePart::Values, transpose: false, skip_blanks: false, arithmetic: None },
+        })]).unwrap();
+        let back = reopen_survey(&host);
+        let copy = back.with_session(SelectionCause::Open, |book| {
+            let cell = CellKey::new(book.host().sheets()[0].id(), 1, 4).unwrap();
+            let page = calc_host::project(book.host(), &calc_host::ProjectionRequest { cells: vec![cell] }).unwrap();
+            let calc_host::ProjectedValue::Literal(value) = page.cells()[0].value() else { panic!("Expected a number in D1") };
+            value.as_number().unwrap()
+        });
+        assert_eq!(copy, live);
+        (live, length(&back), copy)
+    });
+    println!("Length before copying, reopened formula and copy, without and with full calculation: {results:?}");
+    assert_eq!(results[1], (6., 6., 6.));
+    assert_eq!(results[0], results[1]);
+}
