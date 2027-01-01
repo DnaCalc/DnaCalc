@@ -15,3 +15,18 @@ probe.onmessage = ({ data }) => {
   const requests = performance.getEntriesByType("resource").filter(e => e.name.endsWith("/forms.code"));
   probe.postMessage({ phase: data, jspi, requests: requests.length, warnings, made: JSON.parse(forms_code_usage()) });
 };
+// A fault of the program in its own words and with its functions' names: the page hears only the message.
+const told = error => {
+  const words = String(error?.message ?? error);
+  return words.includes(" in ") ? error : new Error(`${words} in ${String(error?.stack).replace(/\s+/g, " ").slice(0, 3000)}`);
+};
+const report = self.reportError.bind(self);
+self.reportError = error => report(told(error));
+const timer = self.setTimeout.bind(self);
+self.setTimeout = (task, ...rest) => timer((...given) => {
+  try {
+    return task(...given);
+  } catch (error) {
+    throw told(error);
+  }
+}, ...rest);
