@@ -3997,6 +3997,8 @@ const ONLY_IN_A_BROWSER: &[(&str, &str)] = &[
     ("Add-ins loads a C add-in rebuilt as a .wasm file", OWN_ADDINS),
     ("An Excel-DNA add-in published for a browser", OWN_ADDINS),
     ("A workbook's button updates its chart after one press", "the run starts the program at Guarded, so nothing asks"),
+    ("A Goal Seek through a slow macro function", "the run starts the program at Guarded, so nothing asks"),
+    ("What-if asks before it spends long", "the run starts the program at Guarded, so nothing asks"),
     ("View, Switch Windows shows the workbooks", "the program asks with a box of the system when it closes"),
 ];
 
