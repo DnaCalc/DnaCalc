@@ -3,6 +3,7 @@
 use super::range_facts::{RANGES, failed};
 use super::report::report;
 use super::*;
+use calc_doc_model::SortedKey;
 use crate::{SessionCommand, SortKey, SortMark, SortOptions, WorkbookCommand};
 use calc_object_model::{BookPart, ReportItem, SortPlace};
 use super::formatting::ICON_SETS;
@@ -275,12 +276,13 @@ impl WorkbookAutomation {
         }
         // Until a macro changes it, it is the sort that the table or the filter had in its file.
         let mut sort = SortState::default();
-        for (area, descending) in self.remembered_keys(target, &home.2)? {
+        for (area, by) in self.remembered_keys(target, &home.2)? {
+            sort.match_case = by.case_sensitive;
             let AutoValue::Object(key) = self.with_target(target, |access, _| self.acquire(access, &ReferenceLike::area(area), RangeAxis::Cells))? else {
                 return Err(geometry::type_mismatch());
             };
             sort.next += 1;
-            sort.fields.push(Field { id: sort.next, key, on: 0, order: if descending { 2 } else { 1 }, custom: None, option: 0, color: None, icon: None });
+            sort.fields.push(Field { id: sort.next, key, on: 0, order: if by.descending { 2 } else { 1 }, custom: (!by.list.is_empty()).then(|| by.list.join(",")), option: 0, color: None, icon: None });
         }
         if !sort.fields.is_empty() {
             self.runtime().app.sorts.borrow_mut().insert(home, sort.clone());
@@ -288,9 +290,9 @@ impl WorkbookAutomation {
         Ok(sort)
     }
 
-    /// The cells below the header in each column that a table or a filter from a file is sorted by, and whether from high
-    /// to low. `Range.Sort` and the sheet's own sort leave none here (Excel 16.0.20729).
-    fn remembered_keys(&self, target: &ObjectRef, place: &SortPlace) -> Result<Vec<(GridArea, bool)>, AutoError> {
+    /// The cells below the header in each column that a table or a filter from a file is sorted by, and how. A sort by
+    /// color or icon is none of them. `Range.Sort` and the sheet's own sort leave none here (Excel 16.0.20729).
+    fn remembered_keys(&self, target: &ObjectRef, place: &SortPlace) -> Result<Vec<(GridArea, SortedKey)>, AutoError> {
         fn opened(session: &HostSession) -> &calc_doc_model::Definitions {
             session.host().loaded().model().definitions()
         }
@@ -298,12 +300,12 @@ impl WorkbookAutomation {
             SortPlace::Table(part) if opened(session).tables().iter().any(|table| table.part == *part && !table.sorted.is_empty()) => {
                 let table = Self::table_of(session, sheet, part)?;
                 let left = table.area.first().column();
-                table.sorted.iter().filter_map(|(at, down)| Some((Self::data_body_area(&table, left + at, left + at)?, *down))).collect()
+                table.sorted.iter().filter(|key| key.mark.is_none()).filter_map(|key| Some((Self::data_body_area(&table, left + key.column, left + key.column)?, key.clone()))).collect()
             }
             SortPlace::Filter if opened(session).auto_filter(sheet).is_some_and(|filter| !filter.sorted.is_empty()) => session.host().model().definitions().auto_filter(sheet).map_or_else(Vec::new, |filter| {
                 let (first, last) = (filter.area.first().row() + 1, filter.area.last().row());
                 let column = |at: u32| GridArea::new(CellKey::new(sheet, first, at).ok()?, CellKey::new(sheet, last, at).ok()?).ok();
-                filter.sorted.iter().filter(|_| first <= last).filter_map(|(at, down)| Some((column(*at)?, *down))).collect()
+                filter.sorted.iter().filter(|key| first <= last && key.mark.is_none()).filter_map(|key| Some((column(key.column)?, key.clone()))).collect()
             }),
             _ => Vec::new(),
         }))
@@ -457,9 +459,9 @@ impl WorkbookAutomation {
                 let rows = keys.iter()
                     .map(|(key, descending)| Ok((CellKey::new(area.sheet(), key.first().row(), key.first().column()).map_err(|_| bad())?, *descending)))
                     .collect::<Result<Vec<_>, AutoError>>()?;
-                let edits = crate::sort_columns::prepare(host, area, &rows, false)
+                let (edits, from) = crate::sort_columns::prepare(host, area, &rows, false)
                     .map_err(|why| super::mutation::refused_edit(why, RANGES))?;
-                return Ok(SessionCommand::Edit { edits });
+                return Ok(SessionCommand::EditFrom { edits, sources: vec![from] });
             }
             let header = match (header, sort.header) {
                 (Some(header), _) => header,

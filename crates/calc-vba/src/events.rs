@@ -144,6 +144,15 @@ impl LoadedProject {
     pub fn sheet_control_states(&self, module: &str) -> Option<Vec<crate::calcforms::SheetState>> {
         crate::calcforms::sheet_states(self.session.form_session(), module)
     }
+    /// Where the controls on the sheet of `module` are: left, top, width and height in points. `None` where they were never
+    /// made. The workbook's session must be lent.
+    pub fn sheet_control_places(&self, module: &str) -> Option<Vec<(String, [f32; 4])>> {
+        crate::calcforms::sheet_places(self.session.form_session(), module)
+    }
+    /// Move the control `name` on the sheet of `module`. The workbook's session must be lent.
+    pub fn place_sheet_control(&self, module: &str, name: &str, from: [f32; 4], to: [f32; 4]) {
+        crate::calcforms::place_sheet_control(self.session.form_session(), module, name, from, to);
+    }
     pub fn reset(&self) -> Result<(), String> {
         calcvba_host_api::Session::reset(&*self.session).map_err(|e| e.to_string())
     }

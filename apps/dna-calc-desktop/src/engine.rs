@@ -289,7 +289,7 @@ pub fn open(
     let macros_refused = grant.as_ref().err().cloned();
     let project = match (workbook, grant.ok().flatten()) {
         (Some(path), Some(grant)) => {
-            let name = path
+            let name = calc_host_vba::macro_files::whole_name(path.to_owned())
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();

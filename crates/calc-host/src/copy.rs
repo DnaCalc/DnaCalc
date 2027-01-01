@@ -503,16 +503,35 @@ impl CopySnapshot {
         self.model.same_lineage(&host.model)
     }
 
-    /// Whether the cells were copied from the worksheet that `sheet` of `host` stands for: the sheet itself, or for cells of
-    /// another workbook the one at the same tab. A sheet's identity is its own workbook's, and the same tab can have another
-    /// one after the file is opened again.
-    pub fn is_from_tab(&self, host: &HostState, sheet: SheetId) -> bool {
-        let from = self.area().sheet();
-        if self.is_of(host) {
-            return from == sheet;
+    /// Which of `copied`, the cells of a group of worksheets, each of the worksheets `targets` of `host` gets (Excel
+    /// 16.0.20729, 1 January 2027). On the worksheets that they came from each gets its own. In another workbook worksheets
+    /// that stand side by side go to the selected ones in their order. Of worksheets with others between them, the first
+    /// one goes to every selected one of the same workbook.
+    pub fn for_group<'c>(copied: &'c [Self], host: &HostState, targets: &[SheetId]) -> Result<Vec<&'c Self>, &'static str> {
+        if copied.len() != targets.len() {
+            return Err("You can't paste this here because the Copy area and paste area aren't the same size.");
         }
         let tab = |model: &calc_doc_model::ModelRoot, sheet| model.sheets().iter().position(|entry| entry.id() == sheet);
-        tab(&self.model, from).is_some_and(|at| tab(&host.model, sheet) == Some(at))
+        let mut copied: Vec<_> = copied.iter().map(|cells| (tab(&cells.model, cells.area().sheet()), cells)).collect();
+        copied.sort_by_key(|(tab, _)| *tab);
+        let here = copied[0].1.is_of(host);
+        if here {
+            let own = |sheet: &SheetId| copied.iter().find(|(_, cells)| cells.area().sheet() == *sheet).map(|(_, cells)| *cells);
+            if let Some(own) = targets.iter().map(own).collect() {
+                return Ok(own);
+            }
+        }
+        let side_by_side = copied.windows(2).all(|pair| pair[1].0 == pair[0].0.map(|tab| tab + 1));
+        match (here, side_by_side) {
+            (true, false) => Ok(vec![copied[0].1; targets.len()]),
+            (true, true) => Err("Select the worksheets you copied from."),
+            (false, false) => Err("This action won't work on multiple selections."),
+            (false, true) => {
+                let mut order: Vec<_> = targets.iter().map(|sheet| tab(&host.model, *sheet)).collect();
+                order.sort_unstable();
+                Ok(targets.iter().map(|sheet| copied[order.binary_search(&tab(&host.model, *sheet)).expect("its own place")].1).collect())
+            }
+        }
     }
 
     /// Whether `host` still holds the workbook as it was when the cells were cut.
@@ -1562,13 +1581,14 @@ fn show_value_of_source(
 
 /// Where the formulas of a prepared edit come from. Under Manual calculation they show the values of those cells until
 /// they are calculated (dc-brv78).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShownFrom(Source);
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Source {
     Copied { copied: Copied, target: GridArea },
     Moved { area: GridArea, rows: BTreeMap<u32, u32> },
+    MovedColumns { area: GridArea, columns: BTreeMap<u32, u32> },
 }
 
 impl ShownFrom {
@@ -1580,6 +1600,19 @@ impl ShownFrom {
     /// A sort moves the rows of `area`: the source row to the target row.
     pub(crate) fn moved(area: GridArea, rows: BTreeMap<u32, u32>) -> Self {
         Self(Source::Moved { area, rows })
+    }
+
+    /// A sort from left to right moves the columns of `area`: the source column to the target column.
+    pub(crate) fn moved_columns(area: GridArea, columns: BTreeMap<u32, u32>) -> Self {
+        Self(Source::MovedColumns { area, columns })
+    }
+
+    /// The cells that the edits are for.
+    pub fn target(&self) -> GridArea {
+        match &self.0 {
+            Source::Copied { target, .. } => *target,
+            Source::Moved { area, .. } | Source::MovedColumns { area, .. } => *area,
+        }
     }
 
     /// The values for the formulas in `edits`, which are not made yet.
@@ -1597,6 +1630,7 @@ impl ShownFrom {
                 (held, spills)
             }
             Source::Moved { area, rows } => (shown_values_of_moved_rows(host, *area, rows, edits), Vec::new()),
+            Source::MovedColumns { area, columns } => (shown_values_of_moved(host, *area, columns, true, edits), Vec::new()),
         }
     }
 }
@@ -1652,6 +1686,17 @@ pub(crate) fn shown_values_of_moved_rows(
     rows: &BTreeMap<u32, u32>,
     edits: &[CellEdit],
 ) -> Vec<(CellKey, calc_engine::FormulaResult)> {
+    shown_values_of_moved(host, area, rows, false, edits)
+}
+
+/// [`shown_values_of_moved_rows`], where `lines` are columns with `across`.
+fn shown_values_of_moved(
+    host: &HostState,
+    area: GridArea,
+    lines: &BTreeMap<u32, u32>,
+    across: bool,
+    edits: &[CellEdit],
+) -> Vec<(CellKey, calc_engine::FormulaResult)> {
     use calc_engine::FormulaResult::{Calculated, FileCached};
     let written: BTreeSet<CellKey> = edits
         .iter()
@@ -1661,15 +1706,18 @@ pub(crate) fn shown_values_of_moved_rows(
         })
         .collect();
     let mut held = Vec::new();
-    for (&source_row, &target_row) in rows {
-        for column in area.first().column()..=area.last().column() {
-            let (Ok(source), Ok(at)) = (
-                CellKey::new(area.sheet(), source_row, column),
-                CellKey::new(area.sheet(), target_row, column),
-            ) else {
+    let (first, last) = (area.first(), area.last());
+    let crossing = if across { first.row()..=last.row() } else { first.column()..=last.column() };
+    let cell = |line, other| {
+        let (row, column) = if across { (other, line) } else { (line, other) };
+        CellKey::new(area.sheet(), row, column)
+    };
+    for (&from, &to) in lines {
+        for other in crossing.clone() {
+            let (Ok(source), Ok(at)) = (cell(from, other), cell(to, other)) else {
                 continue;
             };
-            if source_row == target_row && !written.contains(&at) {
+            if from == to && !written.contains(&at) {
                 continue;
             }
             if let Some(result @ (Calculated { .. } | FileCached(_))) =

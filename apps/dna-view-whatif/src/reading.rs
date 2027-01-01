@@ -8,7 +8,7 @@ use crate::ranges::{self, Ranges};
 use crate::state::State;
 use crate::sure::{self, Runs, Sure};
 use calc_skin::grid::{Key, Sheet};
-use calc_skin::{Driver, RawValue, SourceRef, query};
+use calc_skin::{Driver, InventoryItem, InventoryKind, RawValue, SourceRef, query};
 use dna_kit::{Live, Session};
 use leptos::prelude::*;
 use std::collections::BTreeMap;
@@ -20,9 +20,6 @@ pub(crate) const SHOWN: usize = 8;
 /// How many results are looked at for the first picture, and the most that stand beside each other.
 const LOOKED: usize = 60;
 pub(crate) const RESULTS: usize = 3;
-/// The most worksheets whose scenarios are read. Inputs on others are not offered: a case could keep a value there that
-/// is not read back.
-const SHEETS: usize = 24;
 
 /// A cell with what a person calls it.
 #[derive(Clone, Debug, PartialEq)]
@@ -214,14 +211,6 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
         let draft = state.draft.get();
         add(&mut found.inputs, &draft.inputs);
         add(&mut found.results, &draft.results);
-        let mut sheets: Vec<(u32, u32)> = Vec::new();
-        found.inputs.retain(|driver| {
-            let sheet = (driver.at.0, driver.at.1);
-            if !sheets.contains(&sheet) && sheets.len() < SHEETS {
-                sheets.push(sheet);
-            }
-            sheets.contains(&sheet)
-        });
         Some(found)
     });
     let now = asking::follow(session, Memo::new(move |_| {
@@ -245,7 +234,7 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
             more_inputs: told.about.more_inputs,
         })
     });
-    let cases = cases(session, offer);
+    let (cases, unread) = cases(session);
     let way = session.following_with_budget::<query::FastCalcOf>(BUDGET);
     Effect::new(move |_| {
         let asked = offer.with(|offer| offer.as_ref().map(|offer| query::FastCalcOf {
@@ -332,7 +321,13 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
     });
     let pictured = asking::follow(session, want);
     let labels = Memo::new(move |_| offer.get().map(|offer| {
-        offer.inputs.into_iter().map(|input| (input.at, input.label)).collect::<BTreeMap<_, _>>()
+        let mut labels: BTreeMap<Key, String> = offer.inputs.into_iter().map(|input| (input.at, input.label)).collect();
+        // A case can change cells that are not offered, on any worksheet.
+        cases.with(|cases| for (at, _) in cases.iter().flat_map(|case| &case.values) {
+            labels.entry(*at).or_insert_with(|| address(*at));
+        });
+        tell_apart(labels.iter_mut().map(|(at, label)| (*at, label)).collect(), &ranges::sheets(session));
+        labels
     }).unwrap_or_default());
     let runs = sure::follow(session, state, ranges, plan, cases);
     let drawn = Memo::new(move |_| Some(draw(&*pictured.told.get()?, &labels.get(), runs.sure.get())));
@@ -367,7 +362,7 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
             finer.set((Some(own), more, turn + 1));
         }
     });
-    let refused = Memo::new(move |_| now.refused.get().or_else(|| screened.refused.get()).or_else(|| pictured.refused.get()));
+    let refused = Memo::new(move |_| unread.get().or_else(|| now.refused.get()).or_else(|| screened.refused.get()).or_else(|| pictured.refused.get()));
     let idle = Memo::new(move |_| screened.told.with(|told| told.as_ref().map(|told| told.about.inputs.len())).filter(|_| plan.with(|plan| plan.as_ref().is_none_or(|plan| plan.inputs.is_empty()))));
     let ranged = Memo::new(move |_| ranges.with(|ranges| ranges.as_ref().is_some_and(|ranges| ranges.sound().next().is_some())));
     Reading { offer, plan, cases, drawn, ranges, ranged, runs, refused, idle, proposed }
@@ -434,37 +429,69 @@ pub(crate) fn same_name(one: &str, other: &str) -> bool {
     one.to_lowercase() == other.to_lowercase()
 }
 
-/// The scenarios of the worksheets that hold inputs. One name on several worksheets is one case.
-fn cases(session: Session, offer: Memo<Option<Offer>>) -> Memo<Vec<Case>> {
-    let reads: Vec<_> = (0..SHEETS).map(|_| session.following_with_budget::<query::ScenarioCasesOf>(BUDGET)).collect();
-    let sheets = Memo::new(move |_| {
-        let mut sheets: Vec<Sheet> = Vec::new();
-        for input in offer.get().map(|offer| offer.inputs).unwrap_or_default() {
-            let sheet = Sheet(input.at.0, input.at.1);
-            if !sheets.contains(&sheet) {
-                sheets.push(sheet);
-            }
+/// The scenarios of every worksheet that has some, and why they could not be read. One name on several worksheets is
+/// one case. A case is known whole or not at all: entering, keeping or deleting a part of it would break the rest.
+fn cases(session: Session) -> (Memo<Vec<Case>>, RwSignal<Option<String>>) {
+    let found = RwSignal::new((None, Vec::new()));
+    let unread = RwSignal::new(None);
+    let newest = StoredValue::new(0_u64);
+    let cut = Memo::new(move |_| session.stamp().map(|stamp| (stamp.workbook, stamp.model)));
+    Effect::new(move |_| {
+        // Every change of the workbook can change a scenario.
+        let Some(workbook) = cut.get().map(|(workbook, _)| workbook) else { return };
+        newest.update_value(|newest| *newest += 1);
+        let turn = newest.get_value();
+        if found.with_untracked(|(own, _)| *own != Some(workbook)) {
+            found.set((Some(workbook), Vec::new()));
         }
-        sheets
+        let wanted = move || newest.try_get_value() == Some(turn);
+        session.ask_once_with_budget(query::Inventory { kinds: vec![InventoryKind::Scenarios] }, BUDGET, move |answer| {
+            if !wanted() {
+                return;
+            }
+            let listed = match answer {
+                Ok(answer) => answer.body,
+                Err(reason) => return unread.set(Some(dna_kit::refusal_text(reason))),
+            };
+            // The scenarios of a worksheet stand together.
+            let mut sheets: Vec<Sheet> = listed.into_iter().rev().filter_map(|item| match item {
+                InventoryItem::Scenario(scenario) => Some(scenario.sheet),
+                _ => None,
+            }).collect();
+            sheets.dedup();
+            next_cases(session, sheets, Vec::new(), wanted, move |answer| match answer {
+                Ok(cases) => { unread.set(None); found.set((Some(workbook), cases)); }
+                Err(reason) => unread.set(Some(reason)),
+            });
+        });
     });
-    Memo::new(move |before: Option<&Vec<Case>>| {
-        let sheets = sheets.get();
-        let mut cases: Vec<Case> = Vec::new();
-        for (at, read) in reads.iter().enumerate() {
-            match read.at(sheets.get(at).map(|sheet| query::ScenarioCasesOf { sheet: *sheet })) {
-                Live::Ready(answer) => for found in answer.body {
+    (Memo::new(move |_| found.with(|(_, cases)| cases.clone())), unread)
+}
+
+/// Reads the scenarios of one worksheet after the other, from the last of `sheets`, as long as they are `wanted`.
+fn next_cases(
+    session: Session, mut sheets: Vec<Sheet>, mut cases: Vec<Case>, wanted: impl Fn() -> bool + 'static,
+    done: impl FnOnce(Result<Vec<Case>, String>) + 'static,
+) {
+    let Some(sheet) = sheets.pop() else { return done(Ok(cases)) };
+    session.ask_once_with_budget(query::ScenarioCasesOf { sheet }, BUDGET, move |answer| {
+        if !wanted() {
+            return;
+        }
+        match answer {
+            Ok(answer) => {
+                for found in answer.body {
                     let (name, sheet, fixed) = (found.scenario.name, found.scenario.sheet, found.scenario.fixed);
                     match cases.iter_mut().find(|case| same_name(&case.name, &name)) {
                         Some(case) => { case.values.extend(found.values); case.sheets.push(sheet); case.fixed |= fixed; }
                         None => cases.push(Case { name, values: found.values, sheets: vec![sheet], fixed }),
                     }
-                },
-                _ if at >= sheets.len() => {}
-                _ => return before.cloned().unwrap_or_default(),
+                }
+                next_cases(session, sheets, cases, wanted, done);
             }
+            Err(reason) => done(Err(dna_kit::refusal_text(reason))),
         }
-        cases
-    })
+    });
 }
 
 fn draw(told: &Told<About>, labels: &BTreeMap<Key, String>, sure: Option<Arc<Sure>>) -> Drawn {

@@ -3,7 +3,7 @@ use super::conditional::X14_NAMESPACE;
 use super::{Events, LoadError, MAIN_NAMESPACE, address};
 use crate::xml::{XmlElement, XmlEvent};
 use calc_doc_model::value::{CellKey, GridArea, SheetId};
-use calc_doc_model::{AutoFilter, FilterCriteria, FilterOperator, FilterPredicate};
+use calc_doc_model::{AutoFilter, FilterCriteria, FilterOperator, FilterPredicate, SortedKey};
 use std::collections::BTreeSet;
 pub(crate) const VISIBILITY: &str = "urn:dnacalc:autofilter-visibility:v1";
 /// The markup-compatibility namespace.
@@ -105,12 +105,13 @@ fn extension_icon(events: &mut Events<'_>) -> Result<Option<FilterCriteria>, Loa
     Ok(found.filter(|_| !unread))
 }
 
-/// The columns of a `sortState` by their value, each with whether from high to low; nothing where it sorts by something
-/// else (a color, a list, case, across columns).
-pub(super) fn sort_state(events: &mut Events<'_>, root: &XmlElement) -> Result<Option<Vec<(u32, bool)>>, LoadError> {
+/// The keys of a `sortState`, each with its column of the worksheet; nothing where it sorts by a color or an icon, or
+/// across columns.
+pub(super) fn sort_state(events: &mut Events<'_>, root: &XmlElement) -> Result<Option<Vec<SortedKey>>, LoadError> {
     let off = |e: &XmlElement, name| matches!(e.attribute(name), None | Some("0" | "false"));
     let mut keys = Some(Vec::new());
-    if !off(root, "caseSensitive") || !off(root, "columnSort") {
+    let case_sensitive = !off(root, "caseSensitive");
+    if !off(root, "columnSort") {
         keys = None;
     }
     loop {
@@ -119,9 +120,13 @@ pub(super) fn sort_state(events: &mut Events<'_>, root: &XmlElement) -> Result<O
                 let column = e.attribute("ref").and_then(address::area).filter(|(_, first, _, last)| first == last);
                 let plain = e.name.is(MAIN_NAMESPACE, "sortCondition")
                     && matches!(e.attribute("sortBy"), None | Some("value"))
-                    && ["customList", "dxfId", "iconSet", "iconId"].iter().all(|name| e.attribute(name).is_none());
+                    && ["dxfId", "iconSet", "iconId"].iter().all(|name| e.attribute(name).is_none());
                 match (&mut keys, column) {
-                    (Some(keys), Some((_, column, _, _))) if plain => keys.push((column, !off(&e, "descending"))),
+                    (Some(keys), Some((_, column, _, _))) if plain => keys.push(SortedKey {
+                        case_sensitive,
+                        list: e.attribute("customList").map_or_else(Vec::new, |list| list.split(',').map(|item| item.trim().to_owned()).collect()),
+                        ..SortedKey::values(column, !off(&e, "descending"))
+                    }),
                     _ => keys = None,
                 }
                 events.skip()?;
@@ -445,7 +450,7 @@ pub(crate) fn read(
             }
             Some(XmlEvent::Start(e)) if e.name.is(MAIN_NAMESPACE, "sortState") => {
                 match sort_state(events, &e)? {
-                    Some(keys) if keys.iter().all(|(column, _)| (c..=d).contains(column)) => filter.sorted = keys,
+                    Some(keys) if keys.iter().all(|key| (c..=d).contains(&key.column)) => filter.sorted = keys,
                     _ => filter.unsupported = true,
                 }
             }

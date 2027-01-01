@@ -105,11 +105,11 @@ impl Host for Workbook {
     }
 }
 
-/// The whole path of what a person typed.
+/// The whole path of what a person typed. On a Mac the accents in its name are whole.
 fn full(path: &str) -> PathBuf {
     let home = path.strip_prefix("~/").and_then(|rest| Some(std::env::home_dir()?.join(rest)));
     let path = home.unwrap_or_else(|| PathBuf::from(path));
-    std::path::absolute(&path).unwrap_or(path)
+    calc_host_vba::macro_files::whole_name(std::path::absolute(&path).unwrap_or(path))
 }
 
 /// A window over a new workbook, with `book` opened in it. A file that is not there yet gives its name to Save.

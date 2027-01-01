@@ -297,6 +297,8 @@ pub(crate) struct Step {
     /// Displayed precision was turned on since the step was made, which rounded constants for good
     /// ([`History::rounded`]).
     pub(crate) rounded: bool,
+    /// Its formulas with links as they were written before something in the other workbooks was deleted.
+    pub(crate) links: Vec<crate::link_positions::StepText>,
 }
 
 impl Step {
@@ -930,12 +932,17 @@ pub(crate) struct History {
 }
 
 impl History {
-    /// Lets every edit that Undo or Redo would commit follow what `change` makes of it.
-    pub(crate) fn rewrite(&mut self, change: &mut dyn FnMut(&mut CellEdit)) {
+    /// Lets every edit that Undo or Redo would commit follow what `change` makes of it. It gets whether the edit is one of
+    /// Redo with its number, and what the step keeps of its links.
+    pub(crate) fn rewrite(&mut self, change: &mut dyn FnMut(&mut CellEdit, (bool, usize), &mut Vec<crate::link_positions::StepText>)) {
         for step in self.undo.iter_mut().chain(&mut self.redo) {
-            step.forward.iter_mut().for_each(&mut *change);
+            for (at, edit) in step.forward.iter_mut().enumerate() {
+                change(edit, (true, at), &mut step.links);
+            }
             if let Ok(Inverse::Edits(edits)) = &mut step.inverse {
-                edits.iter_mut().for_each(&mut *change);
+                for (at, edit) in edits.iter_mut().enumerate() {
+                    change(edit, (false, at), &mut step.links);
+                }
             }
         }
     }
