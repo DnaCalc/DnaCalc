@@ -62,11 +62,13 @@ pub(crate) struct SortState {
     match_case: bool,
     orientation: i32,
     method: i32,
+    /// What the table or the filter remembered of its sort when a macro last saw or changed this one.
+    remembered: Vec<SortedKey>,
 }
 
 impl Default for SortState {
     fn default() -> Self {
-        Self { fields: Vec::new(), next: 0, range: None, header: 0, match_case: false, orientation: 1, method: 1 }
+        Self { fields: Vec::new(), next: 0, range: None, header: 0, match_case: false, orientation: 1, method: 1, remembered: Vec::new() }
     }
 }
 
@@ -271,12 +273,38 @@ impl WorkbookAutomation {
     fn sort_state(&self, target: &ObjectRef) -> Result<SortState, AutoError> {
         let home = Self::sort_home(target)?;
         let held = self.read_host(target, |_, _, _| Ok(self.runtime().app.sorts.borrow().get(&home).cloned()))?;
+        let keys = self.remembered_keys(target, &home.2)?;
+        let remembered: Vec<_> = keys.iter().map(|(_, key, _)| key.clone()).collect();
+        // A sort from the arrow of a header, or Clear, takes the place of what a macro had set.
         if let Some(held) = held {
-            return Ok(held);
+            // The macro's ranges move along with inserted columns as the remembered columns do.
+            let moved = || -> Result<bool, AutoError> {
+                let as_before = |(old, new): (&SortedKey, &SortedKey)| SortedKey { column: new.column, ..old.clone() } == *new;
+                if held.fields.len() != keys.len() || held.remembered.len() != remembered.len() || !held.remembered.iter().zip(&remembered).all(as_before) {
+                    return Ok(false);
+                }
+                for (field, (area, ..)) in held.fields.iter().zip(&keys) {
+                    let mut same = false;
+                    let read = self.with_range(&field.key, |_, _, range, _| {
+                        same = range.areas()[0].first().column() == area.first().column();
+                        Ok(AutoValue::Empty)
+                    });
+                    if read.is_err() || !same {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            };
+            if held.remembered == remembered || moved()? {
+                return Ok(held);
+            }
+            for dropped in held.ranges() {
+                self.release_stored(&dropped);
+            }
+            self.runtime().app.sorts.borrow_mut().remove(&home);
         }
-        // Until a macro changes it, it is the sort that the table or the filter had in its file.
-        let mut sort = SortState::default();
-        for (area, by, mark) in self.remembered_keys(target, &home.2)? {
+        let mut sort = SortState { remembered, ..SortState::default() };
+        for (area, by, mark) in keys {
             sort.match_case = by.case_sensitive;
             let AutoValue::Object(key) = self.with_target(target, |access, _| self.acquire(access, &ReferenceLike::area(area), RangeAxis::Cells))? else {
                 return Err(geometry::type_mismatch());
@@ -300,27 +328,25 @@ impl WorkbookAutomation {
         Ok(sort)
     }
 
-    /// The cells below the header in each column that a table or a filter from a file is sorted by, and how. `Range.Sort` and the sheet's own sort leave none here (Excel 16.0.20729).
+    /// The cells below the header in each column that a table or a filter is sorted by, and how. `Range.Sort` and the
+    /// sheet's own sort change nothing here (Excel 16.0.20729).
     fn remembered_keys(&self, target: &ObjectRef, place: &SortPlace) -> Result<Vec<(GridArea, SortedKey, Option<SortMark>)>, AutoError> {
-        fn opened(session: &HostSession) -> &calc_doc_model::Definitions {
-            session.host().loaded().model().definitions()
-        }
         // None for a color that can't be told.
         let mark = |session: &HostSession, key: &SortedKey| {
             key.look.as_ref().map(|look| crate::filter::mark_of(session.host(), look)).transpose().ok()
         };
         self.read_host(target, |session, sheet, _| Ok(match place {
-            SortPlace::Table(part) if opened(session).tables().iter().any(|table| table.part == *part && !table.sorted.is_empty()) => {
+            SortPlace::Table(part) => {
                 let table = Self::table_of(session, sheet, part)?;
                 let left = table.area.first().column();
                 table.sorted.iter().filter_map(|key| Some((Self::data_body_area(&table, left + key.column, left + key.column)?, key.clone(), mark(session, key)?))).collect()
             }
-            SortPlace::Filter if opened(session).auto_filter(sheet).is_some_and(|filter| !filter.sorted.is_empty()) => session.host().model().definitions().auto_filter(sheet).map_or_else(Vec::new, |filter| {
+            SortPlace::Filter => session.host().model().definitions().auto_filter(sheet).map_or_else(Vec::new, |filter| {
                 let (first, last) = (filter.area.first().row() + 1, filter.area.last().row());
                 let column = |at: u32| GridArea::new(CellKey::new(sheet, first, at).ok()?, CellKey::new(sheet, last, at).ok()?).ok();
                 filter.sorted.iter().filter(|_| first <= last).filter_map(|key| Some((column(key.column)?, key.clone(), mark(session, key)?))).collect()
             }),
-            _ => Vec::new(),
+            SortPlace::Sheet => Vec::new(),
         }))
     }
 
@@ -507,9 +533,17 @@ impl WorkbookAutomation {
                     custom_orders: sort.fields.iter().map(custom).collect(),
                     marks: sort.fields.iter().map(Field::mark).collect(),
                     texts_as_numbers: sort.fields.iter().map(|field| field.option == 1).collect(),
+                    unremembered: matches!(place, SortPlace::Sheet),
                 },
             }))
-        })
+        })?;
+        // The table or the filter remembers this sort now, and the macro's keys stay as they are.
+        let home = Self::sort_home(target)?;
+        let remembered = self.remembered_keys(target, &home.2)?.into_iter().map(|(_, key, _)| key).collect();
+        if let Some(held) = self.runtime().app.sorts.borrow_mut().get_mut(&home) {
+            held.remembered = remembered;
+        }
+        Ok(AutoValue::Empty)
     }
 }
 
