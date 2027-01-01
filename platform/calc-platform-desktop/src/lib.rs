@@ -28,6 +28,18 @@ compile_error!(
     "calc-platform-desktop is native-only and must not be built for wasm32; portable and browser builds exclude it"
 );
 
+/// As the standard one, on the standard error that the program was started with ([`keep_output`]): an add-in may have taken the
+/// process's for its log. For the desktop programs and this package.
+#[macro_export]
+macro_rules! eprintln {
+    ($($text:tt)+) => { $crate::say(true, format_args!($($text)+)) };
+}
+/// As the standard one, on the standard output that the program was started with.
+#[macro_export]
+macro_rules! println {
+    ($($text:tt)+) => { $crate::say(false, format_args!($($text)+)) };
+}
+
 pub mod assets;
 mod bridge;
 pub mod deployment;
@@ -41,6 +53,7 @@ pub mod fonts;
 pub mod loopback;
 pub mod macro_security;
 pub mod origin;
+mod own_output;
 pub mod page_origin;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod start_look;
@@ -79,6 +92,7 @@ pub mod winhttp;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use replace::write_replacing;
+pub use own_output::{OwnOutput, keep_output, own_stderr, own_stdout, say};
 pub use start_look::StartLook;
 pub use bridge::{SEPARATOR, base64, proposed_name, split_message, unbase64};
 #[cfg(all(unix, feature = "window"))]

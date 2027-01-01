@@ -137,6 +137,7 @@ impl ProgramView {
     /// The program around a workbook. A workbook that is open in none has what Excel starts with.
     pub(crate) fn of(host: &HostState) -> ProgramView {
         let mut own = ProgramView { saved: Some(host.is_saved()), circular: host.circular_cells().to_vec(), circular_named: host.circular_reported(), ..Default::default() };
+        own.xll_functions = host.functions.xll_functions().map(str::to_lowercase).collect();
         let joined = host.open_books.borrow();
         let Some((books, id)) = joined.as_ref() else { return own };
         let Some(runtime) = books.runtime.get().and_then(std::rc::Weak::upgrade) else { return own };

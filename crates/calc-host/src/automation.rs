@@ -987,7 +987,8 @@ impl WorkbookAutomation {
         self.context_changed(session);
         let loan = EventLoan(RefCell::new(session), strict_file_provenance);
         // Changed macros that run beside the project they come from: what they ask of the application is about this loan.
-        if let Ok(own) = self.workbook_identity() && runtime.runs_beside(own) {
+        // So is what an add-in asks in an event, through its object model of another workbook.
+        if let Ok(own) = self.workbook_identity() && (runtime.runs_beside(own) || runtime.another_answers(own, self)) {
             let handle: Rc<dyn crate::runtime::BookHandle> = self.clone();
             return runtime.standing_in(own, &handle, || runtime.call_stack.lend(self, &loan, call));
         }
