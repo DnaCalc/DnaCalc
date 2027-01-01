@@ -95,6 +95,7 @@ impl WorkbookAutomation {
                     .map(|((there, here), name)| crate::sparklines::Came { there: *there, here: *here, name: name.clone() }).collect();
                 let edits = crate::sparklines::read_each_other(session.host(), there, &together);
                 Self::rewrite(session, edits, call)?;
+                crate::control_cells::read_each_other(session, there, &together);
                 // A name that a later sheet of these took for itself is the workbook's again where that means the same now.
                 let theirs = there.model().definitions();
                 let definitions = session.host().model().definitions();

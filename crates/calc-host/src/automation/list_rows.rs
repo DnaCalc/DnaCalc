@@ -301,6 +301,7 @@ impl WorkbookAutomation {
                     {
                         field.text = number;
                     } else if (decimal.is_some() || thousands.is_some())
+                        && !field.as_date
                         && field.text.contains(|c: char| c.is_ascii_digit())
                         && field.text.chars().all(|c| c.is_ascii_digit() || ".,-+ ".contains(c))
                     {

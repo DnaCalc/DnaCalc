@@ -16472,6 +16472,45 @@ fn dc_971p_64__sort_under_an_active_table_filter_keeps_filtered_rows_in_place() 
     assert_eq!(rows(&book), before);
 }
 
+/// A name of the workbook is meant after the name of any sheet that has none of its own: where a formula is entered, in a
+/// name's own formula, and for a name made in the same step.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_name_of_the_workbook_is_found_after_another_sheets_name() {
+    use calc_doc_model::NameScope;
+    use calc_host::{NameEdit, SheetChange, WorkbookCommand};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    let other = SheetChange::Add { name: "Other".into() };
+    assert!(book.dispatch(SkinIntent::Command(WorkbookCommand::Sheet { sheet: None, change: other })).accepted());
+    let other = book.host().sheets().iter().map(|sheet| sheet.id()).find(|id| *id != s).unwrap();
+    let name = |book: &mut HostSession, scope, name: &str, formula: &str| {
+        let edit = NameEdit { id: None, version: None, scope, name: name.into(), formula: Some(formula.into()) };
+        assert!(book.dispatch(SkinIntent::Command(WorkbookCommand::Name(edit))).accepted(), "{name}");
+    };
+    name(&mut book, NameScope::Workbook, "Lot", "=5");
+    name(&mut book, NameScope::Workbook, "Hour", "=7");
+    name(&mut book, NameScope::Workbook, "Size", "=5");
+    name(&mut book, NameScope::Sheet(other), "Size", "=Sheet1!$C$1:$C$3");
+    name(&mut book, NameScope::Workbook, "Twice", "=Other!Lot*2+Other!Hour");
+    for (cell, formula, array) in [
+        ("A1", "=Lot*2", false),
+        ("A2", "=Other!Lot*2", false),
+        ("A3", "=OTHER!lot*2", false),
+        ("A4", "=Size*2", false),
+        ("A5", "=Other!Twice", true),
+        // The sheet's own name comes first.
+        ("E1", "=Other!Size*2", true),
+        // A name that is not there may be several cells.
+        ("A6", "=Other!Lost*2", true),
+    ] {
+        enter(&mut book, at(s, cell), formula);
+        assert_eq!(book.host().model().array_containing(at(s, cell)).is_some(), array, "{formula}");
+    }
+    assert_eq!(session_calculated(&book, at(s, "A2")), Some(CalcValue::number(10.0)));
+    assert_eq!(session_calculated(&book, at(s, "A5")), Some(CalcValue::number(17.0)));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p__numeric_sort_refusals_preserve_inputs_styles_and_revision() {
@@ -16505,6 +16544,15 @@ fn dc_971p__numeric_sort_refusals_preserve_inputs_styles_and_revision() {
         }
         r
     };
+    let rev = book.host().revision().get();
+    let r = refuse(&mut book, 1, rev);
+    assert!(r.error.unwrap().to_string().contains("a formula that names a span of sheets"));
+    // In quotes, as a name with a space needs them, it is a run of sheets too.
+    let second = book.host().sheets()[1].id();
+    let renamed = SheetChange::Rename { name: "East End".into() };
+    assert!(book.dispatch(SkinIntent::Command(WorkbookCommand::Sheet { sheet: Some(second), change: renamed })).accepted());
+    let held = calc_host::shown_formula(book.host().model(), at(s, "B1")).unwrap();
+    assert_eq!(held, "=SUM('Sheet1:East End'!A1)");
     let rev = book.host().revision().get();
     let r = refuse(&mut book, 1, rev);
     assert!(r.error.unwrap().to_string().contains("a formula that names a span of sheets"));

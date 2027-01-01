@@ -285,19 +285,30 @@ fn style_with(shape: &Node, hidden: bool) -> String {
     style.join(";")
 }
 
+/// The cell that keeps the value of an ActiveX control, or the cells of its list, and what that text meant when it was
+/// written. A save takes `text` as it is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ControlCells {
+    /// Empty for none.
+    pub text: String,
+    /// How many row and column edits the session had made by then: the later ones move the cells.
+    pub edits: usize,
+    /// The worksheet that the text names.
+    pub sheet: Option<calc_doc_model::value::SheetId>,
+    /// The defined name that the text is.
+    pub name: Option<calc_doc_model::NameOrigin>,
+}
+
 /// Where an ActiveX control stands, whether it is hidden, and what else the sheet says of it, where that is not as in
 /// the file.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ActiveXPlace {
     pub anchor: Option<ChartAnchor>,
     pub hidden: Option<bool>,
-    /// The cell that keeps its value. Empty for none.
-    pub linked_cell: Option<String>,
-    /// The cells that its list comes from. Empty for none.
-    pub list_fill_range: Option<String>,
-    /// How many row and column edits the session had made when these two were written: the later ones move them. A save
-    /// takes the two as they are now.
-    pub edits: usize,
+    /// The cell that keeps its value.
+    pub linked_cell: Option<ControlCells>,
+    /// The cells that its list comes from.
+    pub list_fill_range: Option<ControlCells>,
     pub prints: Option<bool>,
     pub auto_load: Option<bool>,
     /// How it follows its cells, as a drawing's `editAs` says it: none inside for one that moves and sizes with them.
@@ -323,7 +334,7 @@ impl ActiveXPlace {
         control.auto_load = self.auto_load.unwrap_or(control.auto_load);
         for (own, held) in [(&mut control.linked_cell, &self.linked_cell), (&mut control.list_fill_range, &self.list_fill_range)] {
             if let Some(held) = held {
-                own.clone_from(held);
+                own.clone_from(&held.text);
             }
         }
     }
@@ -355,7 +366,7 @@ pub(super) fn place_active_x(
             let flags = follow_flags(edit_as.as_deref());
             edits.extend(all(control, "anchor").into_iter().map(|anchor| retag(part.bytes(), anchor, &flags)));
         }
-        let text = |held: &Option<String>| held.as_ref().map(|held| Some(held.clone()).filter(|held| !held.is_empty()));
+        let text = |held: &Option<ControlCells>| held.as_ref().map(|held| Some(held.text.clone()).filter(|held| !held.is_empty()));
         // The file leaves out what is so without being said.
         let changes = [
             ("print", place.prints.map(|prints| (!prints).then(|| "0".to_owned()))),
@@ -399,7 +410,7 @@ pub(super) fn place_active_x(
             if !legacy.contains(&id) {
                 continue;
             }
-            let cell = |held: &Option<String>| held.as_ref().map(|held| Some(escape(held)).filter(|held| !held.is_empty()));
+            let cell = |held: &Option<ControlCells>| held.as_ref().map(|held| Some(escape(&held.text)).filter(|held| !held.is_empty()));
             let changes = [
                 ("PrintObject", place.prints.map(|prints| (!prints).then(|| "False".to_owned()))),
                 ("FmlaLink", cell(&place.linked_cell)),

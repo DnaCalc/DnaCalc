@@ -767,8 +767,9 @@ fn check_paste_group(state: &State, request: &Batch, copied: &CopiedCells) -> Re
     if crate::cell_format::areas_per_sheet(&targets, request.selection_seq.map(|_| state))? != 1 {
         return Err(invalid("Select one paste destination per worksheet."));
     }
-    if copied.snapshots.len() > 1 && copied.snapshots.len() != targets.len() {
-        return Err(invalid("Select the worksheets you copied from."));
+    if copied.snapshots.len() > 1 {
+        let sheets: Vec<_> = targets.iter().map(|area| area.sheet()).collect();
+        calc_host::CopySnapshot::for_group(&copied.snapshots, state.session().host(), &sheets).map_err(|reason| Refusal::Excel { reason: reason.into() })?;
     }
     let expanded = first.target(targets[0]).map_err(|error| Refusal::Excel { reason: error.to_string() })?;
     check_group_size(expanded, targets.len())
@@ -859,10 +860,16 @@ fn prepare_grouped(
     };
     let mut written = BTreeSet::new();
     let mut after = before.clone();
+    // Each worksheet gets the cells of one.
+    let layers: Option<Vec<std::rc::Rc<[calc_host::CopySnapshot]>>> = copied.filter(|copied| copied.snapshots.len() > 1).map(|copied| {
+        calc_host::CopySnapshot::for_group(&copied.snapshots, state.session().host(), sheets).map(|layers| layers.into_iter().map(|cells| std::rc::Rc::from([cells.clone()])).collect())
+    }).transpose().map_err(|reason| Refusal::Excel { reason: reason.into() })?;
     for (index, change) in request.changes.iter().enumerate() {
         let mut member = Batch { changes: vec![change.clone()], selection_seq: None, ..request.clone() };
+        let snapshots = copied.map(|copied| layers.as_ref().map_or_else(|| copied.snapshots.clone(), |layers| layers[index].clone()));
+        let layer = copied.zip(snapshots).map(|(copied, snapshots)| CopiedCells { snapshots, ..*copied });
         let next = if index == 0 {
-            prepare_one(state, &member, copied, true)?
+            prepare_one(state, &member, layer.as_ref(), true)?
         } else {
             let owner = crate::SkinHost::new(state.session().for_staged_edits(after.clone()));
             let mut staging = owner.state.borrow_mut();
@@ -874,9 +881,7 @@ fn prepare_grouped(
             }
             let stamp = staging.stamp();
             (member.workbook, member.base) = (Some(stamp.workbook), Some(stamp.model));
-            let copied = copied.map(|copied| CopiedCells {
-                workbook: stamp.workbook, id: copied.id, snapshots: copied.snapshots.clone(),
-            });
+            let copied = layer.map(|layer| CopiedCells { workbook: stamp.workbook, ..layer });
             prepare_one(&mut staging, &member, copied.as_ref(), true)?
         };
         match next.change {
@@ -1601,8 +1606,11 @@ fn prepare_one(
                     let to = grid_area(*to)?;
                     let snapshot = match copied.snapshots.as_ref() {
                         [only] => only,
-                        layers => layers.iter().find(|layer| layer.is_from_tab(state.session().host(), to.sheet()))
-                            .ok_or_else(|| invalid("Select the worksheets you copied from."))?,
+                        layers => {
+                            let sheets = request.changes.iter().filter_map(grouped_sheet).collect::<Vec<_>>();
+                            let at = sheets.iter().position(|sheet| *sheet == to.sheet()).expect("the target of this change");
+                            calc_host::CopySnapshot::for_group(layers, state.session().host(), &sheets).map_err(|reason| Refusal::Excel { reason: reason.into() })?[at]
+                        }
                     };
                     let plain = PasteCellOptions::default();
                     let (mode, transpose, options) = match contents {
@@ -2236,7 +2244,7 @@ fn prepare_one(
                     let session = state.session();
                     let fields = session.split_fields(column, to, split, reads, *replace)
                         .map_err(|reason| Refusal::Excel { reason })?;
-                    for calc_host::SplitField { at, text, as_text } in fields {
+                    for calc_host::SplitField { at, text, as_text, .. } in fields {
                         rules(&session, at)?;
                         let entry = if as_text {
                             let style = calc_skin::clipboard::CellStyle { number_format: Some("@".into()), ..Default::default() };

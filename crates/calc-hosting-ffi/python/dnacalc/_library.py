@@ -1,5 +1,5 @@
 """The C library underneath: its functions, and values to and from Python. Nothing but the standard library."""
-import ctypes as c, datetime, os, sys
+import ctypes as c, datetime, numbers, os, sys
 
 P, S, I, U, D, L = c.c_void_p, c.c_char_p, c.c_int32, c.c_uint32, c.c_double, c.c_uint64
 
@@ -43,7 +43,7 @@ FORMULAS = {
     "formula_set": [P, S, P, U], "formula_name": [P, S, S], "formula_value": [P, P], "formula_shown": [P, S, P],
     "formula_problems": [P, P], "formula_steps": [P, P], "formula_part": [P, U, U, P], "formula_reads": [P, P],
     "complete": [P, S, U, P], "call_at": [P, S, U, P], "highlight": [P, S, P],
-    "define": [P, S, FUNCTION, P], "answer": [P, P],
+    "define": [P, S, FUNCTION, P], "convert": [P, P, U, P], "answer": [P, P],
 }
 WORKBOOKS = {
     "allow_macros": [P, U], "workbook_new": [P, P], "workbook_open": [P, S, P], "workbook_save": [P, S], "workbook_close": [P],
@@ -51,7 +51,7 @@ WORKBOOKS = {
     "workbook_formula": [P, S, P], "workbook_steps": [P, S, P], "workbook_part": [P, S, U, U, P],
     "class": [P, L, P], "member": [P, L, S, I, P, U, P], "release": [P, L],
 }
-NOTHING = {"engine_free", "free", "formula_free", "answer", "workbook_close", "release"}
+NOTHING = {"free", "formula_free", "answer", "release"}
 
 
 def load():
@@ -117,7 +117,8 @@ class _Missing:
         return False
 
 
-#: An argument left out, and a part of a formula that was not needed.
+#: An argument left out, and a part of a formula that was not needed. As the last argument it is the comma with nothing
+#: after it in `=MATCH(5, A1:A9, )`, which is not the same as no comma: that one looks for the exact value.
 Missing = _Missing()
 
 
@@ -130,10 +131,33 @@ class _Unsupported:
 Unsupported = _Unsupported()
 
 
+def plain(values):
+    """A NumPy array or a pandas column or frame as lists; anything else as it is."""
+    values = values.to_numpy() if hasattr(values, "to_numpy") else values
+    kind = getattr(getattr(values, "dtype", None), "kind", "")
+    if kind and kind in "mM":  # NumPy counts dates in units of its own
+        values = values.astype(kind + "8[us]")
+    return values.tolist() if hasattr(values, "tolist") else values
+
+
+def given(value, keep):
+    """What an assignment to cells gives them. A list of rows keeps its shape, which the cells must have; a flat list fills a
+    row or a column."""
+    value = plain(value)
+    if isinstance(value, (list, tuple)):
+        if any(isinstance(row, (list, tuple)) for row in value):
+            return pack([value], keep)
+        if value:
+            return pack(value, keep)
+        raise ValueError("there are no values")
+    return pack([value], keep)
+
+
 def cells(values, keep):
     """Rows of values as C cells. A flat list is one column; NumPy arrays and data frames work as rows."""
-    values = getattr(values, "values", values)
-    values = values.tolist() if hasattr(values, "tolist") else values
+    values = plain(values)
+    if not hasattr(values, "__iter__"):
+        raise TypeError(f"a cell cannot hold {values!r}")
     rows = [list(row) if isinstance(row, (list, tuple)) else [row] for row in values]
     if not rows or len({len(row) for row in rows}) != 1:
         raise ValueError("each row needs the same number of values, and at least one")
@@ -149,8 +173,9 @@ def cells(values, keep):
 
 def fill(v, value, keep):
     """Write one Python value into a C value."""
-    kind = type(value)
-    if kind is float or kind is int:
+    if type(value) is not float and hasattr(type(value), "dtype") and getattr(value, "ndim", None) == 0:
+        value = plain(value)  # one NumPy value
+    if type(value) is float:
         v.kind, v.number = NUMBER, value
     elif value is None:
         v.kind = EMPTY
@@ -158,8 +183,10 @@ def fill(v, value, keep):
         v.kind = MISSING
     elif isinstance(value, bool):
         v.kind, v.integer = BOOL, value
-    elif isinstance(value, (int, float)):
-        v.kind, v.number = NUMBER, value
+    elif isinstance(value, numbers.Number):  # Decimal and Fraction too
+        v.kind, v.number = NUMBER, float(value)
+        if isinstance(value, int) and int(v.number) != value:
+            raise ValueError(f"{value} has more digits than a number in a cell holds; give it as a text")
     elif isinstance(value, CellError):
         v.kind, v.integer = ERROR, value.number
     elif isinstance(value, str):
@@ -168,6 +195,12 @@ def fill(v, value, keep):
         v.kind, v.length, v.text = TEXT, len(data) // 2, c.cast(data, P).value
     elif isinstance(value, datetime.date):  # and datetime.datetime
         v.kind, v.number = DATE, serial(value)
+    elif isinstance(value, datetime.timedelta):
+        v.kind, v.number = NUMBER, value / DAY
+    elif isinstance(value, datetime.time):
+        v.kind, v.number = NUMBER, serial(datetime.datetime.combine(DAY_0, value, value.tzinfo))
+    elif value is Unsupported:
+        v.kind, v.state = EMPTY, 4  # which the library refuses, with the reason
     elif hasattr(value, "_number"):
         v.kind, v.object = OBJECT, value._number
     else:
@@ -177,12 +210,16 @@ def fill(v, value, keep):
         v.kind, v.array = RANGE if isinstance(value, Cells) else ARRAY, c.addressof(table)
 
 
-DAY_0 = datetime.datetime(1899, 12, 30)
+DAY_0, DAY = datetime.datetime(1899, 12, 30), datetime.timedelta(1)
 
 
 def serial(date):
+    """The days from 30 December 1899. A cell has no time zone, so a time that has one is refused."""
     at = date if isinstance(date, datetime.datetime) else datetime.datetime(date.year, date.month, date.day)
-    return (at.replace(tzinfo=None) - DAY_0) / datetime.timedelta(1)
+    if at.tzinfo is not None:
+        raise ValueError(f"{date} has a time zone, and a cell has none: choose the zone and leave it out, as in "
+                         "at.astimezone(zone).replace(tzinfo=None)")
+    return (at - DAY_0) / DAY
 
 
 def pack(values, keep):
@@ -276,11 +313,15 @@ class Engine:
             lib.dna_free(answer)
 
     def close(self):
+        """Free the engine with all its workbooks and formulas. Refused, with everything left open, on another thread than the
+        engine's and from a function that a calculation calls."""
         if self.handle:
-            lib.dna_engine_free(self.handle)
+            self.check(lib.dna_engine_free(self.handle))
             self.handle = None
 
-    __del__ = close
+    def __del__(self):
+        if self.handle:
+            lib.dna_engine_free(self.handle)
 
     def __enter__(self):
         return self

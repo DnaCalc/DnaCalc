@@ -1538,10 +1538,16 @@ impl WorkbookAutomation {
             let found = match call.arg(0) {
                 AutoValue::Text(text) => {
                     let wanted = text.to_string_lossy();
-                    books.iter().find(|b| {
-                        wanted.eq_ignore_ascii_case(book_name(&b.full_name))
-                            || wanted.eq_ignore_ascii_case(&b.full_name)
-                    })
+                    let named: Vec<_> = books.iter().filter(|b| wanted.eq_ignore_ascii_case(book_name(&b.full_name))).collect();
+                    let whole = books.iter().find(|b| wanted.eq_ignore_ascii_case(&b.full_name));
+                    // Excel never has two of one name open. A program that opens files of several folders can.
+                    if whole.is_none() && named.len() > 1 {
+                        return Err(AutoError::excel(
+                            1004,
+                            format!("{} open workbooks have the name {wanted}. Give the whole path of the one you mean", named.len()),
+                        ));
+                    }
+                    whole.or(named.first().copied())
                 }
                 AutoValue::I2(n) => index_book(&books, f64::from(*n)),
                 AutoValue::I4(n) => index_book(&books, f64::from(*n)),

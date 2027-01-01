@@ -112,7 +112,7 @@ extern "C" EXPORT LPXLOPER12 __stdcall FORMULA_OF(LPXLOPER12 address)
         name.push_back(0);
         const _bstr_t formula(DnaCalcApplication()->Range[name.data()]->Formula);
         // Part of a formula can be a formula too, with another result: give all of it or none.
-        if (formula.length() > 32767) throw _com_error(E_INVALIDARG);
+        if (formula.length() > 32767) throw _com_error((HRESULT)0x80070057);  // E_INVALIDARG
         text[0] = (XCHAR)formula.length();
         for (int at = 0; at < text[0]; ++at) text[at + 1] = ((const wchar_t*)formula)[at];
         answer.xltype = xltypeStr;

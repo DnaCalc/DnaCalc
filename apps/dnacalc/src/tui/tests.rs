@@ -464,7 +464,7 @@ fn loan_app(folder: &std::path::Path, input: &str) -> String {
         doc: DocId(0x4150_5001.try_into().unwrap()), expect_view_rev: None, view: ViewId("app".into()), sheet: None, schema: 1, body,
     })]);
     let path = folder.join("Loan calculator.xlsx").to_string_lossy().into_owned();
-    host.with_session(calc_skin::SelectionCause::Open, |session| crate::session::save(session, "Loan.xlsx", &path)).unwrap_or_else(|_| panic!("saved"));
+    host.with_session(calc_skin::SelectionCause::Open, |session| crate::session::saved(session, "Loan.xlsx", &path)).unwrap_or_else(|_| panic!("saved"));
     path
 }
 
@@ -535,4 +535,62 @@ fn a_workbook_without_an_app_says_so() {
     assert_eq!(window.open_app(true).unwrap_err(), "This workbook has no App.");
     palette(&window, "show app");
     assert!(status(&window).contains("has no App"), "{}", status(&window));
+}
+
+/// A binary workbook is saved as one, and keeps its name.
+#[test]
+fn a_binary_workbook_is_saved_in_place() {
+    let folder = folder("binary");
+    let book = folder.join("b.xlsb");
+    std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/calc-doc/tests/fixtures/dc_5sr/features.xlsb"), &book).unwrap();
+    let path = book.to_string_lossy().into_owned();
+    let window = open(Some(&path), Some("en-US")).unwrap();
+    press(&window, "Ctrl+Home");
+    enter(&window, &["1250"]);
+    press(&window, "Ctrl+S");
+    assert!(status(&window).contains("Saved"), "{}", window.screen());
+    let again = open(Some(&path), Some("en-US")).unwrap();
+    press(&again, "Ctrl+Home");
+    // The first cell that is not frozen.
+    assert_eq!(at(&again), ("B2".into(), "1250".into()));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// Two windows on one file: the older one does not write over what the newer one saved without asking.
+#[test]
+fn a_file_that_another_program_changed_is_not_overwritten_unasked() {
+    let folder = folder("two");
+    let path = folder.join("bill.xlsx").to_string_lossy().into_owned();
+    let first = window();
+    enter(&first, &["1"]);
+    press(&first, "F12");
+    for _ in 0..80 {
+        first.press("Backspace").unwrap();
+    }
+    first.type_keys(&path);
+    press(&first, "Enter");
+    assert!(status(&first).contains("Saved"), "{}", first.screen());
+    let second = open(Some(&path), Some("en-US")).unwrap();
+    let held = || std::fs::read(&path).unwrap();
+    press(&second, "Ctrl+Home");
+    enter(&second, &["2"]);
+    press(&second, "Ctrl+S");
+    // Its own save is no change by another.
+    enter(&second, &["3"]);
+    press(&second, "Ctrl+S");
+    assert!(status(&second).contains("Saved"), "{}", second.screen());
+    let newer = held();
+
+    press(&first, "Ctrl+S");
+    assert!(first.screen().contains("was changed by another program"), "{}", first.screen());
+    press(&first, "Enter");
+    assert_eq!(held(), newer, "Cancel is the first choice");
+    // Also on the way out: the window stays until the person has chosen.
+    enter(&first, &["4"]);
+    press(&first, "Ctrl+Q");
+    press(&first, "Enter");
+    assert!(!first.quits() && first.screen().contains("was changed by another program"), "{}", first.screen());
+    press(&first, "R");
+    assert!(first.quits() && held() != newer, "{}", first.screen());
+    std::fs::remove_dir_all(folder).unwrap();
 }

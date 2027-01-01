@@ -339,7 +339,7 @@ fn dc_g0n31__pasted_and_replaced_texts_take_excels_formats() {
                     formulas: true,
                     scope: calc_host::search::SearchScope::Selection,
                 };
-                calc_host::search::replace_edits(book.host(), &options, &by, None, false).and_then(|edits| {
+                calc_host::search::replace_edits(book.host(), &options, &by, None, calc_host::search::ReplacedBy::Person).and_then(|edits| {
                     let receipt = book.dispatch(SkinIntent::Edit { edits });
                     receipt.error.map_or(Ok(()), |error| Err(format!("{error:?}")))
                 })

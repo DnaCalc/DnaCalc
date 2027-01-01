@@ -38,6 +38,21 @@ fn select(page: &Page, first: (u32, u32), last: (u32, u32)) {
     page.settle();
 }
 
+/// What A2, A3 and A5 of every open workbook show, sorted.
+fn contents(page: &Page) -> Vec<[String; 3]> {
+    let books = query::OpenWorkbooksOf::decode(
+        page.port.ask(query::OpenWorkbooksOf {}.request(), page::BUDGET).unwrap(),
+    ).unwrap().body.workbooks;
+    let mut contents = Vec::new();
+    for book in books {
+        page.session.operate(calc_skin::Operation::SwitchWorkbook { to: book.workbook }, None);
+        page.settle();
+        contents.push([2, 3, 5].map(|row| page.shown(page.at(row, 1))));
+    }
+    contents.sort();
+    contents
+}
+
 /// The workbook as a file, which is how two sessions are compared exactly.
 fn saved(page: &Page) -> Vec<u8> {
     let mut bytes = Vec::new();
@@ -617,17 +632,7 @@ fn what_a_first_restore_brought_back_comes_back_with_the_rest() {
             next.session.command(recovery::RESTORE).unwrap();
             next.settle();
         }
-        let books = query::OpenWorkbooksOf::decode(
-            next.port.ask(query::OpenWorkbooksOf {}.request(), page::BUDGET).unwrap(),
-        ).unwrap().body.workbooks;
-        let mut contents = Vec::new();
-        for book in books {
-            next.session.operate(calc_skin::Operation::SwitchWorkbook { to: book.workbook }, None);
-            next.settle();
-            contents.push([2, 3, 5].map(|row| next.shown(next.at(row, 1))));
-        }
-        contents.sort();
-        assert_eq!(contents, [["", "second", ""], ["first", "", if blocked { "newer" } else { "" }]]);
+        assert_eq!(contents(&next), [["", "second", ""], ["first", "", if blocked { "newer" } else { "" }]]);
     }
 }
 
@@ -660,3 +665,50 @@ fn restored_work_on_a_hidden_worksheet_is_not_what_grid_opens_at() {
     let active = second.session.active().unwrap();
     assert_eq!(Sheet(active.0, active.1), second.sheet);
 }
+
+/// A restore brought one of two workbooks back. Whatever ends the session then, a crash or a stopped workbook service, the
+/// other one still waits, with its file, and each comes back once.
+#[test]
+fn a_workbook_that_still_waits_is_kept_when_the_session_ends() {
+    for stopped in [false, true] {
+        let store = Rc::new(MemoryStore::default());
+        let start = || {
+            let page = Page::following();
+            recovery::attach(page.session, store.clone());
+            page.settle();
+            page
+        };
+        let file = calc_host::blank_package();
+        let lost = start();
+        enter(&lost, 2, 1, "first");
+        lost.session.open("Sales.xlsx".into(), file.clone());
+        lost.settle();
+        enter(&lost, 3, 1, "second");
+        drop(lost);
+
+        let page = start();
+        let key = store.bases().pop().unwrap();
+        store.drop_base(&key);
+        page.session.command(recovery::RESTORE).unwrap();
+        page.settle();
+        assert_eq!(page.shown(page.at(2, 1)), "first");
+        store.keep_base(&key, &file).unwrap();
+        enter(&page, 5, 1, "newer");
+        if stopped {
+            recovery::engine_stopped(page.session);
+            let _ = page.session.command(recovery::RESTORE);
+        }
+        drop(page);
+
+        let next = start();
+        recovery::poll(next.session);
+        next.settle();
+        assert_eq!(store.bases(), [key]);
+        if recovery::offer(next.session).is_some() {
+            next.session.command(recovery::RESTORE).unwrap();
+            next.settle();
+        }
+        assert_eq!(contents(&next), [["", "second", ""], ["first", "", "newer"]], "stopped: {stopped}");
+    }
+}
+

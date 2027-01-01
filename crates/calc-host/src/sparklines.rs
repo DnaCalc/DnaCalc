@@ -24,24 +24,67 @@ pub struct SparklineView {
     pub dates: Vec<Option<f64>>,
 }
 
-/// Whether `cells`, without a sheet, are written as cells (`C5`, `$C$5:$D$6`) or rows (`5:6`). The name `Choice2` is not.
+/// Whether `cells`, without a sheet, are written as cells (`C5`, `$C$5:$D$6`), rows (`5:6`) or columns (`C:D`). The name
+/// `Choice2` is not.
 fn is_address(cells: &str) -> bool {
     cells.split(':').all(|corner| {
         let plain = corner.trim_start_matches('$');
+        if cells.contains(':') && (1..=3).contains(&plain.len()) && plain.bytes().all(|b| b.is_ascii_alphabetic()) {
+            return true;
+        }
         // With a `$` in front `LOG10` is the cell and not the function.
         !plain.is_empty() && plain.bytes().all(|b| b.is_ascii_digit())
             || calc_fml::reference::is_cell_callee(&format!("${plain}"), calc_fml::reference::ReferenceNotation::A1)
     })
 }
 
+/// A reference to another workbook with quotes around the workbook and sheet.
+pub(crate) fn quoted_book(text: &str) -> String {
+    match text.rsplit_once('!') {
+        Some((book, cells)) if !book.starts_with('\'') => format!("'{book}'!{cells}"),
+        _ => text.to_owned(),
+    }
+}
+
 impl HostState {
     fn form_control_link_area(&self, sheet: SheetId, control: &FormControl) -> Option<GridArea> {
-        let origin = CellKey::new(sheet, 1, 1).ok()?;
-        let link = self.current_reference(control.link.as_deref()?, sheet);
-        match self.resolve_reference_text(origin, &link) {
+        self.control_area(control.link.as_deref()?, sheet)
+    }
+
+    /// The cells that a form control on `sheet` names with `text`. Those of another workbook are on the sheet of the link.
+    fn control_area(&self, text: &str, sheet: SheetId) -> Option<GridArea> {
+        let area = |sheet, text: &str| match self.resolve_reference_text(CellKey::new(sheet, 1, 1).ok()?, text) {
             crate::ReferenceTarget::Area(area) => Some(area),
             _ => None,
+        };
+        if let Some((number, name)) = calc_fml::array_form::numbered_books(&format!("={text}")).first() {
+            let book = self.model().definitions().external_book(*number)?;
+            let there = book.sheets.iter().find(|own| calc_value::workbook_names_equal(&own.name, name))?.id?;
+            let on = |at: CellKey| CellKey::new(there, at.row(), at.column()).ok();
+            let cells = area(sheet, text.rsplit_once('!').map(|(_, cells)| cells).filter(|cells| is_address(cells))?)?;
+            return GridArea::new(on(cells.first())?, on(cells.last())?).ok();
         }
+        area(sheet, &self.current_reference(text, sheet))
+    }
+
+    /// The cells of other workbooks that the form controls read.
+    pub(crate) fn linked_control_areas(&self) -> Vec<GridArea> {
+        let linked = |text: &&String| text.contains('[');
+        self.model().sheets().iter().flat_map(|own| {
+            let texts = self.model().definitions().controls(own.id()).iter().flat_map(|control| [&control.link, &control.range]);
+            texts.flatten().filter(linked).filter_map(|text| self.control_area(text, own.id())).collect::<Vec<_>>()
+        }).collect()
+    }
+
+    /// What a form control on `sheet` names, as Excel shows it: `Results!$C$5`, and `'[Book.xlsx]Results'!$C$5` in another
+    /// workbook (Excel 16.0.20729, 1 January 2027).
+    pub(crate) fn shown_control_reference(&self, text: &str, sheet: SheetId) -> String {
+        let shown = self.current_reference(text, sheet);
+        if !shown.contains('[') {
+            return shown;
+        }
+        let named = crate::shown::book_names(self.model(), format!("={shown}"));
+        quoted_book(named.trim_start_matches('='))
     }
 
     /// What a form control on `sheet` keeps for the cells `formula` names now: the text that this session's inserted and
@@ -51,8 +94,13 @@ impl HostState {
             crate::ReferenceTarget::Area(area) if self.axis_edits.iter().any(|edit| edit.sheet() == area.sheet()) => area,
             _ => return Some(formula.to_owned()),
         };
+        // Whole columns stay whole when rows go in or out, and whole rows when columns do.
+        let whole = |axis: Axis| match axis {
+            Axis::Rows => area.row_count() == calc_value::MAX_ROWS,
+            Axis::Columns => area.column_count() == calc_value::MAX_COLUMNS,
+        };
         let back = |at: CellKey| {
-            self.axis_edits.iter().rev().filter(|edit| edit.sheet() == area.sheet()).try_fold((at.row(), at.column()), |(row, column), edit| {
+            self.axis_edits.iter().rev().filter(|edit| edit.sheet() == area.sheet() && !whole(edit.axis())).try_fold((at.row(), at.column()), |(row, column), edit| {
                 let from = |index: u32| match edit.change() {
                     AxisChange::Insert if (edit.first()..=edit.last()).contains(&index) => None,
                     AxisChange::Insert if index > edit.last() => Some(index - edit.count()),
@@ -84,7 +132,7 @@ impl HostState {
             .flat_map(move |loaded| {
                 loaded.shapes().controls.iter().filter_map(move |control| {
                     let area = self.form_control_link_area(sheet, control)?;
-                    (area.cell_count() == 1).then(|| (control, area.first()))
+                    (area.cell_count() == 1 && self.model().sheet_by_id(area.sheet()).is_some()).then(|| (control, area.first()))
                 })
             })
     }
@@ -510,20 +558,12 @@ impl HostState {
     }
 
     fn form_controls_of(&self, sheet: SheetId, wanted: impl Fn(&FormControl) -> bool) -> Vec<FormControlView> {
-        let Ok(origin) = CellKey::new(sheet, 1, 1) else {
-            return Vec::new();
-        };
         let controls: Vec<_> = self.model().definitions().controls(sheet)
             .iter()
             .filter(|control| wanted(control))
             .map(|control| {
                 let link = self.form_control_link_area(sheet, control).map(GridArea::first);
-                let list = control.range.as_deref().and_then(|text| {
-                    match self.resolve_reference_text(origin, &self.current_reference(text, sheet)) {
-                        crate::ReferenceTarget::Area(area) if area.cell_count() <= 10_000 => Some(area),
-                        _ => None,
-                    }
-                });
+                let list = control.range.as_deref().and_then(|text| self.control_area(text, sheet)).filter(|area| area.cell_count() <= 10_000);
                 (control, link, list)
             })
             .collect();
@@ -539,7 +579,12 @@ impl HostState {
             .collect();
         cells.sort_unstable();
         cells.dedup();
-        let values = crate::conditional::cell_values(self, cells);
+        let (own, linked): (Vec<_>, Vec<_>) = cells.into_iter().partition(|at| self.model().sheet_by_id(at.sheet()).is_some());
+        let mut values = crate::conditional::cell_values(self, own);
+        values.extend(linked.into_iter().filter_map(|at| {
+            let there = self.model().definitions().external_sheet(at.sheet())?;
+            Some((at, there.cells.get(&(at.row(), at.column()))?.to_value()))
+        }));
         controls.into_iter().map(|(control, link, list)| FormControlView {
             control: control.clone(),
             link,
@@ -962,6 +1007,13 @@ fn sparklines_read<'n>(host: &HostState, sheet: SheetId, groups: &mut [Sparkline
 
 /// The cells between two corners, each a row and a column, as a control names them.
 fn area_text(first: (u32, u32), last: (u32, u32)) -> String {
+    let column = calc_fml::reference::column_letters;
+    if (first.0, last.0) == (1, calc_value::MAX_ROWS) {
+        return format!("${}:${}", column(first.1), column(last.1));
+    }
+    if (first.1, last.1) == (1, calc_value::MAX_COLUMNS) {
+        return format!("${}:${}", first.0, last.0);
+    }
     let corner = |(row, column): (u32, u32)| format!("${}${row}", calc_fml::reference::column_letters(column));
     if first == last { corner(first) } else { format!("{}:{}", corner(first), corner(last)) }
 }
@@ -976,6 +1028,26 @@ pub(crate) fn controls_for_sheet_copy(host: &HostState, sheet: SheetId, name: &s
     }
     controls_read(host, sheet, &mut controls, &|read| (read == sheet).then_some(name));
     controls
+}
+
+/// Has `controls`, a copy of those of `sheet` for another workbook, name the cells of the other sheets in `book`, which they
+/// come from. A name stays as it is, and is then one of the workbook that they go to.
+pub(crate) fn controls_read_from(host: &HostState, sheet: SheetId, controls: &mut [FormControl], book: &str) {
+    let name = |read: SheetId| host.model().sheet_by_id(read).filter(|own| own.id() != sheet).map(|own| own.name().text().to_string_lossy());
+    for (control, held) in controls.iter_mut().zip(host.model().definitions().controls(sheet)) {
+        for (text, held) in [(&mut control.link, &held.link), (&mut control.range, &held.range)] {
+            let Some(held) = held else { continue };
+            if held.contains('[') {
+                *text = Some(host.shown_control_reference(held, sheet));
+            } else if let Some(area) = host.control_area(held, sheet)
+                && let Some(name) = name(area.sheet())
+                && held.rsplit_once('!').is_some_and(|(_, cells)| is_address(cells))
+            {
+                let cells = area_text((area.first().row(), area.first().column()), (area.last().row(), area.last().column()));
+                *text = Some(format!("'[{}]{}'!{cells}", book.replace('\'', "''"), name.replace('\'', "''")));
+            }
+        }
+    }
 }
 
 /// Has `controls`, which are those of `sheet` or a copy of them, name the cells of each sheet that `named` gives a name on
@@ -1417,4 +1489,53 @@ fn apply(
         }
     }
     Ok(())
+}
+
+/// The sparkline groups of the sheet that `to` is on with those of the copied cells, whose data moves along as the cells of a
+/// formula do. Each group gives one of its own for the copies. `None` when no copied cell has a sparkline.
+///
+/// Only inside one workbook. A copy in rows or columns that were inserted since the file was opened stays without one, as
+/// the file's places can't say where it is.
+pub(crate) fn with_copies(
+    host: &HostState,
+    from: SheetId,
+    to: SheetId,
+    places: &dyn Fn(CellKey) -> Result<Vec<GridArea>, crate::CopyRefusal>,
+) -> Result<Option<Vec<SparklineGroup>>, crate::CopyRefusal> {
+    let definitions = host.model().definitions();
+    let mut copies = Vec::new();
+    for group in definitions.sparklines(from) {
+        let mut lines = Vec::new();
+        for line in &group.sparklines {
+            let Some(at) = cell_of(host, from, line) else { continue };
+            let data = host.sparkline_formula(from, &line.cell, &line.data);
+            for area in places(at)? {
+                for (row, column) in (area.first().row()..=area.last().row()).flat_map(|row| (area.first().column()..=area.last().column()).map(move |column| (row, column))) {
+                    let copy = CellKey::new(to, row, column).expect("a cell of the destination");
+                    let moved = crate::copy_metadata::relocate(host.model(), &data, at, copy).ok()
+                        .and_then(|text| match host.resolve_reference_text(copy, &text) {
+                            crate::ReferenceTarget::Area(area) => data_reference(host, area).ok(),
+                            _ => None,
+                        });
+                    if let Some((data, cell)) = moved.zip(loaded_cell(host, copy)) {
+                        lines.push((copy, calc_doc_model::Sparkline { data, cell: a1(cell) }));
+                    }
+                }
+            }
+        }
+        if !lines.is_empty() {
+            copies.push((lines, group));
+        }
+    }
+    if copies.is_empty() {
+        return Ok(None);
+    }
+    let covered: std::collections::BTreeSet<CellKey> = copies.iter().flat_map(|(lines, _)| lines.iter().map(|(at, _)| *at)).collect();
+    let mut groups = definitions.sparklines(to).to_vec();
+    for group in &mut groups {
+        group.sparklines.retain(|line| cell_of(host, to, line).is_none_or(|at| !covered.contains(&at)));
+    }
+    groups.retain(|group| !group.sparklines.is_empty());
+    groups.extend(copies.into_iter().map(|(lines, group)| SparklineGroup { sparklines: lines.into_iter().map(|(_, line)| line).collect(), ..group.clone() }));
+    Ok(Some(groups))
 }

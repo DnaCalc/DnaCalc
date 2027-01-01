@@ -166,10 +166,10 @@ pub use calc_xml::{
     LiveRibbon, RIBBON_FILLS, RibbonAnswer, RibbonArgument, RibbonDocument, RibbonElement, RibbonInput, RibbonKind, RibbonQuestion,
 };
 pub use save::file_form::{
-    FileForm, FileFormError, file_form, file_form_on_sheet, file_form_with_links, file_form_with_lookup,
+    FileForm, FileFormError, file_form, file_form_on_sheet, file_form_with_links, file_form_with_lookup, name_meant,
 };
 pub use save::{
-    ActiveXChanges, ActiveXPlace, DocumentSnapshot, SaveFormat, SavePlan, SavePolicy, SaveReceipt, SaveRefusal, SaveRelocation, SaveViews,
+    ActiveXChanges, ActiveXPlace, ControlCells, DocumentSnapshot, SaveFormat, SavePlan, SavePolicy, SaveReceipt, SaveRefusal, SaveRelocation, SaveViews,
     SheetProtectionSave, SpreadsheetFormat, StructuralEdits, WriteError, conditional_rule,
     merge_template_sheets, new_archive, new_condition_rule, new_conditional_rule, new_visual_rule, period_formula, BarFill, BarRule, VisualRule, VisualThreshold, icon_count, prepare_save,
     rename_template_sheet, write,

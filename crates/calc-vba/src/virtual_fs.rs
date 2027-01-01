@@ -630,13 +630,13 @@ impl HostServices for VirtualHostServices {
         self.fallback.com()
     }
     fn time_locale(&self) -> &dyn TimeLocaleHal {
+        if let Some(clock) = crate::files::LocalClock::get() {
+            return clock;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         return self.native.time_locale();
         #[cfg(target_arch = "wasm32")]
-        match crate::files::LocalClock::get() {
-            Some(clock) => clock,
-            None => self.fallback.time_locale(),
-        }
+        self.fallback.time_locale()
     }
     fn dynlink(&self) -> &dyn DynamicLinkHal {
         self.fallback.dynlink()

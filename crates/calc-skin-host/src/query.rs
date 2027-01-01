@@ -2810,7 +2810,15 @@ fn print_preview(
                 circular_holds |= calculation.held_by_circular_rule();
                 external_caches |= calculation.reads_external_links();
             }
-            _ => return Err(invalid("Calculate or resolve stale, refused or uncalculated formulas before printing.")),
+            other => {
+                let at = cell.at();
+                let (sheet, place) = (host.model().sheet_by_id(at.sheet()).map(|sheet| sheet.name().text().to_string_lossy()), Key::of(at));
+                let place = format!("{}!{}{}", sheet.unwrap_or_default(), calc_host::value::column_letters(place.3), place.2);
+                return Err(invalid(&match other {
+                    ProjectedValue::NotModeled { refusal, .. } => format!("{place} has no value to print: {refusal}"),
+                    _ => format!("{place} has no current value. Calculate the workbook before printing."),
+                }));
+            }
         }
     }
     let mut cells = display_window(host, areas, &page, budget);
