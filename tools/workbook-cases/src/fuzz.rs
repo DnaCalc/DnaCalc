@@ -308,7 +308,7 @@ mod tests {
         assert!(trouble.is_empty(), "\n{}", trouble.join("\n"));
     }
 
-    /// Four differences between two ways to the same workbook that Excel has too (fuzzer-against-excel).
+    /// Five differences between two ways to the same workbook that Excel has too (fuzzer-against-excel).
     #[test]
     fn what_excel_does_too_is_no_finding() {
         quiet_panics();
@@ -326,6 +326,8 @@ mod tests {
         sheet(rounding, none(), serde_json::json!([["set", "Grid!F2", 1], ["set", "Grid!F3", 1]]));
         let lines = serde_json::json!({"C3": "=ROWS(A1:A1048576)"});
         sheet(lines, none(), serde_json::json!([["fill-down", "Grid!C3:C4"]]));
+        let records = serde_json::json!({"F1": "=DCOUNT(A1:A10,,E1:E2)"});
+        sheet(records, none(), serde_json::json!([["hide-rows", "Grid", 11, 1], ["calculate-full"], ["show-rows", "Grid", 11, 1], ["calculate-full"]]));
         let rate = serde_json::json!([{"name": "Rate", "refers_to": "=0.25"}]);
         sheet(serde_json::json!({"E2": "=Rate"}), rate, serde_json::json!([["name", "Rate", "=Grid!$B$4:$B$4"]]));
     }

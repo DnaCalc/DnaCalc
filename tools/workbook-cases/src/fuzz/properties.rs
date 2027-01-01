@@ -518,7 +518,8 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
     let mut session = Some(session);
     checker.out.refused_entries = refused_entries;
     checker.out.slow = properties.len() > 1 && began.elapsed() > SLOW;
-    let by_the_way = array_reformatted(case, &states) || spill_row_hidden(case, &states) || format_read(case, &states);
+    let by_the_way = array_reformatted(case, &states) || spill_row_hidden(case, &states) || format_read(case, &states)
+        || used_range_read(case, &states);
     let whole_lines = fills_from_whole_lines(case);
     for property in properties {
         if checker.out.slow
@@ -674,6 +675,18 @@ fn format_read(case: &Case, states: &[State]) -> bool {
             && (before.book.sheets.iter().flat_map(|sheet| sheet.cells.values()))
                 .filter_map(|cell| cell.formula.as_deref())
                 .any(|text| text.contains("CELL("))
+    })
+}
+
+/// Whether a step changed how far the worksheet is used while DCOUNT or DCOUNTA counts records of it without a field: a
+/// hidden row or a format counts as used, and the count keeps its value until something calculates it, as in Excel (engine
+/// cases ms-fitpaths-dmin and -dlimit).
+fn used_range_read(case: &Case, states: &[State]) -> bool {
+    (case.steps.iter().zip(states)).any(|(step, before)| {
+        step[0].as_str().is_some_and(|op| ["hide-rows", "show-rows", "number-format"].contains(&op) || op.starts_with("filter"))
+            && (before.book.sheets.iter().flat_map(|sheet| sheet.cells.values()))
+                .filter_map(|cell| cell.formula.as_deref())
+                .any(|text| ["DCOUNT(", "DCOUNTA("].iter().any(|name| text.contains(name)) && text.contains(",,"))
     })
 }
 
