@@ -15808,7 +15808,9 @@ fn dc_971p_64__sort_around_a_stationary_blocked_spill_keeps_the_blocker() {
             }
         };
         let before = book.host().revision();
-        for last in ["B4", "C3"] {
+        // A blocked spill of one row moves with what blocks it (Excel 16.0.20729, engine case ms-sortkeys-block).
+        let refused: &[_] = if blocker == "C2" { &["B4"] } else { &["B4", "C3"] };
+        for &last in refused {
             assert!(!sort(&mut book, last, 1).accepted(), "partial or displaced spill at {last}");
             assert_eq!(book.host().revision(), before);
             check(book.host(), sheet, 4.);
