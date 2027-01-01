@@ -148,15 +148,10 @@ pub trait ReferenceReader {
         None
     }
 
-    /// Whether `sheet` holds a cell, constant or formula, in rows `first_row` to `last_row` (calc-func's
-    /// [`calc_func::CellReader::rows_hold_a_cell`]); it reads no value and records no dependency.
+    /// Whether `area` holds a cell, or over whole rows a hidden row (calc-func's
+    /// [`calc_func::CellReader::holds_a_cell`]); it reads no value and records no dependency.
     /// `None` says the reader cannot tell, and COUNTBLANK then counts exactly.
-    fn rows_hold_a_cell(
-        &mut self,
-        _sheet: calc_func::value::SheetId,
-        _first_row: u32,
-        _last_row: u32,
-    ) -> Option<bool> {
+    fn holds_a_cell(&mut self, _area: GridArea) -> Option<bool> {
         None
     }
 
