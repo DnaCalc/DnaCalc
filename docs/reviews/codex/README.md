@@ -9,6 +9,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | State | What goes wrong | Reproduced on |
 |---|---|---|
 | Open | [Calculate Sheet can displace the only Calculate Now](calculate-other-sheet.md). The other sheet still shows 40 instead of 52 after both runs finish. Paste Values saves 40 | DNA Calc b75e48f14 |
+| Open | [Function Arguments can save a subtraction or a defined name as text](previewed-argument.md). After correcting A1, the same two entries count as 0, 1 or 2 depending on when the previews arrived | DNA Calc f46b6d427 |
 | Open | [Retrying Restore drops the workbook that just came back](recovery-retry.md) when the second file was temporarily unavailable | DNA Calc 8016095dc |
 | Repaired [f580643eb][evening] | [Shifting cells erases a new entry where a formula once spilled](shifted-bird-count.md). Create Table above the counts also saves 11 instead of 40, even across a blank row | DNA Calc 76681e5c6 |
 | Repaired [19a9f2394][night] | [Remove Duplicates clears only half a record](duplicate-bird-counts.md). The site disappears but its 38 birds stay in the saved total of 67 instead of 29 | DNA Calc 34206e4b0 |
@@ -191,6 +192,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | Question | What we checked |
 |---|---|
+| Can waiting for a preview change a formula? | [Preview](cases/Preview.tla) predicted all 62 timing patterns for one to five subtractions in [Function Arguments](previewed-argument.md). With an input showing `#NAME?`, 57 gave a low count after correction. |
 | Can a calculation finish with an old table result? | [TrialDelay](cases/TrialDelay.tla) predicted [34 late answers in 120 edit sequences](linked-trial.md#a-name-edit-can-hide-a-later-cell-edit). After the [name repair][night] all 120 first calculations gave the current answer. |
 | Does work finish when a spill needs a later formula? | [ArrayHandoff](cases/ArrayHandoff.tla) checks one chain of four formulas, all 24 orders, worker attempts and a return to the owner. With finite steps it allows one edit or cancellation followed by restart. Assuming enabled work continues to run, all 860 states satisfied freshness, completeness and eventual completion. Four deliberate faults broke those checks. |
 | Can workers skip or double-claim a formula? | [WorkerSlots](cases/WorkerSlots.lean) proves unique coverage of every slot by the [32-cell claims](../../../crates/calc-engine/src/recalc.rs#L3584-L3672), bounds, progress and a sufficient condition for the counter not to wrap. This assumes ordered atomic claims and workers returning from their evaluations. It is a proof about the model, not the Rust program. |
@@ -221,6 +223,7 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [Does Function Arguments quote a subtraction or a defined name when A1 shows #NAME?](excel-questions/previewed-argument.md)
 - [Can a sheet command displace a workbook calculation?](excel-questions/calculate-both-copies.md#can-a-sheet-command-displace-a-workbook-calculation)
 - [Do two open copies advance equally on consecutive F9 presses?](excel-questions/calculate-both-copies.md)
 - [Does a sheet-local name in OFFSET behave like a workbook name after Cut and reopening?](excel-questions/cut-named-offset.md#does-a-sheet-local-name-behave-the-same-way)
