@@ -1209,6 +1209,24 @@ pub(crate) fn sheet_states(session: Weak<calcvba_host::OwnedSession>, module: &s
     SheetState::read(&answer.as_bstr()?.to_string())
 }
 
+/// Where the controls on the sheet of `module` are, in points from its corner. `None` where they were never made.
+pub(crate) fn sheet_places(session: Weak<calcvba_host::OwnedSession>, module: &str) -> Option<Vec<(String, [f32; 4])>> {
+    let session = session.upgrade()?;
+    let answer = call_procedure(&session, sheet::SHEET_CONTROLS_MODULE, sheet::PLACE_SHEET_CONTROLS, &[Variant::from_string(module)])?.ok()?;
+    let places = sheet::SheetPlace::read(&answer.as_bstr()?.to_string())?;
+    Some(places.into_iter().map(|own| (own.name, [own.left, own.top, own.width, own.height])).collect())
+}
+
+/// Move the control `name` on the sheet of `module` from `from` to `to`, both in points from the sheet's corner.
+pub(crate) fn place_sheet_control(session: Weak<calcvba_host::OwnedSession>, module: &str, name: &str, from: [f32; 4], to: [f32; 4]) {
+    let Some(session) = session.upgrade() else { return };
+    for (side, (from, to)) in ["Left", "Top", "Width", "Height"].into_iter().zip(from.into_iter().zip(to)) {
+        if (from - to).abs() > 0.01 {
+            let _ = call_ole_member(&session, module, name, side, true, Variant::from_f32(to));
+        }
+    }
+}
+
 /// Call a procedure of a project whose own macro may be running. `None` without such a procedure.
 fn call_procedure(
     session: &calcvba_host::OwnedSession,

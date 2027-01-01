@@ -1127,45 +1127,15 @@ impl HostState {
         self.active_x.places.get(&(sheet, id))
     }
 
-    /// The cell that keeps the value of the ActiveX control `saved` of `sheet`, and the cells of its list, as they are now.
-    pub fn active_x_cells(&self, sheet: SheetId, saved: &calc_doc::SheetActiveXControl) -> [String; 2] {
-        let place = self.active_x_place(sheet, saved.id);
-        let now = |set: Option<&String>, file: &str| match (set, place) {
-            (Some(set), Some(place)) => fixed_reference(set, |set| self.reference_since(place.edits, set, sheet)),
-            _ if file.is_empty() => String::new(),
-            _ => fixed_reference(file, |file| self.current_reference(file, sheet)),
-        };
-        [
-            now(place.and_then(|place| place.linked_cell.as_ref()), &saved.linked_cell),
-            now(place.and_then(|place| place.list_fill_range.as_ref()), &saved.list_fill_range),
-        ]
+    /// The rows and columns inserted and deleted since the file was opened, each edit counted once.
+    pub fn axis_edits(&self) -> &[calc_doc_model::AxisEdit] {
+        &self.axis_edits
     }
 
-    /// Equal as long as [`Self::active_x_cells`] gives the same: the rows and columns inserted or deleted, and what code
-    /// changed of the controls.
-    pub fn active_x_cells_state(&self) -> ActiveXCellsState {
-        ActiveXCellsState { edits: self.axis_edits.len(), last: self.axis_edits.last().copied(), changes: self.active_x.clone() }
-    }
-
-    /// How many rows and columns were inserted or deleted since the file was opened, each edit counted once.
-    pub fn axis_edit_count(&self) -> usize {
-        self.axis_edits.len()
-    }
-
-    /// The changed ActiveX controls with their cells as they are now.
-    pub(crate) fn active_x_to_save(&self) -> Arc<calc_doc::ActiveXChanges> {
-        let mut active_x = self.active_x.clone();
-        let moved = |place: &calc_doc::ActiveXPlace| {
-            place.edits < self.axis_edits.len() && (place.linked_cell.is_some() || place.list_fill_range.is_some())
-        };
-        if active_x.places.values().any(moved) {
-            for ((sheet, _), place) in &mut Arc::make_mut(&mut active_x).places {
-                for held in [&mut place.linked_cell, &mut place.list_fill_range].into_iter().flatten() {
-                    *held = fixed_reference(held, |held| self.reference_since(place.edits, held, *sheet));
-                }
-            }
-        }
-        active_x
+    /// The edits that lead from the cells as they were after `before` to those of now: what is undone since goes back.
+    pub fn axis_edits_from(&self, before: &[calc_doc_model::AxisEdit]) -> Vec<calc_doc_model::AxisEdit> {
+        let same = before.iter().zip(&self.axis_edits).take_while(|(then, now)| then == now).count();
+        before[same..].iter().rev().map(crate::history::inverse_axis).chain(self.axis_edits[same..].iter().copied()).collect()
     }
 
     /// The workbook's VBA project part as it now stands, an opaque blob for CalcVBA to read: the
@@ -2410,38 +2380,5 @@ impl HostState {
 impl Drop for HostState {
     fn drop(&mut self) {
         self.references.close();
-    }
-}
-
-/// See [`HostState::active_x_cells_state`].
-#[derive(Clone, Debug)]
-pub struct ActiveXCellsState {
-    edits: usize,
-    last: Option<calc_doc_model::AxisEdit>,
-    changes: Arc<calc_doc::ActiveXChanges>,
-}
-
-impl PartialEq for ActiveXCellsState {
-    fn eq(&self, other: &Self) -> bool {
-        (self.edits, self.last) == (other.edits, other.last) && Arc::ptr_eq(&self.changes, &other.changes)
-    }
-}
-
-/// What `moved` makes of a cell or range that a control is linked to. `C4` means that very cell there, not one relative to
-/// another cell as in a name, so it is moved as `$C$4`; it stays written as it was.
-fn fixed_reference(text: &str, moved: impl Fn(&str) -> String) -> String {
-    let start = text.rfind('!').map_or(0, |at| at + 1);
-    let corner = |corner: &str| {
-        let letters = corner.bytes().take_while(u8::is_ascii_alphabetic).count();
-        let (column, row) = corner.split_at(letters);
-        ((1..=3).contains(&letters) && !row.is_empty() && row.bytes().all(|byte| byte.is_ascii_digit())).then(|| format!("${column}${row}"))
-    };
-    match text[start..].split(':').map(corner).collect::<Option<Vec<_>>>() {
-        Some(corners) => {
-            let now = moved(&format!("{}{}", &text[..start], corners.join(":")));
-            let start = now.rfind('!').map_or(0, |at| at + 1);
-            format!("{}{}", &now[..start], now[start..].replace('$', ""))
-        }
-        None => moved(text),
     }
 }

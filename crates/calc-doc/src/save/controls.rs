@@ -406,8 +406,26 @@ pub(super) fn div_side(control: &FormControl) -> &str {
 }
 
 /// The caption of `control` as the text of a legacy drawing, which is HTML: a line ends with `<br>`, as Excel writes it.
+/// HTML takes several spaces for one, and those at an end of a line for none: they stand in a `span` that keeps them.
 pub(super) fn vml_caption(control: &FormControl) -> String {
-    escape(control.caption.as_deref().unwrap_or_default()).replace("\r\n", "\n").replace('\n', "<br>\r\n")
+    let caption = escape(control.caption.as_deref().unwrap_or_default()).replace("\r\n", "\n");
+    let lines = caption.split('\n').map(|line| {
+        let mut text = String::new();
+        let mut rest = line;
+        while let Some(at) = rest.find(' ') {
+            let count = rest[at..].bytes().take_while(|byte| *byte == b' ').count();
+            let (spaces, after) = rest[at..].split_at(count);
+            text.push_str(&rest[..at]);
+            if count > 1 || text.is_empty() || after.is_empty() {
+                text.push_str(&format!("<span style=\"mso-spacerun:yes\">{spaces}</span>"));
+            } else {
+                text.push(' ');
+            }
+            rest = after;
+        }
+        text + rest
+    });
+    lines.collect::<Vec<_>>().join("<br>\r\n")
 }
 
 /// What the `textbox` of the control's shape in the legacy drawing holds.

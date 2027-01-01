@@ -251,8 +251,8 @@ Next
     }
 }
 
-/// Sheets copied together read each other through a name too, where the workbook they come to has a name spelled like it that
-/// reads the original: that one stays, and the copies have their own.
+/// Sheets copied together take a name of the workbook they come to for theirs, also where it reads the original (Excel
+/// 16.0.20729, 1 January 2027).
 ///
 /// Native-only: it runs whole macro projects for seconds.
 #[test]
@@ -277,7 +277,7 @@ Next
     for place in ["Before", "After"] {
         for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
             let told = super::ordinary_macros::run_with("", &body.replace("PLACE", place), backend);
-            assert_eq!(told, "23 75 150 5 75;".repeat(2), "{place}, {backend:?}");
+            assert_eq!(told, "23 23 46 5 23;".repeat(2), "{place}, {backend:?}");
         }
     }
 }
