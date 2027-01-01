@@ -1,5 +1,6 @@
 //! The page's view, through `wry`: what [`crate::webview`] is on Windows, with the same bridge. `wry` takes all it needs
 //! when the view is made, so [`WebView`] collects it and makes the view at [`WebView::navigate`].
+use crate::Characters;
 use super::system::{dialogs::open_url, shell::{Window, window_of}};
 use crate::assets::{Assets, content_type, requested_name};
 use crate::bridge::{SEPARATOR, base64, proposed_name};
@@ -19,9 +20,6 @@ use wry::{
 
 /// The scheme of the page that the program itself serves. See [`crate::page_url`].
 pub(crate) const SCHEME: &str = "dnacalc";
-
-/// Draws the characters of a worksheet, for the page's painter: `None` leaves them to the page.
-pub type Characters = fn(&calc_glyphs::Wanted) -> Option<calc_glyphs::Set>;
 
 /// How a [`WebView`] is made.
 pub struct WebViewOptions<'a> {

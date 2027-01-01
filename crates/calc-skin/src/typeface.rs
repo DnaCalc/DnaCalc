@@ -32,7 +32,10 @@ impl CellFace {
         const CALIBRI: (f64, f64) = (0.952, 0.269);
         match self.name.to_ascii_lowercase().as_str() {
             "calibri" | "calibri light" | "carlito" => shape(Some(0.507), 1.2207, CALIBRI, "Calibri,Carlito,'Segoe UI',sans-serif"),
-            "aptos narrow" => shape(Some(0.507), 1.2207, CALIBRI, "Calibri,Carlito,'Segoe UI',sans-serif"),
+            // Only Office has Aptos, and most computers don't. Morrow Sans, which comes with DNA Calc, is as wide.
+            "aptos narrow" | "morrow sans narrow" => shape(Some(0.507), 1.2207, CALIBRI, "'Morrow Sans Narrow',Calibri,Carlito,'Segoe UI',sans-serif"),
+            "aptos" | "morrow sans" => shape(Some(0.534), 1.2207, CALIBRI, "'Morrow Sans',Calibri,Carlito,'Segoe UI',sans-serif"),
+            "aptos display" | "morrow sans display" => shape(Some(0.523), 1.2207, CALIBRI, "'Morrow Sans Display',Calibri,Carlito,'Segoe UI',sans-serif"),
             "arial" | "helvetica" => shape(Some(0.556), 1.149, (0.905, 0.212), "Arial,'Liberation Sans',Helvetica,sans-serif"),
             "times new roman" | "times" => shape(Some(0.5), 1.149, (0.891, 0.216), "'Times New Roman','Liberation Serif',serif"),
             "courier new" | "courier" => shape(Some(0.6), 1.133, (0.833, 0.300), "'Courier New','Liberation Mono',monospace"),
@@ -43,12 +46,6 @@ impl CellFace {
             "segoe ui" => shape(Some(0.539), 1.33, (1.079, 0.251), "sans-serif"),
             _ => shape(None, 1.2207, CALIBRI, "Calibri,Carlito,'Segoe UI',sans-serif"),
         }
-    }
-
-    /// The pixels a number may take past its cell's space. Aptos Narrow is drawn in Calibri, whose slash is wider:
-    /// Excel shows 2/29/2024 in a column of 64 pixels in the one and of 66 in the other (16.0.20625, dc-a5pyx).
-    pub fn number_slack(&self) -> f64 {
-        if self.name.eq_ignore_ascii_case("aptos narrow") { 2. } else { 0. }
     }
 
     /// How far the font reaches below its baseline, in whole pixels at `zoom`.
@@ -83,11 +80,43 @@ impl CellFace {
         let digit = shape.digit? * pixels;
         Some(if shape.line != 1.2207 {
             (digit + 0.35).floor()
-        } else if pixels == 13. || pixels == 15. {
+        } else if shape.digit == Some(0.507) && (pixels == 13. || pixels == 15.) {
             digit.floor()
         } else {
             digit.round()
         })
+    }
+
+    /// The families to draw it in where it isn't installed, first choice first, each with the height in whole pixels at
+    /// which its digits are about as wide as this face's are at `pixels`.
+    pub fn stand_ins(&self, pixels: u16) -> Vec<(String, u16)> {
+        let mut families: Vec<&str> = Vec::new();
+        for family in self.stand_in().split(',').map(|family| family.trim().trim_matches('\'')) {
+            match family {
+                // The last of each is what a Mac has: only Office itself sees the fonts that come with it there.
+                "sans-serif" => families.push("Arial"),
+                "serif" => families.extend(["Cambria", "Caladea", "Liberation Serif", "Times New Roman"]),
+                "monospace" => families.extend(["Consolas", "Liberation Mono", "DejaVu Sans Mono", "Menlo"]),
+                family => families.push(family),
+            }
+        }
+        families.extend(["Calibri", "Carlito"]);
+        families.into_iter().map(|family| {
+            let other = Self { name: family.into(), size: self.size };
+            let share = self.digit_share().zip(other.digit_share()).map_or(1., |(own, other)| own / other);
+            let fitted = if (share - 1.).abs() < 0.01 { pixels } else { (f64::from(pixels) * share).round().max(1.) as u16 };
+            (family.to_owned(), fitted)
+        }).collect()
+    }
+
+    /// The whole pixels that Excel moves on after `character` in this face, `pixels` high, where that is known: a face that
+    /// stands in for it keeps to them, so that a text ends where it does in Excel.
+    pub fn known_advance(&self, character: char, pixels: f64, plain: bool) -> Option<f64> {
+        if character.is_ascii_digit() {
+            return self.digit(pixels);
+        }
+        let measured = plain && pixels == 15. && self.name.eq_ignore_ascii_case("aptos narrow");
+        u8::try_from(character).ok().filter(|_| measured).and_then(crate::normal_label_advance).map(f64::from)
     }
 
     /// The font's height in pixels at 96 DPI and `zoom` (1 is 100%): Excel draws whole pixels.
@@ -108,9 +137,8 @@ impl CellFace {
         }
         let aptos = self.name.eq_ignore_ascii_case("aptos narrow");
         if (aptos || self.name.eq_ignore_ascii_case("calibri")) && pixels == 15. {
-            let known = u8::try_from(character).ok().filter(|_| plain && aptos);
-            if let Some(known) = known.and_then(crate::normal_label_advance) {
-                return f64::from(known);
+            if let Some(known) = self.known_advance(character, pixels, plain) {
+                return known;
             }
             // The hinted letters that are wider than their outlines.
             match character {
@@ -150,7 +178,6 @@ impl CellFace {
             out.push_str("',");
         }
         let _ = write!(out, "{};--dna-cell-size:{pixels}px;--dna-cell-line:{}px", shape.stand_in, self.line() * zoom);
-        let _ = write!(out, ";--dna-number-slack:{}px", self.number_slack());
         // From 150% on Excel leaves room between a bottom-aligned line and the grid line.
         let _ = write!(out, ";--dna-cell-gap:{}px", (zoom.round() - 1.).max(0.));
         // The space beside the text grows with the font, and one line of text fills its box from the font's highest
@@ -203,6 +230,22 @@ mod tests {
         let css = face("Yu Gothic", 11.).css(1., Some(8.));
         assert!(css.contains("--dna-cell-adjust:ch-width 0.5333;--dna-cell-digit:0.000px"), "{css}");
         assert!(face("Wingdings", 11.).css(1., None).ends_with("--dna-cell-adjust:none;--dna-cell-digit:0px"));
+    }
+
+    /// Excel 16.0.20729's widest digits in these faces, by the size in points (calc-host's font_measures.rs).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_wzvrp_aptos_has_a_stand_in_as_wide_and_excels_digits() {
+        let digits = |name: &str| [8., 9., 10., 11., 12., 14., 16.].map(|size| { let face = face(name, size); face.digit(face.pixels(1.)).unwrap() });
+        assert_eq!(digits("Aptos"), [6., 6., 7., 8., 9., 10., 11.]);
+        assert_eq!(digits("Aptos Display"), [6., 6., 7., 8., 8., 10., 11.]);
+        assert_eq!(face("Aptos Narrow", 11.).stand_ins(15)[..2], [("Morrow Sans Narrow".into(), 15), ("Calibri".into(), 15)]);
+        assert_eq!(face("Aptos", 11.).stand_ins(15)[..2], [("Morrow Sans".into(), 15), ("Calibri".into(), 16)]);
+        let last = |name: &str| { let all = face(name, 11.).stand_ins(15); all[all.len() - 3].0.clone() };
+        assert_eq!(["Cambria", "Consolas", "Segoe UI"].map(last), ["Times New Roman", "Menlo", "Arial"]);
+        let width = |text: &str| text.chars().map(|c| face("Aptos Narrow", 11.).known_advance(c, 15., true).unwrap()).sum::<f64>();
+        // In a column of 64 pixels with 5 beside the text (Excel 16.0.20625).
+        assert_eq!(width("2/29/2024"), 59.);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

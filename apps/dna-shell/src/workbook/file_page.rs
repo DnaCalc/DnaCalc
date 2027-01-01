@@ -90,6 +90,11 @@ fn options(session: Session) -> Vec<(&'static str, &'static str, &'static str)> 
         "Whose last digits and which version of Excel your workbooks give the results of",
     ));
     found.push((
+        dna_kit::dialogs::compatibility::OPEN,
+        "Compatibility…",
+        "What DNA Calc does where it can't be as Excel, such as a font that this computer doesn't have",
+    ));
+    found.push((
         dna_kit::dialogs::add_ins::OPEN,
         "Add-ins…",
         "The add-ins whose functions your workbooks can use",
