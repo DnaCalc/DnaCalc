@@ -156,10 +156,9 @@ fn a_card_in_a_lane_that_the_rule_refuses_is_not_added() {
     assert_eq!([1, 2].map(|column| page.shown(page.at(4, column))), ["", ""]);
 }
 
-/// The text 007 and the number 7 are two lanes, and a card goes to the one it is added to. A card that empties its lane
-/// doesn't change what the lanes are made of.
+/// The text 7 and the number 7 are two lanes, and a card goes to the one it is added to.
 #[test]
-fn a_text_of_digits_and_its_number_are_two_lanes_that_stay() {
+fn a_text_of_digits_and_its_number_are_two_lanes() {
     let _ = Executor::init_futures_executor();
     let page = open();
     let session = page.session;
@@ -170,13 +169,16 @@ fn a_text_of_digits_and_its_number_are_two_lanes_that_stay() {
     state.boards.update(|boards| { boards.insert(sheet, setting); });
     let view = reading::follow(session, state);
     let drawn = read(&page, view);
-    let mut counts: Vec<_> = drawn.places.iter().map(|bands| bands[0].count).collect();
-    counts.sort_unstable();
-    assert_eq!(counts, [1, 2]);
+    // The lane for what has no depot is empty.
+    let counts = |drawn: &reading::Drawn| {
+        let mut counts: Vec<_> = drawn.places.iter().map(|bands| bands[0].count).collect();
+        counts.sort_unstable();
+        counts
+    };
+    assert_eq!(counts(&drawn), [0, 1, 2]);
     let text = drawn.lanes.iter().find(|lane| lane.entry.starts_with('\'')).unwrap().clone();
     edits::add_card(session, state, &drawn, "Tiles", &text, None).unwrap();
-    let drawn = read(&page, view);
-    assert!(drawn.places.iter().all(|bands| bands[0].count == 2), "{:?}", drawn.places.iter().map(|bands| bands[0].count).collect::<Vec<_>>());
+    assert_eq!(counts(&read(&page, view)), [0, 2, 2]);
 }
 
 /// A total that leaves an error out says so.

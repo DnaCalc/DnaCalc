@@ -116,6 +116,7 @@ fn a_case_never_takes_the_place_of_a_formula() {
     let view = reading::follow(session, state);
     read(&page, view);
     edits::keep(session, state, "Busy", &vec![(rate, number(10.))], &[]).unwrap();
+    page.settle();
     fill(&page, &[(rate, "=E5+1")]);
     read(&page, view);
     let case = view.cases.get_untracked()[0].clone();
