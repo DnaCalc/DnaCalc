@@ -611,6 +611,11 @@ impl CopySnapshot {
         Self::capture_areas(host, &[from])
     }
 
+    /// Whether a filter hides rows between the copied ones.
+    pub(crate) fn leaves_out_rows(&self) -> bool {
+        self.scattered
+    }
+
     /// Capture aligned ranges as one clipboard grid, keeping their original cell coordinates.
     pub fn capture_areas(host: &HostState, areas: &[GridArea]) -> Result<Self, CopyRefusal> {
         Self::capture_rows(host, areas, false)
@@ -2057,7 +2062,8 @@ fn copy_edits_from(
     let rectangle = CopyShape::rectangle(from);
     let shape = snapshot.map_or(&rectangle, CopySnapshot::shape);
     let values_only = mode == PasteMode::Values
-        || mode == PasteMode::All && !transpose && snapshot.is_some_and(|snapshot| snapshot.scattered);
+        // "All except borders" pastes formulas there too (Excel 16.0.20729.20116, 1 January 2027).
+        || mode == PasteMode::All && spliced_mode != PasteMode::AllExceptBorders && !transpose && snapshot.is_some_and(|snapshot| snapshot.scattered);
     let (source_rows, source_cols) = shape.size();
     let (tile_rows, tile_cols) = if transpose {
         (source_cols, source_rows)
