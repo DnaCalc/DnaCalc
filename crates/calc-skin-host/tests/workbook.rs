@@ -8614,7 +8614,7 @@ fn dc_sei2d__goal_seek_enters_the_number_it_finds_or_nothing() {
         ask(&operator, query::Cells { interest: Interest::Area(Area(at(row), at(row))) }).cells[0].text.parse::<f64>().unwrap()
     };
     let seek = |number, target, goal: &str, changing| {
-        operator.commit(revised(number, stamp(), ModelChange::GoalSeek { target, goal: goal.into(), changing }))
+        operator.commit(revised(number, stamp(), ModelChange::GoalSeek { target, goal: goal.into(), changing, found: None }))
     };
     seek(2, at(2), "21", at(1)).unwrap();
     assert!((number(1) - 10.0).abs() < 0.001 && (number(2) - 21.0).abs() < 0.001, "{} {}", number(1), number(2));
@@ -8686,6 +8686,73 @@ impl calc_func::UserFunction for Shy {
         }
         Ok(CalcValue::number(given.as_number().unwrap_or(0.0) * 3.0))
     }
+}
+
+/// A function that takes its time.
+#[derive(Debug)]
+struct Slow(std::rc::Rc<std::cell::Cell<u32>>);
+
+impl calc_func::UserFunction for Slow {
+    fn call(&self, arguments: &[calc_host::value::CalcValue]) -> Result<calc_host::value::CalcValue, String> {
+        self.0.set(self.0.get() + 1);
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        Ok(calc_host::value::CalcValue::number(arguments[0].as_number().unwrap_or(0.0).powi(3)))
+    }
+}
+
+/// A Goal Seek through a slow function comes back after every moment, so a person can pause or stop it. In turns it makes
+/// the same trials as in one go and finds the same number.
+#[test]
+fn dc_k5ldq__a_goal_seek_in_turns_can_be_stopped_and_ends_as_one_in_one_go() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let calls = std::rc::Rc::new(std::cell::Cell::new(0));
+    let mut functions = calc_host::CallableTable::new();
+    functions.register_provider(calc_host::CallableProvider::Xll, None, "SLOW", std::rc::Rc::new(Slow(calls.clone())), None).unwrap();
+    let restless = std::rc::Rc::new(OneMore { volatile: true, calls: Default::default() });
+    functions.register_provider(calc_host::CallableProvider::Xll, None, "RESTLESS", restless, None).unwrap();
+    host.set_external_functions(functions).unwrap();
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let mut data = batch(1, vec![enter(at(1), "3"), enter(at(2), "=Slow(A1)"), enter(at(3), "=Restless(A1)")]);
+    (data.workbook, data.base) = (Some(stamp().workbook), Some(stamp().model));
+    operator.commit(data).unwrap();
+    while host.advance() {}
+    calls.set(0);
+
+    let turn = |target, goal: &str, gave| ask(&operator, query::GoalSeekOf { target: at(target), goal: goal.into(), changing: at(1), gave });
+    let (mut answer, mut turns) = (turn(2, "100", vec![]), 1);
+    assert!(answer.end.is_none() && (1..=2).contains(&answer.gave.len()) && answer.millis >= 50, "{answer:?}");
+    while answer.end.is_none() {
+        let before = (answer.gave.len(), calls.get());
+        answer = turn(2, "100", answer.gave);
+        turns += 1;
+        assert_eq!(answer.gave.len() - before.0, (calls.get() - before.1) as usize, "what was tried is not tried again");
+    }
+    assert_eq!(answer.end, Some(calc_skin::GoalSeekEnd::Found));
+    let trials = calls.replace(0);
+    assert!(turns > 2 && trials as usize == answer.gave.len(), "{turns} {trials}");
+    let Some((RawValue::Number { bits }, shown)) = answer.best.clone() else { panic!("{answer:?}") };
+    assert!((f64::from_bits(bits) - 100_f64.cbrt()).abs() < 1e-4, "{shown}");
+
+    let commit = |number, found| {
+        operator.commit(revised(number, stamp(), ModelChange::GoalSeek { target: at(2), goal: "100".into(), changing: at(1), found })).unwrap();
+        while host.advance() {}
+        match ask(&operator, query::TrialsOf { states: vec![vec![]], results: vec![at(1)], calls: false, anyway: false })[0][0].clone() {
+            TrialAnswer::Shows { value: RawValue::Number { bits }, .. } => bits,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(commit(2, answer.best.map(|best| best.0)), bits);
+    assert_eq!(calls.replace(0), 1, "only the sheet calculates");
+    operator.run(Operation::Undo).unwrap();
+    while host.advance() {}
+    calls.set(0);
+    assert_eq!(commit(3, None), bits);
+    assert_eq!(calls.get(), trials + 1);
+
+    let restless = turn(3, "22", vec![]);
+    assert!(matches!(&restless.end, Some(calc_skin::GoalSeekEnd::InTheSheet(note)) if note.code == "Volatile"), "{restless:?}");
 }
 
 /// A function that answers differently while a person explores: the view hears of it and can have it calculated anyway.
@@ -8799,7 +8866,7 @@ fn dc_h25d7__goal_seek_goes_through_functions_of_add_ins() {
     assert_eq!(calls.replace(0), 2);
 
     let seek = |number, target, goal: &str| {
-        operator.commit(revised(number, stamp(), ModelChange::GoalSeek { target, goal: goal.into(), changing: at(1) }))
+        operator.commit(revised(number, stamp(), ModelChange::GoalSeek { target, goal: goal.into(), changing: at(1), found: None }))
     };
     seek(2, at(2), "22").unwrap();
     assert!((number(1) - 10.0).abs() < 0.001 && (number(2) - 22.0).abs() < 0.001, "{} {}", number(1), number(2));

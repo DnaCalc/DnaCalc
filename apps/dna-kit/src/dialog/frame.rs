@@ -81,6 +81,10 @@ pub enum Commit {
     Nothing,
     /// One workbook edit, committed at once and undone in one step.
     Edit(Batch),
+    /// A Goal Seek: in its own window when it calls macros or add-in functions, and else as this edit.
+    Seek(Batch),
+    /// The number that the search in that window has found.
+    Found,
     /// Hold the entire Format Cells edit until the merge warning is accepted.
     ConfirmMerge(Batch),
     /// One workbook edit that the review seam shows before it is applied.
@@ -522,6 +526,14 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
             return Err(message);
         }
     }
+    let commit = match commit {
+        Commit::Seek(batch) => match crate::dialogs::goal_seek::proceed(session, &target, batch) {
+            Some(commit) => commit,
+            None => return Ok(()),
+        },
+        Commit::Found => crate::dialogs::goal_seek_status::accept(session).ok_or("The search is still going on.")?,
+        commit => commit,
+    };
     let drafted = matches!(commit, Commit::Function(_) | Commit::Symbol(_)) && session.local::<DialogDraft>().0.with_value(Option::is_some);
     let insertion = if drafted || matches!(commit, Commit::InsertDraft(_)) {
         let Some(draft) = session.local::<DialogDraft>().0.get_value().filter(|draft| draft.current(session)) else {
@@ -589,7 +601,7 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
         Commit::Function(function) => crate::functions::enter(session, insertion, &function)?,
         Commit::Draft(text) => session.begin_edit(target.active, Some(text)),
         Commit::LineColor(color) => session.local::<crate::border_pen::BorderPen>().choose(|stroke| stroke.color = color),
-        Commit::Press(_) => {}
+        Commit::Press(_) | Commit::Seek(_) | Commit::Found => {}
         Commit::Command(command, args) => {
             // The command says in the status bar why it refused.
             let _ = session.run(&crate::commands::Invocation { command: command.into(), args });
@@ -605,6 +617,15 @@ pub fn say(session: Session, message: String) {
     session.local::<Host>().state.update(|state| {
         if let Some(state) = state {
             state.message = Some(message);
+        }
+    });
+}
+
+/// Whether the open dialog's OK can be pressed.
+pub(crate) fn allow(session: Session, accepts: bool) {
+    session.local::<Host>().state.update(|state| {
+        if let Some(state) = state {
+            state.accepts = accepts;
         }
     });
 }

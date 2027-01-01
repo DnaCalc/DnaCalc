@@ -757,7 +757,7 @@ pub(crate) fn invalidated(
         WorkbookQuery::PivotFreshness { .. } => authored || recalculated,
         WorkbookQuery::CalcState => true,
         WorkbookQuery::CalcChanges | WorkbookQuery::CalcIteration | WorkbookQuery::CalcExecution => recalculated,
-        WorkbookQuery::Responses { .. } | WorkbookQuery::Trials { .. } | WorkbookQuery::FastCalc { .. } => authored || recalculated || rtd_changed,
+        WorkbookQuery::Responses { .. } | WorkbookQuery::Trials { .. } | WorkbookQuery::FastCalc { .. } | WorkbookQuery::GoalSeek { .. } => authored || recalculated || rtd_changed,
         WorkbookQuery::Drivers { .. } => authored || recalculated,
         WorkbookQuery::ScenarioCases { .. } => authored,
         WorkbookQuery::Rules { .. } => authored || recalculated,
@@ -2378,6 +2378,9 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         }
         WorkbookQuery::FastCalc { inputs, results, calls } => {
             query::FastCalcOf::encode(&crate::what_if::fast_calc(host, inputs, results, *calls, &mut meter)?)?
+        }
+        WorkbookQuery::GoalSeek { target, goal, changing, gave } => {
+            query::GoalSeekOf::encode(&crate::what_if::goal_seek(state, *target, goal, *changing, gave, &mut meter)?)?
         }
         WorkbookQuery::Trials { states, results, calls, anyway } => {
             query::TrialsOf::encode(&crate::what_if::trials(host, states, results, crate::what_if::Calls { made: *calls, anyway: *anyway }, &mut meter)?)?

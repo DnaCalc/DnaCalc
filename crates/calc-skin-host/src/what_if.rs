@@ -7,7 +7,7 @@ use calc_doc_model::{CellInput, SheetKind, SheetVisibility};
 use calc_host::value::{CalcValue, CellKey, GridArea, WorksheetErrorCode};
 use calc_host::{HostState, Prerequisite};
 use calc_skin::grid::{Key, Sheet};
-use calc_skin::{Driver, Drivers, FastCalcAnswer, FastCalcNote, MOST_DRIVERS, MOST_TRIALS, RawValue, Refusal, ScenarioCase, ScenarioInfo, SourceRef, TrialAnswer};
+use calc_skin::{Driver, Drivers, FastCalcAnswer, FastCalcNote, GoalSeekAnswer, GoalSeekEnd, MOST_DRIVERS, MOST_TRIALS, RawValue, Refusal, ScenarioCase, ScenarioInfo, SourceRef, TrialAnswer};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -229,6 +229,16 @@ pub(crate) fn trials(
     }).collect())
 }
 
+fn note(host: &HostState, found: &calc_host::Obstacle, on: calc_host::value::SheetId) -> FastCalcNote {
+    FastCalcNote {
+        code: found.why.code().into(),
+        at: Key::of(found.at),
+        function: found.function.clone(),
+        text: host.obstacle_sentence(found, on),
+        results: found.results.iter().map(|place| *place as u32).collect(),
+    }
+}
+
 /// Whether trials can answer, and what stands in the way.
 pub(crate) fn fast_calc(host: &HostState, inputs: &[Key], results: &[Key], calls: bool, meter: &mut QueryWork) -> Result<FastCalcAnswer, Refusal> {
     if inputs.len() > MOST_DRIVERS || results.len() > MOST_DRIVERS {
@@ -243,13 +253,7 @@ pub(crate) fn fast_calc(host: &HostState, inputs: &[Key], results: &[Key], calls
     let results = results.iter().map(own).collect::<Result<Vec<_>, Refusal>>()?;
     let Some(on) = results.first().map(|at| at.sheet()) else { return Ok(FastCalcAnswer::default()) };
     meter.check()?;
-    let note = |found: &calc_host::Obstacle| FastCalcNote {
-        code: found.why.code().into(),
-        at: Key::of(found.at),
-        function: found.function.clone(),
-        text: host.obstacle_sentence(found, on),
-        results: found.results.iter().map(|place| *place as u32).collect(),
-    };
+    let note = |found: &calc_host::Obstacle| note(host, found, on);
     let (told, slower) = host.with_fast_calc_of(|fast| {
         let mut told = fast.survey(&inputs, &results);
         let slower = match (&inputs[..], &results[..]) {
@@ -269,6 +273,48 @@ pub(crate) fn fast_calc(host: &HostState, inputs: &[Key], results: &[Key], calls
         formulas: told.work.formulas as u64,
         cells_read: told.work.cells_read,
         calls: told.work.calls as u64,
+    })
+}
+
+/// For how long one answer of a Goal Seek goes on, in thousandths of a second: a person who presses Pause or Stop
+/// waits this long, or for the trial that is running.
+const GOAL_SEEK_TURN: u64 = 100;
+
+/// The next trials of a Goal Seek.
+pub(crate) fn goal_seek(state: &State, target: Key, goal: &str, changing: Key, gave: &[RawValue], meter: &mut QueryWork) -> Result<GoalSeekAnswer, Refusal> {
+    let session = state.session();
+    let host = session.host();
+    let (target, changing) = (cell(target)?, cell(changing)?);
+    for at in [target, changing] {
+        checked_sheet(host, Sheet::of(at.sheet()))?;
+    }
+    crate::batch::rules(&session, changing)?;
+    if gave.len() > MOST_TRIALS {
+        return Err(query::over_budget(gave.len() as u64, 0));
+    }
+    if host.has_pending_calculation() {
+        return Err(crate::invalid("Wait for calculation before seeking a goal."));
+    }
+    let before = gave.iter().map(|value| given(value).map(|value| value.as_number())).collect::<Result<Vec<_>, _>>()?;
+    meter.check()?;
+    let (known, began) = (before.len(), meter.counts.millis);
+    let turn = session.goal_seek_turn(target, goal, changing, before, || {
+        meter.check().is_ok() && meter.counts.millis - began < GOAL_SEEK_TURN
+    }).map_err(|reason| Refusal::Excel { reason })?;
+    let _ = meter.check();
+    let format = host.number_format(target).unwrap_or("General");
+    let made = (turn.gave.len() - known).max(1) as u64;
+    Ok(GoalSeekAnswer {
+        gave: turn.gave.iter().map(|value| value.map_or(RawValue::Blank, |value| RawValue::Number { bits: value.to_bits() })).collect(),
+        best: turn.best.map(|(input, value)| {
+            (RawValue::Number { bits: input.to_bits() }, calc_host::sample_text(host, Some(&CalcValue::number(value)), format))
+        }),
+        millis: (meter.counts.millis - began) / made,
+        end: turn.end.map(|end| match end {
+            calc_host::TurnEnd::Found => GoalSeekEnd::Found,
+            calc_host::TurnEnd::NotFound => GoalSeekEnd::NotFound,
+            calc_host::TurnEnd::InTheSheet(found) => GoalSeekEnd::InTheSheet(note(host, &found, target.sheet())),
+        }),
     })
 }
 

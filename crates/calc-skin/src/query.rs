@@ -417,6 +417,10 @@ query!(
     FastCalcOf { inputs: Vec<Key>, results: Vec<Key>, calls: bool } => crate::FastCalcAnswer,
     |q: &FastCalcOf| WorkbookQuery::FastCalc { inputs: q.inputs.clone(), results: q.results.clone(), calls: q.calls });
 query!(
+    /// The next trials of a Goal Seek.
+    GoalSeekOf { target: Key, goal: String, changing: Key, gave: Vec<crate::RawValue> } => crate::GoalSeekAnswer,
+    |q: &GoalSeekOf| WorkbookQuery::GoalSeek { target: q.target, goal: q.goal.clone(), changing: q.changing, gave: q.gave.clone() });
+query!(
     /// A worksheet's scenarios with their values.
     ScenarioCasesOf { sheet: Sheet } => Vec<crate::ScenarioCase>, |q: &ScenarioCasesOf| WorkbookQuery::ScenarioCases { sheet: q.sheet });
 query!(

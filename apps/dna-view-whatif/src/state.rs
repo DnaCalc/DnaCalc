@@ -88,6 +88,11 @@ pub(crate) struct State {
     pub anyway: RwSignal<bool>,
     /// While values are tried: how many states have an answer, of how many.
     pub trying: RwSignal<Option<(usize, usize)>>,
+    /// Slow functions have been called for some of the values, and the rest would take this long: done, all, and the time
+    /// in thousandths of a second. It waits for the person.
+    pub rest: RwSignal<Option<(usize, usize, f64)>>,
+    /// The person wants all values of this model, however long it takes.
+    pub patient: RwSignal<bool>,
     /// Which workbook and which of its models all this belongs to. It is kept here, because the view goes and comes
     /// back while another workbook is opened.
     owner: StoredValue<Option<(WorkbookId, Option<DocId>)>>,
@@ -120,6 +125,8 @@ impl Default for State {
             unlike: RwSignal::new(None),
             anyway: RwSignal::new(false),
             trying: RwSignal::default(),
+            rest: RwSignal::new(None),
+            patient: RwSignal::new(false),
             owner: StoredValue::new(None),
             called: StoredValue::default(),
         }
@@ -154,6 +161,8 @@ impl State {
         self.calling.set(Calling::Waiting);
         self.unlike.set(None);
         self.anyway.set(false);
+        self.rest.set(None);
+        self.patient.set(false);
         self.draft.set(Draft::default());
         self.setting.set(Setting::default());
         self.go(None);

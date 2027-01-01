@@ -30,6 +30,15 @@ pub(crate) fn names(answer: &FastCalcAnswer) -> Vec<String> {
     names
 }
 
+/// A time in thousandths of a second as a person says it.
+fn about(millis: f64) -> String {
+    let seconds = (millis / 1_000.).round();
+    match (seconds / 60.).round() {
+        _ if seconds < 90. => format!("about {seconds} seconds"),
+        minutes => format!("about {minutes} minutes"),
+    }
+}
+
 fn listed(names: &[String]) -> String {
     match names {
         [one] => one.clone(),
@@ -54,11 +63,18 @@ pub(crate) fn note(state: State, planning: bool) -> impl IntoView {
                 Calling::Suspended => ("What-if is suspended. No other values are tried.".to_owned(), Some(("Go on", Calling::On))),
             };
             let unlike = (calling == Calling::On && !state.anyway.get()).then(|| state.unlike.get()).flatten();
+            let rest = (calling == Calling::On).then(|| state.rest.get()).flatten();
             view! {
                 <p class="dna-whatif-calls" data-what-if="calls" role="status">
                     <span>{text}</span>
                     {button.map(|(label, to)| view! { <button type="button" data-what-if="calling" on:click=move |_| state.calling.set(to)>{label}</button> })}
                 </p>
+                {rest.map(|(done, all, left)| view! {
+                    <p class="dna-whatif-calls" data-what-if="rest" role="status">
+                        <span>{format!("What-if has calculated {done} of {all} values. The rest takes {}.", about(left))}</span>
+                        <button type="button" data-what-if="patient" on:click=move |_| state.patient.set(true)>"Calculate the rest"</button>
+                    </p>
+                })}
                 {unlike.map(|text| view! {
                     <p class="dna-whatif-calls" data-what-if="unlike" role="alert">
                         <span>{format!("{text}.")}</span>
@@ -115,6 +131,7 @@ mod tests {
         let remarks = vec![note("UserFunction", "GetPrice"), note("Random", "RAND"), note("UserFunction", "GETPRICE"), note("UserFunction", "Tax"), note("UserFunction", "Ship")];
         let found = names(&FastCalcAnswer { remarks, ..Default::default() });
         assert_eq!(found, ["GetPrice", "Tax", "Ship"]);
+        assert_eq!([10_400., 89_000., 360_000.].map(about), ["about 10 seconds", "about 89 seconds", "about 6 minutes"]);
         assert_eq!(listed(&found), "GetPrice and 2 other functions");
     }
 }
