@@ -47,9 +47,43 @@ fn with_transparency(file: &mut Vec<u8>) {
     *file = made;
 }
 
+/// The file of a bitmap of 32 bits a pixel, its lines from the lowest up.
+pub(crate) fn bitmap_file(width: i32, height: i32, pixels: &[u8]) -> Vec<u8> {
+    let mut file = b"BM".to_vec();
+    for word in [54 + pixels.len() as u32, 0, 54, 40, width as u32, height as u32, 1 | 32 << 16, 0, pixels.len() as u32, 0, 0, 0, 0] {
+        file.extend(word.to_le_bytes());
+    }
+    file.extend(pixels);
+    file
+}
+
+/// The GetHbitmap of .NET mixes light gray into each pixel that is partly see-through, and keeps how opaque it was.
+/// This takes the gray out again.
+pub(crate) fn without_gray(pixels: &mut [u8]) {
+    const GRAY: i32 = 211;
+    for pixel in pixels.chunks_exact_mut(4) {
+        let opaque = i32::from(pixel[3]);
+        for color in &mut pixel[..3] {
+            let mixed = i32::from(*color) * 255 - GRAY * (255 - opaque);
+            *color = if opaque == 0 { 0 } else { ((mixed + opaque / 2) / opaque).clamp(0, 255) as u8 };
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The pixels are what Windows gave for the color 200, 100, 50.
+    #[test]
+    fn the_gray_of_a_net_bitmap_goes() {
+        let mut pixels = [0x32, 0x64, 0xc8, 0xff, 0x82, 0x9b, 0xcd, 0x80, 0xab, 0xb7, 0xd0, 0x40, 0xd3, 0xd3, 0xd3, 0];
+        without_gray(&mut pixels);
+        for (pixel, opaque) in pixels.chunks_exact(4).zip([255, 128, 64]) {
+            assert!(pixel.iter().zip([50u8, 100, 200, opaque]).all(|(is, was)| is.abs_diff(was) <= 2), "{pixel:?}");
+        }
+        assert_eq!(pixels[12..], [0; 4]);
+    }
 
     fn bitmap(pixels: [[u8; 4]; 2]) -> Vec<u8> {
         let mut file = b"BM".to_vec();
