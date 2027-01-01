@@ -106,6 +106,29 @@ Check 'DNA Calc over the published 0.3.0 and the IDE alone, both there: it takes
     Assert-Same 'the old folder' (Test-Path $old) $false
 }
 try { Remove-All } catch { Write-Host "$_" }
+# CalcVBA's service runs on for 15 minutes after the IDE is closed. Another program without a window stands in for it.
+foreach ($ui in '/qn', '/qb!') {
+    Check "DNA Calc over the IDE alone while CalcVBA's service runs ($ui)" {
+        Invoke-Installer '/i' $alone
+        $service = Join-Path $folder 'CalcVBA\calcvba-service.exe'
+        Copy-Item (Join-Path $env:SystemRoot 'System32\PING.EXE') $service -Force
+        $run = Start-Process $service '-n 600 127.0.0.1' -WindowStyle Hidden -PassThru
+        try {
+            Start-Sleep 2
+            if ($run.HasExited) { throw 'the stand-in for the service ended by itself' }
+            $log = Join-Path $work 'busy.log'
+            $msi = Start-Process msiexec "/i `"$calc`" $ui /norestart /l*v `"$log`"" -PassThru
+            $ended = $msi.WaitForExit(120000)
+            if (-not $ended) { Stop-Process -Id $msi.Id -Force }
+            Write-Host "INSTALLER note    $ui ended: $ended, code $($msi.ExitCode), the service still runs: $(-not $run.HasExited)"
+            Get-Content $log | Select-String 'in use|RESTART|Restart Manager|reboot|PendingFile|calcvba-service' | Select-Object -First 25 | ForEach-Object { Write-Host "    $_" }
+            Get-ChildItem (Join-Path $folder 'CalcVBA') | ForEach-Object { Write-Host "    $($_.Name) $($_.Length)" }
+            if (-not $ended) { throw 'the installer waits for an answer' }
+            Assert-Calc
+        } finally { if (-not $run.HasExited) { Stop-Process -Id $run.Id -Force } }
+    }
+    try { Remove-All } catch { Write-Host "$_" }
+}
 
 # Not a check: whether the installer needs REINSTALLMODE for this. On 1 January 2027 it did not.
 try {
