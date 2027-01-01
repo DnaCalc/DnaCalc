@@ -167,7 +167,7 @@ fn dc_2y7n7__the_block_around_a_cell_of_a_long_list_is_found_at_once() {
     go(&mut book, SkinIntent::Command(WorkbookCommand::Paste(plan)));
     // A step down at the end, a cell that touches the block at a corner, and one apart.
     put(&mut book, &[(60_001, 4, "1"), (60_002, 5, "1"), (60_004, 5, "1"), (30_000, 7, "1")]);
-    let found = current_region(book.host().model(), cell(&book, 30_000, 3));
+    let found = current_region(book.host(), cell(&book, 30_000, 3));
     assert_eq!(found, block(&book, (1, 2), (60_002, 5)));
 }
 

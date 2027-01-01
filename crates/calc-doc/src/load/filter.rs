@@ -133,7 +133,7 @@ pub(super) fn sort_state(events: &mut Events<'_>, root: &XmlElement) -> Result<O
                     (Some(keys), Some((_, column, _, _)), Some(look)) => keys.push(SortedKey {
                         case_sensitive,
                         look,
-                        list: e.attribute("customList").map_or_else(Vec::new, |list| list.split(',').map(|item| item.trim().to_owned()).collect()),
+                        list: e.attribute("customList").map_or_else(Vec::new, |list| list.split(',').map(|item| String::from_utf16_lossy(&super::strings::decode(item.trim()))).collect()),
                         ..SortedKey::values(column, !off(&e, "descending"))
                     }),
                     _ => keys = None,
