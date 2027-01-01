@@ -78,6 +78,8 @@ impl fmt::Display for ValidationFailure {
 
 /// The most items a drop-down lists.
 pub const LIST_LIMIT: usize = 32_767;
+/// The most empty items a drop-down list shows at its end.
+const SHOWN_BLANKS: usize = 1_000;
 /// The most cells one source of a chart reads: a whole column.
 pub(crate) const CHART_LIMIT: u64 = 1 << 20;
 
@@ -267,11 +269,17 @@ impl HostState {
         })
     }
 
-    /// The items of the cell's list rule, in order: the values a list written in the rule names
-    /// (as text), or those of the cells its formula refers to; `None` when no list rule applies
-    /// or its formula gives no list.
+    /// The items that the cell's drop-down list shows, in order: the values a list written in the rule names (as text),
+    /// or those of the cells its formula refers to; `None` when no list rule applies or its formula gives no list. A
+    /// blank cell of the source is an empty item, whose choice empties the cell (Excel 16.0.20729, 1 January 2027); of
+    /// more than [`SHOWN_BLANKS`] of them at the end, as where the source is a whole column, none is shown.
     pub fn validation_list(&self, at: CellKey) -> Option<Vec<CalcValue>> {
-        self.validation_list_for(at, true)
+        let mut items = self.validation_items(at, true, None)?;
+        let filled = items.iter().rposition(Option::is_some).map_or(0, |last| last + 1);
+        if items.len() - filled > SHOWN_BLANKS {
+            items.truncate(filled);
+        }
+        Some(items.into_iter().map(|item| item.unwrap_or_else(CalcValue::empty)).collect())
     }
 
     /// Whether the cell's list rule has its items written in the rule. Excel enters a choice from
@@ -285,16 +293,22 @@ impl HostState {
         literal_items(validation.formula1.as_deref().filter(|_| validation.kind == "list")?)
     }
 
-    fn validation_list_for(&self, at: CellKey, caches: bool) -> Option<Vec<CalcValue>> {
-        self.validation_list_in(at, caches, None)
-    }
-
+    /// The values that the cell's list rule allows: a blank cell of the source allows nothing.
     fn validation_list_in(
         &self,
         at: CellKey,
         caches: bool,
         context: Option<&DetachedEvaluationContext<'_>>,
     ) -> Option<Vec<CalcValue>> {
+        Some(self.validation_items(at, caches, context)?.into_iter().flatten().collect())
+    }
+
+    fn validation_items(
+        &self,
+        at: CellKey,
+        caches: bool,
+        context: Option<&DetachedEvaluationContext<'_>>,
+    ) -> Option<Vec<Option<CalcValue>>> {
         let (validation, origin) = self.validation_of(at)?;
         if validation.kind != "list" {
             return None;
@@ -305,19 +319,14 @@ impl HostState {
                 items
                     .into_iter()
                     .map(|item| {
-                        CalcValue::text(calc_doc_model::value::ExcelText::from_utf16_code_units(
+                        Some(CalcValue::text(calc_doc_model::value::ExcelText::from_utf16_code_units(
                             item.encode_utf16().collect(),
-                        ))
+                        )))
                     })
                     .collect(),
             );
         }
-        Some(
-            self.formula_values_in(formula, origin, at, caches, context)?
-                .into_iter()
-                .flatten()
-                .collect(),
-        )
+        self.formula_values_in(formula, origin, at, caches, context)
     }
 
     /// A formula that a person or a macro wrote for a validation rule on `sheet`, without its `=`, as the file keeps it: a

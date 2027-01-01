@@ -1630,7 +1630,11 @@ impl<'c> Lowering<'c> {
                 },
             });
             if matches!(target.0.id(), calc_catalogue::lookup::INDEX | calc_catalogue::lookup::XLOOKUP)
-                && self.gives_references.contains(&span)
+                && (self.gives_references.contains(&span)
+                    // What a name gives stays a reference, also where a list of one place chooses it: ISREF of the name
+                    // `=INDEX(B1:B2,FILTER(A1,C1))` is TRUE and `B1:Name` a range (Excel 16.0.20729, engine cases
+                    // ms-lastrows-arrayrow and -filtertwo).
+                    || self.in_name && tail && target.0.id() == calc_catalogue::lookup::INDEX)
                 // N over a call makes one array of the positions: `=SUM(INDEX(A1:A3,N(IF(1,{1;2;3}))))` adds all three
                 // (Excel 16.0.20729, engine case ms-csefit-coerce).
                 && !arguments.iter().skip(1).any(|argument| over_a_call(argument, "N"))
@@ -1656,9 +1660,12 @@ impl<'c> Lowering<'c> {
                         .legacy_place(index)
                         .is_some_and(|legacy| legacy.intersects_reference(place == Place::Array))
                 {
+                    let one = self.form == FormulaForm::Legacy
+                        && calc_catalogue::arguments::takes_one_choice(spelled, index)
+                        && super::legacy::gives_a_choice(argument);
                     tasks.push(Task::Emit {
                         block,
-                        instruction: Instruction::ImplicitReference,
+                        instruction: if one { Instruction::Implicit } else { Instruction::ImplicitReference },
                     });
                 }
                 let class = target.0.parameter_class(index);
@@ -1691,7 +1698,7 @@ impl<'c> Lowering<'c> {
                 admission,
                 lifted_admission: self.admission(place),
                 fallback_reference: tail
-                    && place == Place::Lambda
+                    && (place == Place::Lambda || self.in_name)
                     && demand == calc_func::ArgumentDemand::FallbackOnError,
             },
         });

@@ -1655,7 +1655,10 @@ fn stage_slice<T>(
     );
 
     let committed = calc_engine::commit_edit(engine);
+    let before = Arc::clone(&host.model);
     host.install_skin_revision(document.into_model());
+    let touched = changed_cells.iter().map(|at| at.sheet()).chain(cleared_areas.iter().map(|area| area.sheet()));
+    host.keep_last_rows(&before, touched.chain(axis_edits.iter().map(|edit| edit.sheet())).collect());
     if tables_changed || initializes_sheet || fills_rows || names_go {
         host.engine = host
             .engine

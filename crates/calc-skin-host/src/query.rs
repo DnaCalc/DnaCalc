@@ -129,7 +129,12 @@ fn validation_editor(
     let mut choices = Vec::with_capacity(list.len());
     for value in list {
         meter.work(1, 0, 0)?;
-        let RawValue::Text(value) = raw(&value) else {
+        let value = raw(&value);
+        // A field's own choice for nothing comes last.
+        if value == RawValue::Blank {
+            continue;
+        }
+        let RawValue::Text(value) = value else {
             return Ok(query::InputEditor::Field);
         };
         let Ok(label) = String::from_utf16(&value) else {

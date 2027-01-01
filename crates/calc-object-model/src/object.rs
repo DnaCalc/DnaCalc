@@ -199,6 +199,14 @@ pub enum ObjectKey {
     Range(StoredReference),
     /// A formatting object over a tracked range. Its interface names the formatting component.
     RangeFormat(StoredReference),
+    /// The note of a cell (`Comment`): the cell it stood on when the program took it, which follows structural edits, and
+    /// the note's serial number, which finds it where a sort has moved it since.
+    Note {
+        /// Tracked source reference.
+        reference: StoredReference,
+        /// The serial number of the note.
+        serial: u32,
+    },
     /// The interior or font of cells as they show, with their conditional formats (`Range.DisplayFormat`).
     ShownFormat(StoredReference),
     /// A `Borders` collection (edge 0) or one `Border` (an `XlBordersIndex` from 5 through 12) of a tracked range.

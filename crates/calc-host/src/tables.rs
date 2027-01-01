@@ -623,6 +623,101 @@ fn reach_in_definitions(host: &HostState, on: crate::value::SheetId, reach: &dyn
     edits.append(&mut made);
 }
 
+/// Whether something stands in the row right under `table`.
+fn row_below_filled(host: &HostState, table: &Table) -> bool {
+    let (first, last) = (table.area.first(), table.area.last());
+    let cell = |column| CellKey::new(table.sheet, last.row() + 1, column).ok();
+    cell(first.column()).zip(cell(last.column())).and_then(|(from, to)| GridArea::new(from, to).ok())
+        .is_some_and(|row| host.model().cells(row).into_iter().flatten().next().is_some())
+}
+
+/// Takes the tables under `old` along with its rows: `cells` are put in or taken out across its columns.
+fn tables_below_follow(tables: &mut [Table], old: &Table, cells: GridArea, insert: bool) -> Result<(), String> {
+    let width = old.area.first().column()..=old.area.last().column();
+    for other in tables.iter_mut().filter(|other| other.part != old.part && other.sheet == old.sheet) {
+        let (from, to) = (other.area.first(), other.area.last());
+        if from.row() <= old.area.last().row() || !(from.column()..=to.column()).any(|column| width.contains(&column)) {
+            continue;
+        }
+        if !width.contains(&from.column()) || !width.contains(&to.column()) {
+            return Err(says::MOVES_A_TABLE.into());
+        }
+        if other.axis_opaque || other.filter.as_ref().is_some_and(|filter| filter.unsupported || !filter.columns.is_empty()) {
+            return Err(refusal("Clear the filters of the table below before shifting rows"));
+        }
+        other.area = crate::shift::moved_rows(other.area, cells, insert)?;
+        if let Some(filter) = &mut other.filter {
+            filter.area = crate::shift::moved_rows(filter.area, cells, insert)?;
+        }
+    }
+    Ok(())
+}
+
+/// The row of the totals of `tables[own]` is put in below its data, or taken out: what stands below within the table's
+/// columns gives way or moves up (Excel 16.0.20729, 1 January 2027). The formulas that the tables keep follow, in
+/// `tables`, and the edits move the cells. Nothing has changed when the cells can't move.
+fn total_row_shifts(host: &HostState, tables: &mut Vec<Table>, own: usize, old: &Table, insert: bool) -> Result<Vec<CellEdit>, String> {
+    let (first, last) = (old.area.first(), old.area.last());
+    let row = last.row() + u32::from(insert);
+    let cell = |column| CellKey::new(old.sheet, row, column).map_err(|_| refusal("There is no row available for totals"));
+    let cells = GridArea::new(cell(first.column())?, cell(last.column())?).map_err(|_| refusal("There is no row available for totals"))?;
+    bounds(host, old.area, Some(&old.part))?;
+    let mut next = tables.clone();
+    // The formulas of the totals are the table's own while no row shows them.
+    next[own].totals_rows = 0;
+    column_formulas_follow(host, &mut next, own, cells, true, insert)?;
+    next[own].totals_rows = old.totals_rows;
+    tables_below_follow(&mut next, old, cells, insert)?;
+    let mut edits = crate::shift::shift_table_cells(host, cells, old, true, insert)?;
+    if insert {
+        // The cells of the totals show numbers as their column does. They have no rule of the data above and nothing else
+        // of its looks.
+        let mut styles = edits.iter().find_map(|edit| match edit {
+            CellEdit::Styles(styles) => Some(calc_doc_model::StyleTable::clone(styles)),
+            _ => None,
+        }).unwrap_or_else(|| calc_doc_model::StyleTable::clone(host.styles()));
+        let mut formats = BTreeMap::new();
+        for at in (first.column()..=last.column()).filter_map(|column| CellKey::new(old.sheet, row, column).ok()) {
+            let above = CellKey::new(old.sheet, last.row(), at.column()).ok().and_then(|above| host.number_format(above));
+            let format = match above.filter(|code| !matches!(*code, "General" | "@")) {
+                Some(code) => {
+                    let patch = crate::FormatPatch { number_format: Some(code.to_owned()), ..Default::default() };
+                    crate::format::patched_style(&mut styles, 0, &patch)?
+                }
+                None => 0,
+            };
+            formats.insert(at, format);
+        }
+        let data_alone = |areas: Vec<GridArea>| -> Vec<GridArea> {
+            areas.into_iter().flat_map(|area| {
+                let ends = area.last().row() == row && area.intersection(cells).is_some();
+                if ends { area.subtract(cells) } else { vec![area] }
+            }).collect()
+        };
+        for edit in &mut edits {
+            match edit {
+                CellEdit::Styles(held) => *held = std::sync::Arc::new(styles.clone()),
+                CellEdit::SetFormat { at, format } if cells.contains(*at) => *format = formats.get(at).copied(),
+                CellEdit::Validations { sheet, rules } if *sheet == old.sheet => {
+                    for rule in rules.iter_mut() {
+                        rule.areas = crate::copy_metadata::tuples(&data_alone(crate::copy_metadata::areas(rule, old.sheet)));
+                    }
+                    rules.retain(|rule| !rule.areas.is_empty());
+                }
+                CellEdit::ConditionalRules { sheet, rules } if *sheet == old.sheet => {
+                    for rule in rules.iter_mut() {
+                        rule.areas = data_alone(std::mem::take(&mut rule.areas));
+                    }
+                    rules.retain(|rule| !rule.areas.is_empty());
+                }
+                _ => {}
+            }
+        }
+    }
+    *tables = next;
+    Ok(edits)
+}
+
 /// Takes the shift into the calculated columns' formulas, which are written for the first data row: the first row that
 /// stays carries the formula, and new rows follow it (Excel 16.0.20625, 25 December 2026, table-rows.tsv).
 fn column_formulas_follow(host: &HostState, tables: &mut [Table], own: usize, cells: GridArea, down: bool, insert: bool) -> Result<(), String> {
@@ -1455,6 +1550,7 @@ pub(crate) fn prepare(
             let old = tables[index].clone();
             let mut table = old.clone();
             let mut rewrite_totals = false;
+            let mut total_row_given = false;
             let mut total_column = None;
             let inserting_column = matches!(&change, TableChange::InsertColumn { .. });
             let shifting_rows = matches!(&change, TableChange::ShiftRow { .. });
@@ -1531,23 +1627,7 @@ pub(crate) fn prepare(
                     }
                     // What stands below gives way, so only the table's own cells are asked.
                     bounds(host, if insert { old.area } else { table.area }, Some(&old.part))?;
-                    let width = first.column()..=last.column();
-                    for other in tables.iter_mut().filter(|other| other.part != old.part && other.sheet == old.sheet) {
-                        let (from, to) = (other.area.first(), other.area.last());
-                        if from.row() <= last.row() || !(from.column()..=to.column()).any(|column| width.contains(&column)) {
-                            continue;
-                        }
-                        if !width.contains(&from.column()) || !width.contains(&to.column()) {
-                            return Err(says::MOVES_A_TABLE.into());
-                        }
-                        if other.axis_opaque || other.filter.as_ref().is_some_and(|filter| filter.unsupported || !filter.columns.is_empty()) {
-                            return Err(refusal("Clear the filters of the table below before shifting rows"));
-                        }
-                        other.area = crate::shift::moved_rows(other.area, cells, insert)?;
-                        if let Some(filter) = &mut other.filter {
-                            filter.area = crate::shift::moved_rows(filter.area, cells, insert)?;
-                        }
-                    }
+                    tables_below_follow(&mut tables, &old, cells, insert)?;
                     edits.extend(crate::shift::shift_table_cells(host, cells, &old, true, insert)?);
                     if all {
                         // After the shift, whose formulas would fill the row again.
@@ -1849,6 +1929,22 @@ pub(crate) fn prepare(
                     }
                     if totals != (old.totals_rows > 0) {
                         rewrite_totals = totals;
+                        if !totals {
+                            for (place, kept) in tables[index].totals_formulas.iter_mut().enumerate() {
+                                *kept = host.model().totals_formula(&old, place);
+                            }
+                        }
+                        // Where the cells below can't move, the row is used when it is empty, and left empty after it.
+                        match total_row_shifts(host, &mut tables, index, &old, totals) {
+                            Ok(moved) => {
+                                edits.extend(moved);
+                                total_row_given = true;
+                            }
+                            Err(reason) if totals && row_below_filled(host, &old) => return Err(reason),
+                            Err(_) => {}
+                        }
+                        table.totals_formulas.clone_from(&tables[index].totals_formulas);
+                        table.column_formulas.clone_from(&tables[index].column_formulas);
                         if totals {
                             bottom = bottom
                                 .checked_add(1)
@@ -1865,10 +1961,7 @@ pub(crate) fn prepare(
                                 }
                             }
                         } else {
-                            for index in 0..table.columns.len() {
-                                table.totals_formulas[index] = host.model().totals_formula(&old, index);
-                            }
-                            for col in old.area.first().column()..=old.area.last().column() {
+                            for col in (old.area.first().column()..=old.area.last().column()).filter(|_| !total_row_given) {
                                 edits.push(CellEdit::Clear {
                                     area: GridArea::cell(
                                         CellKey::new(old.sheet, bottom, col).unwrap(),
@@ -2060,13 +2153,16 @@ pub(crate) fn prepare(
                 _ => unreachable!(),
             }
             if !shifting_rows {
-                bounds(host, table.area, Some(&old.part))?;
+                // What stood in the place of a total row has given way.
+                let end = if total_row_given { old.area.last().min(table.area.last()) } else { table.area.last() };
+                bounds(host, GridArea::new(table.area.first(), end).unwrap(), Some(&old.part))?;
             }
             if table.totals_rows > 0 {
                 let moved =
                     old.totals_rows == 0 || old.area.last().row() != table.area.last().row();
                 if moved
                     && !shifting_rows
+                    && !total_row_given
                     && (table.area.first().column()..=table.area.last().column()).any(|c| {
                         host.model()
                             .cell(CellKey::new(table.sheet, table.area.last().row(), c).unwrap())

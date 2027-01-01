@@ -342,3 +342,77 @@ fn paste_link_names_the_cells_as_they_stood_at_the_copy() {
  End With
 "#, "=B1=B2");
 }
+
+/// What stands under a table within its columns gives way to a total row that shows, and moves up again when it goes;
+/// what stands beside them stays. Native-only: it runs whole macro projects for seconds.
+#[test]
+fn a_total_row_pushes_down_what_stands_below_it() {
+    is(r#"
+ Dim t As Object
+ With Worksheets("Data")
+  .Range("A1").Value = "Count": .Range("A2").Value = 7: .Range("D1").Value = 100
+  Set t = .ListObjects.Add(xlSrcRange, .Range("A1:A2"), , xlYes)
+  t.Name = "Birds"
+  .Range("A6").Formula = "=SUM(Birds[Count])+$D$1": .Range("B6").Value = "beside"
+  t.ShowTotals = True
+  r = "[" & .Range("A6").Formula & "]" & .Range("A7").Formula & .Range("A7").Value & .Range("B6").Value & .Range("B7").Value
+  t.ShowTotals = False
+  r = r & " [" & .Range("A7").Formula & "]" & .Range("A6").Formula & .Range("A6").Value & .Range("A3").Formula
+ End With
+"#, "[]=SUM(Birds[Count])+$D$1107beside []=SUM(Birds[Count])+$D$1107");
+    // Also right under the table, with a formula elsewhere that reads the cells, and with another table below.
+    is(r#"
+ Dim t As Object, k As Long
+ With Worksheets("Data")
+  .Range("A1:B1").Value = Array("Name", "Count"): .Range("A2:B2").Value = Array("Tern", 7)
+  .Range("A3").Value = "under": .Range("F1").Formula = "=A3&B7"
+  Set t = .ListObjects.Add(xlSrcRange, .Range("A1:B2"), , xlYes)
+  .Range("A6:B6").Value = Array("Other", "Sum"): .Range("A7:B7").Value = Array("x", 5)
+  .ListObjects.Add(xlSrcRange, .Range("A6:B7"), , xlYes).Name = "Below"
+  For k = 1 To 2
+   t.ShowTotals = (k = 1)
+   r = r & t.Range.Address & .ListObjects("Below").Range.Address & .Range("F1").Formula & .Range("F1").Value & .Range("A3").Value & .Range("A4").Value & " "
+  Next
+ End With
+ r = Trim(r)
+"#, "$A$1:$B$3$A$7:$B$8=A4&B8under5Totalunder $A$1:$B$2$A$6:$B$7=A3&B7under5under");
+}
+
+/// The cells of a total row that shows have the number format of their column, and nothing else of the looks or rules of
+/// the data above; a rule on the data stays one.
+/// Our own record, not Excel's. Native-only: it runs whole macro projects for seconds.
+#[test]
+fn a_total_row_has_no_rule_of_the_data() {
+    is(r#"
+ Dim t As Object
+ With Worksheets("Data")
+  .Range("A1").Value = "Count": .Range("A2").Value = 7: .Range("A3").Value = 8
+  .Range("A3").Font.Bold = True: .Range("A2:A3").NumberFormat = "0.00"
+  .Range("A2:A3").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlLess, "9"
+  .Range("A2:A3").FormatConditions.Add xlCellValue, xlGreater, "7"
+  .Range("A6").Value = "x": .Range("A6").Font.Italic = True
+  Set t = .ListObjects.Add(xlSrcRange, .Range("A1:A3"), , xlYes)
+  t.ShowTotals = True
+  r = .Cells.SpecialCells(xlCellTypeAllValidation).Address & .Range("A2").FormatConditions(1).AppliesTo.Address & .Range("A4").Font.Bold & .Range("A4").Text & .Range("A6").Font.Italic & .Range("A7").Font.Italic & .Range("A7").Value
+ End With
+"#, "$A$2:$A$3$A$2:$A$3False15.00FalseTruex");
+}
+
+/// A `Comment` in a variable is the note, wherever a sort takes it, while its Parent still names the cell where it was.
+/// Native-only: it runs whole macro projects for seconds.
+#[test]
+fn a_held_comment_follows_its_note_in_a_sort() {
+    is(r#"
+ Dim held As Comment, other As Comment
+ With Worksheets("Data")
+  .Range("A1").Value = "b": .Range("A2").Value = "c": .Range("A3").Value = "a": .Range("A4").Value = "d"
+  Set held = .Range("A2").AddComment("first")
+  Set other = .Range("A3").AddComment("second")
+  .Range("A1:A4").Sort .Range("A1"), xlAscending, , , , , , xlNo
+  held.Text "changed"
+  r = .Range("A3").Comment.Text & "," & .Range("A1").Comment.Text & "," & (.Range("A2").Comment Is Nothing) & "," & held.Parent.Address & "," & held.Text
+  other.Delete
+  r = r & "," & .Comments.Count & .Comments(1).Parent.Address
+ End With
+"#, "changed,second,True,$A$2,changed,1$A$3");
+}

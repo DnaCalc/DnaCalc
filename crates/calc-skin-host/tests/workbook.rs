@@ -8804,7 +8804,8 @@ fn dc_sei2d__remove_duplicates_keeps_the_first_row_and_moves_the_rest_up_inside_
     });
     operator.commit(revised(9, stamp(), ModelChange::Enter { at: at(4, 1), text: "Bob".into(), over: false })).unwrap();
     assert!(matches!(remove(10, one, &[0]), Err(Refusal::Excel { reason }) if reason.contains("total row")));
-    operator.commit(revised(11, stamp(), ModelChange::Enter { at: at(8, 1), text: String::new(), over: false })).unwrap();
+    // The total row pushed it down.
+    operator.commit(revised(11, stamp(), ModelChange::Enter { at: at(9, 1), text: String::new(), over: false })).unwrap();
     remove(12, one, &[0]).unwrap();
     let area = host.with_session(SelectionCause::Open, |session| session.host().model().definitions().tables()[0].area);
     assert_eq!((area.first().row(), area.last().row()), (1, 4));
@@ -13960,7 +13961,7 @@ fn dc_p1ef1_5__pastes_and_fills_beside_a_table_do_what_excel_does() {
         over-filled|A1:C2|A5|a5 over-filled-second-row|A1:C2|A5|a6 beside-filled|A1:B2|A5|c5 \
         right-beside-filled-alone|A1:A2|D2|d4 right-over-filled|A1:A3|D2|d3 overlap-over-filled|A1:C3|A4|b5 overlap-beside-filled|A1:A3|B4|c5 \
         overlap-total-one-row|A1:C1|A5|total overlap-data-and-total|A1:C3|A4|total \
-        overlap-total-filled-below|A1:C2|A5|total,a7 overlap-total-narrow|A1:A3|B4|total \
+        overlap-total-filled-below|A1:C2|A5|total,a6 overlap-total-narrow|A1:A3|B4|total \
         fill-down-total|fill|A4:C6|down,total right-noheader|A1:A3|D2|noheader right-total|A20:A24|D1|total \
         right-total-rows|A20:A23|D1|total from-header-past-end|A1:C6|A1| cut-overlap|A1:C3|A4|cut \
         cut-corner|A1:C3|C4|cut calculated-over|A1:C2|A5|calculated filtered-overlap|A1:C3|A4|filtered \
@@ -13983,7 +13984,7 @@ fn dc_p1ef1_5__pastes_and_fills_beside_a_table_do_what_excel_does() {
         // The source stands far below the cells that are compared.
         let source = |name: &str| {
             let Area(first, last) = range(name);
-            Area(at(first.2 + 100, first.3), at(last.2 + 100, last.3))
+            Area(at(first.2 + 100, first.3 + 20), at(last.2 + 100, last.3 + 20))
         };
         let sequence = std::cell::Cell::new(0);
         let commit = |changes: Vec<ModelChange>| {
@@ -14013,9 +14014,9 @@ fn dc_p1ef1_5__pastes_and_fills_beside_a_table_do_what_excel_does() {
             format!("{}\t{}", tables.join(" "), cells.join(";"))
         };
 
-        let mut entries: Vec<_> = (1..=8).flat_map(|row| (1..=5).map(move |column| (row + 100, column, (100 * row + column).to_string()))).collect();
-        entries.extend((1..=2).map(|column| (120, column, format!("New{column}"))));
-        entries.extend((21..=25).flat_map(|row| (1..=2).map(move |column| (row + 100, column, (100 * row + column).to_string()))));
+        let mut entries: Vec<_> = (1..=8).flat_map(|row| (1..=5).map(move |column| (row + 100, column + 20, (100 * row + column).to_string()))).collect();
+        entries.extend((1..=2).map(|column| (120, column + 20, format!("New{column}"))));
+        entries.extend((21..=25).flat_map(|row| (1..=2).map(move |column| (row + 100, column + 20, (100 * row + column).to_string()))));
         entries.extend((1..).zip(["A", "B", "C"]).map(|(column, text)| (1, column, text.to_owned())));
         entries.extend((2..=4).flat_map(|row| (1..=3).map(move |column| (row, column, (10 * row + column).to_string()))));
         commit(entries.into_iter().map(|(row, column, text)| put(row, column, text)).collect());

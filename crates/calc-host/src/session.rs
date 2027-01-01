@@ -2169,6 +2169,30 @@ impl HostSession {
         (!outside.is_empty() && !(typed && self.any_filled(&outside))).then_some(outside)
     }
 
+    /// What the data validation of a table says of an entry in the cell `at` beside it, which the table is about to take
+    /// in: a new row comes under its columns' rules before the entry is accepted, and an entry that they refuse neither
+    /// stands nor lets the table grow (Excel 16.0.20729, 1 January 2027). `after` is the workbook with the entry.
+    pub fn check_table_growth(&self, after: &Arc<calc_doc_model::ModelRoot>, at: CellKey) -> Option<crate::ValidationFailure> {
+        let entered = GridArea::cell(at);
+        if !self.table_typing().grow
+            || self.host.model().definitions().validations(at.sheet()).is_empty()
+            || self.host.validation(at).is_some()
+            || after.cell(at).is_none()
+            || self.joins_table(entered, true).is_none()
+            || crate::tables::beside(&self.host, entered, false).is_none()
+        {
+            return None;
+        }
+        let mut grown = self.host.isolated_at(after.clone());
+        let mut edits = crate::tables::auto_expansion(&grown, entered, false)?;
+        edits.retain(|edit| matches!(edit, CellEdit::Validations { .. }));
+        if edits.is_empty() {
+            return None;
+        }
+        let after = crate::command::preview_slice(&mut grown, &edits).ok()?;
+        self.host.check_entries_in(&after, &[(at, after.cell(at))]).into_iter().next().map(|(_, failure)| failure)
+    }
+
     /// Make room under the table that a paste or fill into `entered` starts in, when cells there are in its way. What was
     /// done is part of that paste's step in the history: [`Self::join_room`] once it is made. Returns how many steps
     /// that takes, or why the cells can't move, with nothing changed: the paste would write over them.
@@ -4052,15 +4076,18 @@ impl HostSession {
     /// and the other spilled cells are emptied, also when the file's values are still shown (Excel
     /// 16.0.20625.20108, engine case manual-spills, dc-sivbk; dc-p9ila, dc-v3ikr.39). An unmerge waits for Calculate.
     /// A spill collapses so too when its formula waits for a calculation that would make it smaller (Excel 16.0.20729, engine cases
-    /// ms-stockresize-*).
+    /// ms-stockresize-*), and when a cell it fills is cleared, though nothing is in its way then: the next calculation
+    /// shows it again (ms-rankties-solo, -matrix and -check).
     fn spills_entered_into(&mut self, edits: &[CellEdit]) -> Vec<CellKey> {
         if self.host.calc_mode() != CalcMode::Manual {
             return Vec::new();
         }
         let mut areas = Vec::new();
+        let mut cleared = Vec::new();
         for edit in edits {
             match edit {
                 CellEdit::Set { at, .. } => areas.push(GridArea::cell(*at)),
+                CellEdit::Clear { area } => cleared.push(*area),
                 CellEdit::SetArray { array, .. } => areas.push(array.area()),
                 CellEdit::SetDataTable(table) => areas.push(table.area()),
                 CellEdit::Merges { sheet, areas: merges } => {
@@ -4072,6 +4099,9 @@ impl HostSession {
         }
         let mut anchors: BTreeSet<CellKey> =
             GridArea::join_all(areas).into_iter().flat_map(|area| self.host.engine.spill_anchors_meeting(area)).collect();
+        let inside: Vec<CellKey> = cleared.iter().flat_map(|area| self.host.engine.spill_anchors_meeting(*area)).collect();
+        anchors.extend(&inside);
+        anchors.retain(|at| !cleared.iter().any(|area| area.contains(*at)));
         // An anchor that gets something else holds no spill any more.
         for edit in edits {
             match edit {
@@ -4081,7 +4111,8 @@ impl HostSession {
                 _ => false,
             };
         }
-        self.waiting_spills = anchors.iter().copied().filter(|at| self.host.engine.calculation_required_at(*at)).collect();
+        self.waiting_spills =
+            anchors.iter().copied().filter(|at| inside.contains(at) || self.host.engine.calculation_required_at(*at)).collect();
         anchors.into_iter().collect()
     }
 
