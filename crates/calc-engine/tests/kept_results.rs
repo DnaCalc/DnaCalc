@@ -242,6 +242,7 @@ fn linked(src: &EngineState, model: &Arc<ModelRoot>, expr: &str) -> (CalcValue, 
             refresh_error: false,
             blanks: Default::default(),
             unsupported: Default::default(),
+            left_out: Default::default(),
             cells: (1..=5)
                 .map(|i| ((1, i), CachedValue::Number(FiniteNumber::new(77.).unwrap())))
                 .collect(),
@@ -457,6 +458,7 @@ fn a_data_table_says_that_it_read_a_cached_link() {
             refresh_error: false,
             blanks: Default::default(),
             unsupported: Default::default(),
+            left_out: Default::default(),
             cells: [((1, 1), CachedValue::Number(FiniteNumber::new(77.).unwrap()))].into(),
         }],
         ..ExternalBook::default()
@@ -618,6 +620,7 @@ fn an_undone_link_change_does_not_keep_the_other_workbook() {
             refresh_error: false,
             blanks: Default::default(),
             unsupported: Default::default(),
+            left_out: Default::default(),
             cells: Default::default(),
         }],
         ..ExternalBook::default()

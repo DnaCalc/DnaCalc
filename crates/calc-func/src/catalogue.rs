@@ -29,7 +29,7 @@ pub(crate) mod arithmetic;
 mod arrays;
 mod bonds;
 pub(crate) mod comparison;
-pub(crate) use comparison::{text_bucket, text_order};
+pub(crate) use comparison::{number_order, text_bucket, text_order};
 pub(crate) mod conditional;
 pub use conditional::{ConditionalObserver, CriterionVerdict};
 mod cube_functions;

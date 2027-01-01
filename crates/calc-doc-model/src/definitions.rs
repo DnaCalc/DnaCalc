@@ -149,6 +149,20 @@ pub struct ExternalSheet {
     /// The cells whose formula DNA Calc cannot calculate in the open workbook the link reads. A formula that
     /// reads one cannot be calculated either.
     pub unsupported: BTreeSet<(u32, u32)>,
+    /// What SUBTOTAL and AGGREGATE leave out of the sheet while its workbook is open. Not in a file.
+    pub left_out: LeftOutOfSubtotals,
+}
+
+/// What SUBTOTAL and AGGREGATE leave out of a sheet of another open workbook, as of one of their own (Excel 16.0.20729,
+/// 1 January 2027).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LeftOutOfSubtotals {
+    /// The cells whose formula calls one of the two, and those that it fills, by row and column.
+    pub subtotals: BTreeSet<(u32, u32)>,
+    /// The rows hidden by hand.
+    pub hidden: BTreeSet<u32>,
+    /// The rows that a filter hides.
+    pub filtered: BTreeSet<u32>,
 }
 
 /// A workbook's connections and data model, as `xl/connections.xml` and `xl/model/item.data` hold
