@@ -62,9 +62,9 @@ pub fn lines(session: Session) -> Vec<String> {
     session.local::<Kept>().0.with(|kept| kept.iter().flatten().map(|step| step.words()).collect())
 }
 
-/// The sign that stands at the end of the status bar for as long as steps are kept. Its panel shows them, and forgets
+/// The card that stands at the end of the status bar for as long as steps are kept. It shows them, and forgets
 /// them or ends it at once.
-pub fn sign(session: Session) -> impl IntoView {
+pub fn card(session: Session) -> impl IntoView {
     let gap = Memo::new(move |_| on(session).then(|| Gap {
         title: "DNA Calc keeps your last steps".to_owned(),
         text: format!("You asked for this in the report box. The last {MOST} stay in memory until DNA Calc closes, and go nowhere \
@@ -72,7 +72,7 @@ pub fn sign(session: Session) -> impl IntoView {
         ..Gap::default()
     }));
     let panel = notice::Panel::new();
-    // Where the keys were before they came to the sign.
+    // Where the keys were before they came to the card.
     let came_from = StoredValue::new_local(None::<web_sys::HtmlElement>);
     let back = Callback::new(move |()| {
         if let Some(before) = came_from.try_get_value().flatten() {
@@ -93,12 +93,12 @@ pub fn sign(session: Session) -> impl IntoView {
     }.into_any();
     view! {
         <Show when=move || on(session)>
-            <div class="dna-steps-sign" node_ref=root on:focusin=move |event| {
+            <div class="dna-steps-card" node_ref=root on:focusin=move |event| {
                 let before = event.related_target().and_then(|before| before.dyn_into::<web_sys::HtmlElement>().ok());
                 if let Some(before) = before.filter(|before| !root.get_untracked().is_some_and(|root| root.contains(Some(before)))) {
                     came_from.set_value(Some(before));
                 }
-            }>{notice::sign(panel, gap, || Some([0., 7., 7., 0.]), back, more)}</div>
+            }>{notice::card(panel, gap, || Some([0., 7., 7., 0.]), back, None, more)}</div>
         </Show>
     }
 }
