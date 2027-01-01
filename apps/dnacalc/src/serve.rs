@@ -1031,8 +1031,12 @@ impl Owner {
             Entry::Skin(skin, _) => skin.host().has_pending_calculation(),
             Entry::Office(_) => false,
         });
+        let all_again = self.conns.values().flat_map(|conn| conn.channels.values()).any(|entry| match entry {
+            Entry::Skin(skin, _) => skin.host().calculates_everything(),
+            Entry::Office(_) => false,
+        });
         self.addins.take_messages();
-        let polled = self.addins.poll(evaluating);
+        let polled = self.addins.poll(evaluating, all_again);
         if polled.is_empty() {
             return;
         }

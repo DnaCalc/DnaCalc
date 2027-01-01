@@ -171,6 +171,8 @@ fn functions_for(
 
 fn application(engine: &Engine) -> Done<Rc<Application>> {
     engine.part(|| {
+        #[cfg(target_arch = "wasm32")]
+        web_time::set_clock(|| system_clock() * 86_400.);
         Ok(Application {
             level: Cell::new(MacroSecurity::Off),
             reader: Default::default(),

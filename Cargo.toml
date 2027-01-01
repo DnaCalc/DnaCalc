@@ -33,6 +33,7 @@ members = [
     "crates/calc-clock",
     "crates/calc-clock-addin",
     "crates/calc-solver",
+    "crates/web-time",
     "crates/calc-uncertain",
     "crates/calc-uncertain-addin",
     "crates/calc-xll-demo",
@@ -89,6 +90,10 @@ members = [
     "tools/xtask",
     "tools/xtask-harness",
 ]
+
+[patch.crates-io]
+# microlp's clock. The one from crates.io brings wasm-bindgen into the JavaScript library, which then doesn't load.
+web-time = { path = "crates/web-time" }
 
 [workspace.package]
 version = "0.3.0"

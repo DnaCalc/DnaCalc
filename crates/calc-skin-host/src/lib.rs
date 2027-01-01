@@ -940,6 +940,12 @@ impl SkinHost {
             || !state.runtime.macro_waits() && (state.session().has_pending_calculation() || state.calculating_beside().is_some())
     }
 
+    /// Whether the calculation in progress calculates every formula again. A new value from a live data server would
+    /// start it from the beginning, with every add-in function in it, so the servers keep theirs until it ends.
+    pub fn calculates_everything(&self) -> bool {
+        self.state.borrow().session().host().calculates_everything()
+    }
+
     /// What the calculation in progress is at, in words for a diagnostic log; empty while there is none. The
     /// part after `;` changes as it goes on.
     pub fn describe_calculation(&self) -> String {

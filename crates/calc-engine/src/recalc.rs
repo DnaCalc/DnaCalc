@@ -2556,6 +2556,8 @@ pub fn supersede_recalc_scoped(
     );
     next.events = events;
     let force = next.admission.selection.forces_all();
+    // Live data came in between and nothing else did: an add-in's function that doesn't read it isn't called again.
+    let only_inputs = previous.revision == state.revision() && previous.callables_current(state);
     let mut candidates: BTreeMap<NodeId, FormulaResult> = std::mem::take(&mut previous.progress)
         .into_staged()
         .collect();
@@ -2587,7 +2589,7 @@ pub fn supersede_recalc_scoped(
                     && !calculation.reads_external_links()
                     && calculation.mode() == next.calculation.mode()
             })
-            && matches!(state.bindings.get(&node), Some(Binding::Placed(instance, _)) if !instance.plan().has_user_calls());
+            && matches!(state.bindings.get(&node), Some(Binding::Placed(instance, _)) if only_inputs || !instance.plan().has_user_calls());
         let output_region = previous
             .spills
             .get(at)
@@ -3065,8 +3067,9 @@ fn await_external(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork
 }
 
 /// The calls of `previous` that wait for an answer, or have one they have not used yet, go on waiting in
-/// `next` when what they read still stands. New external inputs replace a calculation while such a call
-/// waits (another cell's pushed value, dc-26wtr.7), and the call must be neither made again nor lost.
+/// `next` when what they read still stands, and so does the formula `previous` was in the middle of. New
+/// external inputs replace a calculation while such a call waits (another cell's pushed value,
+/// dc-26wtr.7), and the call must be neither made again nor lost.
 fn carry_waiting_calls(state: &EngineState, inputs: &ModelRoot, previous: &mut RecalcWork, next: &mut RecalcWork) {
     if previous.failure.is_some()
         || previous.revision != state.revision()
@@ -3083,14 +3086,17 @@ fn carry_waiting_calls(state: &EngineState, inputs: &ModelRoot, previous: &mut R
         && previous.environment.and_then(|environment| environment.now)
             == next.environment.and_then(|environment| environment.now);
     let waiting = std::mem::take(&mut previous.async_waits);
+    let mut halfway = None;
     if let Some(node) = previous.local.current_node.get()
         && previous.local.activation.is_some()
     {
+        halfway = Some(node);
         previous.suspended.insert(node, std::mem::take(&mut previous.local));
     }
     for (node, local) in std::mem::take(&mut previous.suspended) {
         let answered = previous.async_resumed.contains(&node) && local.placement.is_none();
-        let stands = (waiting.contains_key(&node) || answered)
+        let halfway = halfway == Some(node) && local.placement.is_none() && !waiting.contains_key(&node);
+        let stands = (waiting.contains_key(&node) || answered || halfway)
             && next.progress.is_scheduled(node)
             && !next.progress.is_evaluated(node)
             && !local.effects.volatile()
@@ -3106,8 +3112,10 @@ fn carry_waiting_calls(state: &EngineState, inputs: &ModelRoot, previous: &mut R
         if !stands {
             continue;
         }
-        if answered {
-            next.async_resumed.insert(node);
+        if answered || halfway {
+            if answered {
+                next.async_resumed.insert(node);
+            }
             next.suspended.insert(node, local);
             next.ready.push_back(node);
         } else {
@@ -9968,7 +9976,9 @@ fn same_value_since(
         | (CoreRef::Error(_), CoreRef::Error(_)) => true,
         _ => false,
     };
-    if !same || before != value || before.is_written() != value.is_written() {
+    if !same || before != value || before.is_written() != value.is_written()
+        || before.is_error_with_reason() != value.is_error_with_reason()
+    {
         return None;
     }
     let (_, _, stamp) = earlier_result(state, shared, node)?;

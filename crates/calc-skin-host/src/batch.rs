@@ -1973,7 +1973,7 @@ fn prepare_one(
                     let held = state.session(); let host = held.host();
                     let selected = grid_area(*selected)?;
                     let area = if selected.cell_count() == 1 {
-                        calc_host::current_region(host.model(), selected.first())
+                        calc_host::current_region(host, selected.first())
                     } else {
                         selected
                     };

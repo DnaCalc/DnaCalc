@@ -1855,8 +1855,10 @@ impl WorkbookAutomation {
                     area.first().column() + c,
                 )
                 .ok()
-                .and_then(|at| model.cell(at))
-                .is_none_or(|cell| matches!(cell, crate::CellInput::Text(_)))
+                .is_none_or(|at| match model.cell(at) {
+                    Some(cell) => matches!(cell, crate::CellInput::Text(_)),
+                    None => !crate::filter::has_content(session.host(), at),
+                })
             })
         });
         if all_text {

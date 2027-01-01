@@ -674,6 +674,29 @@ fn shows_as_column(function: &str) -> bool {
     !function.is_empty() && !counts(function)
 }
 
+/// A total that the cell `at` is given shows numbers as its column does, and a count goes back to General. A format of its
+/// own stays, and one that `edits` give it.
+fn total_takes_format(host: &HostState, edits: &mut Vec<CellEdit>, at: CellKey, function: &str) -> Result<(), String> {
+    if edits.iter().any(|edit| matches!(edit, CellEdit::SetFormat { at: given, .. } if *given == at)) {
+        return Ok(());
+    }
+    let shown = host.number_format(at).unwrap_or("General");
+    let code = match number_format_above(host, at) {
+        Some(code) if shown == "General" && shows_as_column(function) => code,
+        Some(code) if shown == code && counts(function) => "General",
+        _ => return Ok(()),
+    };
+    let held = edits.iter().rev().find_map(|edit| match edit {
+        CellEdit::Styles(styles) => Some(calc_doc_model::StyleTable::clone(styles)),
+        _ => None,
+    });
+    let mut styles = held.unwrap_or_else(|| calc_doc_model::StyleTable::clone(host.styles()));
+    let format = with_number_format(&mut styles, host.cell_style(at), code)?;
+    edits.push(CellEdit::Styles(std::sync::Arc::new(styles)));
+    edits.push(CellEdit::SetFormat { at, format: Some(format) });
+    Ok(())
+}
+
 /// What a total row shows that was never there before: the sum of the last column, and a label in the first.
 fn default_totals(table: &mut Table) {
     if table.totals_functions.iter().any(Option::is_some) || table.totals_labels.iter().any(Option::is_some) {
@@ -2032,20 +2055,8 @@ pub(crate) fn prepare(
                     }
                     rewrite_totals = true;
                     total_column = Some(i);
-                    // A total shows numbers as its column does, and a count goes back to General. A format of its own stays.
                     let at = CellKey::new(old.sheet, old.area.last().row(), column).expect("a cell of the table");
-                    let (shown, column_format) = (host.number_format(at).unwrap_or("General"), number_format_above(host, at));
-                    let wanted = match column_format {
-                        Some(code) if shown == "General" && shows_as_column(&function) => Some(code),
-                        Some(code) if shown == code && counts(&function) => Some("General"),
-                        _ => None,
-                    };
-                    if let Some(code) = wanted {
-                        let mut styles = calc_doc_model::StyleTable::clone(host.styles());
-                        let format = with_number_format(&mut styles, host.cell_style(at), code)?;
-                        edits.push(CellEdit::Styles(std::sync::Arc::new(styles)));
-                        edits.push(CellEdit::SetFormat { at, format: Some(format) });
-                    }
+                    total_takes_format(host, &mut edits, at, &function)?;
                     table.totals_functions[i] = (!function.is_empty()).then_some(function);
                     table.totals_labels[i] = None;
                     table.totals_formulas[i] = None;
@@ -2972,6 +2983,10 @@ pub(crate) fn follow_moved(host: &HostState, edits: &mut Vec<CellEdit>, moved: O
             // A number put there is a label, its text (Excel 16.0.20729, engine case entrytable-parts).
             let label = matches!(input, Some(CellInput::Number(_) | CellInput::Logical(_)));
             keep_total(host, edits, table, index, at, input);
+            // The menu of the total's cell enters the function's formula.
+            if let Some(function) = table.totals_functions[index].as_deref() {
+                total_takes_format(host, edits, at, function)?;
+            }
             if label && let Some(input) = total_input(table, index) {
                 edits.push(CellEdit::Set { at, input });
             }
