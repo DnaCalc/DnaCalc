@@ -168,7 +168,7 @@ into an empty workbook when a workbook of the same name is open in another windo
 
 On master since the evening of 1 January, as version 0.3.1, in no published version:
 - the installer, with a trial on GitHub's Windows machine (`program.yml`, part `one-folder`): small stand-in programs in installers with the
-  real folders and identities, made by `tools/release/stand-ins/make.sh`, and `tools/release/Try-OneFolder.ps1`. It passed on 1 January (run 53133582018), also where the
+  real folders and identities, made by `tools/release/stand-ins/make.sh`, and `tools/release/Try-OneFolder.ps1`. It passed on 1 January (run 53133582018, and 53186069226 as it went to master), also where the
   installation over the IDE alone fails near its end: the IDE is then as it was;
 - its first run showed that Windows Installer refuses an MSI whose table `Upgrade` has the codes of two products in the wrong order, which
   wixl writes and no tool on Linux complains about. `put_upgrades_in_order` in `installer.rs` repairs it. So every change of the MSI is
