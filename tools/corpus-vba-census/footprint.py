@@ -512,7 +512,7 @@ def main():
     status = collections.Counter()
     seen_projects = {}
     with open(args.out / 'procedures.jsonl', 'w') as out:
-        for rel in args.list.read_text().split():
+        for rel in filter(None, map(str.strip, args.list.read_text().splitlines())):
             path = args.root / rel
             sha = path.name.split('.')[0]
             try:

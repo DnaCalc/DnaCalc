@@ -72,6 +72,18 @@ const cases = {
         assert.equal(engine.MATCH(250, [100, 200, 300], undefined), 2);
         assert.equal(engine.MATCH(250, [100, 200, 300], 0), CellError.NA);
     },
+    anything_with_entries_and_a_length_is_an_array(engine) {
+        const prices = { 0: 18.5, 1: 21.99, length: 2 };
+        assert.equal(engine.SUM(prices), engine.SUM([18.5, 21.99]));
+        const book = engine.newWorkbook().set("B1:B2", prices);
+        assert.equal(book.get("B2"), 21.99);
+        assert.equal(engine.SUM({ 0: [1, 2], 1: { 0: 3, 1: 4, length: 2 }, length: 2 }), 10);
+    },
+    a_spill_is_read_by_its_first_cell(engine) {
+        const book = engine.newWorkbook().set("D1", "=SEQUENCE(2,2)");
+        assert.deepEqual(book.get("D1#"), [[1, 2], [3, 4]]);
+        assert.throws(() => book.get("A1#"), /fills no others/);
+    },
 };
 
 for (const [name, run] of Object.entries(cases)) {

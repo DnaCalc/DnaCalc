@@ -5,7 +5,9 @@ use crate::list::{Color, Face, Item, Matrix, Rect};
 use crate::sheet::Region;
 use crate::text::{self, Look, Place};
 use base64::Engine as _;
-use calc_skin::{CellFace, DrawnShape, FormControlObject, ObjectFrame, ObjectRect, ShapeText, UnderlineStyle};
+use calc_skin::{
+    CellFace, DrawnShape, FormControlObject, ObjectFrame, ObjectRect, OpenNote, ShapeParagraph, ShapeParagraphRun, ShapeText, UnderlineStyle,
+};
 use resvg::usvg;
 use std::sync::Arc;
 
@@ -128,7 +130,63 @@ impl Region<'_> {
             let svg = control_svg(control, w / pixel, h / pixel);
             out.push(art(fonts, &svg, Rect::between(x, y, x + w, y + h), None, clip, gray).ok_or_else(|| broken(&control.name))?);
         }
+        for note in &print.open_notes {
+            self.open_note(note, clip, faces, out).ok_or("A note that stays open cannot be read for printing.")?;
+        }
         Ok(())
+    }
+
+    /// A note that stays open: a line from its cell to its box, and the text in the box, which ends at the box's edge.
+    fn open_note(&self, note: &OpenNote, clip: Rect, faces: &mut Vec<Arc<Face>>, out: &mut Vec<Item>) -> Option<()> {
+        let Some((x, y, w, h)) = self.frame(note.look.frame(), 0.) else { return Some(()) };
+        let pixel = self.pixel();
+        // From the cell's upper right corner to the nearest place on the upper edge of the box.
+        let (from_x, from_y) = self.point(self.layout.col_start(note.at.3 + 1), self.layout.row_start(note.at.2));
+        let to_x = from_x.clamp(x, x + w.max(0.));
+        let (left, top) = (from_x.min(to_x) - 4. * pixel, from_y.min(y) - 4. * pixel);
+        let (wide, high) = ((to_x - from_x).abs() + 8. * pixel, (y - from_y).abs() + 8. * pixel);
+        let turn = (y - from_y).atan2(to_x - from_x).to_degrees();
+        let svg = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{wide}\" height=\"{high}\">\
+             <path d=\"M{} {}L{} {}\" stroke=\"#000\" stroke-width=\"{pixel}\"/>\
+             <path transform=\"translate({} {}) rotate({turn}) scale({pixel})\" d=\"M0 0L7 -3L7 3Z\"/></svg>",
+            from_x - left, from_y - top, to_x - left, y - top, from_x - left, from_y - top);
+        out.push(art(self.paper.fonts, &svg, Rect::between(left, top, left + wide, top + high), None, clip, self.paper.gray())?);
+        let filled = note.look.fill.as_deref() != Some("none");
+        let fill = self.paper.color(hex(&format!("#{}", note.look.fill.as_deref().unwrap_or("FFFFE1"))));
+        let line = pixel.round().max(1.);
+        let mut block = |x0: f64, y0: f64, x1: f64, y1: f64, color: Color| {
+            let rect = Rect::between(x0, y0, x1, y1).meet(clip);
+            if !rect.is_empty() {
+                out.push(Item::Fill { rect, color });
+            }
+        };
+        if filled {
+            block(x, y, x + w, y + h, fill);
+        }
+        for (x0, y0, x1, y1) in [(x, y, x + w, y + line), (x, y + h - line, x + w, y + h), (x, y, x + line, y + h), (x + w - line, y, x + w, y + h)] {
+            block(x0, y0, x1, y1, [0; 3]);
+        }
+        let runs: Vec<_> = note.look.pieces(&note.text).into_iter().map(|(text, run)| {
+            let size = run.and_then(|run| run.size.as_deref()?.parse::<f64>().ok()).unwrap_or(9.) * 96. / 72.;
+            let colour = format!("#{}", run.and_then(|run| run.color.as_deref()).unwrap_or("000000"));
+            let is = |which: fn(&calc_skin::NoteRun) -> bool| run.is_some_and(which);
+            ShapeParagraphRun {
+                text: text.replace("\r\n", "\n").replace('\r', "\n"), face: None, size, bold: is(|run| run.bold), italic: is(|run| run.italic),
+                underline: is(|run| run.underline), colour, strike: is(|run| run.strike), raise: None, spacing: None, math: None,
+            }
+        }).collect();
+        let text = ShapeText {
+            paragraphs: vec![ShapeParagraph {
+                text: runs.iter().map(|run| run.text.as_str()).collect(), align: "l".into(), runs, indents: [0.; 3], room: [0.; 2],
+                line_share: None, line_pixels: None,
+            }],
+            face: Some("Tahoma".into()), inset: [5., 2., 5., 3.], anchor: "t".into(), centred: false, wrap: true, clip: false, clip_across: false,
+            size: 12., bold: false, italic: false, underline: false, colour: "#000000".into(),
+        };
+        let inside = clip.meet(Rect::between(x + line, y + line, x + w - line, y + h - line));
+        self.text_in([0., 0., w, h], false, &text, shift(x, y), inside, faces, out);
+        Some(())
     }
 
     /// A shape and the shapes in it, in a box `w` by `h` that `place` puts on the page. `None` for one not drawn.
@@ -157,12 +215,19 @@ impl Region<'_> {
     /// than its box.
     #[allow(clippy::too_many_arguments)]
     fn shape_text(&self, shape: &DrawnShape, text: &ShapeText, (w, h): (f64, f64), place: Matrix, clip: Rect, faces: &mut Vec<Arc<Face>>, out: &mut Vec<Item>) {
-        let pixel = self.pixel();
-        let [left, top, right, bottom] = match shape.custom_text {
+        let place_of_text = match shape.custom_text {
             Some([l, t, r, b]) => [l * w, t * h, r * w, b * h],
             None => calc_skin::text_rect(&shape.geometry, w, h, &shape.adjust),
         };
-        let place = if shape.flip_vertical {
+        self.text_in(place_of_text, shape.flip_vertical, text, place, clip, faces, out);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn text_in(
+        &self, [left, top, right, bottom]: [f64; 4], upside_down: bool, text: &ShapeText, place: Matrix, clip: Rect, faces: &mut Vec<Arc<Face>>, out: &mut Vec<Item>,
+    ) {
+        let pixel = self.pixel();
+        let place = if upside_down {
             after(place, after(shift(left + right, top + bottom + 2. * pixel), [-1., 0., 0., -1., 0., 0.]))
         } else {
             place

@@ -3411,6 +3411,13 @@ fn prepare_one(
     )) {
         return Err(invalid("Paste the table as one workbook change"));
     }
+    // A rule that warns or informs lets the entry in once the person has read what it says.
+    for alert in typed.iter().filter(|entry| entry.route == EntryRoute::Entered).filter_map(|entry| entry.alert.as_ref()) {
+        let alert = alert.to_string();
+        if !warnings.contains(&alert) {
+            warnings.push(alert);
+        }
+    }
     // A batch that formats cells itself (an entry with a line break wraps its cell) keeps its own
     // formats: its style table is the one committed.
     if !typed.is_empty() && !edits.iter().any(|edit| matches!(edit, CellEdit::Styles(_))) {

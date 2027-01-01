@@ -5549,6 +5549,10 @@ fn a_whole_validation_rule_round_trips_enforces_its_limits_and_clears() {
     operator.commit(revised(6, stamp(&operator), ModelChange::SetValidationRule { selected, rule: Box::new(list.clone()) })).unwrap();
     assert_eq!(ask(&operator, request.clone()), list);
     assert_eq!(ask(&operator, query::ValidationFor { selected }), ValidationSettings::List { source: "Red,Green".into() });
+    // A rule that warns says so before the entry, which it then lets in.
+    let warned = |text: &str| operator.preview(&batch(60, vec![enter(key(2, 2), text)]), PreviewDepth::WritesOnly).unwrap();
+    assert!(warned("Blue").refusal.is_none() && warned("Blue").warnings.len() == 1, "{:?}", warned("Blue").warnings);
+    assert!(warned("Red").warnings.is_empty());
     let mut bytes = Vec::new();
     host.with_session(SelectionCause::History, |session| {
         session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
@@ -14390,6 +14394,23 @@ fn dc_1eqyi_a_page_binds_to_a_name_without_a_cell_and_changes_its_constant() {
     while host.advance() {}
     assert_eq!(input(4, "Hours"), facts("10", true));
     assert_eq!(named(3, "Tax"), [number(20.)]);
+
+    // A name for cells is a list too, and both show what a conditional format does to the cell.
+    let stamp = connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    connection.commit(revised(20, stamp, ModelChange::AddConditionalRule {
+        sheet,
+        rule: Box::new(NewConditionalRule {
+            areas: vec![Area(cell, cell)], test: ConditionalTest::Formula("=A1>5".into()), fill_rgb: Some("FFC7CE".into()),
+            look: Default::default(), stop_if_true: false,
+        }),
+    })).unwrap();
+    assert!(matches!(read(4, "Hours"), Ok(BindingValue::Cell(cell)) if cell.conditional_fill.is_some()));
+    let listed = vec![BindingRead { bound: bound(4, "Hours"), kind: BindingKind::Rows { limit: Some(5) } }];
+    let listed = query::ConsistentBindings::decode(connection.ask(query::ConsistentBindings { reads: listed }.request(), BUDGET).unwrap())
+        .unwrap().body.items.remove(0).value;
+    let Ok(BindingValue::Rows(listed)) = listed else { panic!("expected rows, got {listed:?}") };
+    assert_eq!(listed.rows.len(), 1);
+    assert!(listed.rows[0].cells[0].shown.value == number(10.) && listed.rows[0].cells[0].conditional_fill.is_some());
 }
 
 /// Excel 16.0.20625: 12 points for a header at the left, 24 for a centred one, none for one at the right or without

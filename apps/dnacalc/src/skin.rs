@@ -238,12 +238,16 @@ fn anchors(book: &str, rest: &[String], bind: bool) -> Result<serde_json::Value,
         (_, out) => out,
     };
     let bytes = std::fs::read(book).map_err(|error| fail(format!("{book}: {error}")))?;
-    // The workbook is saved again, so it opens as it was saved: its own calculation mode stays.
-    let session = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default())
+    // The workbook is saved again, so it opens as it was saved: its own calculation mode stays, and the results that
+    // are in the file, also where Excel calculates a manual workbook before it saves.
+    let session = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions { calculate_before_save: Some(false), ..HostOptions::default() })
         .map_err(|error| fail(format!("{book}: {error}")))?;
     let names = AddressBook {
         sheets: session.host().sheets().iter().map(|sheet| (Sheet::of(sheet.id()), sheet.name().text().to_string_lossy())).collect(),
-        names: session.host().defined_names().iter().map(|name| (NameScope::Workbook, name.name.clone())).collect(),
+        names: session.host().defined_names().iter().map(|name| (match name.scope {
+            calc_host::NameScope::Workbook => NameScope::Workbook,
+            calc_host::NameScope::Sheet(sheet) => NameScope::Sheet(Sheet::of(sheet)),
+        }, name.name.clone())).collect(),
         ..AddressBook::default()
     };
     let host = calc_skin_host::SkinHost::with_read_only(session, !bind);
