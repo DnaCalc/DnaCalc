@@ -402,6 +402,13 @@ fn decoded(text: &str) -> Option<Val> {
     })
 }
 
+/// What a name stands for. `None` for one with a relative reference, which means another cell in each cell that reads it.
+fn read_name(formula: &str) -> Option<Node> {
+    let mut words = formula.split(|c: char| !c.is_ascii_alphanumeric() && !"$_.".contains(c));
+    let relative = |word: &str| crate::scenario::parse_cell(&word.replace('$', "")).is_some() && word.matches('$').count() < 2;
+    if words.any(relative) { None } else { read(formula) }
+}
+
 /// A text as a number: plain digits only. `None` for what Excel might read as a date, a percentage or an amount.
 fn number_in(text: &str) -> Option<Option<f64>> {
     let text = text.trim();
@@ -412,7 +419,8 @@ fn number_in(text: &str) -> Option<Option<f64>> {
     {
         return Some(Some(number));
     }
-    (!text.bytes().any(|b| b.is_ascii_digit())).then_some(None)
+    // Excel reads digits of other scripts too: `=UNICHAR(1635)+0` is 3.
+    (!text.chars().any(char::is_numeric)).then_some(None)
 }
 
 fn number(value: &Val) -> Option<Result<f64, Val>> {
@@ -728,7 +736,7 @@ impl Eval<'_> {
                     .iter()
                     .find(|(held, _)| held.eq_ignore_ascii_case(name))
                 {
-                    let node = read(formula)?;
+                    let node = read_name(formula)?;
                     self.get(&node)?
                 } else {
                     self.table(name, "")?
@@ -1647,7 +1655,7 @@ fn areas(
                 .find(|(held, _)| held.eq_ignore_ascii_case(name))
                 .cloned()
             {
-                Some((_, formula)) => areas(eval, &read(&formula)?, rigid, argument, out)?,
+                Some((_, formula)) => areas(eval, &read_name(&formula)?, rigid, argument, out)?,
                 None if rigid => return None,
                 None => match eval.table(name, "")? {
                     Got::Area(area) => out.push((area, argument)),
@@ -1863,6 +1871,24 @@ mod tests {
 
     /// ROUND can give a number past the largest one that Excel keeps on copying (16.0.20729, engine case
     /// ms-dbedit-fullfirst). What reads it is not judged here.
+    /// A name with a relative reference reads another cell in each cell, and digits of other scripts are numbers.
+    #[test]
+    fn relative_names_and_digits_of_other_scripts_are_left_out() {
+        use super::super::{case::Case, properties::{Property, check}};
+        let failures = |steps: serde_json::Value, target: &str| {
+            let case = serde_json::json!({"steps": steps, "workbook": {
+                "names": [{"name": "Diagonal", "refers_to": target}],
+                "sheets": [{"name": "Grid", "cells": {"A1": "=Diagonal", "B2": 1, "D1": 1635, "E1": "=UNICHAR(D1)", "F1": "=E1+0"}}],
+            }});
+            let properties = [Property::Explained, Property::ThereAndBack];
+            let checked = check(&Case::read(&case).expect("a case"), &properties);
+            checked.failures.into_iter().map(|failure| failure.detail).collect::<Vec<_>>()
+        };
+        for target in ["=Grid!B2", "=Grid!$B2", "=Grid!$B$2"] {
+            assert!(failures(serde_json::json!([["copy", "Grid!A1", "Grid!B1"]]), target).is_empty(), "{target}");
+        }
+    }
+
     #[test]
     fn what_reads_a_rounding_past_the_largest_number_is_left_out() {
         use super::super::{case::Case, properties::{Property, check}};
