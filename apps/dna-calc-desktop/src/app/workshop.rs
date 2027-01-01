@@ -1,7 +1,7 @@
 //! The Workshop in the running program: what its page asks for, and the project or macros that wait for an editor to be
 //! chosen. The choices and how editors are found are `workshop.rs`'.
 use super::{App, macro_tools::Task};
-use crate::workshop::{Choices, Computer, DNA_KODE, FOLDER, Kind, Opens, project_file};
+use crate::workshop::{Choices, Computer, CALC_IDE, FOLDER, Kind, Opens, project_file};
 use calc_platform_desktop::dialogs::{self, FileFilter, FileQuestion, FileUse};
 use std::path::{Path, PathBuf};
 
@@ -159,11 +159,11 @@ impl App {
         Ok(())
     }
 
-    /// Says once that DNA Kode opened without a choice, and where to choose.
-    pub(super) fn tell_of_dna_kode(&self, id: &str) -> bool {
+    /// Says once that DNA Calc IDE opened without a choice, and where to choose.
+    pub(super) fn tell_of_calc_ide(&self, id: &str) -> bool {
         const LINE: &str = "dna-kode-opens-macros";
         let choices = self.choices();
-        if id != DNA_KODE || self.options.editor.is_some() || choices.editor(Kind::Vba).is_some() || choices.told(LINE) {
+        if id != CALC_IDE || self.options.editor.is_some() || choices.editor(Kind::Vba).is_some() || choices.told(LINE) {
             return false;
         }
         Choices::change(&self.settings, |choices| choices.tell(LINE)).map_err(|why| eprintln!("dna-calc-desktop: {why}")).is_ok()
