@@ -3168,3 +3168,53 @@ fn shortcut_date() {
         .map(|(region, control)| clock_entry(region, false, control));
     assert_eq!(counts, [[1.; 2]; 3]);
 }
+
+// Select Current Array should give the same two counts from either cell, regardless of the saved height.
+#[test]
+fn current_array_counts() {
+    use calc_skin::query::Query;
+    let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut results = Vec::new();
+    for saved in [Some("2"), None, Some("3")] {
+        let (start, sheet) = blank();
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        edits(&start, &connect(&start))(vec![
+            put(1, 1, saved.unwrap_or("2")), put(2, 2, "=SEQUENCE(A1,1,13,7)"),
+            put(1, 2, "=SUM(B2#)"), put(1, 4, "=SUM(D2:D4)"),
+        ]).unwrap();
+        let host = if saved.is_some() { reopen_survey(&start) } else { start };
+        let port = connect(&host);
+        let mut edit = edits(&host, &port);
+        if saved == Some("3") { edit(vec![put(1, 1, "2")]).unwrap(); }
+        edit(vec![put(4, 2, "97")]).unwrap();
+        let current = Area(at(2, 2), at(3, 2));
+        let q = query::Cells { interest: Interest::Area(current) };
+        let cells = query::Cells::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap().body.cells;
+        let picks = [2, 3].map(|row| {
+            let active = at(row, 2);
+            let cell = cells.iter().find(|c| c.at == active).unwrap();
+            assert_eq!(cell.spill, Some(SpillExtent::Filled(current)));
+            let q = query::SpecialCellsOf { areas: vec![Area(active, active)], active, kind: SpecialCells::CurrentArray };
+            let found = query::SpecialCellsOf::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap().body;
+            assert_eq!(found.active, active);
+            let [area] = found.areas.as_slice() else { panic!("Expected one array") };
+            *area
+        });
+        let workbook = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+        port.run(Operation::CopyCells { workbook, copy: 1, from: picks[0] }).unwrap();
+        edit(vec![Change::Model(ModelChange::PasteCopied {
+            copy: 1, to: Area(at(2, 4), at(2, 4)), contents: PasteContents::Values,
+        })]).unwrap();
+        let sums = |h: &SkinHost| h.with_session(SelectionCause::Open, |b| {
+            [2, 4].map(|c| calculated(b, CellKey::new(b.host().sheets()[0].id(), 1, c).unwrap()))
+        });
+        let totals = sums(&host);
+        assert_eq!(sums(&reopen_survey(&host)), totals);
+        println!("Saved height {saved:?}, selections from B2 and B3 {picks:?}, source and pasted sums {totals:?}");
+        results.push((picks, totals));
+        assert_eq!(totals[0], 33.);
+        if saved == Some("2") { assert_eq!((picks, totals), ([current; 2], [33.; 2])); }
+    }
+    for result in &results[1..] { assert_eq!(result, &results[0]); }
+}
