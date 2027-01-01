@@ -14,7 +14,7 @@ $points=foreach($engine in 'dna','excel'){
     Get-Content "$Folder/$engine.jsonl"|ForEach-Object {
         $sample=$_|ConvertFrom-Json
         $phases=@($sample.phases.psobject.Properties.Name|Where-Object {$_ -and $_ -ne 'warmup' -and $_ -notlike '*_published'})
-        foreach($phase in ($phases + @('open','near','down','up','used_end','head4','tail4','peak_private_bytes','peak_ws_bytes'))){
+        foreach($phase in ($phases + @('open','near','down','up','used_end','head4','tail4','before_first_peak_private_bytes','after_first_peak_private_bytes','peak_private_bytes','peak_ws_bytes'))){
             $v=if($phase -in $phases){$sample.phases.$phase}else{$sample.$phase}
             if($null -eq $v){continue}
             $unit=if($phase.EndsWith('_bytes')){'bytes'}else{'us'}

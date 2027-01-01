@@ -1062,8 +1062,12 @@ fn run_one(fixture: &Path, shape: Shape, n: u32, threads: usize) -> Result<Value
     };
 
     let mut phases = Phases::default();
+    // Cumulative process peaks. Sample outside the timers and before the first
+    // projection so a large temporary array can be distinguished from validation.
+    let before_first = super::peak_memory();
     let clock = phases.begin();
     let (first_published, first) = phases.calculate(&mut host, &request, "first", &clock)?;
+    let after_first = super::peak_memory();
     check(&host, &request, initial, false, "first recalculation")?;
 
     let clock = phases.begin();
@@ -1139,6 +1143,12 @@ fn run_one(fixture: &Path, shape: Shape, n: u32, threads: usize) -> Result<Value
         for (name, value) in names.iter().zip(clock.2) {
             result[format!("{phase}_{name}")] = json!(value);
         }
+    }
+    if let Some((ws, private)) = super::peak_memory() {
+        result["peak_ws_bytes"] = json!(ws);
+        result["peak_private_bytes"] = json!(private);
+        result["before_first_peak_private_bytes"] = json!(before_first.map(|(_, p)| p));
+        result["after_first_peak_private_bytes"] = json!(after_first.map(|(_, p)| p));
     }
     result["work"] = phases.work;
     if let Some(times) = phases.times.as_object() {

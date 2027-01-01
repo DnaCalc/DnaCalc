@@ -1,8 +1,8 @@
 # Calculation and navigation at scale
 
 See the measurements and reproduction commands for
-[spills and navigation](FINDINGS.md), [repeated aggregates](AGGREGATES.md)
-and [UNIQUE on mixed keys](UNIQUE.md).
+[spills and navigation](FINDINGS.md), [repeated aggregates](AGGREGATES.md),
+[UNIQUE on mixed keys](UNIQUE.md) and [sparse range selection](SLICE.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own single-sheet, macro-free workbooks and never needs a user workbook.
@@ -140,10 +140,12 @@ with its `fan` answer check. DNA verifies all B cells after initial calculation,
 full calculation, edit, reopening the saved cache and recalculating the saved
 file. The raw `growth` object retains those worker metrics. Save time includes
 writing the file. Excel checks the same B cells after warm-up, full calculation
-and automatic edit. These probes omit navigation and restore. The DNA process
-has the usual sampled memory limit, but this worker reports no Windows peak
-private memory. Use `meta.json` to identify the checkout and binary separately
-when reusing an earlier build.
+and automatic edit. These probes omit navigation and restore. On Windows,
+the growth worker now records cumulative private memory peaks before and
+after first calculation, plus lifetime private and working set peaks through
+the saved-file checks. These counters also apply to UNIQUE and slice tests.
+Older builds only have the sampled memory limit for this worker. Use
+`meta.json` to identify the checkout and binary separately.
 
 ## UNIQUE with mixed numeric and text keys
 
@@ -183,3 +185,35 @@ apply. The raw growth record's `shape` and `formulas` describe the fan
 oracle. Each measured workbook actually has one formula in B1 and the
 runner requires one published anchor per phase. All N expected numbers
 are checked in both engines. Excel also checks that B(N+1) is empty.
+
+## Selecting one line from a sparse range
+
+Use `-Slice` to vary output length N (4 to 8,192) and source width W
+(2 to 8,192) independently. The suite caps N × W at 2,097,152 cells.
+The runner records N as `rows` and W as `cols` in both orientations.
+See [measurements and full commands](SLICE.md).
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Slice -Length '128,1024' -Width '8,1024' -Shapes 'choose,take,narrow,compact' -Runs 3 -Excel
+```
+
+The first column of the N × W range starting at C1 holds 1 through N.
+The other columns are blank. Append `-last` to move the numbers and
+selection to the last column. Append `-row` or `-row-last` to use the
+first or last row of a W × N range. A single 1 outside the range marks
+the selected line for FILTER and XLOOKUP. A second marker keeps the
+far corner in the used area for all methods.
+
+| Shape | How it returns the populated line |
+| --- | --- |
+| direct, index | Address the line directly or use INDEX with a zero axis |
+| choose | CHOOSECOLS or CHOOSEROWS with 1 or −1 |
+| choose-id, narrow | Apply the same selector to a one-line reference or to the result of TAKE |
+| take, drop | Keep one line or drop W − 1 from the opposite end |
+| filter, lookup | FILTER on the marker or use XLOOKUP to find it |
+| compact, scan | TOCOL ignoring blanks, scanning by row or by column |
+| rowpack | TOROW ignoring blanks |
+
+Horizontal results are transposed before adding A1. Each sheet has one
+formula. The runner applies the same publication and cell checks as UNIQUE.
+The A1 edit changes every output value while leaving the source untouched.
