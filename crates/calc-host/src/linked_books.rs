@@ -795,8 +795,7 @@ impl HostSession {
                 }
                 if before.is_none() && !self.followed.made.contains(&number) {
                     let subject = path.clone();
-                    let capability = crate::formula_policy::external_link_capability(&subject);
-                    if !self.host.formula_policy.borrow_mut().decide_and_audit(capability, "ExternalLink", subject) {
+                    if !self.host.formula_policy.borrow_mut().decide_open_workbook(subject) {
                         return;
                     }
                 }

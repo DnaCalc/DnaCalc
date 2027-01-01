@@ -19,6 +19,16 @@ pub struct WorkbookChoice {
     /// [`file_fingerprint`] of the file that `security` was chosen for, or as DNA Calc saved it since.
     pub fingerprint: Option<String>,
     pub windows_compatibility: bool,
+    /// The file was saved with what a Guarded macro put in it, and the person has not decided about that
+    /// ([`calc_host::HostSession::formulas_limited`]).
+    pub formulas_limited: bool,
+}
+
+impl WorkbookChoice {
+    /// Whether there is nothing to keep.
+    pub fn is_empty(&self) -> bool {
+        self.security.is_none() && !self.windows_compatibility && !self.formulas_limited
+    }
 }
 
 /// Whether a person has Windows compatibility to choose.
@@ -78,7 +88,8 @@ impl Kept {
         self.record.as_ref().map_or(Ok(()), |record| record.keep(place, &self.choice))
     }
 
-    fn written(&mut self, place: &str, file: &[u8]) {
+    fn written(&mut self, place: &str, file: &[u8], formulas_held: bool) {
+        self.choice.formulas_limited = formulas_held;
         if self.held && self.choice.security.is_none() {
             self.choice.security = Some(MacroSecurity::Off);
         }
@@ -110,6 +121,16 @@ pub(crate) struct ChoiceForFile {
     file: Option<String>,
     changed: Option<MacroSecurity>,
     windows: bool,
+}
+
+impl ChoiceForFile {
+    /// Gives the session of this file the reach that its formulas may have.
+    pub(crate) fn limit_formulas(&self, session: &mut calc_host::HostSession) {
+        session.set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(self.policy.level()));
+        if self.choice.formulas_limited {
+            session.limit_formulas();
+        }
+    }
 }
 
 impl Choices {
@@ -148,7 +169,7 @@ impl Choices {
     /// Hears of the files that DNA Calc writes for the open workbook.
     pub(crate) fn listener(&self) -> FileWritten {
         let kept = self.kept.clone();
-        Rc::new(move |place, file| kept.borrow_mut().written(place, file))
+        Rc::new(move |place, file, held| kept.borrow_mut().written(place, file, held))
     }
 }
 
@@ -204,6 +225,7 @@ impl State {
 
     /// The file is the open workbook now.
     pub(crate) fn take_choice(&mut self, of: ChoiceForFile) {
+        of.limit_formulas(&mut self.session_mut());
         self.macros.set_policy(of.policy);
         let choices = &mut self.macros.choices;
         let record = choices.kept.borrow_mut().record.take();
@@ -218,7 +240,7 @@ impl State {
 
     /// Whether the file that DNA Calc writes for this workbook has to be kept as Off.
     pub(crate) fn hold_what_is_saved(&self) {
-        let matters = self.macros.status().is_some();
+        let matters = self.macro_status().is_some();
         self.macros.choices.kept.borrow_mut().held = self.macros.policy().held() && matters;
     }
 
@@ -230,6 +252,7 @@ impl State {
         choices.changed = None;
         let mut kept = choices.kept.borrow_mut();
         kept.choice.security = level;
+        kept.choice.formulas_limited = false;
         kept.choice.fingerprint = level.and(choices.file.clone());
         place.map_or(Ok(()), |place| kept.keep(&place))
     }

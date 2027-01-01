@@ -207,6 +207,9 @@ pub struct Shown {
     /// [`RULE_TRACE_CELLS`] cells, row by row), in precedence order.
     #[serde(default)]
     pub rule_trace: Vec<RuleTraceRow>,
+    /// The RTD servers that the formula names and that wait for the person, because the session comes from a file.
+    #[serde(default)]
+    pub held_servers: Vec<String>,
 }
 
 /// How many cells of the result the Rule Lab lists.
@@ -491,6 +494,7 @@ fn evaluate_authored_recorded(
             .map(|read| display::read(session, read))
             .collect(),
         functions_version: 0,
+        held_servers: session.held_rtd(),
         specimen: specimen_of(authored, calculation.result.as_ref(), profile.as_ref(), date_system),
         rule_trace,
     };

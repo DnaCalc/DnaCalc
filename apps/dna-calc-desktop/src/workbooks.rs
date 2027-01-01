@@ -27,6 +27,7 @@ impl ChosenWorkbooks {
                 security: line["security"].as_str().and_then(MacroSecurity::parse),
                 fingerprint: line["sha256"].as_str().map(str::to_owned),
                 windows_compatibility: line["windows"].as_bool().unwrap_or_default(),
+                formulas_limited: line["formulas_limited"].as_bool().unwrap_or_default(),
             };
             Some((key(&path), (path, choice)))
         };
@@ -43,6 +44,7 @@ impl ChosenWorkbooks {
             "security": choice.security.map(MacroSecurity::key),
             "sha256": choice.fingerprint,
             "windows": choice.windows_compatibility,
+            "formulas_limited": choice.formulas_limited,
         })).collect();
         let text = serde_json::to_string_pretty(&json!({ "workbooks": lines })).expect("a list of text");
         // Whole or not at all: a program that ends while it writes leaves the list before.
@@ -68,7 +70,7 @@ impl WorkbookChoices for ChosenWorkbooks {
 
     fn keep(&self, workbook: &str, choice: &WorkbookChoice) -> Result<(), String> {
         let mut next = self.workbooks.borrow().clone();
-        if choice.security.is_none() && !choice.windows_compatibility {
+        if choice.is_empty() {
             next.remove(&key(workbook));
         } else {
             next.insert(key(workbook), (workbook.to_owned(), choice.clone()));
@@ -98,6 +100,7 @@ mod tests {
             security: Some(MacroSecurity::Guarded),
             fingerprint: Some("ab12".into()),
             windows_compatibility: true,
+            formulas_limited: false,
         };
         let kept = ChosenWorkbooks::read(&folder, false);
         assert_eq!(kept.read(book), WorkbookChoice::default());
@@ -107,6 +110,9 @@ mod tests {
         let windows = WorkbookChoice { windows_compatibility: true, ..Default::default() };
         again.keep(book, &windows).unwrap();
         assert_eq!(ChosenWorkbooks::read(&folder, false).read(book), windows);
+        let limited = WorkbookChoice { formulas_limited: true, ..Default::default() };
+        again.keep(book, &limited).unwrap();
+        assert_eq!(ChosenWorkbooks::read(&folder, false).read(book), limited);
         again.keep(book, &WorkbookChoice::default()).unwrap();
         assert_eq!(ChosenWorkbooks::read(&folder, false).read(book), WorkbookChoice::default());
         std::fs::write(folder.join("workbooks.json"), "{ not a list").unwrap();

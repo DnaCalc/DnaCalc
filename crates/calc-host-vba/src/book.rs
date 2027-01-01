@@ -47,13 +47,16 @@ impl BookRunner for OwnedBook {
         let events = &self.events;
         events.automation.with_event_session(session, events.file_project, || events.run_here(name, request, arguments))
     }
+    fn runs_guarded(&self) -> bool {
+        self.events.application.guarded
+    }
     fn run_registered_macro(&self, procedure: &str) -> Reply {
         if let Ok(mut session) = self.session.try_borrow_mut()
             && let Some(started) = self.events.start_registered(&mut session, procedure)
         {
             return started;
         }
-        self.lent(|| Err(calc_host::automation::busy()), || self.events.application_run(procedure, &[]))
+        self.lent(|| Err(calc_host::automation::busy()), || self.events.run_registered(procedure))
     }
     fn project(&self) -> Option<Rc<dyn std::any::Any>> {
         Some(self.events.clone())
@@ -160,10 +163,13 @@ impl BookRunner for LentBook {
         let events = self.0.upgrade().ok_or(AutoError::Disconnected)?;
         events.automation.with_event_session(session, events.file_project, || events.run_here(name, request, arguments))
     }
+    fn runs_guarded(&self) -> bool {
+        self.0.upgrade().is_some_and(|events| events.application.guarded)
+    }
     fn run_registered_macro(&self, procedure: &str) -> Reply {
         self.with_session(|events, session| match events.start_registered(session, procedure) {
             Some(started) => started,
-            None => events.automation.with_event_session(session, events.file_project, || events.application_run(procedure, &[])),
+            None => events.automation.with_event_session(session, events.file_project, || events.run_registered(procedure)),
         })
     }
     fn running_project(&self) -> Option<Rc<dyn std::any::Any>> {
