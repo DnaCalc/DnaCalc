@@ -5278,6 +5278,16 @@ impl HostSession {
     }
 
     fn show_quietly(&mut self, shown: Shown, receipt: &mut IntentReceipt) {
+        // A change on a hidden sheet, as the Notebook's own, is taken back where it stands: the person stays on the
+        // sheet they look at, and the next entry goes there.
+        let model = self.host.model.clone();
+        let hidden = |sheet: SheetId| model.sheet_by_id(sheet)
+            .is_some_and(|entry| entry.visibility() != calc_doc_model::SheetVisibility::Visible);
+        let on = |chart: Option<SheetId>, active: Option<CellKey>| chart.or_else(|| active.map(|at| at.sheet()));
+        let now = on(self.active_chart(), self.selection().active);
+        if on(shown.chart, shown.selection.active).is_some_and(hidden) && now.is_some_and(|sheet| model.sheet_by_id(sheet).is_some() && !hidden(sheet)) {
+            return;
+        }
         receipt.deltas += self.set_view_selection(shown.selection, shown.chart);
     }
 

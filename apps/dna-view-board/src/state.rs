@@ -100,6 +100,8 @@ pub(crate) struct State {
     /// A board that was added and has no list yet.
     pub unset: RwSignal<bool>,
     pub boards: RwSignal<BTreeMap<String, Setting>>,
+    /// The workbook whose settings these are. The window can go to another workbook while the Board isn't shown.
+    of: RwSignal<Option<WorkbookId>>,
     /// The table or the first cell of each list of the workbook.
     pub places: RwSignal<BTreeMap<String, SourceRef>>,
     pub only: RwSignal<Only>,
@@ -222,6 +224,9 @@ pub(crate) fn follow(session: Session, state: State) {
         let doc = kept.as_ref().map(|(doc, _)| *doc);
         // The first choice in a workbook makes the document. That is no other board.
         let other = before.is_some_and(|(own, open)| own != workbook || open != doc && (open.is_some() || added.get()));
+        let held = state.of.get_untracked();
+        let other = other || held.is_some() && held != workbook;
+        state.of.set(workbook);
         let had = kept.is_some();
         let board = kept.map(|(_, board)| board).unwrap_or_default();
         // A workbook that never kept a board leaves what the window shows.

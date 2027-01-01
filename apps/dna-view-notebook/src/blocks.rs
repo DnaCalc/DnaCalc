@@ -318,6 +318,36 @@ pub(super) fn enter(state: State, id: AnchorId, text: String) -> Result<(), Stri
     Ok(())
 }
 
+/// Puts the control back to what its cell holds.
+fn settle(event: &leptos::ev::Event, shown: &str) {
+    use leptos::wasm_bindgen::JsCast;
+    let Some(target) = event.target() else { return };
+    if let Some(field) = target.dyn_ref::<leptos::web_sys::HtmlSelectElement>() {
+        field.set_value(shown);
+    } else if let Some(field) = target.dyn_ref::<leptos::web_sys::HtmlInputElement>() {
+        field.set_value(shown);
+    }
+}
+
+/// The choice that the cell holds: `13.75%` is the choice whose cell reads 0.1375.
+fn chosen(options: &[String], value: &str) -> Option<String> {
+    let number = |text: &str| {
+        let text = text.trim();
+        match text.strip_suffix('%') {
+            Some(hundredths) => hundredths.trim().parse::<f64>().ok().map(|number| number / 100.0),
+            None => text.parse::<f64>().ok(),
+        }
+    };
+    let close = |one: f64, other: f64| (one - other).abs() <= 1e-12 * one.abs().max(other.abs());
+    options.iter().find(|option| *option == value)
+        .or_else(|| options.iter().find(|option| option.trim().eq_ignore_ascii_case(value.trim())))
+        .or_else(|| {
+            let held = number(value)?;
+            options.iter().find(|option| number(option).is_some_and(|number| close(number, held)))
+        })
+        .cloned()
+}
+
 pub(super) fn input(
     session: Session,
     id: AnchorId,
@@ -333,25 +363,38 @@ pub(super) fn input(
         },
         label,
         move |value, writable| {
+            let listed = match &control {
+                InputControl::Choice { options } => options.clone(),
+                InputControl::Integer { .. } => Vec::new(),
+            };
+            let chosen = Memo::new(move |_| chosen(&listed, &value.get()));
+            let shown = move || chosen.get().unwrap_or_else(|| value.get());
             let change = move |event: leptos::ev::Event| {
                 commands::invoke(
                     session,
                     "notebook.set-control",
                     (id, event_target_value(&event)),
                 );
+                // The control shows what the cell holds. A choice that the cell refuses never stands there as if taken.
+                settle(&event, &untrack(shown));
             };
             match &control {
-            InputControl::Choice { options } => view! {
-                <select disabled=move || !writable.get() prop:value=move || value.get() on:change=change>
-                    {options.iter().cloned().map(|entry| {
-                        let option = entry.clone();
-                        view! { <option value=option>{entry}</option> }
-                    }).collect_view()}
-                </select>
-            }.into_any(),
+            InputControl::Choice { options } => {
+                let options = options.clone();
+                view! {
+                    <select disabled=move || !writable.get() prop:value=shown on:change=change>
+                        // A value that is no choice is shown all the same.
+                        {move || chosen.get().is_none().then(|| view! { <option value=value.get() disabled selected>{value.get()}</option> })}
+                        {options.into_iter().map(|entry| {
+                            let option = entry.clone();
+                            view! { <option value=option>{entry}</option> }
+                        }).collect_view()}
+                    </select>
+                }.into_any()
+            }
             InputControl::Integer { min, max } => view! {
                 <input type="range" min=*min max=*max step="1"
-                    disabled=move || !writable.get() prop:value=move || value.get() on:change=change />
+                    disabled=move || !writable.get() prop:value=shown on:change=change />
                 <output>{move || value.get()}</output>
             }.into_any(),
         }
@@ -394,5 +437,19 @@ pub(super) fn chart(
             }
         }
         dna_kit::page::bound_chart(session, bound.clone()).into_any()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_choice_is_known_by_what_its_cell_holds() {
+        let options = ["12.25%", "13.75%", "15%", "Van"].map(str::to_owned);
+        let chosen = |value| super::chosen(&options, value);
+        assert_eq!(chosen("0.1375").as_deref(), Some("13.75%"));
+        assert_eq!(chosen("15%").as_deref(), Some("15%"));
+        assert_eq!(chosen("van").as_deref(), Some("Van"));
+        assert_eq!(chosen("0.14"), None);
+        assert_eq!(chosen(""), None);
     }
 }

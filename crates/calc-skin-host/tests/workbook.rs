@@ -15435,3 +15435,97 @@ fn a_chart_takes_texts_that_formulas_give_as_its_labels() {
         .map(|one| (formula(&one.name), formula(&one.categories), formula(&one.values))).collect();
     assert_eq!(series, [(Some("Sheet1!$B$1".into()), Some("Sheet1!$A$2:$A$3".into()), Some("Sheet1!$B$2:$B$3".into()))]);
 }
+
+/// Under Manual calculation a page hears at once that every result further on is old, and not only those of the formulas
+/// that read the changed cell themselves.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_watched_result_further_on_is_told_old_under_manual_calculation() {
+    let (host, sheet) = workbook();
+    let port = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    port.commit(batch(1, vec![enter(at(1), "4"), enter(at(2), "=A1+1"), enter(at(3), "=A2+1"), enter(at(4), "=A3+1")])).unwrap();
+    while host.advance() {}
+    host.with_session(SelectionCause::Open, |session| {
+        assert!(session.dispatch(calc_host::SkinIntent::SetCalcMode(calc_host::CalcMode::Manual)).accepted());
+    });
+    let watch = port.watch(WorkbookQuery::Cells { interest: Interest::Area(Area(at(4), at(4))) }, BUDGET).unwrap();
+    while port.next_frame().unwrap().is_some() {}
+    port.commit(batch(2, vec![enter(at(1), "11")])).unwrap();
+    let mut told = false;
+    while let Some(frame) = port.next_frame().unwrap() {
+        told |= frame.updates.iter().any(|update| matches!(update, Update::Ready { watch: of, .. } if *of == watch));
+    }
+    assert!(told);
+    let cell = ask(&port, query::Cells { interest: Interest::Area(Area(at(4), at(4))) }).cells.remove(0);
+    assert!(matches!(cell.shown.provenance, Provenance::Stale { .. }), "{:?}", cell.shown.provenance);
+}
+
+/// What a person deletes does not go out with the next copy of the workbook: no cell, no deleted worksheet and no
+/// leftover of the file it came from keeps the text.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_deleted_text_is_not_in_the_saved_file() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |sheet: Sheet, row, column| Key(sheet.0, sheet.1, row, column);
+    let saved = |host: &SkinHost| {
+        let mut saved = Vec::new();
+        host.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
+        saved
+    };
+    let opened = |bytes: Vec<u8>| {
+        SkinHost::new(HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap())
+    };
+    let sheets = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| {
+        session.host().sheets().iter().map(|sheet| Sheet::of(sheet.id())).collect::<Vec<_>>()
+    });
+    let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    operator.commit(revised(1, stamp, ModelChange::CopySheet { sheet, before: None })).unwrap();
+    let all = sheets(&host);
+    operator.commit(batch(2, vec![
+        enter(at(all[0], 1, 1), "Book"), enter(at(all[0], 1, 2), "Fee waiver"), enter(at(all[0], 2, 1), "Atlas"),
+        enter(at(all[1], 1, 1), "Hardship"), enter(at(all[1], 2, 1), "Atlas"),
+    ])).unwrap();
+    while host.advance() {}
+
+    let host = opened(saved(&host));
+    let (operator, all) = (port(&host), sheets(&host));
+    operator.commit(batch(1, vec![enter(at(all[0], 1, 2), "")])).unwrap();
+    let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    operator.commit(revised(2, stamp, ModelChange::DeleteSheet { sheet: all[1], confirmed: true })).unwrap();
+    let file = saved(&host);
+    let document = calc_doc::open(Arc::new(MemorySource::new(file.clone())), &OpenPolicy::default()).unwrap();
+    for part in document.package().parts() {
+        let bytes = document.package().read_part(part.name()).unwrap();
+        for text in ["Fee waiver", "Hardship"] {
+            assert!(!bytes.windows(text.len()).any(|held| held == text.as_bytes()), "{text} is in {}", part.name());
+        }
+    }
+    let host = opened(file);
+    let (operator, all) = (port(&host), sheets(&host));
+    let cells = ask(&operator, query::Cells { interest: Interest::Area(Area(at(all[0], 1, 1), at(all[0], 2, 1))) }).cells;
+    assert_eq!(cells.iter().map(|cell| cell.text.as_str()).collect::<Vec<_>>(), ["Book", "Atlas"]);
+}
+
+/// Undo of a change on a hidden worksheet, as the Notebook's own, leaves the person on the worksheet they look at.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn undo_of_a_change_on_a_hidden_worksheet_stays_on_the_one_in_view() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    operator.commit(revised(1, stamp(), ModelChange::CopySheet { sheet, before: None })).unwrap();
+    let hidden = host.with_session(SelectionCause::Open, |session| Sheet::of(session.host().sheets()[1].id()));
+    operator.commit(revised(2, stamp(), ModelChange::SetSheetHidden { sheet: hidden, hidden: true })).unwrap();
+    let select = |sheet: Sheet| {
+        let at = Key(sheet.0, sheet.1, 2, 2);
+        operator.select(Selection { seq: 100, target: target(at), active: Some(at), grouped: vec![], item: None }).unwrap();
+    };
+    select(hidden);
+    operator.commit(batch(3, vec![enter(Key(hidden.0, hidden.1, 1, 1), "40")])).unwrap();
+    select(sheet);
+    operator.run(Operation::Undo).unwrap();
+    let active = host.with_session(SelectionCause::Open, |session| session.selection().active.map(|at| Sheet::of(at.sheet())));
+    assert_eq!(active, Some(sheet));
+}

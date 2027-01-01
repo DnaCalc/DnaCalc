@@ -130,6 +130,10 @@ pub(super) fn install(id: &dna_kit::view::Scope, state: State) -> Vec<ViewComman
             names::name_output(state, argument(action)?)
         })
         .when("mode:notebook-command && writable"),
+        command("notebook.name-whole", "Let the name stand for the whole list", &[], |state, action| {
+            names::name_whole(state, argument(action)?)
+        })
+        .when("writable"),
         command("notebook.new-function", "New function", &[], |state, _| {
             state.function_form.set(state.session.stamp().map(|stamp| stamp.workbook));
             Ok(())
@@ -848,7 +852,7 @@ impl State {
                 .map_or(chain.cells.len(), |index| index + 1),
             None => self.selected(&snapshot).map_or(0, |index| index + usize::from(below != Some(false))),
         };
-        chain.cells.insert(index, Item::new(id, Kind::Prose { markdown: words.clone() }));
+        chain.cells.insert(index, Item::new(id, Kind::Prose { markdown: words.clone(), links: vec![] }));
         let batch = self.prepare_batch(&snapshot, &chain, vec![], "Add Notebook cell")?;
         self.inserter.set(None);
         if self.author.text.with_untracked(|text| text.trim().is_empty() || *text == words) {
@@ -866,7 +870,8 @@ impl State {
         let mut chain = snapshot.chain.clone();
         let at = chain.cells.iter().position(|item| item.id == id)
             .ok_or("This cell has been removed from the Notebook.")?;
-        let Kind::Prose { markdown } = &mut chain.cells[at].kind else {
+        let words = prose_links::words(self.session, &snapshot, &chain.cells[at].kind);
+        let Kind::Prose { markdown, links } = &mut chain.cells[at].kind else {
             return Err("This cell is no longer Markdown.".into());
         };
         let next = snapshot.chain.cells.get(at + 1).map(|item| item.id);
@@ -900,12 +905,14 @@ impl State {
                 self.session.refuse(calc_skin::Refusal::Invalid { reason });
             }
         };
-        if *markdown == text {
+        let (linked, changes) = prose_links::link(self.session, &snapshot, links, &text)?;
+        // A text from before these links gets them when it is next looked at.
+        if words.as_ref() == Some(&text) && changes.is_empty() {
             done();
             return Ok(());
         }
-        *markdown = text;
-        let batch = self.prepare_batch(&snapshot, &chain, vec![], "Edit Notebook Markdown")?;
+        (*markdown, *links) = (text, linked);
+        let batch = self.prepare_batch(&snapshot, &chain, changes, "Edit Notebook Markdown")?;
         self.submit_shown(batch, done);
         Ok(())
     }
@@ -964,8 +971,8 @@ impl State {
         if matches!(item.kind, Kind::Table { .. }) {
             return Err("Open the linked worksheet to edit this range.".into());
         }
-        if let Kind::Prose { markdown } = &item.kind {
-            self.prose_text.set(markdown.clone());
+        if let Some(words) = prose_links::words(self.session, &snapshot, &item.kind) {
+            self.prose_text.set(words);
             self.prose_editor
                 .set(Some((snapshot.part.stamp.workbook, item.id)));
             return Ok(());
@@ -1137,7 +1144,7 @@ impl State {
 
     /// The cell that labels the result at `from`: the one to its left, if it still holds the words of the result's name. After
     /// a column was inserted, or for a result that was named later, another cell can stand there.
-    fn label_of(self, item: &Item, from: Key, done: impl FnOnce(Option<Key>) + 'static) {
+    pub(super) fn label_of(self, item: &Item, from: Key, done: impl FnOnce(Option<Key>) + 'static) {
         let Some(name) = item.output_name.clone().filter(|_| item.lane_columns.is_none() && from.3 > 1) else {
             return done(None);
         };
@@ -1331,8 +1338,13 @@ impl State {
             .ok_or("Copy or cut a Notebook cell first.")?;
         let mut item = copy.item;
         let previous = item.id;
+        if copy.cut && snapshot.chain.cells.iter().any(|item| item.id == previous) {
+            return Err("The cut cell is already in the Notebook.".into());
+        }
+        // Undo put a cut cell back where it was: what is pasted is a second one.
+        let again = !copy.cut || snapshot.anchor(previous).is_some();
         // A second cell with the same formula stands on its own, as in Jupyter. Its name stays with the first.
-        if let (Some(source), false) = (&copy.binding, copy.cut)
+        if let Some(source) = copy.binding.as_ref().filter(|_| again)
             && copy.own
         {
             self.entry_of(Some(source), move |text| {
@@ -1344,11 +1356,14 @@ impl State {
             });
             return Ok(());
         }
-        if copy.cut && snapshot.chain.cells.iter().any(|item| item.id == previous) {
-            return Err("The cut cell is already in the Notebook.".into());
-        }
-        if !copy.cut || snapshot.anchor(previous).is_some() {
+        if again {
             item.id = AnchorId(snapshot.next_id()?);
+            item.owned = false;
+            item.lane_columns = None;
+            item.output_name = None;
+            if let Kind::Function { owns_name, .. } = &mut item.kind {
+                *owns_name = false;
+            }
         }
         let id = item.id;
         let stamp = snapshot.part.stamp;
@@ -1379,14 +1394,14 @@ impl State {
             Kind::Prose { .. } => Ok(()),
             Kind::CodeSlot { text } => {
                 let markdown = text.clone();
-                self.change_item("Convert Notebook cell to Markdown", |item| item.kind = Kind::Prose { markdown })
+                self.change_item("Convert Notebook cell to Markdown", |item| item.kind = Kind::Prose { markdown, links: vec![] })
             }
             Kind::Formula => {
                 let (id, name) = (item.id, item.output_name.clone());
                 self.entry_of(snapshot.source(id), move |text| {
                     let text = text.unwrap_or_default();
                     let markdown = name.map_or(text.clone(), |name| dna_kit::named_line::line(&name, &text));
-                    if let Err(reason) = self.replace_with(id, Kind::Prose { markdown }) {
+                    if let Err(reason) = self.replace_with(id, Kind::Prose { markdown, links: vec![] }) {
                         self.session.refuse(calc_skin::Refusal::Invalid { reason });
                     }
                 });
@@ -1409,7 +1424,7 @@ impl State {
         let snapshot = self.snapshot()?;
         let item = self.current(&snapshot)?;
         let source = snapshot.source(item.id).is_some();
-        let Kind::Prose { markdown } = item.kind else { return Ok(()) };
+        let Some(markdown) = prose_links::words(self.session, &snapshot, &item.kind) else { return Ok(()) };
         self.change_item("Convert Notebook cell to formula", |item| {
             item.kind = if source { Kind::Formula } else { Kind::CodeSlot { text: markdown } };
         })

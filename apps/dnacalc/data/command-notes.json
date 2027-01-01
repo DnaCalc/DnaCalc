@@ -933,6 +933,7 @@
   "notebook.move-obstruction": "Proposes moving a cell that blocks a spilled result out of the way. The arguments name the formula's cell, the blocking cell and where it goes; the move waits for review.",
   "notebook.move-up": "Moves the chosen cell one place up in the Notebook.",
   "notebook.name-output": "Gives the result of the chosen formula a defined name, when the Notebook placed that formula's cell. An empty name takes it away.",
+  "notebook.name-whole": "Lets the name of a Notebook result stand for the whole list, when the result has become one. The argument names the Notebook cell.",
   "notebook.new-formula": "Opens a new cell for a formula in the Notebook, below the chosen cell or after the cell named in the argument.",
   "notebook.new-function": "Opens the form for a new function in the Notebook.",
   "notebook.next": "Chooses the next Notebook cell and scrolls to it.",

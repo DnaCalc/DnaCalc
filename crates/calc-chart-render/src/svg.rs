@@ -7374,7 +7374,7 @@ mod ui29_chart_tests {
     fn the_categories_have_minor_gridlines_too() {
         for (kind, across) in [(ChartKind::Column, "x1"), (ChartKind::Bar, "y1"), (ChartKind::Line, "x1")] {
             let mut chart = small_chart();
-            chart.plots[0].kind = kind;
+            chart.plots[0].kind = kind.clone();
             let id = chart.axes.iter().find(|axis| axis.kind == "catAx").unwrap().id;
             let lines = |chart: &ChartView, minor: bool| -> Vec<f64> {
                 let marks = format!("data-dnacalc=\"chart-gridline\" data-axis=\"{id}\" data-minor=\"{minor}\"");

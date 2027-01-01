@@ -52,7 +52,7 @@ fn a_value_cleared_in_a_case_is_gone_on_every_worksheet() {
         assert_eq!(read(&page, view).cases[0].results[0].number, Some(17.));
         let case = view.cases.get_untracked()[0].clone();
         assert_eq!(case.values, [(first, number(10.))]);
-        edits::enter_case(session, state, &case.name, &case.values).unwrap();
+        edits::enter_case(session, state, view, &case.name, &case.values).unwrap();
         page.settle();
         assert_eq!([page.shown(other), page.shown(total)], ["7", "17"]);
     }
@@ -77,7 +77,7 @@ fn a_case_over_five_worksheets_comes_back_whole() {
     edits::keep(session, state, "Busy", &values, &[]).unwrap();
     assert_eq!(read(&page, view).cases[0].results[0].number, Some(75.));
     let case = view.cases.get_untracked()[0].clone();
-    edits::enter_case(session, state, &case.name, &case.values).unwrap();
+    edits::enter_case(session, state, view, &case.name, &case.values).unwrap();
     page.settle();
     assert_eq!([page.shown(sites[3]), page.shown(total)], ["50", "75"]);
 }

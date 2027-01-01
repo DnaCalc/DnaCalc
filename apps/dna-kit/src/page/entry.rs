@@ -20,14 +20,16 @@ const BUDGET: Budget = Budget { cells: 16_384, nodes: 4096, edges: 16_384, bytes
 
 /// What is typed and not submitted, by the part with the table it fills, and by column. A table and a column are known by
 /// their numbers in the file, so a new name keeps what was typed, and a form for another table never gets it. It stays while
-/// the person looks at another page.
+/// the person looks at another page or another open workbook.
 #[derive(Clone, Copy, Default)]
-struct Drafts(RwSignal<(Option<WorkbookId>, BTreeMap<(String, u32), BTreeMap<u32, String>>)>);
+struct Drafts(RwSignal<BTreeMap<(WorkbookId, String, u32), BTreeMap<u32, String>>>);
 
 /// Whether a form of this workbook holds something that was typed and not submitted.
 pub fn pending(session: Session) -> bool {
-    let workbook = session.stamp().map(|stamp| stamp.workbook);
-    session.local::<Drafts>().0.with(|(own, parts)| *own == workbook && parts.values().flat_map(BTreeMap::values).any(|text| !text.trim().is_empty()))
+    let Some(stamp) = session.stamp() else { return false };
+    session.local::<Drafts>().0.with(|parts| {
+        parts.iter().any(|((own, ..), texts)| *own == stamp.workbook && texts.values().any(|text| !text.trim().is_empty()))
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -38,32 +40,19 @@ struct Draft {
 }
 
 impl Draft {
-    fn workbook(self) -> Option<WorkbookId> {
-        self.session.stamp().map(|stamp| stamp.workbook)
-    }
-
     /// `None` while the form has no table.
-    fn key(self) -> Option<(String, u32)> {
-        Some((self.part.get_value(), self.table.with(|table| table.as_ref().map(|table| table.info.id))?))
+    fn key(self) -> Option<(WorkbookId, String, u32)> {
+        Some((self.session.stamp()?.workbook, self.part.get_value(), self.table.with(|table| table.as_ref().map(|table| table.info.id))?))
     }
 
     fn get(self, column: u32) -> String {
-        let (workbook, key) = (self.workbook(), self.key());
-        self.session.local::<Drafts>().0.with(|(own, parts)| {
-            (*own == workbook).then(|| parts.get(&key?)?.get(&column).cloned()).flatten().unwrap_or_default()
-        })
+        let Some(key) = self.key() else { return String::new() };
+        self.session.local::<Drafts>().0.with(|parts| parts.get(&key)?.get(&column).cloned()).unwrap_or_default()
     }
 
     fn change(self, change: impl FnOnce(&mut BTreeMap<u32, String>)) {
-        let (workbook, key) = untrack(|| (self.workbook(), self.key()));
-        let Some(key) = key else { return };
-        self.session.local::<Drafts>().0.update(|(own, parts)| {
-            if *own != workbook {
-                *own = workbook;
-                parts.clear();
-            }
-            change(parts.entry(key).or_default());
-        });
+        let Some(key) = untrack(|| self.key()) else { return };
+        self.session.local::<Drafts>().0.update(|parts| change(parts.entry(key).or_default()));
     }
 }
 

@@ -1359,6 +1359,9 @@ impl ModelRoot {
             None => Arc::clone(&self.definitions),
         };
         let tables_set = tables.is_some();
+        if let Some(next) = view_part.following_charts(&self.sheets, &self.definitions, &charts) {
+            view_part = Arc::new(next);
+        }
         if text_sources.is_some()
             || tables.is_some()
             || pivots.is_some()

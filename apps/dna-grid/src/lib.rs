@@ -1676,6 +1676,17 @@ fn formula_bar_pointing(
             bridge.show_point_sheet(None, None);
         }
     });
+    // The caret of a long entry scrolls the window along with it. Once the entry is given up, its cell is what the
+    // person looks at, and what a saved copy opens on.
+    Effect::new(move |before: Option<Option<Key>>| {
+        let open = session.edit().filter(|draft| draft.surface == EditSurface::Cell).map(|draft| draft.at);
+        if let (None, Some(at)) = (open, before.flatten())
+            && untrack(|| session.active()) == Some(at)
+        {
+            request_animation_frame(move || if untrack(|| session.edit().is_none() && session.active() == Some(at)) { paging::bring(session, at) });
+        }
+        open
+    });
     Effect::new(move |previous: Option<Option<(Sheet, Sheet)>>| {
         let span = bridge.point_span();
         if previous != Some(span) && (span.is_some() || previous.flatten().is_some())

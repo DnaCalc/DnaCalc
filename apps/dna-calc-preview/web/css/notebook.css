@@ -196,7 +196,7 @@
 .dna-notebook-output { padding: .3rem .55rem 0; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
 .dna-notebook-output > p { margin: 0; color: var(--dna-ink-2); font-size: .8rem; }
 /* A typed value is its own result, so it stands where a formula would. */
-.dna-notebook-plain:not(.dna-notebook-editing) > .dna-notebook-output { grid-column: 3; grid-row: 1; padding-block: .1rem; }
+.dna-notebook-plain:not(.dna-notebook-editing):not(:has(.dna-notebook-draft)) > .dna-notebook-output { grid-column: 3; grid-row: 1; padding-block: .1rem; }
 .dna-notebook-plain:not(.dna-notebook-editing) > .dna-notebook-input:has(> pre[hidden]:only-child) { display: none; }
 .dna-notebook-fresh :is(.dna-notebook-value, td) { animation: dna-notebook-fresh .9s ease-out; }
 @keyframes dna-notebook-fresh { from { background: var(--dna-amber-soft); } }

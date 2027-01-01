@@ -46,6 +46,8 @@ pub(crate) struct App {
     from: u16,
     /// What is being typed into the input with the focus, and its caret in UTF-16 units.
     typing: Option<(String, usize)>,
+    /// What stood there before each change of it, and what Undo took back.
+    typed: (Vec<(String, usize)>, Vec<(String, usize)>),
     /// What was typed on a page that waits for Apply.
     drafts: BTreeMap<AnchorId, (Bound, String)>,
     /// The tab that shows of each set, by the set's place on the page.
@@ -466,6 +468,14 @@ impl Window {
 
     /// A key while the App shows. `false` when the keymap should have it.
     pub(crate) fn app_key(&self, input: &KeyInput) -> bool {
+        if input.ctrl && !input.alt && !input.meta && self.app(|app| app.typing.is_some()).unwrap_or(false) {
+            // Undo first takes back what is being typed. It never reaches past an open input into the workbook.
+            match input.key.to_ascii_lowercase().as_str() {
+                "z" => return self.step_typing(!input.shift),
+                "y" => return self.step_typing(false),
+                _ => {}
+            }
+        }
         if input.ctrl || input.alt || input.meta {
             return false;
         }
@@ -617,8 +627,12 @@ impl Window {
                 }
             }
             _ => {
+                let before = text.is_some().then(|| (input.clone(), units(&input)));
                 let text = text.unwrap_or(input);
-                window.app(|app| app.typing = Some((text.clone(), units(&text))));
+                window.app(|app| {
+                    app.typing = Some((text.clone(), units(&text)));
+                    app.typed = (before.into_iter().collect(), Vec::new());
+                });
             }
         });
     }
@@ -660,14 +674,35 @@ impl Window {
                 None => return,
             },
         };
-        self.app(|app| app.typing = Some(next));
+        self.type_next(next);
+    }
+
+    /// What is typed from now on. A caret that only moves is no step for Undo.
+    fn type_next(&self, next: (String, usize)) {
+        self.app(|app| {
+            if let Some(before) = app.typing.replace(next.clone()).filter(|(text, _)| *text != next.0) {
+                app.typed.0.push(before);
+                app.typed.1.clear();
+            }
+        });
+    }
+
+    /// Undo or Redo within the open input. The key is used up, also when there is nothing to take back.
+    fn step_typing(&self, back: bool) -> bool {
+        self.app(|app| {
+            let (from, to) = if back { (&mut app.typed.0, &mut app.typed.1) } else { (&mut app.typed.1, &mut app.typed.0) };
+            if let Some(next) = from.pop() && let Some(now) = app.typing.replace(next) {
+                to.push(now);
+            }
+        });
+        true
     }
 
     /// Text that the terminal pasted, into the input with the focus.
     pub(crate) fn paste_into_app(&self, pasted: &str) {
         let line = pasted.lines().next().unwrap_or_default().trim_end_matches('\t').to_owned();
         if let Some((text, caret)) = self.app(|app| app.typing.clone()).flatten() {
-            self.app(|app| app.typing = Some(replace_text(&text, caret, caret, &line)));
+            self.type_next(replace_text(&text, caret, caret, &line));
         } else if let Some(Item::Input(bound)) = self.focused() {
             self.edit_input(bound, Some(line));
         }

@@ -10,7 +10,7 @@ Excel::_ApplicationPtr DnaCalcApplication();  // yours: the running Excel, from 
 #include "excel_classes.h"
 #endif
 #include "xlcall.h"
-#include <string>
+#include <vector>
 
 /// A table with a total, a format, a colour and a chart.
 static void fillReport(Excel::_ApplicationPtr app)
@@ -45,7 +45,9 @@ static void fillReport(Excel::_ApplicationPtr app)
     cells->Sort(sheet->Range[L"B2"].GetInterfacePtr(), Excel::xlDescending, vtMissing, vtMissing, Excel::xlAscending, vtMissing,
         Excel::xlAscending, Excel::xlNo, vtMissing, vtMissing, Excel::xlSortColumns, Excel::xlPinYin, Excel::xlSortNormal,
         Excel::xlSortNormal, Excel::xlSortNormal);
-    sheet->Shapes->AddChart2(201, (long)Excel::xlColumnClustered, 200.0, 10.0, 300.0, 200.0);
+    // A new chart draws the cells that happen to be selected, so tell it which ones it is for.
+    Excel::ShapePtr drawn = sheet->Shapes->AddChart2(201, (long)Excel::xlColumnClustered, 200.0, 10.0, 300.0, 200.0);
+    drawn->Chart->SetSourceData(sheet->Range[L"A1:B4"]);
 }
 
 /// What the workbook then holds, as one text.
@@ -101,13 +103,17 @@ extern "C" EXPORT int __stdcall FILL_REPORT(void)
 /// A worksheet function reads objects too: the formula of a cell.
 extern "C" EXPORT LPXLOPER12 __stdcall FORMULA_OF(LPXLOPER12 address)
 {
-    static XCHAR text[256];
+    static XCHAR text[32768];  // the longest text that a cell can hold, with its length in front
     static XLOPER12 answer;
     try
     {
-        const std::string name(address->val.str + 1, address->val.str + 1 + address->val.str[0]);
-        const _bstr_t formula(DnaCalcApplication()->Range[name.c_str()]->Formula);
-        text[0] = (XCHAR)(formula.length() < 255 ? formula.length() : 255);
+        // The address comes with its length in front, and a worksheet may be called 南: keep every character as it is.
+        std::vector<wchar_t> name(address->val.str + 1, address->val.str + 1 + address->val.str[0]);
+        name.push_back(0);
+        const _bstr_t formula(DnaCalcApplication()->Range[name.data()]->Formula);
+        // Part of a formula can be a formula too, with another result: give all of it or none.
+        if (formula.length() > 32767) throw _com_error(E_INVALIDARG);
+        text[0] = (XCHAR)formula.length();
         for (int at = 0; at < text[0]; ++at) text[at + 1] = ((const wchar_t*)formula)[at];
         answer.xltype = xltypeStr;
         answer.val.str = text;

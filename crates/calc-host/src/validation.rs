@@ -393,6 +393,19 @@ impl HostState {
         Some((points, saved))
     }
 
+    /// Whether a cell that a chart's source reads has a formula that could not be calculated. Its point is no blank.
+    pub(crate) fn chart_reads_refused(&self, formula: &str, origin: CellKey) -> bool {
+        let Some(value) = self.chart_formula(formula, origin) else { return false };
+        let CoreRef::Reference(reference) = value.core_ref() else { return false };
+        reference.areas().iter().any(|area| {
+            let cells: Vec<_> = self.formula_cells(area.sheet()).into_iter().filter(|at| area.contains(*at)).collect();
+            cells.chunks(LIST_LIMIT).any(|cells| {
+                project(self, &ProjectionRequest { cells: cells.to_vec() })
+                    .is_ok_and(|page| page.cells().iter().any(|cell| matches!(cell.value(), crate::ProjectedValue::NotModeled { .. })))
+            })
+        })
+    }
+
     /// The values a formula gives at `at` (relative to `origin`), evaluated by the one evaluator
     /// ([`calc_engine::DetachedFormula`], in its dynamic-array form): a reference's cells in
     /// order, area by area and row by row (`None` for a blank cell or one without a value; at most

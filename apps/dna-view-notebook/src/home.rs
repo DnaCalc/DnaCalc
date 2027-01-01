@@ -125,7 +125,8 @@ pub(super) fn tell_uses(state: State) {
         let snapshot = state.snapshot().ok()?;
         let at = |item: &Item| snapshot.source(item.id).and_then(first_cell);
         let mut using: std::collections::BTreeSet<AnchorId> = snapshot.chain.cells.iter()
-            .filter(|item| snapshot.part.body.anchor_on(item.id, gone)).map(|item| item.id).collect();
+            .filter(|item| snapshot.part.body.anchor_on(item.id, gone)
+                || matches!(&item.kind, Kind::Prose { links, .. } if prose_links::Link::on(links, &snapshot, gone))).map(|item| item.id).collect();
         let home = snapshot.home().filter(|home| *home != gone);
         let own: Vec<(AnchorId, Key)> = snapshot.chain.cells.iter()
             .filter_map(|item| Some((item.id, at(item)?)))
@@ -228,7 +229,7 @@ pub(super) fn question(state: State) -> impl IntoView {
             } else {
                 format!("{readers} formulas elsewhere read it. Without the worksheet, they show an error.")
             });
-            [first].into_iter().chain(read).chain(dna_kit::dialog::sheet_uses(session, sheet.sheet)).collect()
+            [first].into_iter().chain(read).chain(elsewhere(state, sheet.sheet)).chain(dna_kit::dialog::sheet_uses(session, sheet.sheet)).collect()
         };
         let delete = ("delete", "Delete worksheet".to_owned());
         let buttons = if leaving.sheet.visible {
@@ -249,6 +250,20 @@ pub(super) fn question(state: State) -> impl IntoView {
             dna_kit::changes::told(session, done);
         })
     })
+}
+
+/// Tells of the formulas on the worksheet that other Notebooks took over by cut and paste: they stay where they were.
+fn elsewhere(state: State, sheet: Sheet) -> Option<String> {
+    let snapshot = state.snapshot().ok()?;
+    let body = &snapshot.part.body;
+    let moved = body.documents.iter().filter(|doc| doc.view.0 == ID && Some(doc.id) != snapshot.doc)
+        .filter_map(|doc| serde_json::from_value::<Chain>(doc.body.clone()).ok())
+        .flat_map(|chain| chain.cells).filter(|item| body.anchor_on(item.id, sheet)).count();
+    match moved {
+        0 => None,
+        1 => Some("1 entry of another Notebook is on this worksheet. Without the worksheet, that entry is lost.".into()),
+        count => Some(format!("{count} entries of other Notebooks are on this worksheet. Without the worksheet, they are lost.")),
+    }
 }
 
 /// The Notebook and its worksheet go in one step of Undo.

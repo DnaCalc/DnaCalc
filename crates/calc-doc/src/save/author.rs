@@ -1071,8 +1071,18 @@ pub(super) fn plan(
             && strings.changed()
         {
             let xml = read_part(package, part)?;
+            let mut used = (strings.removed > 0).then(BTreeSet::new);
+            if let Some(used) = &mut used {
+                for sheet in sheets {
+                    let name = sheet.part().name();
+                    match out.rewritten.get(name) {
+                        Some(bytes) => strings::used_in(bytes, used),
+                        None => strings::used_in(super::sheets::read_sheet(package, name)?.bytes(), used),
+                    }
+                }
+            }
             out.rewritten
-                .insert(part.to_owned(), strings.rewrite(&xml)?);
+                .insert(part.to_owned(), strings.rewrite(&xml, used.as_ref())?);
         }
         new_strings = (strings.part().is_none() && strings.appended() > 0)
             .then(|| new_part_name(package, workbook_part, "sharedStrings"));

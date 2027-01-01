@@ -484,6 +484,13 @@ fn an_app_takes_its_inputs_and_shows_its_results() {
     assert!(window.screen().contains("300000"), "{}", window.screen());
     press(&window, "Tab");
     assert!(window.screen().contains("300,000") && window.screen().contains("1,610.46"), "{}", window.screen());
+    // Undo takes back what is being typed and never the amount that was entered before it.
+    window.type_keys("0.085");
+    press(&window, "Ctrl+Z");
+    assert!(window.screen().contains("0.08 ") && window.screen().contains("300,000"), "{}", window.screen());
+    press(&window, "Ctrl+Z Ctrl+Z Ctrl+Z Ctrl+Z Ctrl+Z Ctrl+Z Ctrl+Y");
+    assert!(window.screen().contains("300,000"), "{}", window.screen());
+    press(&window, "Escape");
     // Enter edits what is there, Esc leaves it as it was, and Esc does not leave an App that stands alone.
     press(&window, "Enter Backspace Escape Escape");
     assert!(window.screen().contains("5.00%") && window.screen().contains("Loan calculator"), "{}", window.screen());

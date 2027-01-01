@@ -5,14 +5,14 @@
 //! opened to read has no handle, and the commands refuse to write through it however they are called.
 //!
 //! A draft belongs to the place its page is mounted in, not to the element that draws it. It is still
-//! there after the page moves from one side of the window to the other, and goes when that place closes
-//! or another workbook opens.
+//! there after the page moves from one side of the window to the other, and goes when that place closes.
+//! Each open workbook has its own: those of another workbook wait until that one is shown again.
 
 use crate::commands::{Args, CommandId, Invocation};
 use crate::{Seam, Session, ViewCommand};
 use calc_skin::grid::Key;
 use calc_skin::{
-    AnchorId, Batch, Bound, Change, InputPolicy, ModelChange, Page, Refusal, SourceRef, Stamp,
+    AnchorId, Batch, Bound, Change, InputPolicy, ModelChange, Page, Refusal, SourceRef, Stamp, WorkbookId,
 };
 use leptos::prelude::*;
 use std::collections::BTreeMap;
@@ -44,9 +44,10 @@ pub struct PageInput {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Slot(usize);
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Drafts {
-    stamp: Option<Stamp>,
+    /// The workbook as it was when the first of them was typed.
+    stamp: Stamp,
     values: BTreeMap<AnchorId, (Bound, String)>,
 }
 
@@ -60,7 +61,7 @@ struct Open {
 #[derive(Default)]
 struct Places {
     names: Vec<String>,
-    drafts: BTreeMap<Slot, Drafts>,
+    drafts: BTreeMap<(Slot, WorkbookId), Drafts>,
     open: BTreeMap<Slot, Open>,
     focused: Option<(Slot, Bound)>,
 }
@@ -78,8 +79,7 @@ impl Places {
     }
 
     fn drafts(&self, session: Session, slot: Slot) -> Option<&Drafts> {
-        let drafts = self.drafts.get(&slot)?;
-        (session.stamp()?.workbook == drafts.stamp?.workbook).then_some(drafts)
+        self.drafts.get(&(slot, session.stamp()?.workbook))
     }
 }
 
@@ -193,18 +193,20 @@ pub fn open(session: Session, place: &str, page: &Page, access: PageAccess) -> O
 
 /// Drops what was typed in a place and not applied.
 pub fn discard(session: Session, place: &str) {
+    let Some(stamp) = untrack(|| session.stamp()) else { return };
     places(session).try_update(|places| {
         if let Some(slot) = places.known(place) {
-            places.drafts.remove(&slot);
+            places.drafts.remove(&(slot, stamp.workbook));
         }
     });
 }
 
 /// Drops what was typed for these inputs of a place, and keeps the rest.
 pub fn discard_these(session: Session, place: &str, bounds: &[Bound]) {
+    let Some(stamp) = untrack(|| session.stamp()) else { return };
     places(session).try_update(|places| {
         if let Some(slot) = places.known(place) {
-            places.take(slot, |_, (held, _)| !bounds.iter().any(|bound| bound.address == held.address));
+            places.take((slot, stamp.workbook), |_, (held, _)| !bounds.iter().any(|bound| bound.address == held.address));
         }
     });
 }
@@ -219,7 +221,7 @@ pub(crate) fn discard_view(session: Session, view: &calc_skin::ViewId) {
     let own = view_place(view, "");
     places(session).try_update(|places| {
         let Places { names, drafts, .. } = places;
-        drafts.retain(|slot, _| !names[slot.0].starts_with(&own));
+        drafts.retain(|(slot, _), _| !names[slot.0].starts_with(&own));
     });
 }
 
@@ -233,7 +235,7 @@ pub fn pending(session: Session, place: &str) -> bool {
 
 /// Whether any place of this workbook holds input that has not been applied.
 pub(crate) fn any_pending(session: Session) -> bool {
-    places(session).with(|places| places.drafts.keys().any(|slot| {
+    places(session).with(|places| places.drafts.keys().any(|(slot, _)| {
         places.drafts(session, *slot).is_some_and(|drafts| !drafts.values.is_empty())
     }))
 }
@@ -246,9 +248,11 @@ pub fn held(session: Session) -> (usize, usize) {
 /// Takes back what was typed in the focused field. Returns whether there was anything to take back.
 pub fn cancel(session: Session) -> bool {
     let state = places(session);
+    let Some(stamp) = untrack(|| session.stamp()) else { return false };
     let typed = state.with_untracked(|places| {
         let (slot, bound) = places.focused.as_ref()?;
-        places.drafts.get(slot)?.values.contains_key(&bound.anchor).then(|| (*slot, bound.anchor))
+        let place = (*slot, stamp.workbook);
+        places.drafts.get(&place)?.values.contains_key(&bound.anchor).then_some((place, bound.anchor))
     });
     let Some((slot, anchor)) = typed else { return false };
     state.update(|places| places.take(slot, |known, _| *known != anchor));
@@ -257,7 +261,7 @@ pub fn cancel(session: Session) -> bool {
 
 impl Places {
     /// Keeps the drafts that pass, and no empty record.
-    fn take(&mut self, slot: Slot, keep: impl Fn(&AnchorId, &(Bound, String)) -> bool) {
+    fn take(&mut self, slot: (Slot, WorkbookId), keep: impl Fn(&AnchorId, &(Bound, String)) -> bool) {
         if let Some(drafts) = self.drafts.get_mut(&slot) {
             drafts.values.retain(|anchor, held| keep(anchor, held));
             if drafts.values.is_empty() {
@@ -272,14 +276,10 @@ pub fn draft(session: Session, place: &str, page: &Page, bound: Bound, text: Str
     if !permits(page, &bound) {
         return Err("The source is not a page input".into());
     }
-    let stamp = session.stamp();
+    let stamp = session.stamp().ok_or("Open a workbook first")?;
     places(session).update(|places| {
-        // What was typed over another workbook means nothing in this one.
-        places.drafts.retain(|_, drafts| {
-            drafts.stamp.zip(stamp).is_some_and(|(held, now)| held.workbook == now.workbook)
-        });
         let slot = places.slot(place);
-        let drafts = places.drafts.entry(slot).or_insert_with(|| Drafts { stamp, ..Drafts::default() });
+        let drafts = places.drafts.entry((slot, stamp.workbook)).or_insert_with(|| Drafts { stamp, values: BTreeMap::new() });
         // Two fields of one cell show one draft: what was typed last.
         drafts.values.retain(|_, (other, _)| other.address != bound.address);
         drafts.values.insert(bound.anchor, (bound, text));
@@ -312,7 +312,7 @@ fn apply(session: Session, place: &str, page: &Page, one: Option<&Bound>) -> Res
             .filter(|(bound, _)| one.is_none_or(|pick| pick == bound))
             .cloned()
             .collect();
-        Some((slot, drafts.stamp?, entries))
+        Some(((slot, drafts.stamp.workbook), drafts.stamp, entries))
     }) else {
         return Ok(());
     };

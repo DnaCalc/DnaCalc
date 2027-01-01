@@ -1281,6 +1281,11 @@ impl WorkbookAutomation {
             let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
             let layouts = host.chart_source_layouts(chart.plot_visible_only);
             let read = |data: &Option<ChartData>| data.as_ref().map(|data| host.chart_data_values(data, origin, layouts.as_ref()).0);
+            // As Range.Value2 does: a program must not take a result that is missing for an empty cell.
+            let own = if values { &series.values } else { &series.categories };
+            if let Some(formula) = own.as_ref().and_then(|data| data.formula.as_deref()) && host.chart_reads_refused(formula, origin) {
+                return Err(AutoError::not_modelled("a chart series over a cell whose formula DNA Calc could not calculate", "dc-oxh8w.3"));
+            }
             if values {
                 return Ok(read(&series.values));
             }
