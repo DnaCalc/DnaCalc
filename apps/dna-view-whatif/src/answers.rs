@@ -97,7 +97,11 @@ pub(crate) fn ranked(drawn: &Drawn) -> Vec<usize> {
 fn matters(drawn: &Drawn) -> String {
     let order = ranked(drawn);
     let moving = |at: &&usize| drawn.curves[**at].iter().any(Curve::moves);
-    let Some(first) = order.first().filter(moving) else { return "None of these inputs moves a result.".into() };
+    let Some(first) = order.first().filter(moving) else {
+        // Where the engine has told no value, because functions are called only later, nothing is known.
+        let untold = drawn.curves.iter().flatten().flat_map(|curve| &curve.0).any(|(_, _, result)| result.why.is_some());
+        return if untold { "Not known: some results have no value yet." } else { "None of these inputs moves a result." }.into();
+    };
     let curves = &drawn.curves[*first];
     let swing = |at: &usize| model::swing(std::slice::from_ref(&curves[*at]), &drawn.scales[*at..=*at]);
     let Some(widest) = (0..curves.len()).filter(|at| curves[*at].moves()).max_by(|a, b| swing(a).total_cmp(&swing(b)).then(b.cmp(a))) else { return String::new() };

@@ -2,8 +2,8 @@
 [CmdletBinding()]
 param(
     [string]$Shapes='grid,spill,strips,resize,direct,index,hash',
-    [Alias('Readers')][string]$Rows='256,1024,4096',
-    [Alias('Inputs')][string]$Columns='4',
+    [Alias('Readers','Distinct')][string]$Rows='256,1024,4096',
+    [Alias('Inputs','Copies')][string]$Columns='4',
     [ValidateRange(1,64)][int]$Threads=1,
     [ValidateRange(1,30)][int]$Runs=3,
     [ValidateRange(1,600)][int]$Seconds=45,
@@ -11,26 +11,43 @@ param(
     [string]$Out="target/scale-$([guid]::NewGuid().ToString('N'))",
     [string]$Runner='target/perf/xtask-harness.exe',
     [switch]$Excel,
-    [switch]$Aggregate
+    [switch]$Aggregate,
+    [switch]$Unique
 )
 $ErrorActionPreference='Stop'
 if (!$IsWindows -or !(Test-Path tools/excel-session/submit.ps1)) {throw 'Use Windows pwsh at the repository root.'}
 $exe=(Resolve-Path -LiteralPath $Runner).Path
 $Out=[IO.Path]::GetFullPath($Out)
 if(Test-Path -LiteralPath $Out){throw 'Choose a new output folder.'}
-if($Aggregate){
+if($Aggregate -and $Unique){throw 'Choose one benchmark family.'}
+if($Aggregate -or $Unique){
     . "$PSScriptRoot/aggregate.ps1"
+}
+if($Unique){
+    . "$PSScriptRoot/unique.ps1"
+    if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='latin,shadda,medial,id-only'}
+    if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='512,2048,8192'}
+    if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='1'}
+}elseif($Aggregate){
     if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='sum,zero,inside,split,average,extra-one'}
     if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='128,512,2048'}
     if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='128,512,2048'}
 }
 $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
-    if($Aggregate){
+    if($Unique){
+        if($shape -cnotin $UniqueVariants){throw "Unknown UNIQUE variant $shape"}
+    }elseif($Aggregate){
         if($shape -cnotin $AggregateShapes){throw "Unknown aggregate shape $shape"}
     }elseif($shape -cnotin 'grid','spill','strips','resize','direct','index','hash'){throw "Unknown shape $shape"}
     foreach($c in ($Columns.Split(',')|ForEach-Object {[int]$_}|Sort-Object -Unique)){
         foreach($n in ($Rows.Split(',')|ForEach-Object {[int]$_}|Sort-Object -Unique)){
-            if($Aggregate){
+            if($Unique){
+                if($c -lt 1 -or $c -gt 64 -or $n -lt 4 -or $n -gt 8192 -or [long]$n*$n*$c -gt 67108864){
+                    throw "Invalid UNIQUE sizes, $n distinct IDs and $c copies"
+                }
+                if($shape.StartsWith('once-') -and $c -ne 1){throw 'Exactly-once variants need one copy'}
+                if($shape.StartsWith('paired-') -and $c -ne 2){throw 'Paired variants need two copies'}
+            }elseif($Aggregate){
                 $limit=if($shape -match '-(aligned|below)$'){8192*8192}else{32000000}
                 if($c -lt 4 -or $c -gt 100000 -or $n -lt 4 -or $n -gt 100000 -or [long]$n*$c -gt $limit){
                     throw "Invalid aggregate sizes, $n readers of $c inputs"
@@ -46,7 +63,7 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
 $null=New-Item -ItemType Directory -Path $Out
 $meta=[ordered]@{revision=(git rev-parse HEAD);exe_sha256=(Get-FileHash -LiteralPath $exe).Hash
     started=[datetime]::UtcNow.ToString('O');shapes=$Shapes;rows=$Rows;columns=$Columns
-    threads=$Threads;runs=$Runs;seconds=$Seconds;private_mib=$PrivateMiB;excel=[bool]$Excel;aggregate=[bool]$Aggregate
+    threads=$Threads;runs=$Runs;seconds=$Seconds;private_mib=$PrivateMiB;excel=[bool]$Excel;aggregate=[bool]$Aggregate;unique=[bool]$Unique
     cpu=$env:PROCESSOR_IDENTIFIER;logical_cores=[Environment]::ProcessorCount;units='microseconds'}
 $meta|ConvertTo-Json|Set-Content -LiteralPath "$Out/meta.json"
 $jobs=[Collections.Generic.List[object]]::new()
@@ -57,8 +74,8 @@ function Invoke-ScalePoint($Job){
     $psi.CreateNoWindow=$true
     $psi.RedirectStandardOutput=$true
     $psi.RedirectStandardError=$true
-    if($Aggregate){
-        New-AggregateBook $Job
+    if($Job.aggregate -or $Job.unique){
+        if($Job.unique){New-UniqueBook $Job $template}else{New-AggregateBook $Job}
         $arguments='bench','--one-growth','--fixture',$Job.path,'--shape','fan','--rung',$Job.rows,'--threads',$Threads
     }else{
         $arguments='bench','--surface',$Job.shape,$Job.rows,$Job.cols,$Threads,$Job.path
@@ -76,7 +93,7 @@ function Invoke-ScalePoint($Job){
         }
         if($clock.Elapsed.TotalSeconds -gt $Seconds){throw "Exceeded $Seconds seconds"}
         if($p.ExitCode){throw "Exit $($p.ExitCode) $($stderr.Result)"}
-        if($Aggregate){return Read-AggregatePoint $Job $stdout.Result $Threads}
+        if($Job.aggregate -or $Job.unique){return Read-FanPoint $Job $stdout.Result $Threads}
         $v=$stdout.Result|ConvertFrom-Json
         if($v.shape -ne $Job.shape -or $v.rows -ne $Job.rows -or $v.cols -ne $Job.cols){throw 'Unexpected runner output'}
         if($v.peak_private_bytes -gt $PrivateMiB*1MB){throw 'Peak exceeded memory budget'}
@@ -86,6 +103,10 @@ function Invoke-ScalePoint($Job){
         $p.Dispose()
     }
 }
+if($Unique){
+    $template=Join-Path $Out 'template.xlsx'
+    $null=Invoke-ScalePoint @{shape='spill';rows=4;cols=1;path=$template}
+}
 $failed=$false
 foreach($sample in 1..$Runs){
     foreach($point in $points){
@@ -93,6 +114,7 @@ foreach($sample in 1..$Runs){
         $stem="$key-$($point.rows)-$sample"
         $job=[ordered]@{shape=$point.shape;cols=$point.cols;rows=$point.rows;sample=$sample;path="$Out/$stem.xlsx"}
         if($Aggregate){$job.aggregate=$true}
+        if($Unique){$job.unique=$true}
         if($blocked.ContainsKey($key) -and $point.rows -ge $blocked[$key]){
             $job.reason='Skipped after smaller or equal point failed'
             $job|ConvertTo-Json -Compress|Add-Content "$Out/failures.jsonl"

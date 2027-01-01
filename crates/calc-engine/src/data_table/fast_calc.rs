@@ -76,6 +76,7 @@ pub struct FastCalc<'a> {
     precision_as_displayed: bool,
     functions: Option<calc_fml::CallableTable>,
     withheld: bool,
+    purpose: calc_fml::CallPurpose,
     circular: BTreeSet<CellKey>,
     sets: AffectedSets,
     /// For the changed cells of a trial.
@@ -137,6 +138,7 @@ impl<'a> FastCalc<'a> {
             precision_as_displayed,
             functions: None,
             withheld: false,
+            purpose: calc_fml::CallPurpose::Search,
             circular: state.circular_cells().into_iter().collect(),
             sets: AffectedSets::default(),
             behind: RefCell::default(),
@@ -153,6 +155,12 @@ impl<'a> FastCalc<'a> {
     /// moment at which nobody asked for them (docs/design/fast-calc/SPEC.md, 5.5).
     pub fn without_calls(mut self) -> Self {
         self.withheld = true;
+        self
+    }
+
+    /// For a person who looks at what other values would give, where the functions are told so. Else they hear of a search.
+    pub fn exploring(mut self) -> Self {
+        self.purpose = calc_fml::CallPurpose::Exploring;
         self
     }
 
@@ -213,6 +221,7 @@ impl<'a> FastCalc<'a> {
             reads: RefCell::default(),
             sizes: RefCell::default(),
             withheld: self.withheld,
+            purpose: self.purpose,
         };
         let what_if = WhatIf {
             trial: Some(&trial),
@@ -279,6 +288,39 @@ impl<'a> FastCalc<'a> {
             after(&what_if, &trial);
         }
         values
+    }
+
+    /// The first formula between `inputs` and `results` that gives something else in a trial of the values that the cells
+    /// hold than its cell shows, if it calls a user function: that function treats such a call differently, or follows
+    /// from something hidden. The functions are called for it.
+    pub fn unlike_the_sheet(&self, inputs: &[CellKey], results: &[CellKey]) -> Option<Obstacle> {
+        let held = self.trial(BTreeMap::new(), inputs);
+        let held = inputs.iter().zip(held).filter_map(|(at, value)| Some((*at, value.ok()?))).collect();
+        let mut unlike = None;
+        self.trial_with(held, results, |what_if, trial| {
+            // In the order of calculation: what comes after the first can differ only because that one does.
+            unlike = trial.order.take().unwrap_or_default().into_iter().find_map(|node| {
+                let at = live_anchor(self.state, node);
+                let (tried, shown) = (what_if.value(node).ok()?, what_if.base_value(at)?);
+                let same = match (tried.as_number(), shown.as_number()) {
+                    // Another program may have calculated the value that the file holds, to another last digit.
+                    (Some(tried), Some(shown)) => (tried - shown).abs() <= 1e-9 * shown.abs().max(tried.abs()),
+                    _ => tried.core() == shown.core(),
+                };
+                (!same).then_some(node)
+            });
+        });
+        let node = unlike?;
+        let at = live_anchor(self.state, node);
+        let found = self.known(node).into_iter().find(|found| found.why == Why::UserFunction)?;
+        let results = self.reached(node, results);
+        Some(Obstacle { at, function: found.function.map(|name| self.spelled(at, name)), why: Why::UnlikeTheSheet, results })
+    }
+
+    /// The places of those `results` that follow from the formula `node`.
+    fn reached(&self, node: NodeId, results: &[CellKey]) -> Vec<usize> {
+        let follows = |at: &CellKey| self.path(None, *at).iter().any(|(met, _)| *met == node);
+        results.iter().enumerate().filter(|(_, at)| follows(at)).map(|(place, _)| place).collect()
     }
 
     /// Whether fast-calc can answer for `results` when the values of `inputs` change, as far as the formulas, the
@@ -386,7 +428,7 @@ impl<'a> FastCalc<'a> {
             .map(|(function, why)| Found { at, function, why })
             .collect();
         if let Some((function, what)) = self.did(node) {
-            let why = Why::from(*what);
+            let why = Why::from(what.clone());
             found.retain(|known| known.why != Why::UserFunction || known.function.as_deref() != Some(&**function));
             if !found.iter().any(|known| known.why == why) {
                 found.push(Found { at, function: Some(function.to_string()), why });

@@ -3,11 +3,12 @@ use crate::projection::message;
 use calc_object_model::Descriptor;
 use calc_xml::{LiveRibbon, RibbonAnswer, RibbonArgument, RibbonDocument, RibbonInput, RibbonQuestion, XmlPart};
 use std::collections::BTreeMap;
+use windows::Win32::Graphics::Gdi::{BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits, GetObjectW, HBITMAP, ReleaseDC};
 use windows::Win32::System::Com::STATFLAG_NONAME;
 use windows::Win32::System::Com::StructuredStorage::CreateStreamOnHGlobal;
 use windows::Win32::System::Com::{STATSTG, STREAM_SEEK_SET};
 use windows::Win32::System::Ole::IPicture;
-use windows::Win32::System::Variant::{VAR_CHANGE_FLAGS, VT_BOOL, VT_BSTR, VT_DISPATCH, VT_EMPTY, VT_NULL, VT_UNKNOWN, VariantChangeType};
+use windows::Win32::System::Variant::{VAR_CHANGE_FLAGS, VT_BOOL, VT_BSTR, VT_DISPATCH, VT_EMPTY, VT_I4, VT_NULL, VT_UNKNOWN, VariantChangeType};
 
 /// The ribbon of one connected add-in.
 pub(super) struct Provided {
@@ -317,7 +318,7 @@ fn said_text(said: &VARIANT) -> Result<Option<String>> {
         VT_DISPATCH | VT_UNKNOWN => {
             // A VARIANT gives its object only as the kind it says.
             let object = windows::core::IUnknown::try_from(said).or_else(|_| IDispatch::try_from(said)?.cast());
-            let picture = object.and_then(|object| picture_file(&object));
+            let picture = object.and_then(|object| picture_file(&object).or_else(|why| net_bitmap(&object).map_err(|_| why)));
             if let Err(why) = &picture {
                 calc_xll_abi::log(|| format!("a picture of the ribbon: {why}"));
             }
@@ -355,6 +356,89 @@ fn a_picture_comes_as_either_kind_of_object() {
             assert!(shown.starts_with("data:image/bmp;base64,Qk"), "{shown}");
         }
     }
+}
+
+#[cfg(test)]
+#[windows::core::implement(IDispatch)]
+struct NetBitmap;
+
+#[cfg(test)]
+impl windows::Win32::System::Com::IDispatch_Impl for NetBitmap_Impl {
+    fn GetTypeInfoCount(&self) -> windows::core::Result<u32> {
+        Ok(0)
+    }
+    fn GetTypeInfo(&self, _: u32, _: u32) -> windows::core::Result<windows::Win32::System::Com::ITypeInfo> {
+        Err(E_FAIL.into())
+    }
+    fn GetIDsOfNames(&self, _: *const GUID, names: *const PCWSTR, _: u32, _: u32, ids: *mut i32) -> windows::core::Result<()> {
+        unsafe {
+            assert_eq!((*names).to_string().unwrap(), "GetHbitmap");
+            *ids = 7;
+        }
+        Ok(())
+    }
+    fn Invoke(
+        &self, dispid: i32, _: *const GUID, _: u32, _: windows::Win32::System::Com::DISPATCH_FLAGS, _: *const DISPPARAMS, result: *mut VARIANT,
+        _: *mut windows::Win32::System::Com::EXCEPINFO, _: *mut u32,
+    ) -> windows::core::Result<()> {
+        assert_eq!(dispid, 7);
+        // What .NET answers for an opaque, a half and a wholly see-through pixel of the color 200, 100, 50.
+        let pixels = [[0x32u8, 0x64, 0xc8, 0xff], [0x82, 0x9b, 0xcd, 0x80], [0xd3, 0xd3, 0xd3, 0]];
+        let bitmap = unsafe { windows::Win32::Graphics::Gdi::CreateBitmap(3, 1, 1, 32, Some(pixels.as_ptr().cast())) };
+        unsafe { *result = VARIANT::from(bitmap.0 as isize as i32) };
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_net_bitmap_is_a_picture() {
+    let bitmap: IDispatch = NetBitmap.into();
+    let file = net_bitmap(&bitmap.cast().unwrap()).unwrap();
+    assert_eq!(file[54..58], [50, 100, 200, 255]);
+    assert_eq!((file[61], file[62..].to_vec()), (128, vec![0; 4]));
+    assert!(said_text(&VARIANT::from(bitmap)).unwrap().unwrap().starts_with("data:image/bmp;base64,Qk"));
+}
+
+/// A .NET Bitmap is no picture object, but Excel takes it, and the LoadImage of Excel-DNA gives one. It makes a bitmap of
+/// Windows from itself when it is asked for that by name, as tools/excel-dna-templates-trial/pictures.ps1 shows.
+fn net_bitmap(object: &windows::core::IUnknown) -> windows::core::Result<Vec<u8>> {
+    let asked: IDispatch = object.cast()?;
+    let name = BSTR::from("GetHbitmap");
+    let (mut dispid, mut given, mut handle) = (0, VARIANT::default(), VARIANT::default());
+    unsafe {
+        asked.GetIDsOfNames(&GUID::zeroed(), &PCWSTR(name.as_ptr()), 1, 0, &mut dispid)?;
+        asked.Invoke(dispid, &GUID::zeroed(), 0, DISPATCH_METHOD, &DISPPARAMS::default(), Some(&mut given), None, None)?;
+        // A handle of Windows means the same in 32 bits.
+        VariantChangeType(&mut handle, &given, VAR_CHANGE_FLAGS(0), VT_I4)?;
+        let bitmap = HBITMAP(handle.Anonymous.Anonymous.Anonymous.lVal as isize as *mut _);
+        let pixels = pixels_of(bitmap);
+        // The caller of GetHbitmap owns it.
+        let _ = DeleteObject(bitmap.into());
+        let (width, height, mut pixels) = pixels.ok_or(E_FAIL)?;
+        crate::picture::without_gray(&mut pixels);
+        Ok(crate::picture::bitmap_file(width, height, &pixels))
+    }
+}
+
+/// A bitmap's width, height and pixels of 32 bits, from the lowest line up.
+unsafe fn pixels_of(bitmap: HBITMAP) -> Option<(i32, i32, Vec<u8>)> {
+    let mut about = BITMAP::default();
+    unsafe { GetObjectW(bitmap.into(), size_of::<BITMAP>() as i32, Some((&raw mut about).cast())) };
+    let (width, height) = (about.bmWidth, about.bmHeight);
+    if !(1..=4096).contains(&width) || !(1..=4096).contains(&height) {
+        return None;
+    }
+    let mut pixels = vec![0; width as usize * height as usize * 4];
+    let header = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: width, biHeight: height, biPlanes: 1, biBitCount: 32, ..Default::default() };
+    let mut wanted = BITMAPINFO { bmiHeader: header, ..Default::default() };
+    let lines = unsafe {
+        let screen = GetDC(None);
+        let lines = GetDIBits(screen, bitmap, 0, height as u32, Some(pixels.as_mut_ptr().cast()), &mut wanted, DIB_RGB_COLORS);
+        ReleaseDC(None, screen);
+        lines
+    };
+    (lines == height).then_some((width, height, pixels))
 }
 
 /// The file that a picture object writes of itself.

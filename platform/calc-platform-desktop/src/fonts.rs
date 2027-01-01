@@ -27,11 +27,21 @@ pub fn system(brought: &Brought) -> fontdb::Database {
     for (family, files) in brought {
         if !has(&fonts, family) {
             for file in *files {
-                fonts.load_font_data(file.to_vec());
+                bring(&mut fonts, family, file);
             }
         }
     }
     fonts
+}
+
+/// Adds a file under `family` alone. Morrow Sans Display calls itself Morrow Sans too, and would be found only as that.
+fn bring(fonts: &mut fontdb::Database, family: &str, file: &[u8]) {
+    for id in fonts.load_font_source(fontdb::Source::Binary(std::sync::Arc::new(file.to_vec()))) {
+        let Some(mut face) = fonts.face(id).cloned() else { continue };
+        fonts.remove_face(id);
+        face.families = vec![(family.into(), fontdb::Language::English_UnitedStates)];
+        fonts.push_face_info(face);
+    }
 }
 
 fn has(fonts: &fontdb::Database, family: &str) -> bool {
@@ -142,6 +152,17 @@ mod tests {
         names.sort();
         assert_eq!(names, ["1.ttf", "2.ttf"]);
         assert_eq!(found.len(), 1);
+    }
+
+    #[test]
+    fn dc_wzvrp_a_brought_font_is_found_under_its_own_name() {
+        let mut fonts = fontdb::Database::new();
+        bring(&mut fonts, "Morrow Sans", include_bytes!("../../../crates/calc-chart-render/fonts/MorrowSans-Regular.ttf"));
+        bring(&mut fonts, "Morrow Sans Display", include_bytes!("../../../crates/calc-chart-render/fonts/MorrowSansDisplay-Regular.ttf"));
+        for (family, file) in [("Morrow Sans", "MorrowSans"), ("Morrow Sans Display", "MorrowSansDisplay")] {
+            let found = fonts.query(&fontdb::Query { families: &[fontdb::Family::Name(family)], ..Default::default() }).unwrap();
+            assert_eq!(fonts.face(found).unwrap().post_script_name, file);
+        }
     }
 
     #[test]

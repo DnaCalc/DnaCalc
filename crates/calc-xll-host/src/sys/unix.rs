@@ -126,6 +126,13 @@ pub(crate) fn module_handle_by_path(path: &Path) -> *mut c_void {
     }
     handle
 }
+/// The sign of the function wizard is a window, which only Windows has.
+pub(crate) struct Wizard;
+impl Wizard {
+    pub(crate) fn open() -> Self {
+        Self
+    }
+}
 pub(crate) fn current_thread_id() -> u32 {
     #[cfg(target_os = "linux")]
     {
