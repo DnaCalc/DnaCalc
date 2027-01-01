@@ -316,6 +316,9 @@ fn spelled_reference_is_range(node: &SyntaxNode) -> Option<bool> {
         {
             Some(true)
         }
+        // Whole columns or rows: `=TYPE(@A:A)`, and `=INDEX(B:B,MATCH("k3",A:A,0))/7` without one (Excel 16.0.20527 and
+        // capture dc_l10u).
+        SyntaxKind::RangeExpr => crate::array_form::address_axes(&node.text()).map(|_| true),
         _ => None,
     }
 }
@@ -905,6 +908,25 @@ mod tests {
         // One key gives the whole of either direction, and a computed range has no direction here.
         for text in ["XLOOKUP(A2,A1,B1:B2)", "XLOOKUP(A2,A1:A2*1,B1:B2)", "XLOOKUP(A2,A1:B2,C1:D2)"] {
             assert_eq!(shown(text), None, "{text}");
+        }
+    }
+
+    /// Whole columns and rows are ranges, wherever they stand in the formula.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn whole_columns_and_rows_are_ranges() {
+        let shown = |text: &str| explicit_legacy_intersections(text, |_| None);
+        for (text, expected) in [
+            ("TYPE(A:A)", "TYPE(@A:A)"),
+            ("SUM(Data!$A:$A*2)", "SUM(@Data!$A:$A*2)"),
+            ("SUM(1:3*2)", "SUM(@1:3*2)"),
+            ("SUM(A:A)", "SUM(A:A)"),
+            ("ROUND(INDEX(B:B,MATCH(\"k3\",A:A,0))/7,2)", "ROUND(INDEX(B:B,MATCH(\"k3\",A:A,0))/7,2)"),
+            ("VLOOKUP(A1:A3,A:B,2,FALSE)", "VLOOKUP(@A1:A3,A:B,2,FALSE)"),
+            ("SUMIFS(B:B,A:A,A1:A3)", "SUMIFS(B:B,A:A,@A1:A3)"),
+            ("XLOOKUP(A1:A3,A:A,B:B)", "XLOOKUP(@A1:A3,A:A,B:B)"),
+        ] {
+            assert_eq!(shown(text).as_deref(), Some(expected), "{text}");
         }
     }
 
