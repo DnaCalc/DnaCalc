@@ -4,14 +4,14 @@ Each row links to a comparison repeated in a fresh Excel workbook. The commit id
 
 On 1 January 2027 all 87 questions rechecked for the 14 repaired reports agreed on `782a3f6b5` with Excel for Windows 16.0.20729.20116, en-ZA. The extra XML attribute control using `//@*` was left out after an earlier timeout.
 
-After `6d0093030`, all 21 questions for TEXTJOIN, TEXTSPLIT and PROB agreed on `69c9f7cb8` with fresh answers from the same Excel build and region on 1 January. The earlier build disagreed on 13 of them.
+The same Excel build and region gave fresh answers on 1 January for five more reports. All 40 questions agreed on `39b468ae3` after `6d0093030` repaired TEXTJOIN, TEXTSPLIT and PROB and `78360eb7a` repaired the single filter and the options in cells. The separate GROUPBY filter decision still accounts for six differences in nine questions.
 
 | State | What goes wrong | Function | Commit |
 |---|---|---|---|
-| Open | [Two sales count for 40 instead of zero](two-fields-one-flag.md) when a two-field summary uses one filter cell | GROUPBY | `590d9a79f` |
-| Open | [A total doubles from 20 to 40](options-from-cells.md) when two cells supply the options | TRIMRANGE, GROUPBY | `782a3f6b5` |
 | Open | [A forecast check gives #VALUE! instead of zero](earlier-error.md) when a blank hides an earlier #N/A | SUMXMY2, CORREL, PEARSON, SLOPE, PROB | `69c9f7cb8` |
-| Open | [A report shows East twice](group-filter-options.md) when two total settings share a filter | GROUPBY | `590d9a79f` |
+| [By design](../../user/steady-answers.md#groupby-with-a-filter-run-several-times) | [A report shows East twice](group-filter-options.md) when two total settings share a filter | GROUPBY | `590d9a79f` |
+| Repaired | [Two sales count for 40 instead of zero](two-fields-one-flag.md) when a two-field summary uses one filter cell | GROUPBY | `590d9a79f` |
+| Repaired | [A total doubles from 20 to 40](options-from-cells.md) when two cells supply the options | TRIMRANGE, GROUPBY | `782a3f6b5` |
 | Repaired | [A sale worth 12 drops out of a total](join-missing-flag.md) when the argument for ignoring empty cells is left out | TEXTJOIN | `782a3f6b5` |
 | Repaired | [A report hides an invalid delimiter list](split-first-error.md) when a blank comes before an unavailable value | TEXTSPLIT | `782a3f6b5` |
 | Repaired | [A check reports an empty column](prob-gaps.md) when the probabilities are one row too low | PROB | `782a3f6b5` |

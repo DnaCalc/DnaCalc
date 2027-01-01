@@ -12,6 +12,6 @@ The same difference appears in `=CORREL(A1,+B1)`, PEARSON, SLOPE and PROB. Both 
 
 The blank check in `crates/calc-fml/src/eval/run.rs` calls `refuses_a_blank_value`. It checks for earlier error values while the first argument can still be a reference to the cell holding the error.
 
-[Twelve questions](earlier-error.txt) repeated in fresh workbooks on 1 January 2027. Excel for Windows 16.0.20729.20116, en-ZA. DNA Calc `69c9f7cb8`. Eight differences and four matching controls.
+[Twelve questions](earlier-error.txt) repeated in fresh workbooks on 1 January 2027. Excel for Windows 16.0.20729.20116, en-ZA. DNA Calc `69c9f7cb8`. The same eight differences and four matching controls remained on `39b468ae3`.
 
 `cargo xtask cells ask docs/reviews/smart-fuzzer/earlier-error.txt`
