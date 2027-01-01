@@ -29933,7 +29933,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("[data-field='goal-seek.goal']", "27"),
             Action::Keys("[data-field='goal-seek.changing']", "A1\u{e007}"),
             Action::Wait(Check::TextContains("[data-dialog='goal-seek-status']", "Goal Seeking with Cell A2 found a solution.")),
-            Action::Keys("[data-dialog='goal-seek-status']", "\u{e007}"),
+            // The focus is on OK.
+            Action::KeyChord("", "\u{e007}"),
             Action::Wait(Check::Rendered("[data-dialog='goal-seek-status']", false)),
             Action::Wait(Check::Js("A1 has the number", "Math.abs(parseFloat(document.querySelector('[data-cell=A1]').textContent) - 3) < 0.001")),
         ],
@@ -29950,6 +29951,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='view.what-if']"),
             Action::Wait(Check::Rendered("[data-what-if=plan]", true)),
             Action::Click("[data-what-if=explore]"),
+            // 3.5 isn't whole, so its curve has 21 values.
             Action::Wait(Check::TextContains("[data-what-if=rest]", "The rest takes about")),
             Action::Click("[data-what-if=patient]"),
             Action::Wait(Check::Absent("[data-what-if=rest]")),
