@@ -136,12 +136,11 @@ impl SortedKey {
     }
 
     /// Whether the file's record of a sort is written for this key. Not for texts as numbers, nor for the icon sets of
-    /// Excel 2010, which have a record of their own, nor for a list with an entry that would be read back as another or
-    /// as two: the file separates the entries by commas and has no sign for one in an entry.
+    /// Excel 2010, which have a record of their own. A comma within an entry of a list separates two in the
+    /// file, for Excel as well: `Wood, East` and `Hill` come back as three entries (16.0.20729, set 27).
     pub fn in_files(&self) -> bool {
         let newer = |set: &str| ["3Stars", "3Triangles", "5Boxes"].contains(&set);
-        let apart = |entry: &String| entry.contains(',') || entry.trim() != entry;
-        !self.texts_as_numbers && !self.list.iter().any(apart) && !matches!(&self.look, Some(SortedLook::Icon { set, .. }) if newer(set))
+        !self.texts_as_numbers && !matches!(&self.look, Some(SortedLook::Icon { set, .. }) if newer(set))
     }
 
     /// The differential format with its color.
