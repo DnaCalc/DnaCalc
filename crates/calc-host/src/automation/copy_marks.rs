@@ -58,6 +58,7 @@ impl WorkbookAutomation {
         if !taken.is_of(session.host()) {
             return None;
         }
-        CopySnapshot::capture(session.host(), marked.area()).ok()
+        let area = marked.area();
+        if clip.cut { CopySnapshot::capture(session.host(), area) } else { CopySnapshot::capture_copy(session.host(), &[area]) }.ok()
     }
 }

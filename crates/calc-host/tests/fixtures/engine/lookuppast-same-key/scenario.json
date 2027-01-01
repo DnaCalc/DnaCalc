@@ -1,0 +1,54 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "lookuppast-same-key",
+ "shape": [
+  "lookuppast"
+ ],
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "B1": 10,
+     "B2": 20,
+     "B3": 30,
+     "D1": 1,
+     "D2": "=D1*0+3",
+     "F1": "=LOOKUP(D2,{1;2;3},B1:B2)",
+     "F2": "=F1+1"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "Grid!B3",
+   33
+  ],
+  [
+   "set",
+   "Grid!D1",
+   2
+  ],
+  [
+   "set",
+   "Grid!B3",
+   36
+  ],
+  [
+   "formula",
+   "Grid!D2",
+   "=3"
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "calculate-rebuild"
+  ]
+ ]
+}

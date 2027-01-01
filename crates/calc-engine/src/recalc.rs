@@ -683,6 +683,8 @@ pub(crate) struct EvalLocal {
     boundary_used: Cell<bool>,
     read_batch: Vec<CalcValue>,
     kept_read: Cell<bool>,
+    /// See [`crate::ReadDetails::read_past`].
+    read_past: Cell<bool>,
     /// A provisional read of this formula's own anchor during entry or spill placement.
     spill_anchor_read: Cell<bool>,
     /// A cell still blank before a circular spill expanded over it.
@@ -714,6 +716,7 @@ impl EvalLocal {
         self.boundary_read.set(None);
         self.boundary_used.set(false);
         self.kept_read.set(false);
+        self.read_past.set(false);
         self.spill_anchor_read.set(false);
         self.prior_blank_read.set(false);
         self.blocked_reference.set(None);
@@ -8381,6 +8384,8 @@ pub(crate) struct Observed<'l, 'o> {
     pub(crate) facts: &'l RefCell<Vec<calc_fml::FactRead>>,
     pub(crate) value_reads: &'l RefCell<Vec<(calc_fml::ReadRequest, GridArea)>>,
     pub(crate) blanks: &'l RefCell<Vec<(GridArea, BlankRun)>>,
+    /// Set when a cell is read past the end of a reference.
+    pub(crate) read_past: &'l Cell<bool>,
     /// The area of the read the observer stopped.
     pub(crate) stopped: Option<GridArea>,
 }
@@ -8728,6 +8733,16 @@ impl ReferenceReader for Observed<'_, '_> {
             return read;
         }
         calc_fml::reference::read_cell_by_area(self, request, at)
+    }
+
+    /// Kept among no reads: the formula is not calculated again because this cell changed.
+    fn read_unfiled(
+        &mut self,
+        request: calc_fml::ReadRequest,
+        at: CellKey,
+    ) -> Result<calc_fml::reference::CellRead, calc_fml::reference::ReadContractError> {
+        self.read_past.set(true);
+        self.cells.read_unfiled(request, at)
     }
 
     fn read_area(
@@ -9415,6 +9430,9 @@ fn read_certificate(
     if let Some((function, what)) = local.effects.beyond_arguments() {
         reads.beyond_arguments = Some((function.into(), what));
     }
+    if local.read_past.get() {
+        reads.read_past = true;
+    }
     let names = match state.bindings.get(&node) {
         Some(Binding::Placed(instance, _)) => instance.plan().name_bindings().to_vec(),
         _ => state.index.name_bindings(node).to_vec(),
@@ -9775,7 +9793,8 @@ fn unchanged(
     ) {
         return pending_read(state, shared, node, stamp).map(|on| Attempt::Waits { on, cell: live_anchor(state, on) });
     }
-    let read_before = state.subtotal_cells.contains(&live_anchor(state, node)).then_some(&stamp.reads);
+    let unproven = stamp.reads.read_past || state.subtotal_cells.contains(&live_anchor(state, node));
+    let read_before = unproven.then_some(&stamp.reads);
     let mut stamp = stamp.clone();
     stamp.reads.cells = stamp.reads.cells.again(state, shared.progress, Some(shared.requirements))?;
     for read in &mut stamp.reads.dependencies {
@@ -9789,7 +9808,8 @@ fn unchanged(
     }
     // SUBTOTAL also follows from the filter of the moment, which no proof holds: where a formula it read is
     // calculated, it is too, though that gave the same (Excel 16.0.20729, engine cases cw-filterband-chain and
-    // cw-filtervolatile-selected).
+    // cw-filtervolatile-selected). LOOKUP follows in the same way from the cell it read past its result
+    // (lookuppast-same-*).
     if read_before.is_some_and(|before| before.cells != stamp.reads.cells || before.dependencies != stamp.reads.dependencies) {
         return None;
     }
@@ -10201,6 +10221,7 @@ fn evaluate_unstamped(
             facts: &facts,
             value_reads: &value_reads,
             blanks: &blanks,
+            read_past: &local.read_past,
             stopped: None,
         };
         let instrument: &mut dyn EvaluationObserver = &mut Instrument {
@@ -10228,6 +10249,7 @@ fn evaluate_unstamped(
                 facts: &observation_facts,
                 value_reads: &observation_reads,
                 blanks: &observation_blanks,
+                read_past: &local.read_past,
                 stopped: None,
             });
             let mut host =

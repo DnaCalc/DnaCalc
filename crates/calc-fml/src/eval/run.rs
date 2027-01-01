@@ -1676,6 +1676,17 @@ impl Run<'_, '_> {
                         self.stack.push(value);
                         Ok(())
                     }
+                    Instruction::WholeReference => {
+                        let cells = match self.stack.last().expect("an operand").core_ref() {
+                            CoreRef::Reference(reference) => Some(self.reader.values_of_lazily(reference)?),
+                            _ => None,
+                        };
+                        if let Some(cells) = cells {
+                            self.stack.pop();
+                            self.stack.push(cells);
+                        }
+                        Ok(())
+                    }
                     Instruction::ImplicitName => {
                         let value = self.stack.pop().expect("an operand");
                         let array = matches!(value.core_ref(), CoreRef::Array(_)) && value.callable_value().is_none();

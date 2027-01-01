@@ -727,8 +727,9 @@ impl<'c> Lowering<'c> {
                 _ => false,
             })
         };
-        // INDEX boxes a single value it gives as a whole row or column.
-        if !names(|spelling| matches!(spelling, "GROUPBY" | "PIVOTBY" | "INDEX")) {
+        // INDEX boxes a single value it gives as a whole row or column. A rank of AGGREGATE and a match type given as a
+        // range are its first cell in an array formula and the one of the formula's row in any other (ms-rankcut-*).
+        if !names(|spelling| matches!(spelling, "GROUPBY" | "PIVOTBY" | "INDEX" | "AGGREGATE" | "MATCH")) {
             return Ok(Box::default());
         }
         let definition = |_: Option<&str>, name: &str| {
@@ -837,8 +838,12 @@ impl<'c> Lowering<'c> {
     /// `=SUM(Years*Hour)` reads back as `=SUM(@Years*@Hour)`, `=SUM(+Owed)` as `=SUM(+@Owed)`,
     /// `=SUM(ABS(Owed))` as `=SUM(ABS(@Owed))`, `=SUM(IFERROR(Owed,0))` as `=SUM(IFERROR(@Owed,0))` and `=SUM(IF(TRUE,Owed*1))` as `=SUM(IF(TRUE,@Owed*1))`,
     /// each taking the first value; `=SUMPRODUCT(Owed*2)` stays and takes all).
-    fn intersect_name(&self, place: Place, block: usize, tasks: &mut Vec<Task<'_>>) {
+    fn take_operand(&self, operand: &SyntaxNode, place: Place, block: usize, tasks: &mut Vec<Task<'_>>) {
         if self.form == FormulaForm::Legacy && place == Place::Aggregate {
+            // `=SUM(TAKE(B2:B4,3)+1)` adds three cells (Excel 16.0.20729, engine cases ms-typehash-take and -drop).
+            if gives_a_value(operand) {
+                tasks.push(Task::Emit { block, instruction: Instruction::WholeReference });
+            }
             tasks.push(Task::NamedOperand { block });
         }
     }
@@ -1254,7 +1259,7 @@ impl<'c> Lowering<'c> {
                     },
                 });
                 for operand in [right, left] {
-                    self.intersect_name(place, block, tasks);
+                    self.take_operand(operand, place, block, tasks);
                     tasks.push(Task::Lower {
                         node: operand,
                         tail: false,
@@ -1294,7 +1299,7 @@ impl<'c> Lowering<'c> {
                         admission: self.admission(place),
                     },
                 });
-                self.intersect_name(place, block, tasks);
+                self.take_operand(operand, place, block, tasks);
                 // Excel does not adjust a sum under a prefix sign: `=-((1+7*POWER(2,-52))-1)` is
                 // -7*2^-52 (dc-b1l).
                 tasks.push(Task::Lower {
@@ -1648,7 +1653,7 @@ impl<'c> Lowering<'c> {
                 let class = target.0.parameter_class(index);
                 let under = place.argument(spelled, index, class, false);
                 if class == Some(ParameterClass::Value) {
-                    self.intersect_name(under, block, tasks);
+                    self.take_operand(argument, under, block, tasks);
                 }
                 tasks.push(Task::Lower {
                     node: argument,
@@ -1687,7 +1692,7 @@ impl<'c> Lowering<'c> {
             let class = target.0.parameter_class(index);
             let under = place.argument(spelled, index, class, true);
             if class == Some(ParameterClass::Value) {
-                self.intersect_name(under, first_block + index, tasks);
+                self.take_operand(argument, under, first_block + index, tasks);
             }
             tasks.push(Task::Lower {
                 node: argument,

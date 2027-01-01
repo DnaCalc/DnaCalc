@@ -1,0 +1,46 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "lookuppast-same-volatile",
+ "shape": [
+  "lookuppast"
+ ],
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "B1": 10,
+     "B2": 20,
+     "B3": 30,
+     "D2": "=INT(RAND())*0+3",
+     "F1": "=LOOKUP(D2,{1;2;3},B1:B2)",
+     "F2": "=F1+1"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "Grid!B3",
+   33
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "set",
+   "Grid!C9",
+   1
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "calculate-rebuild"
+  ]
+ ]
+}

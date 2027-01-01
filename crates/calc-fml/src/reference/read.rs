@@ -136,6 +136,12 @@ pub trait ReferenceReader {
         read_cell_by_area(self, request, at)
     }
 
+    /// The cell `at` past the end of a reference ([`calc_func::CellReader::read_unfiled`]): read as any other, and a
+    /// reader that keeps what a formula follows from leaves it out.
+    fn read_unfiled(&mut self, request: ReadRequest, at: CellKey) -> Result<CellRead, ReadContractError> {
+        self.read_cell(request, at)
+    }
+
     /// The range spilled from the dynamic-array formula at `anchor`, which a spill reference
     /// (`A1#`) names. A reader that does not know
     /// spills returns [`SpillExtent::NotModelled`], and the reference is refused.

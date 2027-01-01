@@ -2749,7 +2749,8 @@ impl HostSession {
                         let coordinates = cut
                             .then(|| crate::copy::move_coordinates(&self.host, from, to.first()));
                         let (held, spills) = (!cut && self.host.calc_mode() == CalcMode::Manual)
-                            .then(|| crate::copy::shown_values_of_sources(&self.host, from, to))
+                            .then(|| Some(crate::copy::shown_values_of_sources(&self.host, crate::copy::copied_area(&self.host, from)?, to)))
+                            .flatten()
                             .unwrap_or_default();
                         let anchors = self.spills_entered_into(&edits);
                         let done = self.edit_coordinates(edits, coordinates, None, &mut receipt);

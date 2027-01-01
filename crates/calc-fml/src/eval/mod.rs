@@ -105,7 +105,7 @@ pub struct CompiledPlan {
     externals: Box<[ExternalOperand]>,
     form: FormulaForm,
     /// The blocks that read an array held in a cell of an array as the array it is
-    /// ([`Self::reads_whole`]); empty where the formula names no function whose cells can hold one, nor INDEX.
+    /// ([`Self::reads_whole`]); empty where the formula names no function whose cells can hold one, nor INDEX, AGGREGATE or MATCH.
     whole: Box<[bool]>,
     indirect_spill_anchor: bool,
     /// Whether single cells that hold ordinary numbers are all an evaluation needs
@@ -308,6 +308,7 @@ impl CompiledPlan {
                     | Instruction::ThisRow
                     | Instruction::ImplicitReference
                     | Instruction::ImplicitName
+                    | Instruction::WholeReference
                     | Instruction::ImplicitResult
                     | Instruction::HandOn
                     | Instruction::FormulaTextSource { .. }
@@ -1105,6 +1106,9 @@ enum Instruction {
     /// Implicit intersection of an array a defined name gives, as the `@` Excel writes before a name
     /// under an operator of a legacy formula takes of it. Any other value stays as it is.
     ImplicitName,
+    /// The array of its cells for a reference of several cells, for the operand of a legacy formula that is the answer
+    /// of TAKE, DROP and their kind. Any other value stays as it is.
+    WholeReference,
     /// Pops the result of ROW, COLUMN or FILTERXML in a legacy formula and pushes the one value
     /// implicit intersection takes of it, as the `@` Excel writes before such a call does. The error
     /// these give in an array of one element, for a computed array of one element where a reference
