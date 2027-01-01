@@ -707,7 +707,8 @@ fn arraytotext(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> S
     {
         return fail(code);
     }
-    if a[0].is_missing() {
+    // Also a blank that a function passes on, `IFERROR(A1,0)` with nothing in A1 (20729, engine case ms-numtxt-blank).
+    if a[0].is_missing() || a[0].is_empty() {
         return fail(WorksheetErrorCode::Value);
     }
     // An array of references (OFFSET or INDIRECT lifted over an array, dc-b1l) is #CALC! once the

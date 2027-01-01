@@ -17688,7 +17688,7 @@ fn dc_971p_37__custom_filter_choices_preserve_excluded_blanks() {
     };
     let mut book = session(&calc_host::blank_package());
     let s = book.host().sheets()[0].id();
-    for (a, v) in [("A1", "Key"), ("A2", "1"), ("A3", "2")] {
+    for (a, v) in [("A1", "Key"), ("A2", "1"), ("A3", "2"), ("D4", "9")] {
         enter(&mut book, at(s, a), v);
     }
     let command = |book: &mut HostSession, change| {
@@ -23814,7 +23814,7 @@ fn dc_971p_41__formula_headers_use_published_values_and_create_undo_restores_inp
 }
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_41__side_by_side_filters_retain_each_excluded_row_set() {
+fn dc_971p_41__the_last_of_side_by_side_filters_decides_in_a_saved_file_too() {
     use calc_host::{
         FilterChange as F, FilterCriteria as C, TableChange as T, WorkbookCommand as W,
     };
@@ -23861,29 +23861,13 @@ fn dc_971p_41__side_by_side_filters_retain_each_excluded_row_set() {
     book.save(&SavePolicy::default(), &mut saved).unwrap();
     let mut book = session(&saved);
     let s = book.host().sheets()[0].id();
-    let tables = book.host().model().definitions().tables();
-    assert_eq!(
-        tables[0]
-            .filter
-            .as_ref()
-            .unwrap()
-            .filtered_rows
-            .iter()
-            .copied()
-            .collect::<Vec<_>>(),
-        vec![2]
-    );
-    assert_eq!(
-        tables[1]
-            .filter
-            .as_ref()
-            .unwrap()
-            .filtered_rows
-            .iter()
-            .copied()
-            .collect::<Vec<_>>(),
-        vec![3]
-    );
+    // The filter applied last decides about the rows of both lists (Excel 16.0.20729, engine cases
+    // ms-sortkeys-besidetable and -gone).
+    let hidden = |book: &HostSession| {
+        let visible = book.host().model().definitions().visible_axis_layouts();
+        [2, 3].map(|row| visible.get(s, Axis::Rows, row).hidden())
+    };
+    assert_eq!(hidden(&book), [false, true]);
     let revision = book.host().revision().get();
     assert!(
         book.dispatch(SkinIntent::Command(W::TableFilter {
@@ -23894,9 +23878,7 @@ fn dc_971p_41__side_by_side_filters_retain_each_excluded_row_set() {
         }))
         .accepted()
     );
-    let visible = book.host().model().definitions().visible_axis_layouts();
-    assert!(!visible.get(s, Axis::Rows, 2).hidden());
-    assert!(visible.get(s, Axis::Rows, 3).hidden());
+    assert_eq!(hidden(&book), [false, false]);
 }
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

@@ -532,6 +532,8 @@ pub struct RecalcWork {
     dynamic: BySlot<Vec<Prerequisite>>,
     /// Nodes to calculate again in the next wave.
     rewave: BTreeSet<NodeId>,
+    /// The formulas of [`hold_way_back`].
+    held_through: BTreeSet<NodeId>,
     waves: u32,
     /// How an earlier wave began ([`skip_repeats`]).
     wave_start: Option<WaveStart>,
@@ -952,6 +954,12 @@ impl<'a> EvalShared<'a> {
 
     fn placing(&self) -> Placing<'a> {
         Placing { waits_on: self.waits_on, settled: self.settled }
+    }
+
+    /// Whether all of a host's workbook is calculated, in any calculation mode.
+    fn whole_workbook(&self) -> bool {
+        matches!(self.scope, CalcScope::Workbook)
+            && self.workbook_facts.and_then(|facts| facts.calculation_mode()).is_some()
     }
 
     fn automatic_workbook(&self) -> bool {
@@ -1978,7 +1986,7 @@ fn begin_with_scope(
     let renewed = selection.forces_all() && scope == CalcScope::Workbook
         || state.published_mode.as_ref().is_some_and(|published| *published != mode);
     if let Some(changed) = &changed {
-        crate::table_waits::settle(state, inputs, changed, renewed);
+        crate::table_waits::settle(state, inputs, changed, renewed, requested_selection == EvalSelection::FormulaEntry);
     }
     // Where nothing but the edits is due, they reach what they reached before while no formula changed.
     let edits_alone = !alone
@@ -2336,6 +2344,7 @@ fn begin_with_scope(
         filled,
         dynamic,
         rewave: BTreeSet::new(),
+        held_through: BTreeSet::new(),
         waves: 0,
         wave_start: None,
         sizing: BTreeMap::new(),
@@ -2959,7 +2968,11 @@ fn apply(
         Ok(Attempt::EvaluatedHold(done)) => {
             work.kept.insert(node);
             work.add_cyclic(state, [node]);
+            let extent = done.spill.as_ref().map(Spill::area);
             stage(state, inputs, work, node, done);
+            if let Some(extent) = extent {
+                hold_way_back(state, inputs, work, node, extent);
+            }
         }
         Ok(Attempt::Kept) => keep(state, inputs, work, node),
         Ok(Attempt::RangeRefused) => exclude_range_reader(state, work, node),
@@ -4155,6 +4168,9 @@ fn install(state: &mut EngineState, inputs: &ModelRoot, mut work: RecalcWork) ->
         state.result_view(),
         Some(unit),
     );
+    if work.iteration.enabled() {
+        circles_excel_sees(state, inputs, &mut work.cyclic);
+    }
     let was_circular = state.circular_cells();
     // With iteration off, a member whose evaluation never met the cycle (`=IF(C1>5,I1+1,7)` with C1 = 1)
     // was calculated, not held: Excel does not list it (dc-y2o.1, Q20).
@@ -4913,8 +4929,24 @@ impl Closure {
         &self.group_edges[start as usize..(start + count) as usize]
     }
 
+    /// The closure without the edges `left_out`, from a member to readers of it.
+    fn without(mut self, left_out: &BTreeMap<NodeId, BTreeSet<NodeId>>) -> Closure {
+        for (node, out) in left_out {
+            if self.readers.get(node.slot()).is_none() {
+                continue;
+            }
+            let mut readers = self.all_readers(*node);
+            readers.retain(|reader| !out.contains(reader));
+            let bounded = |length: usize| u32::try_from(length).expect("no more edges than the closure");
+            let (start, count) = (bounded(self.edges.len()), bounded(readers.len()));
+            self.edges.extend(readers);
+            let none = MemberEdges { start, count, groups_start: 0, groups_count: 0 };
+            self.readers.insert(node.slot(), none);
+        }
+        self
+    }
+
     /// Every reader of the member `node`, direct or through a group, in ID order and each once.
-    #[cfg(test)]
     fn all_readers(&self, node: NodeId) -> Vec<NodeId> {
         let mut readers = self.readers(node).to_vec();
         for group in self.every_group_of(node) {
@@ -5231,6 +5263,60 @@ pub(crate) fn edit_closure_kept(state: &mut EngineState, inputs: &ModelRoot, roo
         state.readers_cache = cache;
     }
     found
+}
+
+/// Takes out of `cyclic`, the formulas just iterated, those on a circle only through cells that INDEX or XLOOKUP picks
+/// by a list: `=IF(A1,INDEX(B1:B2,{1;2})+{0;1},{1;2})` in B1:B2. Excel does not see such a circle. It calculates the
+/// formula once for each edit and each full calculation, and not again at F9 (Excel 16.0.20729, engine cases
+/// ms-dotorder-index*, -lookup, -opposite, -independent and -refresh). With INDIRECT or OFFSET in INDEX it sees it.
+fn circles_excel_sees(state: &EngineState, inputs: &ModelRoot, cyclic: &mut BTreeSet<NodeId>) {
+    /// More formulas than this on the circles are left as they are.
+    const FEW: usize = 256;
+    if cyclic.len() > FEW {
+        return;
+    }
+    let picked: BTreeMap<NodeId, Vec<usize>> = cyclic.iter().filter_map(|&node| {
+        let Some(Binding::Placed(instance, _)) = state.bindings.get(&node) else { return None };
+        let several = |index: usize| {
+            instance.areas().get(index).is_some_and(|area| area.as_ref().is_ok_and(|area| area.cell_count() > 1))
+        };
+        let picked = instance.plan().picked_from_references(&several);
+        (!picked.is_empty()).then_some((node, picked))
+    }).collect();
+    if picked.is_empty() {
+        return;
+    }
+    let reads = |reader: NodeId, producer: NodeId| {
+        let at = live_anchor(state, producer);
+        let mut filled = published_areas(state, inputs, producer);
+        filled.push(GridArea::cell(at));
+        if state.node(reader).is_some_and(|node| {
+            // A formula watches the other cells of its own spill without reading them.
+            node.dynamic_prerequisites().iter().any(|read| {
+                (reader != producer || read.covers(at)) && filled.iter().any(|area| read.meets_area(*area))
+            })
+        }) {
+            return true;
+        }
+        let Some(Binding::Placed(instance, _)) = state.bindings.get(&reader) else { return true };
+        let passed = picked.get(&reader);
+        instance.areas().iter().enumerate().any(|(index, area)| {
+            !passed.is_some_and(|passed| passed.contains(&index))
+                && area.as_ref().is_ok_and(|area| filled.iter().any(|filled| crate::contract::meets(*area, *filled)))
+        })
+    };
+    // What reads none of the others, or is read by none, is on no circle.
+    loop {
+        let left: Vec<NodeId> = cyclic.iter().copied().filter(|&node| {
+            !cyclic.iter().any(|&other| reads(node, other)) || !cyclic.iter().any(|&other| reads(other, node))
+        }).collect();
+        if left.is_empty() {
+            return;
+        }
+        for node in left {
+            cyclic.remove(&node);
+        }
+    }
 }
 
 /// Whether `reader` reads `producer` only through single-cell references written alone as
@@ -5932,12 +6018,14 @@ fn schedule(
             let key = |node| live_anchor(state, node);
             match order(&placed, key, key) {
                 Ok(order) => acyclic(order),
-                Err(_) => order_with_cycles(
-                    state,
-                    inputs,
-                    &placed,
-                    sweeps,
-                ),
+                Err(_) => {
+                    let own = crate::table_waits::own_edges(state, inputs);
+                    let placed = if own.is_empty() { placed } else { placed.without(&own) };
+                    match order(&placed, key, key) {
+                        Ok(order) if !own.is_empty() => acyclic(order),
+                        _ => order_with_cycles(state, inputs, &placed, sweeps),
+                    }
+                }
             }
         }
     })
@@ -7759,6 +7847,7 @@ fn next_wave(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) {
             order.retain(|node| {
                 work.admission.scope.contains(live_anchor(state, *node))
                     && !work.range_refused.contains(node)
+                    && !work.held_through.contains(node)
             });
             cyclic.retain(|node| work.admission.scope.contains(live_anchor(state, *node)));
             if work.iterative_range()
@@ -8464,6 +8553,17 @@ fn stage(
             if !work.admission.scope.contains(live_anchor(state, reader)) {
                 continue;
             }
+            if work.progress.is_evaluated(reader) && came_before_spill(state, inputs, work, reader) {
+                // It claims nothing about what it read.
+                if let Some(FormulaResult::Calculated { value, calculation }) = work.progress.staged(reader)
+                    && calculation.stamp().is_some()
+                {
+                    let result = FormulaResult::Calculated { value: value.clone(), calculation: work.calculation.clone() };
+                    let dynamic = state.node(reader).map(|node| node.dynamic_prerequisites().to_vec()).unwrap_or_default();
+                    stage(state, inputs, work, reader, Done { result, spill: None, blocked: None, dynamic });
+                }
+                continue;
+            }
             if work.progress.is_evaluated(reader) || !work.progress.is_scheduled(reader) {
                 work.rewave.insert(reader);
             }
@@ -9054,6 +9154,43 @@ fn results_to_prove(state: &EngineState, inputs: &ModelRoot, work: &RecalcWork) 
     nodes
 }
 
+/// Whether `node` keeps what it gave before a spill grew over cells that it reads, all in one Range.Calculate. Excel
+/// calculates the cells of a range by rows. A formula above the spill that reads a range of its new cells finds them
+/// blank, and is not calculated again when they are filled, unless it or a formula before it reads the spill as it
+/// was. One that names a single new cell, or reads cells outside the range calculated, is (Excel 16.0.20729, engine
+/// cases ms-spillturn-readers, -roworder, -neighbour, -point, -scope and -frozen).
+fn came_before_spill(state: &EngineState, inputs: &ModelRoot, work: &RecalcWork, node: NodeId) -> bool {
+    /// More formulas than this before it are not looked through.
+    const FEW: usize = 256;
+    let CalcScope::Range(areas) = &work.admission.scope else { return false };
+    if work.filled.get(node).is_some() {
+        return false;
+    }
+    let [scope] = areas.as_slice() else { return false };
+    let Some(record) = state.node(node) else { return false };
+    let place = |at: CellKey| (at.row(), at.column());
+    let at = record.anchor();
+    let meets = |node: NodeId, area: GridArea| {
+        state.node(node).is_some_and(|node| {
+            node.prerequisites().into_iter().flatten().chain(node.dynamic_prerequisites()).any(|read| read.meets_area(area))
+        })
+    };
+    let mut grown = work.spills.iter().filter(|spill| {
+        let (anchor, area) = (spill.anchor(), spill.area());
+        place(anchor) > place(at)
+            && state.spills.get(anchor).is_none_or(|before| before.area() != area)
+            && record.prerequisites().into_iter().flatten().any(|read| {
+                matches!(read, Prerequisite::Area(read) if read.intersection(area).and_then(|new| new.intersection(*scope)).is_some())
+            })
+    });
+    grown.next().is_some_and(|spill| {
+        let stood = state.spills.get(spill.anchor()).map_or(GridArea::cell(spill.anchor()), |before| before.area());
+        let mut before = state.nodes_anchored_in(*scope);
+        before.retain(|other| place(live_anchor(state, *other)) <= place(at));
+        before.len() <= FEW && !before.iter().any(|other| meets(*other, stood))
+    })
+}
+
 /// Only pure candidates, and calls that allow it
 /// ([`calc_fml::UserFunction::allows_concurrent_async`]), may be semantically evaluated again after a
 /// producer/footprint changes. An effectful cone needs a continuation; it never re-enters through this path.
@@ -9542,6 +9679,10 @@ fn read_certificate(
         reads.omitted_name_invocations = local.effects.omitted_name_invocations();
     }
     if matches!(state.bindings.get(&node),Some(Binding::Placed(instance,_)) if instance.plan().has_user_calls() || instance.plan().has_names())
+        // SUMIF with a sum range smaller than its range asks for it too, until an evaluation finds another shape.
+        || local.effects.volatile()
+        || state.volatile.contains(&node)
+            && !matches!(state.bindings.get(&node),Some(Binding::Placed(instance,_)) if instance.plan().volatile())
     {
         reads.udf_volatility = Some(local.effects.volatility());
     }
@@ -10691,6 +10832,82 @@ fn evaluate_unstamped(
     )
 }
 
+/// The formulas that `node` follows from and that read a cell of its spill `extent`, its first one aside, with those
+/// between them and `node`; none when `node` filled all of `extent` before.
+fn read_back_through(state: &EngineState, node: NodeId, extent: GridArea) -> Vec<NodeId> {
+    /// More formulas than this on the way are not looked through.
+    const FEW: usize = 64;
+    let Some(anchor) = state.node(node).map(|node| node.anchor()) else { return Vec::new() };
+    if state.spills.get(anchor).is_some_and(|before| before.area().contains(extent.last())) {
+        return Vec::new();
+    }
+    // Each formula with the place of the one that reads it.
+    let mut seen = vec![(node, 0)];
+    let mut through = Vec::new();
+    let mut at = 0;
+    while let Some(&(reader, _)) = seen.get(at) {
+        let Some(record) = state.node(reader) else { return Vec::new() };
+        // A spill also watches the cells beside its formula, without reading them.
+        let own = state.spills.get(record.anchor()).map(|spill| spill.area());
+        let watched = |read: &&Prerequisite| {
+            matches!(read, Prerequisite::Area(area)
+                if own.is_some_and(|own| spill::beside_anchor(own).any(|beside| beside == *area)))
+        };
+        let dynamic = record.dynamic_prerequisites().iter().filter(|read| !watched(read));
+        for read in record.prerequisites().into_iter().flatten().chain(dynamic) {
+            let area = match *read {
+                Prerequisite::Cell(cell) => GridArea::cell(cell),
+                Prerequisite::Area(area) => area,
+                _ => continue,
+            };
+            if spill::beside_anchor(extent).any(|beside| beside.intersection(area).is_some()) {
+                let mut on = at;
+                while on != 0 && !through.contains(&seen[on].0) {
+                    through.push(seen[on].0);
+                    on = seen[on].1;
+                }
+            }
+            for producer in crate::table_waits::formulas_in(state, area).take(FEW) {
+                if !seen.iter().any(|(node, _)| *node == producer) {
+                    seen.push((producer, at));
+                }
+            }
+            if seen.len() > FEW {
+                return Vec::new();
+            }
+        }
+        at += 1;
+    }
+    through
+}
+
+/// The spill of `node` has grown over cells that it reads through other formulas. Excel gives it its new cells, and
+/// these formulas keep what they gave before it. None of them is calculated again in this recalculation.
+fn hold_way_back(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork, node: NodeId, extent: GridArea) {
+    let through = read_back_through(state, node, extent);
+    if through.is_empty() {
+        return;
+    }
+    work.held_through.insert(node);
+    for node in through {
+        if work.kept.contains(&node) || work.filled.get(node).is_some() || !work.held_through.insert(node) {
+            continue;
+        }
+        let Some(FormulaResult::Calculated { value, .. }) = work.progress.staged(node) else {
+            keep(state, inputs, work, node);
+            continue;
+        };
+        let result = FormulaResult::Calculated {
+            value: value.clone(),
+            calculation: work.calculation.clone().with_circular_rule().with_evaluated_hold(),
+        };
+        let dynamic = state.node(node).map(|node| node.dynamic_prerequisites().to_vec()).unwrap_or_default();
+        work.kept.insert(node);
+        work.add_cyclic(state, [node]);
+        stage(state, inputs, work, node, Done { result, spill: None, blocked: None, dynamic });
+    }
+}
+
 /// Whether what keeps the formula at `anchor` from filling `extent` are formulas that do not read `anchor`.
 fn only_other_formulas_block(state: &EngineState, inputs: &ModelRoot, anchor: CellKey, extent: GridArea) -> bool {
     let mut blocks = false;
@@ -10889,7 +11106,8 @@ fn place_value(
             return Ok(Attempt::Suspended);
         }
     }
-    // Excel 20625 (dc-mlhgn). On a Manual workbook calculation a value
+    // Excel 20625 (dc-mlhgn), and under Automatic calculation too (20729, engine cases ms-spillturn-break, -persist
+    // and -address). On a workbook calculation a value
     // read of the previous spill closes a cycle before the new result can
     // replace it, even if the new result is scalar or would be blocked.
     // A final reference can reach the placement check without reading
@@ -10905,13 +11123,16 @@ fn place_value(
         && shared.kept.is_some()
         && !state.entered.contains(&node)
         && let Some(previous) = state.spills.get(formula)
-        && shared.manual_workbook()
+        && shared.whole_workbook()
         && matches!(state.bindings.get(&node), Some(Binding::Placed(instance, _))
             if !instance.plan().has_user_calls())
         && (local.spill_anchor_read.get()
             || reads_values(previous.area())
             || blocked_reference
                 .is_some_and(|(_, source)| crate::read::areas_meet(source, previous.area())))
+        // An entry into one of its cells ended the spill (ms-spillturn-break, -persist).
+        && !(shared.automatic_workbook()
+            && spill::stands_in(state, inputs, formula, previous.area(), |_| false))
     {
         return Ok(Attempt::Waits {
             on: node,
@@ -10995,11 +11216,17 @@ fn place_value(
         let expanding = !entered
             && !local.spill_anchor_read.get()
             && !was_held
-            && shared.manual_workbook()
+            && shared.workbook_facts.and_then(|facts| facts.calculation_mode()).is_some()
             && !state.volatile.contains(&node)
             && matches!(state.result_of(node, formula), Some(FormulaResult::Calculated { .. }));
         let anchor_read = local.spill_anchor_read.get();
-        if anchor_read || (entered || was_held || expanding || freed) && reads_child() {
+        // The same when it is another formula on its way that reads the cells it now fills (ms-spillturn-via,
+        // -helper).
+        let reads_through = || {
+            expanding && matches!(&outcome, SpillOutcome::Fills(spill)
+                if !read_back_through(state, node, spill.area()).is_empty())
+        };
+        if anchor_read || (entered || was_held || expanding || freed) && reads_child() || reads_through() {
             // Under Automatic calculation too, a formula entered beside a source that its result then covers
             // finishes once and holds from there on. One entered within its source is on a circle at once (Excel
             // 16.0.20729, engine cases gc-fringe-* and gc-footprint-*).
@@ -11394,6 +11621,8 @@ fn collision(
             }
             NodeStanding::Staged(result) | NodeStanding::Published(Some(result))
                 if result.calculated().is_some() => {}
+            // It is not calculated now, so it stands where the file has it.
+            NodeStanding::Published(Some(FormulaResult::FileCached(_))) => return Collision::Blocked,
             _ => return Collision::Unknown,
         }
     }

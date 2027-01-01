@@ -120,6 +120,10 @@ sign for all such gaps (`apps/dna-kit/src/notice.rs`).
   good, until **File**, **Options**, **Compatibility…** brings it back.
 - It never interrupts. What stops the work, such as macros that are switched off, has its own message.
 
+The same sign says one thing that is not about Excel: at the end of the status bar it shows that DNA Calc keeps the person's last steps
+for a report, because they asked for it (`apps/dna-kit/src/steps.rs`). It can't be hidden while that is on; its panel shows the steps,
+forgets them and ends it.
+
 To add one: write the gap into this page first, with its levers. Then give `notice::sign` a `Gap`, add the choice to the Compatibility
 dialog, and add a command for each lever.
 

@@ -572,7 +572,7 @@ pub(crate) fn view(bar: Bar, title: String, groups: Vec<Group>, room: Room, kept
                 <FormView form=shown handle=Handle::default() on_event=on_event on_key=on_key quiet=true keep=kept.clone()/>
             </Show>
             {boxes.lists(shown.into(), move |id| place(id))}
-            {crate::notice::sign(panel, gap, move || font_box.get().and_then(|id| place(&id)), bar.leave)}
+            {crate::notice::sign(panel, gap, move || font_box.get().and_then(|id| place(&id)), bar.leave, || ().into_any())}
             {move || open.get().map(|node| anchored(node.id.clone(), "dna-bar-entry dna-ribbon-anchor", menu_of(bar, &node)))}
             {move || flyout.get().map(|at| {
                 let middle = room.width.get_untracked() / 2.;

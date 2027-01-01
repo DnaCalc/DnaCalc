@@ -402,6 +402,10 @@ pub trait HostFacts {
         None
     }
 
+    /// The call makes its formula one that every calculation calculates, as SUMIF does with a sum range smaller than its
+    /// range (docs/architecture/VOLATILITY.md, section 3). By default nothing keeps that.
+    fn calculated_each_time(&mut self) {}
+
     /// The host's facts about the workbook's file, formats and views and about the application
     /// ([`WorkbookFacts`]), which CELL and INFO read (dc-uar).
     fn workbook_facts(&mut self) -> Option<Arc<dyn WorkbookFacts>>;
@@ -439,6 +443,13 @@ pub trait WorkbookFacts: Send + Sync + fmt::Debug {
     fn last_formatted_row(&self, sheet: SheetId) -> Option<u32> {
         let _ = sheet;
         None
+    }
+
+    /// Whether a row from `first` to `last` of `sheet` was hidden until the edit that started this calculation: for
+    /// COUNTBLANK it still is in use.
+    fn rows_were_hidden(&self, sheet: SheetId, first: u32, last: u32) -> bool {
+        let _ = (sheet, first, last);
+        false
     }
 
     /// The merged areas of `sheet`, imported or authored since: a spill does not cover them
