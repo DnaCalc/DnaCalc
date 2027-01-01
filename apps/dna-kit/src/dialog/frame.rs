@@ -102,7 +102,7 @@ pub enum Commit {
     /// Let tables do this by themselves, and keep that as the person's own setting.
     TableTyping(calc_skin::TableTyping),
     /// Send the person's report. The workbook has no part in it.
-    Report { note: String, email: String, remember: bool },
+    Report { note: String, doing: String, email: String, remember: bool },
     /// Move the selection to an address, as Go To does.
     GoTo(String),
     /// Insert text at the formula editor's opening selection, leaving its draft uncommitted.
@@ -535,6 +535,9 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
     } else {
         None
     };
+    if family.id != "report" {
+        crate::steps::note(session, "Pressed OK in ", family.label.trim_end_matches(['…', '.']));
+    }
     let finish = move |target: &Target, commit: &Commit| {
         close(session);
         (family.done)(session, target, commit);
@@ -584,7 +587,7 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
         }
         Commit::MacroSecurity(change) => crate::dialogs::macro_security::apply(session, change),
         Commit::TableTyping(typing) => crate::table_typing::choose(session, typing),
-        Commit::Report { note, email, remember } => crate::dialogs::report::submit(session, note, email, remember),
+        Commit::Report { note, doing, email, remember } => crate::dialogs::report::submit(session, note, doing, email, remember),
         Commit::GoTo(address) => session.go_to_typed(address),
         Commit::InsertDraft(text) => {
             insertion.ok_or("Open a formula draft first.")?.insert(session, &text)?;
@@ -624,6 +627,9 @@ pub(super) fn cancel(session: Session) {
         session.cancel();
     } else {
         let typed = crate::dialogs::function_arguments::typed(session);
+        if let Some(family) = session.local::<Host>().family().filter(|family| family.id != "report") {
+            crate::steps::note(session, "Closed ", family.label.trim_end_matches(['…', '.']));
+        }
         close(session);
         if let Some((at, text)) = typed {
             session.begin_edit(at, Some(text));
