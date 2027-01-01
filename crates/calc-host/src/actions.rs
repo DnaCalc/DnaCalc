@@ -48,6 +48,9 @@ pub struct SortOptions {
     pub marks: Vec<Option<SortMark>>,
     /// The keys that take texts that read as numbers for those numbers.
     pub texts_as_numbers: Vec<bool>,
+    /// The rows are sorted, but a table or a filter keeps the sort that it remembers: `Range.Sort` and the `Sort` of a
+    /// worksheet (Excel 16.0.20729).
+    pub unremembered: bool,
 }
 
 /// What the rows of a color or icon key show. Colors are texts such as `#FF0000`.
@@ -2906,11 +2909,28 @@ fn sort_body_again(
         custom_orders: sorted.iter().map(|key| key.list.clone()).collect(),
         marks: sorted.iter().map(|key| key.look.as_ref().map(|look| crate::filter::mark_of(host, look)).transpose()).collect::<Result<_, _>>()?,
         texts_as_numbers: sorted.iter().map(|key| key.texts_as_numbers).collect(),
+        unremembered: false,
     };
     let corner = |row, column| CellKey::new(area.sheet(), row, column).map_err(|e| e.to_string());
     let body = GridArea::new(corner(rows.0, area.first().column())?, corner(rows.1, area.last().column())?).map_err(|e| e.to_string())?;
     sort_rows(host, body, &keys, false, host.revision().get(), &options, order)
         .map(|(edits, rows)| Some((edits, crate::ShownFrom::moved(body, rows))))
+}
+
+/// The rows that Range.Sort on `area` orders where a table has part in it, and whether the first of them is the table's
+/// header: a part of a table sorts the whole of it without its totals, and cells of which only some are a table's can't be
+/// sorted. None without a table.
+pub fn sorted_within_table(host: &HostState, area: GridArea) -> Option<Result<(GridArea, bool), String>> {
+    let table = host.model().definitions().tables().iter().find(|table| table.area.intersection(area).is_some())?;
+    let (first, last) = (table.area.first(), table.area.last());
+    Some(if table.area.intersection(area) != Some(area) {
+        Err("Only some of these cells are a table's".into())
+    } else {
+        CellKey::new(area.sheet(), last.row() - table.totals_rows, last.column())
+            .map_err(|why| why.to_string())
+            .and_then(|last| GridArea::new(first, last).map_err(|why| why.to_string()))
+            .map(|area| (area, table.header_rows > 0))
+    })
 }
 
 /// The part of `area` that a sort can change where it holds whole columns or rows: the rows and columns past the last used
@@ -3051,6 +3071,15 @@ fn sort_rows(
         RowOrder::Refiltered(..) => host.own_sheet_geometry(area.sheet()),
         _ => host.sheet_geometry(area.sheet()),
     };
+    // A filter's own sort leaves its line of totals last, as the filter leaves it visible (Excel 16.0.20729).
+    if !matches!(order, RowOrder::Given(_)) && !options.unremembered {
+        fixed_rows.extend(
+            host.model().definitions().auto_filter(area.sheet())
+                .filter(|filter| !filter.unsupported && filter.area.contains(data.first()) && filter.area.contains(data.last()))
+                .and_then(|filter| crate::filter::totals_row(host, filter.area))
+                .filter(|row| (first..=area.last().row()).contains(row)),
+        );
+    }
     // Duplicates go from hidden rows as from others (Excel 16.0.20729).
     if matches!(order, RowOrder::Given(_)) {
         fixed_rows.clear();
@@ -3195,7 +3224,10 @@ fn sort_rows(
             if host.blocked_spill_area(array.anchor()) != Some(extent) {
                 return Err(unavailable("blocked array formulas without current results"));
             }
-            require_stationary(extent, true)?;
+            // What blocks a spill of one row moves with it (Excel 16.0.20729, engine case ms-sortkeys-block).
+            if extent.row_count() > 1 || !data.contains(extent.first()) || !data.contains(extent.last()) {
+                require_stationary(extent, true)?;
+            }
         }
     }
     for spill in host.engine.spills() {
@@ -3316,7 +3348,7 @@ fn sort_rows(
     crate::copy::keep_borders(host, &mut edits);
     crate::copy_metadata::permute_lines(host, data, &rows, false, &mut edits).map_err(|e| e.to_string())?;
     // A table remembers its last sort (Excel draws it on the header's arrows, and Reapply repeats it).
-    if !matches!(order, RowOrder::Given(_)) {
+    if !matches!(order, RowOrder::Given(_)) && !options.unremembered {
         let first_mark = match order {
             RowOrder::MarkFirst(at, kind) => crate::filter::cell_marks(host, at.sheet(), &[at], kind)?.pop().map(|mark| match mark {
                 crate::filter::CellMark::Color(color) if kind == MarkKind::Font => SortMark::Font(color),

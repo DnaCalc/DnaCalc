@@ -62,6 +62,7 @@ impl WorkbookAutomation {
                 false => self.runtime().marked_beside(marked, taken),
             };
         }
-        CopySnapshot::capture(session.host(), marked.area()).ok()
+        let area = marked.area();
+        if clip.cut { CopySnapshot::capture(session.host(), area) } else { CopySnapshot::capture_copy(session.host(), &[area]) }.ok()
     }
 }

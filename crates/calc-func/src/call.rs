@@ -85,6 +85,18 @@ pub trait CellReader {
         self.read_area(area, visit)
     }
 
+    /// The value of the cell `at`, past the end of the reference the formula names, blank as [`CoreRef::Empty`].
+    /// Excel files no dependency on it (LOOKUP with a result line shorter than an array of keys). A reader that
+    /// keeps what a formula reads leaves this cell out.
+    fn read_unfiled(&mut self, at: CellKey) -> Result<CalcValue, Unreadable> {
+        let mut found = CalcValue::empty();
+        self.read_area(GridArea::cell(at), &mut |_, value| {
+            found = value.clone();
+            ControlFlow::Break(())
+        })?;
+        Ok(found)
+    }
+
     /// Where the exact search for `key` ends in `area`, one row or one column (its position from 0,
     /// or `Some(None)` when no cell is equal), from an index of the cells earlier searches of the
     /// same area read ([`crate::LineIndex`]). `None`: the reader keeps none or cannot answer from

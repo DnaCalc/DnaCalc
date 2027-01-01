@@ -204,6 +204,8 @@ mod tests {
             (include_str!("../../cases/reviewed-sumif-copy.json"), &[("Grid!B3", 11.0), ("Grid!B4", 11.0), ("Grid!G1", 12.0)]),
             (include_str!("../../cases/reviewed-moved-fixed.json"), &[("S!B1", 41.0), ("S!B2", 47.0), ("S!F1", 99.0)]),
             (include_str!("../../cases/reviewed-filter-tilde.json"), &[("Orders!D1", 24.0), ("Orders!E1", 24.0)]),
+            (include_str!("../../cases/reviewed-wave-33.json"), &[("Grid!A4", 2.0)]),
+            (include_str!("../../cases/reviewed-whole-reentry.json"), &[("Grid!C3", 1_048_576.0)]),
         ] {
             let document = serde_json::from_str(text).expect("a case is JSON");
             let case = super::Case::read(&document).expect("a case");

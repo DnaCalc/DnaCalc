@@ -48,10 +48,11 @@ thread_local! {
     static LOCAL_CLOCK: Cell<Option<fn() -> f64>> = const { Cell::new(None) };
 }
 
-/// Give VBA on this thread the local date and time (a 1900-system serial) for Now, Date, Time and Timer: where the runtime
-/// has no clock of its own (the browser, where the fallback is a fixed date), and in a program that fixes the time.
+/// Give VBA on this thread the local date and time (a 1900-system serial) for Now, Date, Time, Timer and the
+/// year of a date that is written without one: where the runtime has no clock of its own (the browser, where the fallback is a fixed date), and in a program that fixes the time.
 pub fn set_local_clock(clock: fn() -> f64) {
     LOCAL_CLOCK.set(Some(clock));
+    calcvba_runtime::date::set_date_clock(clock);
 }
 
 /// The clock of [`set_local_clock`].

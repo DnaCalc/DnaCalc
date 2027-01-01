@@ -550,8 +550,10 @@ fn check_node(node: &SyntaxNode, loaded: bool) -> Result<(), Rejection> {
             Ok(())
         }
         SyntaxKind::IntersectionExpr => {
-            for operand in node.child_nodes() {
-                // A function's name with no call, under parentheses or `@`, is no reference.
+            let opens = node.child_nodes().nth(1).is_some_and(|right| right.kind() == SyntaxKind::GroupingExpr);
+            for (index, operand) in node.child_nodes().enumerate() {
+                // `=SUM (A1)` is a call with a space in it, which entry refuses. Any other word that names a function is
+                // a name there: `=SUM(Band Rate)` (Excel 16.0.20729, engine cases ms-lineedit-*).
                 let mut inner = operand;
                 while matches!(inner.kind(), SyntaxKind::GroupingExpr | SyntaxKind::PrefixExpr) {
                     match inner.child_nodes().next() {
@@ -559,7 +561,9 @@ fn check_node(node: &SyntaxNode, loaded: bool) -> Result<(), Rejection> {
                         None => break,
                     }
                 }
-                let bare_function = inner.kind() == SyntaxKind::IdentifierExpr
+                let bare_function = index == 0
+                    && opens
+                    && inner.kind() == SyntaxKind::IdentifierExpr
                     && only_token(inner)
                         .is_some_and(|name| catalogue_call(name.text(), loaded).is_some());
                 let refused = bare_function

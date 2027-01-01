@@ -1338,10 +1338,11 @@ impl State {
     }
 }
 
-fn capture_copy(state: &State, areas: &[GridArea]) -> Result<Vec<CopySnapshot>, Refusal> {
+fn capture_copy(state: &State, areas: &[GridArea], cut: bool) -> Result<Vec<CopySnapshot>, Refusal> {
     let first = areas.first().ok_or_else(|| invalid("Select cells to copy."))?;
     let session = state.session();
-    let capture = |ranges| CopySnapshot::capture_areas(session.host(), ranges)
+    let take = if cut { CopySnapshot::capture_areas } else { CopySnapshot::capture_copy };
+    let capture = |ranges: &[GridArea]| take(session.host(), ranges)
         .map_err(|error| Refusal::Excel { reason: error.to_string() });
     if areas.iter().all(|area| area.sheet() == first.sheet()) {
         return Ok(vec![capture(areas)?]);
@@ -2457,7 +2458,7 @@ impl WorkbookPort for Connection {
                         return Err(invalid("The clipboard request has expired."));
                     }
                 }
-                let snapshots = capture_copy(&state, &areas)?;
+                let snapshots = capture_copy(&state, &areas, cut)?;
                 let page = calc_host::automation::PageCopy { workbook: state.workbook, id: copy, areas };
                 let mark = calc_host::automation::MarkedCopy::from_page(state.workbook, snapshots, page, cut)
                     .ok_or_else(|| invalid("Select cells to copy."))?;

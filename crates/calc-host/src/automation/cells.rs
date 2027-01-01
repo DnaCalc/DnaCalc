@@ -709,15 +709,8 @@ impl WorkbookAutomation {
             // (Excel 16.0.20729). Excel sorts a table's header in among its rows where the macro says there is none;
             // here the header stays.
             let mut table_header = false;
-            for table in session.host().model().definitions().tables().iter().filter(|table| table.area.intersection(area).is_some()) {
-                let failed = || AutoError::excel(1004, "Sort method of Range class failed");
-                if table.area.intersection(area) != Some(area) {
-                    return Err(failed());
-                }
-                let last = CellKey::new(area.sheet(), table.area.last().row() - table.totals_rows, table.area.last().column());
-                area = last.ok().and_then(|last| GridArea::new(table.area.first(), last).ok()).ok_or_else(failed)?;
-                table_header = table.header_rows > 0;
-                break;
+            if let Some(within) = crate::actions::sorted_within_table(session.host(), area) {
+                (area, table_header) = within.map_err(|_| AutoError::excel(1004, "Sort method of Range class failed"))?;
             }
             // The region a one-cell Sort widened to is written too. Protection lets a Sort through only with
             // AllowSorting and unlocked cells, or UserInterfaceOnly (ww24/b case 1, dc-l74t0).
@@ -780,6 +773,7 @@ impl WorkbookAutomation {
                     case_sensitive,
                     custom_orders: if custom.is_empty() { Vec::new() } else { vec![custom.clone()] },
                     texts_as_numbers: texts_as_numbers.clone(),
+                    unremembered: true,
                     ..Default::default()
                 },
             }))

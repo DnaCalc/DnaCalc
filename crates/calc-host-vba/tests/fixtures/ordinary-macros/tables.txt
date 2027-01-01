@@ -176,6 +176,36 @@ For i = 2 To 6: r = r & " " & w.Cells(i, 1).Value: Next: r = r & ", "
 b.Close False: Kill p: If way = "table" Then Worksheets("Data").ListObjects(1).Delete
 Next
 r = Left(r, Len(r) - 2)
+# Range.Sort leaves the sort that a table from a file remembers, read before or not | True 1 $E 4321, False 1 $E 4321
+Dim b As Workbook, w As Worksheet, lo, i, p, early: Application.DisplayAlerts = False: p = Environ("TEMP") & "\sort-kept.xlsx"
+For Each early In Array(True, False)
+Set b = Workbooks.Add: Set w = b.Worksheets(1): w.Range("A1:E1").Value = Array("A", "B", "C", "D", "E")
+For i = 2 To 5: w.Cells(i, 1).Value = i - 1: w.Cells(i, 2).Value = 10 - i: w.Cells(i, 5).Value = i: Next
+Set lo = w.ListObjects.Add(1, w.Range("A1:E5"), , 1): lo.Sort.SortFields.Add lo.ListColumns("E").Range: lo.Sort.Apply: b.SaveAs p, 51: b.Close False
+Set b = Workbooks.Open(p): Set w = b.Worksheets(1): Set lo = w.ListObjects(1): If early Then i = lo.Sort.SortFields.Count
+lo.Range.Sort Key1:=lo.Range.Cells(1, 2), Order1:=xlAscending, Header:=xlYes
+r = r & IIf(early, "", ", ") & early & " " & lo.Sort.SortFields.Count & " " & Left(lo.Sort.SortFields(1).Key.Address, 2) & " "
+For i = 2 To 5: r = r & w.Cells(i, 1).Value: Next
+b.Close False: Kill p
+Next
+# ShowAllData keeps the sort that a list remembers and Clear takes it | table ShowAllData 1 20 30 99, table Clear 0 99 20 30, list ShowAllData 1 20 30 99, list Clear 0 99 20 30
+Dim w As Worksheet, kind, way, f, i: Set w = Worksheets("Data")
+For Each kind In Array("table", "list"): For Each way In Array("ShowAllData", "Clear")
+w.Cells.Clear: w.Range("A1:B1").Value = Array("Name", "Amount"): For i = 2 To 4: w.Cells(i, 1).Value = Mid("xyz", i - 1, 1): w.Cells(i, 2).Value = Array(30, 10, 20)(i - 2): Next
+If kind = "table" Then Set f = w.ListObjects.Add(1, w.Range("A1:B4"), , 1).AutoFilter Else w.Range("A1:B4").AutoFilter: Set f = w.AutoFilter
+f.Sort.SortFields.Add w.Range("B1:B4"): f.Sort.Header = xlYes: f.Sort.Apply: w.Range("A2").Select
+If way = "Clear" Then Application.CommandBars.ExecuteMso "SortClear" Else f.ShowAllData
+r = r & ", " & kind & " " & way & " " & f.Sort.SortFields.Count: w.Range("B2").Value = 99: f.ApplyFilter
+For i = 2 To 4: r = r & " " & w.Cells(i, 2).Value: Next
+If kind = "table" Then w.ListObjects(1).Delete Else w.AutoFilterMode = False
+Next: Next
+r = Mid(r, 3)
+# the line of totals of a filtered list stays last in its sort | y 20, x 10, Total 30
+Dim w As Worksheet, i: Set w = Worksheets("Data"): w.Cells.Clear: w.Range("A1:B1").Value = Array("Name", "Amount")
+w.Range("A2:B2").Value = Array("x", 10): w.Range("A3:B3").Value = Array("y", 20): w.Range("A4").Value = "Total": w.Range("B4").Formula = "=SUBTOTAL(9,B2:B3)"
+w.Range("A1:B4").AutoFilter
+With w.AutoFilter.Sort: .SortFields.Clear: .SortFields.Add Key:=w.Range("B1"), Order:=xlDescending: .Header = xlYes: .Apply: End With
+For i = 2 To 4: r = r & IIf(i > 2, ", ", "") & w.Cells(i, 1).Value & " " & w.Cells(i, 2).Value: Next
 # a filtered list keeps its sort key through a file | 1/1 $B$2:$B$6 2: Long bolt, Large nut, Flat washer, Small bolt, Lock washer
 Dim b As Workbook, w As Worksheet, i, p: Call Seed: Range("A1:E6").AutoFilter
 With ActiveSheet.AutoFilter.Sort: .SortFields.Add Range("B2:B6"), xlSortOnValues, xlDescending: .Apply: r = .SortFields.Count & "/": End With
