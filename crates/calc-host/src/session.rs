@@ -3396,16 +3396,16 @@ impl HostSession {
         source: calc_value::SheetId,
         before: Option<calc_value::SheetId>,
     ) -> Result<crate::SheetCopy, crate::SheetCopyRefusal> {
-        crate::sheet_copy::prepare(self, None, source, before, &[])
+        crate::sheet_copy::prepare(self, None, source, before, &[], false)
     }
 
-    /// [`Self::prepare_sheet_copy`] for a sheet of the workbook `from`, or of this one. The sheets `together` of `from` are
-    /// copied with it.
+    /// [`Self::prepare_sheet_copy`] for a sheet of the workbook `from`, or of this one. The sheets `with` of `from` come
+    /// at the same time, and `leave` it.
     pub(crate) fn prepare_sheet_copy_from(
         &self, from: Option<&Self>, source: calc_value::SheetId, before: Option<calc_value::SheetId>,
-        together: &[calc_value::SheetId],
+        with: &[calc_value::SheetId], leave: bool,
     ) -> Result<crate::SheetCopy, crate::SheetCopyRefusal> {
-        crate::sheet_copy::prepare(self, from, source, before, together)
+        crate::sheet_copy::prepare(self, from, source, before, with, leave)
     }
 
     /// [`Self::finish_sheet_copy`] for a sheet of the workbook `from`, or of this one.

@@ -282,12 +282,11 @@ Next
     }
 }
 
-/// The rules, colors and text boxes of a sheet read the copy of another one also where no cell of theirs does, and after the
-/// two sheets were moved one by one.
+/// The rules, colors and text boxes of a sheet read the sheet that came with it also where no cell of theirs does.
 ///
 /// Native-only: it runs whole macro projects for seconds.
 #[test]
-fn rules_read_a_sheet_that_came_with_theirs_or_after_it() {
+fn rules_read_a_sheet_that_came_with_theirs() {
     let body = r#"
 Dim s, t, a, b, how, c
 For how = 1 To 2
@@ -302,7 +301,7 @@ Set b = Workbooks.Add(xlWBATWorksheet)
 If how = 1 Then
 a.Worksheets(Array("Rules", "Limits")).Copy Before:=b.Worksheets(1)
 Else
-s.Move Before:=b.Worksheets(1): t.Move Before:=b.Worksheets(1)
+a.Worksheets(Array("Rules", "Limits")).Move Before:=b.Worksheets(1)
 End If
 Set s = b.Worksheets("Rules"): b.Worksheets("Limits").Range("D5").Value2 = 15: Application.CalculateFull
 r = r & s.Range("A1").Validation.Formula2 & " " & s.Range("A1").Validation.Value & " " & s.Range("A1").FormatConditions(1).Formula1 & " "
@@ -340,5 +339,22 @@ r = r & ";" & m.Range("D1").Validation.Formula1 & " " & m.Range("D1").Validation
     let excel = "=[B]Limits!$D$5 100;=[B]Limits!#REF! False False;=[B]Limits!#REF!;[B]Limits!$D$5  100;=Main!$C$1 True False";
     for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
         assert_eq!(super::ordinary_macros::run_with("", body, backend), excel, "{backend:?}");
+    }
+}
+
+/// Sheets with rules, and the sheet that these read, go to another workbook one by one and together, as in Excel 16.0.20729 on
+/// 1 January 2027. A rule stays behind where the sheet that it reads doesn't come with it.
+///
+/// Native-only: it runs whole macro projects for seconds.
+#[test]
+fn rules_go_with_their_sheets_as_in_excel() {
+    let code = include_str!("fixtures/rules-moved/RulesMoved.bas").split_once("Option Explicit").expect("the code follows its header").1;
+    let read = "Open ThisWorkbook.Path & Application.PathSeparator & \"rules-moved-answers.txt\" For Input As #7: r = Input(LOF(7), #7): Close #7";
+    // The first line names the program and the country.
+    let lines = |text: &str| text.lines().skip(1).map(str::trim_end).filter(|line| !line.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+    let excel = lines(include_str!("fixtures/rules-moved/excel.tsv"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let ours = lines(&super::ordinary_macros::run_plain(code, &format!("Call RunRulesMoved: {read}"), backend));
+        assert_eq!(ours, excel, "{backend:?}");
     }
 }

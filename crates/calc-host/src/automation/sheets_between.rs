@@ -70,12 +70,11 @@ impl WorkbookAutomation {
                 }
                 // A copy leaves alone what the names here mean. A formula that comes along and needs another meaning gets a
                 // name of its worksheet.
-                let together: &[SheetId] = if arriving.leave { &[] } else { &arriving.sheets };
                 let held: Vec<_> = session.host().model().definitions().names().iter()
                     .filter(|name| !arriving.leave && name.scope == NameScope::Workbook).map(|name| name.name.clone()).collect();
                 let (mut names, mut added_here) = (Vec::new(), Vec::new());
                 for source in &arriving.sheets {
-                    let (added, name) = self.copy_one(session, Some((&arriving.source, together)), *source, before, after, call)?;
+                    let (added, name) = self.copy_one(session, Some((&arriving.source, &arriving.sheets, arriving.leave)), *source, before, after, call)?;
                     names.push(name);
                     added_here.push(added);
                     if after.is_some() {
