@@ -859,7 +859,6 @@ fn evaluate_slice(
                 }
                 zero_array_blanks(reader.values_filling(reference, fills)?)
             }
-            (FormulaForm::Dynamic, CoreRef::Array(_)) => zero_array_blanks(value),
             _ => value,
         };
         // So does a LAMBDA's parameter left out: `=LAMBDA([x],x)()` is 0 (Excel 16.0.20625).
