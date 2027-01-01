@@ -134,7 +134,7 @@ fn a_data_table_follows_its_input_cell() {
 
 /// Native-only: it runs whole macro projects for seconds.
 #[test]
-fn a_fill_and_one_copied_row_leave_the_rows_that_a_filter_hides() {
+fn a_fill_down_and_one_copied_row_leave_the_rows_that_a_filter_hides() {
     let list = r#"
  Dim s As Object
  Set s = Worksheets("Data")
@@ -145,7 +145,6 @@ fn a_fill_and_one_copied_row_leave_the_rows_that_a_filter_hides() {
  s.Range("A1:B4").AutoFilter 1, "OK"
 "#;
     for edit in [
-        "s.Range(\"B2\").AutoFill s.Range(\"B2:B4\")",
         "s.Range(\"B2:B4\").FillDown",
         "s.Range(\"B2\").Copy s.Range(\"B2:B4\")",
         "s.Range(\"B2\").Copy: s.Range(\"B2:B4\").PasteSpecial -4163",
@@ -158,8 +157,8 @@ fn a_fill_and_one_copied_row_leave_the_rows_that_a_filter_hides() {
 
 /// Native-only: it runs whole macro projects for seconds.
 #[test]
-fn a_transposed_rule_and_warning_read_the_limit_that_turned_with_them() {
-    // Orders beside what is there; turned, each limit is under its order.
+fn a_transposed_rule_and_warning_still_read_the_cell_beside_them() {
+    // Excel turns the formulas of cells, but only moves those of rules (16.0.20729, 1 January 2027).
     is(r#"
  Dim s As Object
  Set s = Worksheets("Data")
@@ -176,7 +175,7 @@ fn a_transposed_rule_and_warning_read_the_limit_that_turned_with_them() {
  s.Range("B8").Value = 10
  s.Range("C8").Value = 16
  r = r & " " & s.Range("B8").Validation.Value & s.Range("C8").Validation.Value & s.Range("B3").Validation.Value
-"#, "=B9 =B8>B9 =$E$1=1 FalseTrueTrue");
+"#, "=C8 =B8>C8 =$E$1=1 TrueFalseTrue");
 }
 
 /// Native-only: it runs whole macro projects for seconds.

@@ -443,6 +443,12 @@ pub(super) fn numbers(site: &Site<'_>, a: f64, b: f64) -> Step<Ordering> {
     }
 }
 
+/// The order of two numbers as the comparison operators give it under `mode`, or `None` when it is not known:
+/// calc-func's public `number_order`.
+pub(crate) fn number_order(a: f64, b: f64, mode: &crate::value::NumericMode) -> Option<Ordering> {
+    numbers(&Site::new(LESS, &EvalServices::new(mode)), a, b).ok()
+}
+
 /// The order of two texts as the comparison operators give it ([`texts`] for an order), or `None`
 /// when the collation does not decide them: calc-func's public `text_order`.
 pub(crate) fn text_order(a: &[u16], b: &[u16]) -> Option<Ordering> {

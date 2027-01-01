@@ -130,6 +130,12 @@ pub fn text_order(a: &[u16], b: &[u16]) -> Option<std::cmp::Ordering> {
     catalogue::text_order(a, b)
 }
 
+/// The order of two numbers as Excel's comparison operators give it under `mode`: nearly equal ones are equal when their
+/// first 15 digits are. `None` when it is not known.
+pub fn number_order(a: f64, b: f64, mode: &value::NumericMode) -> Option<std::cmp::Ordering> {
+    catalogue::number_order(a, b, mode)
+}
+
 /// The x87 backend this build of the crate was compiled with (docs/design/x87-in-calc-func.md,
 /// "Backends"): `hard`, `hybrid-amd`, `hybrid-intel`, `soft-amd` or `soft-intel`. It answers under
 /// the default numeric mode; [`Processor`] chooses another for a calculation. Witness and batch reports name it with the
