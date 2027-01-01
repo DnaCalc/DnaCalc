@@ -153,7 +153,8 @@ impl Case {
         }
         // Even TOCOL on a mutated input must fit the 64 rows read back.
         if self.has_branch()
-            && (!super::blocks::reads_selected(&self.function) || self.edge || self.size() > 64)
+            && (self.edge || self.size() > 64
+                || !super::blocks::reads_selected(&self.function) && super::blocks::reshape_settings(&self.function).is_none())
         {
             return Err("a branch needs a small range and a supported reader".to_owned());
         }

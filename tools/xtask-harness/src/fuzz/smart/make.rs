@@ -120,6 +120,9 @@ impl Maker<'_> {
         if blocks::reads_selected(function) {
             out.push(format!("branch/range/{function}"));
         }
+        if blocks::reshape_settings(function).is_some() {
+            out.push(format!("branch/settings/{function}"));
+        }
         if blocks::takes_blocks(&self.spec.merged) {
             out.extend(blocks::KINDS.iter().map(|kind| format!("block/{kind}/{function}")));
         }
@@ -150,6 +153,7 @@ impl Maker<'_> {
                 let region = spec.regions.iter().find(|r| r.name == detail)?;
                 spec.generate(region.kind, rng)
             }
+            "branch" if detail == "settings" => blocks::selected_with_settings(blocks::reshape_settings(&spec.function)?, rng),
             "branch" => blocks::selected(&spec.function, rng),
             "block" => blocks::arguments(&spec.merged, detail, rng),
             "shape" => shapes::generate(detail, &spec.function, rng),
@@ -305,6 +309,36 @@ pub fn halfway(a: f64, b: f64) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_blank_fallback_keeps_every_setting_on_the_sheet() {
+        use crate::fuzz::smart::{excel, visit};
+        let mut rng = Rng::from_seed(47);
+        let settings = excel::usual_settings();
+        for function in ["TOCOL", "TOROW", "TAKE", "DROP", "WRAPROWS", "WRAPCOLS"] {
+            let spec = DomainSpec::for_function(function).unwrap();
+            let taught = Taught::new();
+            let maker = Maker { spec: &spec, designed: &[], constants: Vec::new(), taught: &taught };
+            let arm = format!("branch/settings/{function}");
+            assert!(maker.arms().contains(&arm));
+            let mut cases = Vec::new();
+            for _ in 0..32 {
+                let case = maker.make(&arm, None, &mut rng).unwrap();
+                assert!(visit::held_back(&case).is_none(), "{}", case.shown());
+                if case.args[0]["range"] == serde_json::json!([[null]]) {
+                    cases.push(case);
+                }
+            }
+            assert!(!cases.is_empty());
+            let answers = excel::ours(&cases, &settings);
+            for (case, answer) in cases.iter().zip(answers) {
+                let expected = rows(&case.args[1]).unwrap();
+                assert!((2..=4).contains(&(expected.len() * expected[0].len())));
+                let errors = vec![vec!["error:Value"; expected[0].len()]; expected.len()];
+                assert_eq!(answer["spill"], serde_json::json!(errors), "{}", case.shown());
+            }
+        }
+    }
 
     #[test]
     fn a_source_file_gives_its_numbers() {

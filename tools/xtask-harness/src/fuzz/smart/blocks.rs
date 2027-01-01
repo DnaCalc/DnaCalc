@@ -137,6 +137,29 @@ pub fn arguments(spec: &MergedSpec, kind: &str, rng: &mut Rng) -> Vec<Value> {
     out
 }
 
+/// Counts and options that can also be read from a row or column of cells.
+pub fn reshape_settings(function: &str) -> Option<&'static [i32]> {
+    Some(match function {
+        "TOCOL" | "TOROW" => &[0, 1, 2, 3],
+        "TAKE" => &[1, -1, 2, -2],
+        "DROP" => &[0, 1, -1],
+        "WRAPROWS" | "WRAPCOLS" => &[1, 2, 3],
+        _ => return None,
+    })
+}
+
+/// A blank from the fallback can give an error at every setting. A single
+/// setting would hide the difference between one error and a whole spill.
+pub fn selected_with_settings(settings: &[i32], rng: &mut Rng) -> Vec<Value> {
+    let length = *rng.pick(&[1, 1, 2, 3, 5]);
+    let mut entries: Vec<_> = (0..length).map(|_| hex_f64(rng.gen_i64_inclusive(1, 50) as f64)).collect();
+    entries[rng.gen_range(length)] = Value::Null;
+    let mut source = ordinary::records(vec![entries], false);
+    source["via"] = json!(rng.pick(&["IFNA", "IFERROR"]));
+    let choices = (0..(2 + rng.gen_range(3))).map(|_| hex_f64(f64::from(*rng.pick(settings)))).collect();
+    vec![source, ordinary::records(vec![choices], rng.chance(0.5))]
+}
+
 /// Read a selected range before the worksheet can turn its blanks into zeros.
 /// The same cells also work in an ordinary question with `via` removed.
 pub fn reads_selected(function: &str) -> bool {
