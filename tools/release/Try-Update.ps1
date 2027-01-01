@@ -104,7 +104,8 @@ switch ($Step) {
     }
     'Status' {
         foreach ($file in Get-ChildItem -LiteralPath $Install -File) {
-            $sum = Get-Sum $file.FullName
+            # During the exchange a file can go between the list and the look at it.
+            $sum = try { Get-Sum $file.FullName } catch { '' }
             $is = @(foreach ($version in 'old', 'new') {
                 $of = Join-Path (Join-Path $Kit $version) $file.Name
                 if ((Test-Path -LiteralPath $of) -and (Get-Sum $of) -eq $sum) { $version }

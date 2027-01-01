@@ -58,6 +58,12 @@ impl Hosted {
         Ok(link.take(message)? && self.host.form_input_came()?)
     }
 
+    /// Bring a form the input that came while its macro was not waiting for it yet. Whether the page may have news.
+    pub fn take_waiting_form_input(&self) -> bool {
+        let waits = self.forms.borrow().as_ref().is_some_and(|link| link.has_input());
+        waits && self.host.form_input_came().unwrap_or(false)
+    }
+
     /// Take the add-ins that run in Workers of their own: Office Add-ins, each script on an engine that
     /// `engine` makes, and C API add-ins rebuilt as `.wasm` files.
     pub fn run_worker_addins(&self, engine: Engine, xll: StartXll) {

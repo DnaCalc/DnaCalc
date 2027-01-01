@@ -10,8 +10,8 @@
 # desktop application package exists yet, so it packages nothing. Bead dc-x704 replaces it with a
 # real packaging smoke once the desktop application exists.
 #
-# Actions are pinned by full commit SHA, with the release tag in a comment. On push and on
-# workflow_dispatch from master, actions/checkout fetches the run's commit into
+# Actions are pinned by full commit SHA, with the release tag in a comment. Started by hand only, never by a push
+# (owner, 2027-01-01). On master, actions/checkout fetches the run's commit into
 # refs/remotes/origin/master and checks out the local branch master there, not a detached HEAD;
 # `cargo xtask ci` checks that against DNACALC_CI_COMMIT.
 #
@@ -22,9 +22,6 @@
 name: ci
 
 on:
-  push:
-    branches:
-      - master
   workflow_dispatch:
     inputs:
       accept_ids:

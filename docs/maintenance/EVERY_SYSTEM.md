@@ -26,7 +26,7 @@ kept in this repository. It says whether DNA Calc is the same everywhere.
 | `mac-numerics` | The last bits of the functions on the Mac, a program of its own |
 | `dotnet-for-add-ins` | Which .NET add-ins get on a Windows machine without .NET |
 | `visual-studio` | Visual Studio 2026 or 2022 opens an Excel-DNA project, starts the published DNA Calc with F5 and stops in the add-in |
-| `ci` | The old check of every push. It stays switched off |
+| `ci` | The old check of every push. It stays switched off, and starts by hand only |
 
 `every-system` runs every night at about 02:40 in Johannesburg with the parts `tests` and `values` (owner, 2026-12-29). A scheduled task of the
 project thread "Test DNA Calc on Windows, Linux, Mac" starts it, because GitHub's own clock starts nothing in this repository. The newest
@@ -88,13 +88,15 @@ CalcVBA and CalcForms each have an `every-system` of their own: all their tests 
 gh api -X POST repos/DnaCalc/CalcVBA/actions/workflows/every-system.yml/dispatches -f ref=master
 ```
 
-`soft_x87` builds and tests its packages on six systems at every push.
+`soft_x87` builds and tests its packages on six systems, started by hand too (`build.yml`, `-f ref=main`). Started on a tag
+`v*` (`-f ref=v0.2.0`) it also makes the draft of that release.
 
 ## Rules
 
 - Everything in a run can be read by anyone. Only our own code and test data that is already public: no real workbooks of other
   people, no formulas that crash Excel, nothing from a private repository, no names or addresses.
 - No secrets and no signing keys (`own-update` makes a key for its trial and throws it away). Nothing is released or published from there.
-- Never on a pull request, and not on a push.
+- Every workflow in every repository of ours starts by hand, on purpose: never on a push, a tag, a pull request or GitHub's own
+  clock (owner, 2027-01-01). The nightly run is started from its thread.
 - Only the standard machines. The larger ones cost money.
 - An account has 20 machines at once, 5 of them Macs, and 6 hours for a job. `every-system` takes at most two Macs and `mac-numerics` three.
