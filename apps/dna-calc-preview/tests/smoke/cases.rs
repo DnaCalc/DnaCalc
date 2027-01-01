@@ -29117,7 +29117,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::KeyChord("\u{e008}", "\u{e033}"),
             Action::Wait(Check::Rendered("[data-dialog='function-arguments'][data-dialog-ready='true']", true)),
             Action::Keys("[data-field='function-arguments.0']", "A1:A3"),
-            Action::Keys("[data-field='function-arguments.1']", ">3"),
+            // So does a word that is no name, and the page goes on.
+            Action::Keys("[data-field='function-arguments.1']", "north"),
+            Action::Wait(Check::Value("formula-bar", "=1+COUNTIF(A1:A3,\"north\")")),
+            Action::Wait(Check::Text("function-value", "COUNTIF = 0")),
+            Action::Keys("[data-field='function-arguments.1']", "\u{e009}a\u{e000}>3"),
             Action::Wait(Check::Value("formula-bar", "=1+COUNTIF(A1:A3,\">3\")")),
             Action::Wait(Check::Text("function-value", "COUNTIF = 2")),
             Action::Wait(Check::Text("function-result", "Formula result = 3")),
