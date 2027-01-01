@@ -287,6 +287,8 @@ struct App {
     /// refusal is reported once.
     vba_debugging: RefCell<Option<crate::vba_debug::VbaDebugging>>,
     vba_debug_tried: Cell<Option<calc_skin::WorkbookId>>,
+    /// The add-ins of the command line that did not load, until the page has said so.
+    not_loaded: RefCell<Vec<PathBuf>>,
     dna_kode_start: macro_tools::DnaKodeStart,
     /// What opens once the person has chosen an editor in the Workshop.
     waiting: RefCell<Option<workshop::Waiting>>,
@@ -949,8 +951,20 @@ impl App {
         self.deliver_held();
         self.serve_macro_files();
         self.serve_addins();
+        self.say_what_did_not_load();
         #[cfg(target_os = "macos")]
         self.do_what_was_asked();
+    }
+
+    /// Once the page is there, a line for the add-ins that the command line named and that did not load.
+    fn say_what_did_not_load(&self) {
+        if self.not_loaded.borrow().is_empty() || !self.window().skin.try_borrow().is_ok_and(|skin| skin.has_primary()) {
+            return;
+        }
+        for path in self.not_loaded.take() {
+            let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+            self.say_of_macros(&format!("{name} could not be loaded. The Add-ins window on the Developer tab says why."));
+        }
     }
 
     /// Native returns, RTD, calculation and the windows' sizes, once per tick.
@@ -1162,6 +1176,7 @@ Open the download page now?"
     let mut functions = None;
     let mut vba_addins = calc_host_vba::VbaAddins::default();
     let com;
+    let mut not_loaded = Vec::new();
     let (addins, rtd) = {
         let sheets: Vec<(calc_value::SheetId, String)> = session
             .borrow()
@@ -1204,8 +1219,14 @@ Open the download page now?"
         com::admit(&set, &crate::addins::com_admission_at_start(macro_policy))?;
         for xll in &o.xlls {
             let level = macro_policy.level();
-            for note in crate::addins::load_named(&mut set, &mut vba_addins, &runtime, level, xll, o.windows_compatibility)? {
-                eprintln!("dna-calc-desktop: {}: {note}", xll.display());
+            match crate::addins::load_named(&mut set, &mut vba_addins, &runtime, level, xll, o.windows_compatibility) {
+                Ok(notes) => notes.iter().for_each(|note| eprintln!("dna-calc-desktop: {}: {note}", xll.display())),
+                // A person gets DNA Calc without it, as from Excel. A script hears of it by the exit code.
+                Err(why) if !o.automation && !o.headless && o.probe.is_none() => {
+                    eprintln!("dna-calc-desktop: {}: {why}", xll.display());
+                    not_loaded.push((xll.clone(), why));
+                }
+                Err(why) => return Err(why),
             }
         }
         set.enable_async_continuations()?;
@@ -1236,6 +1257,9 @@ Open the download page now?"
     let addin_list =
         crate::addins::Addins::new(runtime.clone(), &addins, vba_addins, &settings, !o.embedding, macro_policy);
     addin_list.debugging.set(o.debugging);
+    for (path, why) in &not_loaded {
+        addin_list.failed_at_start(path, why);
+    }
     for path in &o.addins {
         addin_list.load_for_this_run(path, o.windows_compatibility, macro_policy)?;
     }
@@ -1269,6 +1293,7 @@ Open the download page now?"
         debug_vba: Cell::new(o.debug_vba),
         vba_debugging: RefCell::new(None),
         vba_debug_tried: Cell::new(None),
+        not_loaded: RefCell::new(not_loaded.into_iter().map(|(path, _)| path).collect()),
         dna_kode_start: macro_tools::DnaKodeStart::default(),
         waiting: RefCell::default(),
         break_held: RefCell::default(),
