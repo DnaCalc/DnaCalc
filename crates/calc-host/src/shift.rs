@@ -124,7 +124,7 @@ fn prepare_shift(
             .iter()
             .any(|t| table.is_none_or(|selected| selected.part != t.part) && intersects(t.area, tail) && !follows(t.area))
         || model.definitions().arrays_meeting(tail).any(|array| moved_whole(array.area()).is_none())
-        || host.engine.spills().any(|s| intersects(s.area(), tail) && !tail.contains(s.anchor()))
+        || host.engine.standing_spills().any(|s| intersects(s.area(), tail) && !tail.contains(s.anchor()))
         || model.definitions().unloaded_in(tail).next().is_some()
         // The table command maintains its own filtered rows through a horizontal shift.
         || model

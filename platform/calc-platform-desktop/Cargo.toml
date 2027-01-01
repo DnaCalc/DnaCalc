@@ -22,6 +22,8 @@ window = [
 calc-identity = { path = "../../crates/calc-identity" }
 # What a page asks of characters and gets back (characters.rs, dc-bh2hz).
 calc-glyphs = { path = "../../crates/calc-glyphs" }
+# What stands in for a face that isn't installed (characters.rs, dc-wzvrp).
+calc-skin = { path = "../../crates/calc-skin" }
 calc-macro-security = { path = "../../crates/calc-macro-security" }
 # The add-in surrogate's envelope (surrogate.rs): its incarnation and, in the tests, its link ends.
 calc-surrogate-wire = { path = "../../crates/calc-surrogate-wire" }

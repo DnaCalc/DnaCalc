@@ -772,11 +772,12 @@ fn modulo(
             return Err(Exit::Error(WorksheetErrorCode::Div0));
         }
         // A computed subnormal (Excel 16.0.20625.20142, na5 rounding1-3). As the divisor: zero
-        // below 2^-1026 (#DIV/0!), otherwise #NUM! unless the number is 0.
+        // below 2^-1026 (#DIV/0!), otherwise #NUM! unless the number is 0 or the divisor itself (the
+        // kept answers of sweep-MOD: 2^-1026 by itself is 0, 2^-1022 by it #NUM!).
         if divisor.is_subnormal() {
             return if super::kit::excel_hi16_zero(divisor) {
                 Err(Exit::Error(WorksheetErrorCode::Div0))
-            } else if number == 0.0 {
+            } else if number == 0.0 || number == divisor {
                 Ok(0.0)
             } else {
                 Err(Exit::Error(WorksheetErrorCode::Num))
@@ -795,12 +796,19 @@ fn modulo(
             if (number < 0.0) == (divisor < 0.0) {
                 return Err(Exit::Error(WorksheetErrorCode::Num));
             }
-            let quotient = site.divide(number, divisor)?;
-            let moved = match tiny_remainder(site, number, divisor, quotient)? {
-                Some(sum) => sum,
-                None => site.add(number, divisor)?,
+            // No whole divisor is taken from it, so no product leaves the normal range, and every
+            // divisor will do (Excel 16.0.20729, engine cases ms-roundgrid-sign, -cutoff, -boundary:
+            // MOD(-2^-1024,1E-307) is 1E-307 less 2^-1024, MOD(-2^-1023,2^-1022) #NUM!).
+            let moved = if number.abs() < SMALLEST_DISTANCE {
+                site.subtract(divisor, number)?
+            } else {
+                site.add(number, divisor)?
             };
-            return Ok(if moved == divisor { 0.0 } else { moved });
+            return if moved.is_subnormal() {
+                Err(Exit::Error(WorksheetErrorCode::Num))
+            } else {
+                Ok(if moved == divisor { 0.0 } else { moved })
+            };
         }
         let quotient = site.divide(number, divisor)?;
         if !(quotient.abs() < MOD_QUOTIENT_LIMIT) {

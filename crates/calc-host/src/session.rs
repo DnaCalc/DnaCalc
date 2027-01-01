@@ -1678,6 +1678,16 @@ impl HostSession {
         self.view.borrow().borrow().remembered.get(&sheet).cloned()
     }
 
+    /// The table with a filter that holds the active cell of `sheet`, by its part: `Worksheet.AutoFilter` is that table's
+    /// filter where the sheet has none of its own (Excel 16.0.20729, engine case ms-sortkeys-tableagain).
+    pub fn filtered_table_at_active_cell(&self, sheet: SheetId) -> Option<String> {
+        let here = self.selection().active.filter(|at| at.sheet() == sheet);
+        let left = || self.remembered_selection(sheet).and_then(|selection| selection.active);
+        let at = here.or_else(left).or_else(|| self.worksheet_start(sheet).active)?;
+        let mut tables = self.host.model().definitions().tables().iter();
+        tables.find(|table| table.filter.is_some() && table.area.contains(at)).map(|table| table.part.clone())
+    }
+
     /// The selection `sheet` gets when it is next activated.
     pub(crate) fn remember_selection(&self, sheet: SheetId, selection: Selection) {
         self.view.borrow().borrow_mut().remembered.insert(sheet, selection);
@@ -4328,7 +4338,7 @@ impl HostSession {
     fn spills_over_content(&self) -> Vec<CellKey> {
         let engine = &self.host.engine;
         let mut anchors = BTreeSet::new();
-        for spill in engine.spills().chain(engine.cached_arrays()).chain(engine.crowded_spills()).filter(|spill| !spill.is_fixed()) {
+        for spill in engine.standing_spills().chain(engine.crowded_spills()).filter(|spill| !spill.is_fixed()) {
             let mut held = self.host.model.cells(spill.area()).into_iter().flatten();
             let merges = self.host.model.definitions().merges(spill.area().sheet()).unwrap_or_default();
             if held.any(|(at, _)| at != spill.anchor()) || merges.iter().any(|area| area.intersection(spill.area()).is_some()) {
@@ -5601,7 +5611,7 @@ impl HostSession {
             }
             // The cells a published spill fills, which no input or definition names: a dynamic
             // array's result spills past the area the model gives it.
-            for spill in self.host.engine.spills() {
+            for spill in self.host.engine.standing_spills() {
                 cells.extend(cells_of(intersection(spill.area(), area)));
             }
             cells.extend(definitions.unloaded_in(area).map(|(at, _)| at));

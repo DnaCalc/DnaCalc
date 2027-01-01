@@ -3,15 +3,23 @@
 //! Excel draws its cells with Windows' classic text drawing (GDI with ClearType). The same call gives the same pixels:
 //! all 37 texts cut from Excel's pictures agree exactly, where a font file drawn by our own code comes only near them.
 //! A character is drawn black on white and read back as the seven steps of its smoothing.
+//!
+//! Windows gives Arial for a family it doesn't have and says nothing, so the family is looked for first ([`found`]): in
+//! Windows, then in what Office downloaded for itself, then among the faces that stand in for it (dc-wzvrp).
 
+use crate::fonts::{self, Brought};
 use calc_glyphs::{Blend, Glyph, Line, Set, Wanted};
+use calc_skin::CellFace;
+use std::collections::BTreeSet;
+use std::os::windows::ffi::OsStrExt;
 use std::ptr::{null, null_mut};
-use windows_sys::Win32::Foundation::SIZE;
+use std::sync::Mutex;
+use windows_sys::Win32::Foundation::{LPARAM, SIZE};
 use windows_sys::Win32::Graphics::Gdi::{
-    ANTIALIASED_QUALITY, BITMAPINFO, BITMAPINFOHEADER, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateCompatibleDC,
-    CreateDIBSection, CreateFontW, DEFAULT_CHARSET, DIB_RGB_COLORS, DeleteDC, DeleteObject, ETO_OPAQUE, ExtTextOutW, GdiFlush,
-    GetCharWidth32W, GetOutlineTextMetricsW, GetTextExtentPoint32W, HBITMAP, HDC, HFONT, OUT_DEFAULT_PRECIS,
-    OUTLINETEXTMETRICW, SelectObject, SetBkColor, SetTextAlign, SetTextColor, TA_BASELINE, TA_LEFT,
+    AddFontMemResourceEx, AddFontResourceExW, ANTIALIASED_QUALITY, BITMAPINFO, BITMAPINFOHEADER, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateCompatibleDC,
+    CreateDIBSection, CreateFontW, DEFAULT_CHARSET, DIB_RGB_COLORS, DeleteDC, DeleteObject, ETO_OPAQUE, EnumFontFamiliesExW, ExtTextOutW, FR_PRIVATE, GdiFlush,
+    GetCharWidth32W, GetOutlineTextMetricsW, GetTextExtentPoint32W, HBITMAP, HDC, HFONT, LOGFONTW, OUT_DEFAULT_PRECIS,
+    OUTLINETEXTMETRICW, SelectObject, TEXTMETRICW, SetBkColor, SetTextAlign, SetTextColor, TA_BASELINE, TA_LEFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     SPI_GETFONTSMOOTHING, SPI_GETFONTSMOOTHINGCONTRAST, SPI_GETFONTSMOOTHINGTYPE, SystemParametersInfoW,
@@ -28,6 +36,69 @@ fn smoothing() -> (bool, u16) {
     let contrast = read(SPI_GETFONTSMOOTHINGCONTRAST);
     (read(SPI_GETFONTSMOOTHING) != 0 && read(SPI_GETFONTSMOOTHINGTYPE) == 2,
         if (1000..=2200).contains(&contrast) { contrast as u16 } else { 1200 })
+}
+
+/// Whether Windows has the family, by any of its names.
+fn here(family: &str) -> bool {
+    unsafe extern "system" fn one(_: *const LOGFONTW, _: *const TEXTMETRICW, _: u32, seen: LPARAM) -> i32 {
+        // SAFETY: `seen` is the address of the flag below, which outlives the question.
+        unsafe { *(seen as *mut bool) = true };
+        0
+    }
+    let mut seen = false;
+    // SAFETY: the structure is plain numbers, for which zeros are valid. Its name ends with a zero, because one is left.
+    unsafe {
+        let mut asked: LOGFONTW = std::mem::zeroed();
+        asked.lfCharSet = DEFAULT_CHARSET;
+        // A longer name than this is none that Windows has.
+        let units: Vec<u16> = family.encode_utf16().collect();
+        if units.is_empty() || units.len() >= asked.lfFaceName.len() {
+            return false;
+        }
+        asked.lfFaceName[..units.len()].copy_from_slice(&units);
+        let dc = CreateCompatibleDC(null_mut());
+        EnumFontFamiliesExW(dc, &asked, Some(one), (&raw mut seen) as LPARAM, 0);
+        DeleteDC(dc);
+    }
+    seen
+}
+
+/// Whether the family can be drawn in, once the files that Office downloaded or that came with the program are loaded. They
+/// are loaded for this process only and stay as long as it runs.
+fn loaded(family: &str, brought: &Brought) -> bool {
+    static TRIED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    if here(family) {
+        return true;
+    }
+    let mut tried = TRIED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if !tried.insert(family.to_lowercase()) {
+        return here(family);
+    }
+    let files = fonts::office(family);
+    for file in &files {
+        let path: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
+        // SAFETY: the path ends with a zero.
+        unsafe { AddFontResourceExW(path.as_ptr(), FR_PRIVATE, null()) };
+    }
+    let brought = brought.iter().filter(|(name, _)| files.is_empty() && name.eq_ignore_ascii_case(family));
+    for file in brought.flat_map(|(_, files)| *files) {
+        let fonts = 0u32;
+        // SAFETY: the bytes are part of the program, and Windows copies them.
+        unsafe { AddFontMemResourceEx(file.as_ptr().cast(), file.len() as u32, null(), &fonts) };
+    }
+    here(family)
+}
+
+/// The face to draw in: its family and height, and whether it stands in for the one asked for.
+fn found(wanted: &Wanted, brought: &Brought) -> (Wanted, bool) {
+    if !wanted.stand_in && loaded(&wanted.family, brought) {
+        return (wanted.clone(), false);
+    }
+    let face = CellFace { name: wanted.family.clone(), size: 11. };
+    match face.stand_ins(wanted.pixels).into_iter().find(|(family, _)| loaded(family, brought)) {
+        Some((family, pixels)) => (Wanted { family, pixels, ..wanted.clone() }, true),
+        None => (wanted.clone(), false),
+    }
 }
 
 /// A picture in memory that Windows draws on, and the font selected for it.
@@ -137,15 +208,26 @@ impl Drop for Canvas {
     }
 }
 
-/// The characters asked for, as Excel would show them on this computer.
-pub fn draw(wanted: &Wanted) -> Option<Set> {
+/// The characters asked for, as Excel would show them on this computer. `brought` are the fonts that the program has with it.
+pub fn draw(asked: &Wanted, brought: &Brought) -> Option<Set> {
     let (colour, contrast) = smoothing();
+    let (wanted, stands_in) = found(asked, brought);
+    let wanted = &wanted;
     let em = usize::from(wanted.pixels);
     let canvas = Canvas::new(em * 5 + 24, em * 4 + 24, wanted, if colour { CLEARTYPE_QUALITY } else { ANTIALIASED_QUALITY }.into())?;
     let blend = Blend::new(f64::from(contrast) / 1000.);
     let steps = std::array::from_fn(|step| blend.mix(0, 255, step as u8));
     let (underline, strike) = canvas.lines(wanted.pixels);
-    Some(Set { contrast, underline, strike, glyphs: wanted.characters.iter().map(|&c| (c, canvas.glyph(c, &steps))).collect() })
+    let mut set = Set { contrast, underline, strike, glyphs: wanted.characters.iter().map(|&c| (c, canvas.glyph(c, &steps))).collect() };
+    if stands_in {
+        let face = CellFace { name: asked.family.clone(), size: 11. };
+        for (&c, glyph) in &mut set.glyphs {
+            if let Some(known) = face.known_advance(c, f64::from(asked.pixels), !asked.bold && !asked.italic) {
+                glyph.advance = known as i16;
+            }
+        }
+    }
+    Some(set)
 }
 
 #[cfg(test)]
@@ -155,13 +237,31 @@ mod tests {
     /// Native-only: asks Windows. Arial is on every Windows computer.
     #[test]
     fn dc_bh2hz_windows_draws_the_characters_asked_for() {
-        let wanted = Wanted { family: "Arial".into(), pixels: 13, bold: false, italic: false, characters: vec!['1', ' ', 'l'] };
-        let set = draw(&wanted).unwrap();
+        let wanted = Wanted { family: "Arial".into(), pixels: 13, bold: false, italic: false, characters: vec!['1', ' ', 'l'], stand_in: false };
+        let set = draw(&wanted, &[]).unwrap();
         assert_eq!(set.glyphs[&' '].width, 0);
         assert_eq!(set.glyphs[&'1'].advance, 7);
         // Its outline is 1466 of 2048 units high, 9.3 pixels here. Which whole number that becomes is for Windows to say.
         assert!((9..=10).contains(&set.glyphs[&'1'].height), "{} pixels high", set.glyphs[&'1'].height);
         assert!(set.glyphs[&'l'].advance < 7);
         assert!(set.underline.top > 0 && set.strike.top < 0, "underline at {}, strikethrough at {}", set.underline.top, set.strike.top);
+    }
+
+    /// Native-only: asks Windows, which has Arial for every family it doesn't have.
+    #[test]
+    fn dc_wzvrp_a_font_that_is_not_installed_is_drawn_in_the_one_that_stands_in_for_it() {
+        const MORROW: [&[u8]; 1] = [include_bytes!("../../../crates/calc-chart-render/fonts/MorrowSansNarrow-Regular.ttf")];
+        const BROUGHT: [(&str, &[&[u8]]); 1] = [("Morrow Sans Narrow", &MORROW)];
+        let wanted = |family: &str, stand_in| Wanted { family: family.into(), pixels: 15, bold: false, italic: false, characters: vec!['1', 'a', '/'], stand_in };
+        let shapes = |set: &Set| set.glyphs.values().map(|glyph| (glyph.width, glyph.levels.clone())).collect::<Vec<_>>();
+        let aptos = draw(&wanted("Aptos Narrow", true), &BROUGHT).unwrap();
+        let arial = draw(&wanted("Arial", false), &BROUGHT).unwrap();
+        let morrow = draw(&wanted("Morrow Sans Narrow", false), &BROUGHT).unwrap();
+        assert_eq!(shapes(&aptos), shapes(&morrow));
+        assert_ne!(shapes(&aptos), shapes(&arial));
+        // Excel's own steps in Aptos Narrow 11.
+        assert_eq!(['1', 'a', '/'].map(|c| aptos.glyphs[&c].advance), [7, 8, 5]);
+        assert!(!here("No Such Font At All"));
+        assert_ne!(shapes(&draw(&wanted("No Such Font At All", false), &BROUGHT).unwrap()), shapes(&arial));
     }
 }

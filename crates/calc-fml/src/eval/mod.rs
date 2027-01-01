@@ -50,7 +50,7 @@ mod refops;
 mod run;
 
 pub use allows::Why;
-pub use slopes::{LocalSlopes, SlopeSource, SumOf, Warning};
+pub use slopes::{LocalSlopes, Part, SlopeSource, SumOf, Total, Warning};
 pub use compile::{
     CompileError, Gap, NameAnalysis, analyze_loaded_names, compile, compile_loaded,
     compile_loaded_with, compile_loaded_with_bindings, compile_loaded_with_functions, compile_with,
@@ -521,6 +521,49 @@ impl CompiledPlan {
             .collect()
     }
 
+    /// References out of which INDEX or XLOOKUP picks several cells by a list of positions or keys, written nowhere
+    /// else in the formula. `several` says whether reference operand `index` is of more than one cell. A circle that
+    /// goes only through such references is none to Excel (see `calc_engine`'s `circles_excel_sees`).
+    pub fn picked_from_references(&self, several: &dyn Fn(usize) -> bool) -> Vec<usize> {
+        let mut picked = vec![false; self.references.len()];
+        let mut ordinary = vec![false; self.references.len()];
+        for block in &self.blocks {
+            let mut from = vec![false; block.len()];
+            for (at, instruction) in block.iter().enumerate() {
+                let Instruction::Call { target, argc, .. } = instruction else { continue };
+                // The argument the cells come from, and those that say which.
+                let (source, selectors) = match target.0.spelling() {
+                    "INDEX" => (0, 1..3),
+                    "XLOOKUP" => (2, 0..1),
+                    _ => continue,
+                };
+                let Some(arguments) = argument_spans(block, at, *argc) else { continue };
+                let list = |span: &std::ops::Range<usize>| match &block[span.end - 1] {
+                    Instruction::Literal(Literal::Array { rows, cols, .. }) => rows * cols > 1,
+                    Instruction::Reference(index) => several(*index),
+                    Instruction::Call { target, .. } => {
+                        calc_catalogue::arguments::returns_array(target.0.spelling())
+                    }
+                    _ => false,
+                };
+                if arguments.iter().enumerate().any(|(index, span)| selectors.contains(&index) && list(span))
+                    && let Some(span) = arguments.get(source).filter(|span| span.len() == 1)
+                {
+                    from[span.start] = true;
+                }
+            }
+            for (at, instruction) in block.iter().enumerate() {
+                match instruction {
+                    Instruction::Reference(index) if from[at] => picked[*index] = true,
+                    Instruction::Reference(index) => ordinary[*index] = true,
+                    Instruction::Reference3D { first, count } => ordinary[*first..first + count].fill(true),
+                    _ => {}
+                }
+            }
+        }
+        (0..picked.len()).filter(|index| picked[*index] && !ordinary[*index]).collect()
+    }
+
     /// References written only alone as arguments that are asked which cells they are and not what
     /// the cells hold ([`calc_catalogue::arguments::asks_only_which_cells`]), and nowhere else in
     /// the formula or its names.
@@ -836,7 +879,8 @@ impl UdfVolatility {
 pub struct UserFunctionEffects {
     pub(crate) calls: usize,
     pub(crate) volatility: UdfVolatility,
-    /// Whether `volatility` was last set by running a defined name (an event, no callback).
+    /// Whether `volatility` was last set by running a defined name or by the shape of SUMIF's ranges (an event, no
+    /// callback).
     pub(crate) volatility_from_name: bool,
     pub(crate) invocations: Vec<UserCallRecord>,
     pub(crate) reevaluation: Option<calc_func::UserReevaluationReason>,
@@ -854,8 +898,9 @@ pub struct UserFunctionEffects {
     pub(crate) watching: bool,
     /// Only functions that promise to use their arguments alone are called.
     pub(crate) withheld: bool,
-    /// A person asked for this value: functions are called, also where the values are only looked at.
-    pub(crate) asked: bool,
+    /// What functions are called for. For [`calc_func::CallPurpose::Entry`] they are called also where the values are
+    /// only looked at.
+    pub(crate) purpose: calc_func::CallPurpose,
 }
 
 /// Maximum number of name-body invocation records retained per formula evaluation.
@@ -933,25 +978,25 @@ pub struct UserCallRecord {
 impl UserFunctionEffects {
     /// For an evaluation that a function ends when it does something its arguments don't account for. A function whose
     /// registration tells as much is not called.
-    pub fn watching() -> Self {
-        Self { watching: true, ..Self::default() }
+    pub fn watching(purpose: calc_func::CallPurpose) -> Self {
+        Self { watching: true, purpose, ..Self::default() }
     }
 
     /// For a value that a person asks for while they type a formula. The cells hold what they show, so a function may
     /// read them and the workbook. One that gives its value later, or takes it from a live source, has none.
     pub fn asked() -> Self {
-        Self { asked: true, ..Self::default() }
+        Self { purpose: calc_func::CallPurpose::Entry, ..Self::default() }
     }
 
     /// Whether a function that does this ends the evaluation.
     pub(crate) fn ends(&self, what: &calc_func::BeyondArguments) -> bool {
-        use calc_func::BeyondArguments::{Later, LiveData};
-        self.watching || self.asked && matches!(what, Later | LiveData)
+        use calc_func::BeyondArguments::{HeldBack, Later, LiveData};
+        self.watching || self.purpose == calc_func::CallPurpose::Entry && matches!(what, Later | LiveData | HeldBack(_))
     }
 
     /// As [`Self::watching`], and no function is called but those that promise to use their arguments alone.
-    pub fn withholding() -> Self {
-        Self { withheld: true, ..Self::watching() }
+    pub fn withholding(purpose: calc_func::CallPurpose) -> Self {
+        Self { withheld: true, ..Self::watching(purpose) }
     }
 
     /// Conservative callback/request evidence, excluding passive definition-body telemetry.
@@ -974,7 +1019,7 @@ impl UserFunctionEffects {
     }
     /// The first thing a function did in the evaluation that its arguments don't account for, with the function's name.
     pub fn beyond_arguments(&self) -> Option<(&str, calc_func::BeyondArguments)> {
-        self.beyond.as_ref().map(|(name, what)| (&**name, *what))
+        self.beyond.as_ref().map(|(name, what)| (&**name, what.clone()))
     }
     /// Returns the RTD inputs observed by the evaluation.
     pub fn external_inputs(&self) -> &[calc_func::RtdRead] {
@@ -1182,6 +1227,25 @@ enum Instruction {
     /// pushes the result, or refuses it as [`EvalFault::NearZeroFinalSum`]. Compile emits the two
     /// negations as calls of their own, between the guard and this check.
     NearZeroCheck,
+}
+
+/// Where each argument of the call at `at` of `block` is written, when all of them are literals, references and calls.
+fn argument_spans(block: &[Instruction], at: usize, argc: usize) -> Option<Vec<std::ops::Range<usize>>> {
+    let mut spans = Vec::with_capacity(argc);
+    let mut end = if at > 0 && matches!(block[at - 1], Instruction::KeepReferences) { at - 1 } else { at };
+    for _ in 0..argc {
+        let last = end.checked_sub(1)?;
+        let start = match &block[last] {
+            Instruction::Literal(_) | Instruction::Omitted | Instruction::Reference(_) => last,
+            Instruction::Call { argc: 0, retain: false, .. } => last,
+            Instruction::Call { argc, retain: false, .. } => argument_spans(block, last, *argc)?.first()?.start,
+            _ => return None,
+        };
+        spans.push(start..end);
+        end = start;
+    }
+    spans.reverse();
+    Some(spans)
 }
 
 /// The identifier bound to a definition body; anonymous fixture catalogues omit it.

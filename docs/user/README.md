@@ -25,6 +25,12 @@ refuses the formula and says what is missing. We call that a refusal. It never a
 whole text that would go to dnacalc.com. Nothing is sent until you press **Submit**, and your workbook is never part of it. You need no
 account. Add your email address only if you want a reply; DNA Calc remembers the address on your computer only if you tick the box for it.
 
+Something went wrong? Tick **Add what I was doing** in the same box. DNA Calc then shows the view you are in and its last message, and you can
+take out any line before you send it. It knows no more than that unless you also tick **Keep my next steps for a report, until DNA Calc closes**. From then on
+it keeps your last 20 steps, such as "Entered a formula" or "Sort", in memory only. Do again what went wrong, and open the box to add them.
+While this is on, a small amber **(i)** stands at the end of the status bar. It shows the steps, and there you can forget them or stop.
+A step never holds what you typed, or the name of a file, a sheet or a macro.
+
 **Saving in the browser.** The workbook stays on your computer. A web page cannot write to your folders, so Save As downloads a new copy, and
 you will find it with your other downloads.
 
@@ -163,6 +169,10 @@ Excel and `#NUM!` from version 2610 on. DNA Calc gives the results of the newest
 the same place, from 2606 on. In Excel, **File**, **Account** shows which version it is. We know of two such changes so far, in DATE and FIELDVALUE,
 and add others as we find them.
 
+**The amber (i).** A small amber (i) on the corner of the font box means that your computer doesn't have the cell's font, and that you see
+another in its place. Point at it to learn which one, and to choose. [Where DNA Calc differs from Excel](compatibility.md) has this and
+the functions that are missing.
+
 **Updates.** DNA Calc on your computer looks for a newer version of itself when it starts and every few hours, and fetches it while you work.
 When it is ready, a button **Update ready** stands in the title bar. The button shows what is new, and you choose: *Restart now* closes DNA Calc and
 opens your workbooks again in the new version, *When I close DNA Calc* installs it later, and with *Later* everything stays as it is. Nothing is
@@ -177,5 +187,6 @@ Excel saved, and reads or changes cells. `dnacalc tui book.xlsx` opens a workboo
 
 - [Macros in DNA Calc](macros.md)
 - [Add-ins in DNA Calc](add-ins.md)
+- [Where DNA Calc differs from Excel](compatibility.md)
 - [Your own agent in a workbook](your-own-agent.md)
 - [What an AI agent can use](agents.md)

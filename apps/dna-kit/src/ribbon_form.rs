@@ -151,6 +151,10 @@ fn control(bar: Bar, node: &CommandNode, look: &Appearance, part: Option<&Part>,
             _ => String::new(),
         };
         marks.push(mark("aria-label", &label));
+        // What the sign on its corner says, for who doesn't see it.
+        if node.command.as_deref() == Some("grid.font-name") && crate::notice::shown(crate::fonts::NOTICE) {
+            marks.extend(crate::fonts::gap(&now).map(|gap| mark("aria-description", format!("{}. Press F1 for the choices.", gap.title))));
+        }
         return Control {
             value: Shown::Text(typed.get(&node.id).cloned().unwrap_or(now)),
             tip: look.reason.clone().unwrap_or(label),
@@ -439,9 +443,7 @@ impl Boxes {
 
     /// A box that is left shows what the selection has.
     pub fn left(self, event: &leptos::ev::FocusEvent) {
-        use leptos::wasm_bindgen::JsCast;
-        let target = event.target().and_then(|target| target.dyn_into::<web_sys::Element>().ok());
-        if let Some(id) = target.and_then(|target| target.get_attribute("data-node")) {
+        if let Some(id) = boxed(event) {
             self.take_back(&id);
         }
     }
@@ -485,6 +487,12 @@ impl Boxes {
     }
 }
 
+/// The node whose box the event is about.
+fn boxed(event: &leptos::ev::FocusEvent) -> Option<String> {
+    use leptos::wasm_bindgen::JsCast;
+    event.target()?.dyn_into::<web_sys::Element>().ok()?.get_attribute("data-node")
+}
+
 /// Draws the groups of a bar's nodes. `kept` is the name under which the form waits while another tab is shown.
 pub(crate) fn view(bar: Bar, title: String, groups: Vec<Group>, room: Room, kept: String, full: impl Fn(usize) -> AnyView + Send + Sync + 'static) -> AnyView {
     let node = move |id: &str| bar.shown.with_untracked(|tree| tree.iter().find(|node| node.id == id).cloned());
@@ -502,6 +510,18 @@ pub(crate) fn view(bar: Bar, title: String, groups: Vec<Group>, room: Room, kept
     });
     // How often the pointer has clicked in a row: some commands stay on after the second click.
     let clicks = StoredValue::new(0);
+    // The font box shows a font that this computer may not have.
+    let font_box = Memo::new(move |_| bar.shown.with(|tree| tree.iter().find(|node| node.command.as_deref() == Some("grid.font-name")).map(|node| node.id.clone())));
+    let gap = Memo::new(move |_| {
+        let id = font_box.get().filter(|_| crate::notice::shown(crate::fonts::NOTICE))?;
+        let name = made.with(|(form, _)| match &form.controls.iter().find(|control| control.id == id)?.value {
+            Shown::Text(name) => Some(name.clone()),
+            _ => None,
+        })?;
+        // Not while another name is being typed.
+        boxes.typed.with(|typed| !typed.contains_key(&id)).then(|| crate::fonts::gap(&name)).flatten()
+    });
+    let panel = crate::notice::Panel::new();
     let on_event = Callback::new(move |event: Event| match event {
         event if boxes.hear(&event) => {}
         Event::Pressed { id } if node(&id).is_some_and(|node| layout::is_arrow(&node)) => bar.flip(&id),
@@ -518,7 +538,9 @@ pub(crate) fn view(bar: Bar, title: String, groups: Vec<Group>, room: Room, kept
         _ => {}
     });
     let shown = Memo::new(move |_| made.with(|(form, _)| form.clone()));
-    let on_key = Callback::new(move |(input, id): (KeyInput, Option<String>)| boxes.key(&input, id, shown.into()));
+    let on_key = Callback::new(move |(input, id): (KeyInput, Option<String>)| {
+        input.key == "F1" && id.is_some() && id == font_box.get_untracked() && panel.enter() || boxes.key(&input, id, shown.into())
+    });
     // Where a control stands, for what the page draws over the form: menus, open groups and the lists of boxes.
     let place = move |id: &str| {
         made.with(|(form, _)| {
@@ -540,11 +562,17 @@ pub(crate) fn view(bar: Bar, title: String, groups: Vec<Group>, room: Room, kept
     let ready = Memo::new(move |_| made.with(|(form, _)| !form.controls.is_empty()));
     view! {
         <div on:mousedown=move |event| clicks.set_value(event.detail()) class="dna-ribbon-form"
-            on:focusout=move |event| boxes.left(&event)>
+            on:pointerdown:capture=move |_: leptos::ev::PointerEvent| panel.pressed()
+            on:focusin=move |event| if font_box.with_untracked(|id| id.is_some() && *id == boxed(&event)) { panel.reached() }
+            on:focusout=move |event| {
+                if font_box.with_untracked(|id| id.is_some() && *id == boxed(&event)) { panel.leave() }
+                boxes.left(&event);
+            }>
             <Show when=move || ready.get()>
                 <FormView form=shown handle=Handle::default() on_event=on_event on_key=on_key quiet=true keep=kept.clone()/>
             </Show>
             {boxes.lists(shown.into(), move |id| place(id))}
+            {crate::notice::sign(panel, gap, move || font_box.get().and_then(|id| place(&id)), bar.leave, || ().into_any())}
             {move || open.get().map(|node| anchored(node.id.clone(), "dna-bar-entry dna-ribbon-anchor", menu_of(bar, &node)))}
             {move || flyout.get().map(|at| {
                 let middle = room.width.get_untracked() / 2.;

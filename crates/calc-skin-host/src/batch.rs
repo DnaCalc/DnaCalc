@@ -2249,15 +2249,18 @@ fn prepare_one(
                     edits.extend(prepared);
                     areas.push(selected);
                 }
-                ModelChange::GoalSeek { target, goal, changing } => {
+                ModelChange::GoalSeek { target, goal, changing, found } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
                         return Err(invalid("Seek a goal as one workbook change"));
                     }
                     let (target, changing) = (cell(*target)?, cell(*changing)?);
                     rules(&state.session(), changing)?;
-                    let (prepared, _) = state.session_mut().prepare_goal_seek(target, goal, changing)
-                        .map_err(|reason| Refusal::Excel { reason })?;
+                    let prepared = match found {
+                        Some(RawValue::Number { bits }) => state.session().prepare_found(target, goal, changing, f64::from_bits(*bits)),
+                        Some(_) => Err("Cell must contain a value.".into()),
+                        None => state.session_mut().prepare_goal_seek(target, goal, changing).map(|(prepared, _)| prepared),
+                    }.map_err(|reason| Refusal::Excel { reason })?;
                     edits.extend(prepared);
                     areas.push(GridArea::cell(changing));
                 }

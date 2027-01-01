@@ -682,7 +682,10 @@ fn value_text(site: &Site<'_>, index: usize, value: &CalcValue, strict: bool, ou
             // The errors that came with spills, #SPILL!, #CALC! and the others, stand in quotes as a text would (Excel
             // 16.0.20729, engine cases ms-numtxt-classic, -blocked and -filter).
             use WorksheetErrorCode::{Div0, GettingData, NA, Name, Null, Num, Ref, Value};
-            if strict && !matches!(code, Null | Div0 | Value | Ref | Name | Num | NA | GettingData) {
+            // So do the errors of the REGEX functions, kept with their reason.
+            let quotes = value.is_error_with_reason()
+                || !matches!(code, Null | Div0 | Value | Ref | Name | Num | NA | GettingData);
+            if strict && quotes {
                 quoted(out, &name);
             } else {
                 out.extend(name);
@@ -720,7 +723,8 @@ fn arraytotext(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> S
     {
         return fail(code);
     }
-    if a[0].is_missing() {
+    // Also a blank that a function passes on, `IFERROR(A1,0)` with nothing in A1 (20729, engine case ms-numtxt-blank).
+    if a[0].is_missing() || a[0].is_empty() {
         return fail(WorksheetErrorCode::Value);
     }
     // An array of references (OFFSET or INDIRECT lifted over an array, dc-b1l) is #CALC! once the
@@ -1023,6 +1027,17 @@ fn regex_exit(site: &Site<'_>, error: k::PatternError) -> Exit {
     }
 }
 
+/// A REGEX function's `result`: an error of its own is kept with its reason
+/// ([`CalcValue::error_with_reason`]), one of its arguments stays what it was.
+fn with_reason(a: &[CalcValue], result: Step<CalcValue>) -> Step<CalcValue> {
+    match result {
+        Err(Exit::Error(code)) if !a.iter().any(|value| value.as_error() == Some(code)) => {
+            Ok(CalcValue::error_with_reason(code))
+        }
+        other => other,
+    }
+}
+
 fn regextest(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let text = text_arg(site, a, 0)?;
     let pattern = text_arg(site, a, 1)?;
@@ -1089,7 +1104,7 @@ fn regexextract(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     } else if groups {
         let group = |range: &Option<_>| match range {
             Some(range) => regex_text(&chars, *range),
-            None => CalcValue::error(WorksheetErrorCode::NA),
+            None => CalcValue::error_with_reason(WorksheetErrorCode::NA),
         };
         regex_row(first.groups.iter().map(group).collect())
     } else {
@@ -2044,9 +2059,9 @@ ported_shared_family! {
     13 textbefore_fn |s, a, sv| { text_delim(s, a, sv, Side::Before) }
     14 textafter_fn |s, a, sv| { text_delim(s, a, sv, Side::After) }
     15 textsplit_fn |s, a, sv| { textsplit(s, a, sv) }
-    16 regextest_fn |s, a, sv| { regextest(s, a) }
-    17 regexextract_fn |s, a, sv| { regexextract(s, a) }
-    18 regexreplace_fn |s, a, sv| { regexreplace(s, a) }
+    16 regextest_fn |s, a, sv| { with_reason(a, regextest(s, a)) }
+    17 regexextract_fn |s, a, sv| { with_reason(a, regexextract(s, a)) }
+    18 regexreplace_fn |s, a, sv| { with_reason(a, regexreplace(s, a)) }
     19 encodeurl_fn |s, a, sv| { encodeurl(s, a) }
     20 filterxml_fn |s, a, sv| { filterxml(s, a) }
     21 hyperlink_fn |s, a, sv| { hyperlink(s, a) }

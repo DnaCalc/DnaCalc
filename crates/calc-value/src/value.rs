@@ -822,6 +822,7 @@ enum ValueMetadata {
     SheetNamedReference,
     GroupCellReference,
     Written,
+    ErrorWithReason,
     Unread(CellKey, Option<Arc<dyn Any + Send + Sync>>),
 }
 
@@ -893,6 +894,7 @@ impl PartialEq for CalcValue {
                 && self.cube_value() == other.cube_value()
                 && self.is_sheet_named_reference() == other.is_sheet_named_reference()
                 && self.is_group_cell_reference() == other.is_group_cell_reference()
+                && self.is_error_with_reason() == other.is_error_with_reason()
                 && self.same_unread(other)
         }
     }
@@ -1084,6 +1086,22 @@ impl CalcValue {
         Self::new(CoreValue::Error(code))
     }
 
+    /// An error Excel keeps with the reason for it, as the REGEX functions give theirs. It is the
+    /// error everywhere, in a cell and after it too, but VALUETOTEXT and ARRAYTOTEXT write it in
+    /// quotes in the strict form (Excel 16.0.20729, engine cases ms-matchgrid-nomatch, -pattern and
+    /// -optional).
+    pub fn error_with_reason(code: WorksheetErrorCode) -> Self {
+        Self {
+            core: CoreValue::Error(code),
+            metadata: Some(Arc::new(ValueMetadata::ErrorWithReason)),
+        }
+    }
+
+    /// Whether the value is an error kept with its reason ([`Self::error_with_reason`]).
+    pub fn is_error_with_reason(&self) -> bool {
+        matches!(self.metadata.as_deref(), Some(ValueMetadata::ErrorWithReason))
+    }
+
     /// Creates a value representing an empty cell.
     pub fn empty() -> Self {
         Self::new(CoreValue::Empty)
@@ -1218,6 +1236,7 @@ impl CalcValue {
                 | ValueMetadata::SheetNamedReference
                 | ValueMetadata::GroupCellReference
                 | ValueMetadata::Written
+                | ValueMetadata::ErrorWithReason
                 | ValueMetadata::Unread(..),
             )
             | None => None,
@@ -1297,6 +1316,7 @@ impl CalcValue {
                 None | Some(ValueMetadata::Written),
             )
             | (Some(ValueMetadata::ExcelOverflow), Some(ValueMetadata::ExcelOverflow))
+            | (Some(ValueMetadata::ErrorWithReason), Some(ValueMetadata::ErrorWithReason))
             | (
                 Some(ValueMetadata::SheetNamedReference),
                 Some(ValueMetadata::SheetNamedReference),

@@ -27191,6 +27191,44 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Value("[data-field='report.note']", "Sorting is odd.")),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dialog='report']")),
+            // What the person did goes only when they add it, as they left it.
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e03a}ft"),
+            Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='report.open']", true)),
+            Action::Click("[data-dnacalc=file-page] [data-command='report.open']"),
+            Action::Wait(Check::Rendered("[data-dialog='report'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("the box adds nothing by itself", "!document.querySelector('[data-dnacalc=report-text]').value.includes('What I was doing')")),
+            Action::Wait(Check::Absent(".dna-steps-sign")),
+            Action::SetChecked("[data-field='report.keep-steps']", true),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("[data-dialog='report']")),
+            Action::Wait(Check::Rendered(".dna-steps-sign .dna-notice-sign", true)),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "private words\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "private words")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "")),
+            Action::Keys("grid", "\u{e03a}ft"),
+            Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='report.open']", true)),
+            Action::Click("[data-dnacalc=file-page] [data-command='report.open']"),
+            Action::Wait(Check::Rendered("[data-dialog='report'][data-dialog-ready='true']", true)),
+            Action::SetChecked("[data-field='report.add-doing']", true),
+            Action::Wait(Check::Js("the box offers the steps without what was typed", r#"(text =>
+                text.includes('What I was doing:\nView: Grid\n1. Entered a value\n2. Undo') && !text.includes('private')
+            )(document.querySelector('[data-dnacalc=report-text]').value)"#)),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("[data-dialog='report']")),
+            // The sign shows them, inside the window, and ends it.
+            Action::Click(".dna-steps-sign .dna-notice-sign"),
+            Action::Wait(Check::Js("the sign lists the steps in the window", r#"(panel => {
+                const box = panel?.getBoundingClientRect();
+                return box && box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight && box.right <= innerWidth
+                    && [...panel.querySelectorAll('li')].map(step => step.textContent).join() === 'Entered a value,Undo';
+            })(document.querySelector('.dna-steps-sign .dna-notice-panel'))"#)),
+            Action::Click(".dna-steps-sign .dna-steps ~ .dna-notice-foot button:nth-of-type(1)"),
+            Action::Wait(Check::Absent(".dna-steps-sign li")),
+            Action::Click(".dna-steps-sign .dna-steps ~ .dna-notice-foot button:nth-of-type(2)"),
+            Action::Wait(Check::Absent(".dna-steps-sign")),
             Action::Wait(Check::Js("the text that was shown went to dnacalc.com, without cookies, and no address was kept", r#"(sent =>
                 sent.length === 2 && sent.every(one => one.url === 'https://dnacalc.com/feedback' && one.body === window.shownReport
                     && one.credentials === 'omit') && localStorage.getItem('dnacalc.report-email') === null
@@ -27521,7 +27559,15 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("customize-edge", "\u{e014}\u{e014}"),
             Action::Wait(Check::Js("the arrow keys made it narrower", r#"(() => {
                 const edge = Number(document.querySelector('[data-dnacalc=customize-edge]').getAttribute('aria-valuenow'));
-                return Math.abs(document.querySelector('.dna-customize').getBoundingClientRect().width - edge) < 1;
+                const panel = document.querySelector('.dna-customize').getBoundingClientRect();
+                // What is in the panel follows its size a moment later.
+                const close = document.querySelector('[data-dnacalc=customize-close]').getBoundingClientRect();
+                return Math.abs(panel.width - edge) < 1 && close.right <= panel.right;
+            })()"#)),
+            // The panel has its width at once and its content some 50 ms later: until then the button is past the edge.
+            Action::Wait(Check::Js("the content has the panel's width", r#"(() => {
+                const close = document.querySelector('[data-dnacalc=customize-close]').getBoundingClientRect();
+                return close.right <= document.querySelector('.dna-customize').getBoundingClientRect().right;
             })()"#)),
             Action::Click("customize-close"),
             Action::Wait(Check::Absent("customize")),
@@ -29900,6 +29946,86 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Rendered("[data-cell=B2]", true)],
     },
+    Case {
+        name: "The amber sign at the font box says that Aptos is missing, takes the choice, and stays hidden when asked",
+        actions: &[
+            Action::Wait(Check::Rendered(".dna-notice-sign", true)),
+            Action::Wait(Check::Js("the keyboard in the font box opens the panel", "(document.activeElement.matches(\"[data-command='grid.font-name']\") || \
+                document.querySelector(\"[data-command='grid.font-name']\").focus(), !!document.querySelector('.dna-notice-panel'))")),
+            Action::Click(".dna-notice-panel label:nth-of-type(2) input"),
+            Action::Wait(Check::Js("Morrow Sans is chosen", "localStorage.getItem('dnacalc.fonts') === 'own'")),
+            Action::Click(".dna-notice-panel label:nth-of-type(1) input"),
+            Action::Wait(Check::Js("Aptos is chosen again", "localStorage.getItem('dnacalc.fonts') !== 'own'")),
+            Action::Click(".dna-notice-hide input"),
+            Action::Wait(Check::Absent(".dna-notice")),
+            Action::Reload,
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Wait(Check::Absent(".dna-notice")),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=refusal]"),
+            Check::Js("the sign is put back", "(localStorage.removeItem('dnacalc.notice.fonts'), localStorage.removeItem('dnacalc.fonts'), true)"),
+        ],
+    },
+    // dc-k5ldq: Slow takes half a second for each call.
+    Case {
+        name: "A Goal Seek through a slow macro function shows how far it is, can be paused and stopped, and enters what it found",
+        actions: &[
+            Action::WriteDownload("MacroSlow.xlsm", include_bytes!("../fixtures/macro-slow.xlsm")),
+            Action::UploadDownloadTo("MacroSlow.xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "MacroSlow.xlsm")),
+            Action::Click("[data-dnacalc=run-guarded]"),
+            Action::Wait(Check::Absent("[data-dnacalc=macro-bar]")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "2\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "8")),
+            Action::Ribbon("a", &["a-w", "a-w-g"]),
+            Action::Wait(Check::Value("[data-field='goal-seek.set']", "$A$2")),
+            Action::Keys("[data-field='goal-seek.goal']", "1000"),
+            Action::Keys("[data-field='goal-seek.changing']", "A1\u{e007}"),
+            Action::Wait(Check::Rendered("[data-dialog='goal-seek-status'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::TextContains("[data-dialog='goal-seek-status']", "Goal Seeking with Cell A2, trial 3.")),
+            Action::Wait(Check::TextContains("[data-dialog='goal-seek-status']", "Each trial takes about 0.")),
+            Action::Click("[data-dnacalc=goal-seek-pause]"),
+            Action::Wait(Check::TextContains("[data-dialog='goal-seek-status']", "is paused after trial")),
+            Action::Wait(Check::Text("[data-dnacalc=goal-seek-pause]", "Continue")),
+            // Stop keeps the nearest number for OK. Cancel enters nothing.
+            Action::Click("[data-dnacalc=goal-seek-stop]"),
+            Action::Wait(Check::TextContains("[data-dialog='goal-seek-status']", "was stopped after trial")),
+            Action::Keys("[data-dialog='goal-seek-status']", "\u{e00c}"),
+            Action::Wait(Check::Rendered("[data-dialog='goal-seek-status']", false)),
+            Action::Wait(Check::Text("[data-cell=A1]", "2")),
+            Action::Ribbon("a", &["a-w", "a-w-g"]),
+            Action::Wait(Check::Value("[data-field='goal-seek.set']", "$A$2")),
+            Action::Keys("[data-field='goal-seek.goal']", "27"),
+            Action::Keys("[data-field='goal-seek.changing']", "A1\u{e007}"),
+            Action::Wait(Check::TextContains("[data-dialog='goal-seek-status']", "Goal Seeking with Cell A2 found a solution.")),
+            // The focus is on OK.
+            Action::KeyChord("", "\u{e007}"),
+            Action::Wait(Check::Rendered("[data-dialog='goal-seek-status']", false)),
+            Action::Wait(Check::Js("A1 has the number", "Math.abs(parseFloat(document.querySelector('[data-cell=A1]').textContent) - 3) < 0.001")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    Case {
+        name: "What-if asks before it spends long on a slow macro function",
+        actions: &[
+            Action::WriteDownload("MacroSlow.xlsm", include_bytes!("../fixtures/macro-slow.xlsm")),
+            Action::UploadDownloadTo("MacroSlow.xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "MacroSlow.xlsm")),
+            Action::Click("[data-dnacalc=run-guarded]"),
+            Action::Wait(Check::Absent("[data-dnacalc=macro-bar]")),
+            Action::Click("[data-command='view.what-if']"),
+            Action::Wait(Check::Rendered("[data-what-if=plan]", true)),
+            Action::Click("[data-what-if=explore]"),
+            // 3.5 isn't whole, so its curve has 21 values.
+            Action::Wait(Check::TextContains("[data-what-if=rest]", "The rest takes about")),
+            Action::Click("[data-what-if=patient]"),
+            Action::Wait(Check::Absent("[data-what-if=rest]")),
+            Action::Wait(Check::Rendered("[data-what-if=curve]", true)),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -29912,7 +30038,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 757;
+const DIALOG_CASES: usize = 760;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -30383,6 +30509,13 @@ const GREET: &[Action] = &[
         const greet = document.querySelector('.dnacalc-uf-window [data-control=Greet]');
         if (!greet) return false;
         greet.click();
+        const at = Math.round(performance.now());
+        setTimeout(() => {
+            const output = document.querySelector('.dnacalc-uf-window [data-control=Output]');
+            if (output?.textContent === 'Hello, Ada') return;
+            codeProbe.postMessage("traffic");
+            setTimeout(() => reportError(new Error(`The click at ${at} of the page did nothing: ${JSON.stringify(window.traffic?.traffic)}`)), 500);
+        }, 5000);
         return true;
     })()"#,
     )),
@@ -30604,7 +30737,7 @@ pub(crate) const PREVIEW_LATENCY_CASES: &[Case] = &[
             Action::KeyChord("\u{e009}", "i"),
             Action::KeyChord("\u{e009}", "u"),
             Action::KeyChord("\u{e009}", "5"),
-            Action::Keys("[data-cell=D5] [data-dna-editor] textarea", "\u{e009}\u{e008}5\u{e000}"),
+            Action::Keys("[data-cell=D5] [data-dna-editor] textarea", "\u{e009}\u{e008}%\u{e000}"),
             Action::Wait(Check::Js("Enter has not yet been acknowledged", "window.__dcHeldReplies.length > 0")),
             Action::HoldWorkerReplies(false),
             Action::Wait(Check::Value("name-box", "D5")),
@@ -34700,4 +34833,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("views-follow", 754),
     dialog_single_case("filter-keys-behind", 755),
     dialog_single_case("recovery-two-tabs", 756),
+    dialog_single_case("font-sign", 757),
+    dialog_single_case("goal-seek-slow", 758),
+    dialog_single_case("what-if-slow", 759),
 ];

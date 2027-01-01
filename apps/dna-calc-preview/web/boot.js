@@ -51,17 +51,66 @@ if (!window.__dnacalcNative) {
 // Carlito has Calibri's widths. Only Office sees the fonts that come with it on a Mac, so without these files a page there
 // would measure Calibri's texts in Helvetica. A computer that has Calibri fetches none. A text is measured as soon as it is
 // there, so the fonts come first. They are not in the stylesheet, because WebKit unloads those when a style changes.
-const fonts = Promise.allSettled([
+const STYLES = [
   ["Regular", "", {}],
   ["Bold", " Bold", { weight: "700" }],
   ["Italic", " Italic", { style: "italic" }],
   ["BoldItalic", " Bold Italic", { style: "italic", weight: "700" }],
-].map(([file, name, look]) => {
-  const own = ["Calibri", "Carlito"].map(family => `local("${family}${name}"), local("${family}-${file}")`).join(", ");
-  const font = new FontFace("Carlito", `${own}, url("${new URL(`./Carlito-${file}.ttf`, import.meta.url)}")`, look);
+];
+const beside = name => `url("${new URL(`./${name}`, import.meta.url)}")`;
+const installed = (family, file, name) => `local("${family}${name}"), local("${family.replaceAll(" ", "")}-${file}")`;
+const carlito = STYLES.map(([file, name, look]) => {
+  const own = ["Calibri", "Carlito"].map(family => installed(family, file, name)).join(", ");
+  const font = new FontFace("Carlito", `${own}, ${beside(`Carlito-${file}.ttf`)}`, look);
   document.fonts.add(font);
   return font.load();
-}));
+});
+// Aptos is Office's alone, and nothing may hand it on. So the page draws it from the first of these that there is: the font
+// installed on this computer, the file that Office downloaded for itself (only the program can read it, and only for its own
+// window), or Morrow Sans, which comes with DNA Calc and is as wide. Who prefers Morrow Sans gets it anyway
+// (docs/design/COMPATIBILITY.md).
+const MORROW = {
+  "Aptos Narrow": ["MorrowSansNarrow", ["Regular", "Bold", "Italic", "BoldItalic"]],
+  "Aptos": ["MorrowSans", ["Regular", "Bold"]],
+  "Aptos Display": ["MorrowSansDisplay", ["Regular", "Bold"]],
+};
+const office = (family, style) => {
+  const name = [...family].map(letter => letter.codePointAt(0).toString(16)).join(".");
+  return `url("${new URL(`./office-font.ttf?face=${name}&size=1&style=${style}&of=`, document.baseURI)}")`;
+};
+const loads = (source, look) => new FontFace("dna-probe", source, look).load().then(() => true, () => false);
+window.__dnacalcFonts = {
+  /// Where Aptos comes from: "installed", "office" or "own", which is Morrow Sans.
+  source: "own",
+  faces: [],
+  async use(own) {
+    let source = "own";
+    if (!own && await loads(installed("Aptos Narrow", "Regular", ""))) source = "installed";
+    else if (!own && window.__dnacalcNative && await loads(office("Aptos Narrow", 0))) source = "office";
+    const faces = Object.entries(MORROW).flatMap(([family, [file, styles]]) => STYLES.flatMap(([style, name, look], index) => {
+      const from = [];
+      if (source === "installed") from.push(installed(family, style, name));
+      if (source === "office") from.push(office(family, index));
+      if (styles.includes(style)) from.push(beside(`${file}-${style}.woff2`));
+      return from.length ? [new FontFace(family, from.join(", "), look)] : [];
+    }));
+    this.faces.forEach(face => document.fonts.delete(face));
+    faces.forEach(face => document.fonts.add(face));
+    Object.assign(this, { source, faces });
+    // The rest come when a text needs them.
+    await Promise.allSettled(faces.slice(0, 2).map(face => face.load()));
+    window.dispatchEvent(new Event("dnacalc-fonts"));
+  },
+  /// Whether the page can draw in this family.
+  has(family) {
+    const context = this.context ??= document.createElement("canvas").getContext("2d");
+    const width = font => { context.font = font; return context.measureText("mmmwwwiil10@").width; };
+    return ["monospace", "serif"].some(other => width(`72px ${JSON.stringify(family)}, ${other}`) !== width(`72px ${other}`));
+  },
+};
+let prefersOwn = false;
+try { prefersOwn = localStorage.getItem("dnacalc.fonts") === "own"; } catch { /* Without storage there is no choice. */ }
+const fonts = Promise.allSettled([...carlito, window.__dnacalcFonts.use(prefersOwn)]);
 const file = fetch(new URL("./dna-calc-preview-web_bg.wasm", import.meta.url));
 if (program) file.then(() => program.postMessage("desktop:prepare"), () => {});
 import("./dna-calc-preview-web.js")

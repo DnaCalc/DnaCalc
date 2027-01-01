@@ -531,10 +531,10 @@ impl Sheet<'_> {
         let mut wide = self.text_width(&font.font, &text);
         if matches!(cell.shown.value, RawValue::Number { .. }) {
             let fit = alignment::NumberFit { general: cell.general_number, digit: self.digit, zoom: self.scale(),
-                slack: font.face.number_slack(), icon: self.icon(cell) };
+                icon: self.icon(cell) };
             let content = (f64::from(self.space(cell, &font, own)) - fit.icon).max(1.);
             let known = wide?;
-            if f64::from(known) > content + fit.slack || fit.minimum(&text) > fit.available(content) || text == "#####" {
+            if f64::from(known) > content || fit.minimum(&text) > fit.available(content) || text == "#####" {
                 // Narrower forms use the same characters, and these.
                 self.text_width(&font.font, "0123456789E+-.#")?;
                 text = alignment::fit_number(&text, fit, content, &|candidate| {

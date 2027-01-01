@@ -391,6 +391,7 @@ impl Maker<'_> {
                 target: self.key(),
                 goal: "5".into(),
                 changing: self.key(),
+                found: None,
             },
         }
     }

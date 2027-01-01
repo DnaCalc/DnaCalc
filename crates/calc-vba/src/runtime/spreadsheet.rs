@@ -466,9 +466,9 @@ impl SpreadsheetHost {
         if let Some(own) = &self.own_settings {
             return own.process();
         }
-        // The Linux settings store already serves mounted VBA sessions. Use it for hosted
-        // workbooks too. The enclosing PolicyHost still mediates each settings operation.
-        #[cfg(target_os = "linux")]
+        // The settings store of Linux and the Mac already serves mounted VBA sessions. Use it for
+        // hosted workbooks too. The enclosing PolicyHost still mediates each settings operation.
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(native) = &self.native_local {
             return native.process();
         }
