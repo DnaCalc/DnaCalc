@@ -17,6 +17,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Editing a Notebook result deletes a formula in an inserted column](notebook-column.md) and saves 3 instead of 28 | DNA Calc 588c3093f |
 | Open | [A PowerShell export writes the values on one sheet and their formats on another](split-table.md), changing an unrelated total from 29 to 46,060 | DNA Calc 588c3093f |
 | Open | [An XLSB total of three prices reopens with just one](saved-rate.md), giving 20 instead of 58 when a sheet and workbook both define `Rate` | DNA Calc 8c25b1dd7 |
+| Open | [Sort by Color moves the heading into the data](color-sort-heading.md) and a sighting into the heading, so one owl counts as zero. It can also sort the column beside the filter | DNA Calc c973b72f8 |
 | Open | [A quick filter search sorts the rows and overwrites the heading](filter-keys.md), leaving the subtotal at 29 instead of 12 | DNA Calc 0f184a1ae |
 | Open | [Paste Special with Add replaces 40 with 7](paste-add.md) when the copied formula is a fixed array, saving 7 instead of 47 | DNA Calc b0b87f6fe |
 | Open | [A copied drop-down replaces a formula in the receiving workbook](group-payment.md) when two sheets arrive together, saving 10 instead of 20 | DNA Calc 727c33869 |

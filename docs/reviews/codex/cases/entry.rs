@@ -2545,3 +2545,52 @@ fn filter_extra_color() {
     first.unwrap();
     assert_eq!(got, subtotal());
 }
+
+// Sort by Color from a filter arrow must keep the heading above the data.
+#[test]
+fn color_sort_heading() {
+    use calc_skin::query::Query;
+    let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let results = [3, 2].map(|end| {
+        let (host, sheet) = blank();
+        let port = connect(&host);
+        let mut commit = edits(&host, &port);
+        let at = |r| Key(sheet.0, sheet.1, r, 1);
+        let put = |at, text: &str| Change::Model(ModelChange::Enter { at, text: text.into(), over: false });
+        commit(vec![
+            put(at(1), "Bird"), put(at(2), "Wren"), put(at(3), "Owl"),
+            put(Key(sheet.0, sheet.1, 1, 3), "=COUNTIF(A2:A3,\"Owl\")"),
+        ]).unwrap();
+        commit(vec![Change::Model(ModelChange::FormatCells {
+            areas: vec![Area(at(3), at(3))],
+            format: Box::new(CellFormatting { fill_color: Some(FormatColor::Rgb([255, 199, 206])), ..Default::default() }),
+        })]).unwrap();
+        commit(vec![Change::Model(ModelChange::ToggleAutoFilter { selected: Area(at(1), at(end)) })]).unwrap();
+        let q = query::ColumnEntries { at: at(1), use_validation: true };
+        let menu = query::ColumnEntries::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap().body.filter.unwrap();
+        let pink = menu.fills.iter().find(|item| item.color.as_deref() == Some("#ffc7ce")).unwrap().at;
+        assert_eq!(pink, at(3));
+        let read = |h: &SkinHost| {
+            let q = query::Cells { interest: Interest::Area(Area(at(1), at(3))) };
+            let cells = query::Cells::decode(connect(h).ask(q.request(), BUDGET).unwrap()).unwrap().body.cells;
+            let birds = [1, 2, 3].map(|r| cells.iter().find(|cell| cell.at == at(r)).unwrap().input.clone());
+            let count = h.with_session(SelectionCause::Open, |b| calculated(b, CellKey::new(b.host().sheets()[0].id(), 1, 3).unwrap()));
+            (birds, count)
+        };
+        let before = read(&host);
+        assert_eq!(before, (["Bird", "Wren", "Owl"].map(str::to_owned), 1.));
+        commit(vec![Change::Model(ModelChange::SortOnTop { selected: Area(pink, pink), at: pink, by: CellFilter::Fill })]).unwrap();
+        let sorted = read(&host);
+        println!("Filter A1:A{end}, pink from A3: {before:?} -> {sorted:?}");
+        port.run(Operation::Undo).unwrap();
+        while host.advance() {}
+        assert_eq!(read(&host), before);
+        port.run(Operation::Redo).unwrap();
+        while host.advance() {}
+        assert_eq!(read(&host), sorted);
+        assert_eq!(read(&reopen_survey(&host)), sorted);
+        sorted
+    });
+    assert_eq!(results[0], (["Bird", "Owl", "Wren"].map(str::to_owned), 1.));
+    assert_eq!(results[1], results[0]);
+}
