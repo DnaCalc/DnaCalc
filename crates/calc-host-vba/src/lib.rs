@@ -608,6 +608,46 @@ pub fn file_module_sources(host: &HostState) -> Result<Vec<(String, String)>, Fi
     }))
 }
 
+/// The macros that Excel's Macro box lists, each with its module before it, by name: the Subs of modules and documents that
+/// are not Private and take no arguments. Nothing is prepared or executed.
+pub fn file_macro_names(host: &HostState) -> Result<Vec<String>, FileProjectError> {
+    let Some((project, _)) = read_file_project(host, calc_vba::read_office_project)? else { return Ok(Vec::new()) };
+    let mut names: Vec<String> = project.modules().iter()
+        .filter(|module| matches!(module.kind, calc_vba::OfficeModuleKind::Standard | calc_vba::OfficeModuleKind::Document))
+        .flat_map(|module| {
+            let code = calc_vba::debug::module_code(&module.source);
+            listed_macros(&code).into_iter().map(|name| format!("{}.{name}", module.name)).collect::<Vec<_>>()
+        })
+        .collect();
+    names.sort_by_cached_key(|name| name.to_ascii_lowercase());
+    Ok(names)
+}
+
+/// The Subs of a module's code that a person can run from the Macro box.
+fn listed_macros(code: &str) -> Vec<String> {
+    let mut words = |line: &str| -> Option<String> {
+        let mut rest = line.trim_start();
+        loop {
+            let (word, after) = rest.split_once(char::is_whitespace)?;
+            rest = after.trim_start();
+            if word.eq_ignore_ascii_case("Sub") {
+                break;
+            }
+            if !["Public", "Static"].iter().any(|own| word.eq_ignore_ascii_case(own)) {
+                return None;
+            }
+        }
+        let end = rest.find(|letter: char| !letter.is_alphanumeric() && letter != '_').unwrap_or(rest.len());
+        let (name, after) = rest.split_at(end);
+        let arguments = after.trim_start().strip_prefix('(').is_some_and(|inside| !inside.trim_start().starts_with(')'));
+        (!name.is_empty() && !arguments).then(|| name.to_owned())
+    };
+    let whole = code.replace("\r\n", "\n").replace(" _\n", " ");
+    // Excel leaves out a module that keeps its macros to its own project.
+    let private = whole.lines().any(|line| line.split_whitespace().take(3).map(str::to_ascii_lowercase).eq(["option", "private", "module"]));
+    if private { Vec::new() } else { whole.lines().filter_map(&mut words).collect() }
+}
+
 /// Inspect the saved workbook's VBA source and object-model descriptor needs for the requested
 /// host profiles.
 pub fn file_portability(

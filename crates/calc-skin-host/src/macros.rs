@@ -649,10 +649,19 @@ impl Connection {
             blocked: None,
             approval: None,
             code_access: modes(&state).contains(&MacroSecurity::Unguarded).then(|| state.runtime.macro_code_access()),
+            macros: calc_host_vba::file_macro_names(state.session().host()).unwrap_or_default(),
         };
-        let Some(procedure) = procedure else {
+        let Some(mut procedure) = procedure else {
             return Ok(review);
         };
+        // Excel takes the macro's name alone where only one has it.
+        if !procedure.contains('.') {
+            let mut named = review.macros.iter().filter(|name| name.split_once('.').is_some_and(|(_, own)| own.eq_ignore_ascii_case(&procedure)));
+            if let (Some(one), None) = (named.next(), named.next()) {
+                procedure = one.clone();
+                review.procedure = Some(procedure.clone());
+            }
+        }
         let (module, _) = procedure
             .split_once('.')
             .filter(|(module, name)| !module.is_empty() && !name.is_empty() && !name.contains('.'))

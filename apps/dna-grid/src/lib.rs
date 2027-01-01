@@ -774,6 +774,13 @@ fn copy_from_above(session: Session, copy_value: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Ctrl+; and Ctrl+Shift+:, in the cell or at the caret of the entry. Like a typed text it replaces what the cell held.
+fn type_now(session: Session, time: bool) -> Result<(), String> {
+    let at = session.active().ok_or("No worksheet cell is selected.")?;
+    session.type_text_of(at, query::NowTextOf { time });
+    Ok(())
+}
+
 /// The grid's commands for `view`, with the keys of the Excel profile. A view that mounts the
 /// grid returns these from `View::commands`.
 pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewCommand> {
@@ -1267,7 +1274,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         edit("grid.top-bottom-border", "Top and Bottom Border", &[]),
         edit("grid.top-thick-bottom-border", "Top and Thick Bottom Border", &[]),
         edit("grid.top-double-bottom-border", "Top and Double Bottom Border", &[]),
-        edit("grid.no-border", "No Border", &[]),
+        edit("grid.no-border", "No Border", &["Ctrl+Shift+_"]),
         edit("grid.top-border", "Top Border", &[]),
         edit("grid.bottom-border", "Bottom Border", &[]),
         edit("grid.left-border", "Left Border", &[]),
@@ -1302,8 +1309,8 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         edit("grid.view-page-break-preview", "Page Break Preview", &[]),
         edit("grid.toggle-outline-symbols", "Show or Hide Outline Symbols", &["Ctrl+8"]),
         edit("grid.toggle-formulas", "Show Formulas", &["Ctrl+`"]),
-        edit("grid.zoom-in", "Zoom Worksheet In", &[]).state(StateBinding::Zoom),
-        edit("grid.zoom-out", "Zoom Worksheet Out", &[]).state(StateBinding::Zoom),
+        edit("grid.zoom-in", "Zoom Worksheet In", &["Ctrl+Alt+=", "Ctrl+Alt++"]).state(StateBinding::Zoom),
+        edit("grid.zoom-out", "Zoom Worksheet Out", &["Ctrl+Alt+-"]).state(StateBinding::Zoom),
         freeze("grid.freeze-panes", "Freeze or Unfreeze Panes"),
         freeze("grid.freeze-top-row", "Freeze Top Row"),
         freeze("grid.freeze-first-column", "Freeze First Column"),
@@ -1316,10 +1323,13 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         total("grid.auto-min", "Min", &[]),
         select_kind("grid.select-formulas", "Select Formulas"),
         select_kind("grid.select-constants", "Select Constants"),
-        select_kind("grid.select-notes", "Select Cells with Notes"),
+        select_related("grid.select-notes", "Select Cells with Notes", &["Ctrl+Shift+O"]),
+        select_related("grid.select-array", "Select Current Array", &["Ctrl+/"]),
+        select_related("grid.select-row-differences", "Select Row Differences", &["Ctrl+\\"]),
+        select_related("grid.select-column-differences", "Select Column Differences", &["Ctrl+Shift+|"]),
         select_kind("grid.select-conditional-formats", "Select Conditional Formatting"),
         select_kind("grid.select-validation", "Select Data Validation"),
-        edit("grid.insert-worksheet", "Insert Worksheet", &["Shift+F11"]),
+        edit("grid.insert-worksheet", "Insert Worksheet", &["Shift+F11", "Alt+Shift+F1"]),
         // The New Sheet button after the tabs puts the sheet after the active one.
         edit("grid.new-worksheet", "New Sheet", &[]),
         ViewCommand::new(view, "grid.edit-cell", "Edit the cell", &["F2"], move |_| {
@@ -1352,6 +1362,12 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         })
         .when("!mode:key-tips && !mode:object && !mode:point && writable")
         .in_editor(),
+        ViewCommand::new(view, "grid.insert-date", "Enter today's date", &["Ctrl+;"], move |_| type_now(session, false))
+            .when("!mode:key-tips && !mode:object && writable")
+            .in_editor(),
+        ViewCommand::new(view, "grid.insert-time", "Enter the time now", &["Ctrl+Shift+:"], move |_| type_now(session, true))
+            .when("!mode:key-tips && !mode:object && writable")
+            .in_editor(),
         ViewCommand::new(view, "grid.toggle-point-mode", "Toggle formula pointing", &["F2"], move |_| {
             session.toggle_point_mode();
             Ok(())
@@ -2648,8 +2664,17 @@ fn worksheet(
             range_drag::release_outside(session, &event);
             border_pen::finish(session, &event);
         });
+        // A press anywhere else closes the menu that is open over the worksheet: on the ribbon and the sheet tabs too.
+        let away = window_event_listener(leptos::ev::pointerdown, move |event| {
+            fill_handle::outside_menu(session, &event);
+            range_drop::outside(session, &event);
+            column_entries::outside(session, &event);
+            object_menu::outside(session, &event);
+            cell_menu::outside(session, &event);
+        });
         on_cleanup(move || {
             release.remove();
+            away.remove();
             fill_handle::cancel_active(session);
             range_drag::unmount(session);
             border_pen::drop_stroke(session);
@@ -3058,15 +3083,6 @@ fn worksheet(
             on:keyup=move |event: leptos::ev::KeyboardEvent| {
                 if editable && event.key() == "Alt" && range_drag::captured(session) {
                     range_drag::release_alt(session);
-                }
-            }
-            on:pointerdown=move |event| {
-                if editable {
-                    fill_handle::outside_menu(session, &event);
-                    range_drop::outside(session, &event);
-                    column_entries::outside(session, &event);
-                    object_menu::outside(session, &event);
-                    cell_menu::outside(session, &event);
                 }
             }
             on:contextmenu=move |event| {

@@ -20,7 +20,7 @@ dna-forms = { path = "../dna-forms" }
 dna-formula-ui = { path = "../dna-formula-ui" }
 dna-kit = { path = "../dna-kit" }
 # DomRect: the sheet tab menu's keyboard anchor (dc-s2xup).
-web-sys = { version = "=0.3.94", features = ["Blob", "DomRect", "Element", "EventTarget", "File", "FileList", "FileReader", "FocusOptions", "HtmlDocument", "HtmlElement", "HtmlInputElement", "NodeList", "Storage", "Window"] }
+web-sys = { version = "=0.3.94", features = ["Blob", "DomRect", "Element", "EventTarget", "File", "FileList", "FileReader", "FocusOptions", "HtmlDocument", "HtmlElement", "HtmlInputElement", "NodeList", "Selection", "Storage", "Window"] }
 
 # The session test drives the page core against the real workbook service.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
