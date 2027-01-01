@@ -1032,14 +1032,14 @@ fn dc_rp33q_the_page_pastes_what_a_macro_marked() {
     assert_eq!(cells(6, 2), pasted, "{:?}", page.session.last_refusal());
     assert_eq!((outline(&page), runtime.marked_copy()), (None, None));
 
-    // It pastes the cells as they were copied, and Paste Special takes them too.
+    // It pastes the marked cells as they are then (Excel 16.0.20729), and Paste Special takes them too.
     mark_elsewhere(&page, theirs, false);
     page.settle();
     enter(&page, 2, 2, "7");
     select(&page, (7, 2), (7, 2));
     page.session.command("classic.paste-values").unwrap();
     page.settle();
-    assert_eq!(cells(7, 2), pasted);
+    assert_eq!(cells(7, 2), ("7".into(), "14".into()));
 
     // Another program's text is pasted as text, and ends the mark.
     mark_elsewhere(&page, theirs, false);
