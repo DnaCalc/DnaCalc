@@ -88,7 +88,7 @@ When DNA Calc encounters a feature it does not model yet, it returns a typed ref
 - **Workbooks with chart or dialog sheets:** Opening some workbooks containing chart sheets or dialog sheets is still incomplete (`dc-hc85`).
 - **Text-to-number and date coercion:** Certain legacy coercion edge cases (tracked on Enron corpus workbooks under `dc-3k5n`) remain open.
 - **Printing and drawings:** Page Setup controls (`dc-971p.57`) and print-preview shape CSP work (`dc-zjsg.12`) are still in progress.
-- **Authoring gaps in Classic Grid:** Merge / Merge & Center / Unmerge authoring (`dc-971p.73`), hyperlink authoring, data-validation rule authoring, multi-sheet tab grouping, and the remaining grid differences listed in [Classic Grid §19](classic-grid.md#19-summary-of-differences-from-excel-and-owning-beads).
+- **Grid:** The remaining differences from Excel are listed in [Classic Grid §19](classic-grid.md#19-summary-of-differences-from-excel-and-owning-beads).
 - **Non-exact function rows:** `76` functions in the full Function Bank (`crates/calc-func/witness-status.tsv` at `6f41b191`, `2026-11-23`) still have remaining `last_bit`, `numeric`, `gross`, or `excluded` rows (detailed in Section 7).
 
 ---
