@@ -428,7 +428,7 @@ fn delimiter_texts(
     };
     let held = super::kit::held_cells(site, a, index, sv)?;
     let mut out = Vec::with_capacity(held.cells.len() + 1);
-    for (_, value) in &held.cells {
+    for (place, (at, value)) in held.cells.iter().enumerate() {
         // A cell that holds an array (a GROUPBY result's) is #VALUE!, which waits as a cell's error
         // does (r14 lam2: TEXTSPLIT("a,b",GROUPBY(k,v,LAMBDA(x,{",",";"}),0,0)) is #VALUE!, with 1/0
         // as the row delimiter #DIV/0!; TEXTBEFORE and TEXTAFTER alike).
@@ -439,7 +439,13 @@ fn delimiter_texts(
         };
         match text {
             Ok(units) => out.push(ExcelText::from_utf16_code_units(units.into_owned())),
-            Err(Exit::Error(code)) if !at_once => return Ok((out, Some(Exit::Error(code)))),
+            Err(Exit::Error(code)) if !at_once => {
+                // The blank cells before it are empty delimiters too.
+                if *at > place as u64 {
+                    out.push(ExcelText::from_utf16_code_units(Vec::new()));
+                }
+                return Ok((out, Some(Exit::Error(code))));
+            }
             Err(other) => return Err(other),
         }
     }
@@ -530,11 +536,16 @@ fn textsplit(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     // As in TEXTBEFORE, an error a delimiter's cell or element holds comes after the other
     // arguments' own errors and before match_mode is checked (Excel 16.0.20625, 2026-12-16,
     // text/r3/order.txt: TEXTSPLIT("a,b",{",",#N/A},,1/0) is #DIV/0!, with match_mode 2 #N/A).
+    // The delimiters are gone through in the order of their cells, so an empty one before the error makes it
+    // #VALUE! (Excel 16.0.20729: `=TEXTSPLIT("a",0,{"";#N/A})`, a range that begins with a blank cell, and
+    // `=TEXTSPLIT("a-b",{"",","},{#N/A,";"})`).
+    let mut empty_first = false;
     let mut held_error = None;
     let mut read = |index: usize, held_error: &mut Option<Exit>| -> Step<Vec<ExcelText>> {
         let (texts, error) = delimiter_texts(site, a, index, sv)?;
         if held_error.is_none() {
-            *held_error = error;
+            empty_first |= texts.iter().any(|d| d.len_utf16_code_units() == 0);
+            *held_error = error.map(|error| if empty_first { Exit::Error(WorksheetErrorCode::Value) } else { error });
         }
         Ok(texts)
     };
@@ -543,7 +554,9 @@ fn textsplit(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     let ignore_empty = logical_flag(site, a, 3)?;
     let mode = flag_number(site, a, 4)?;
     if let Some(exit) = held_error {
-        return Err(exit);
+        // An empty text is #VALUE! before that (Excel 16.0.20729: `=TEXTSPLIT(B1:D1,E1:E15)` with C1 blank and
+        // #N/A in E14 is #N/A, #VALUE!, #N/A).
+        return if text.len_utf16_code_units() == 0 { fail(WorksheetErrorCode::Value) } else { Err(exit) };
     }
     // match_mode truncates and must then be 0 or 1 (Excel 20527, dc-j9k.546, .547: 2, -1, 3, 255, 1e10
     // and 1e100 are #VALUE!; 0.5, -0.9999 and 1.9 are accepted). ignore_empty takes any number.
