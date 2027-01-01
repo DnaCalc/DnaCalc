@@ -45,7 +45,7 @@ impl Try {
     }
 
     fn place(&self, build: u64) -> Place {
-        let program = Program { product: PRODUCT.into(), build, keys: vec![self.keys.pk.to_base64()], site: SITE.into() };
+        let program = Program { product: PRODUCT.into(), formerly: None, helpers: vec!["CalcVBA".into()], build, keys: vec![self.keys.pk.to_base64()], site: SITE.into() };
         Place::new(program, &self.installed("dna-calc"), &self.folder.join("updates")).unwrap()
     }
 
@@ -380,51 +380,87 @@ fn runs_from(it: &Try, name: &str) -> std::process::Child {
 #[test]
 #[cfg_attr(target_os = "macos", ignore = "macOS does not say that a program runs, and DNA Calc has no updates for Macs yet")]
 fn a_helper_that_runs_is_put_aside() {
+    for name in ["calcvba-service.exe", "CalcVBA/calcvba-service.exe"] {
+        puts_aside(name);
+    }
+}
+
+#[cfg(unix)]
+fn puts_aside(name: &str) {
     let mut it = Try::new("helper");
-    let mut helper = runs_from(&it, "calcvba-service.exe");
-    it.publish(&[("dna-calc", bulk("new program")), ("XLCALL32.DLL", bulk("new library")), ("calcvba-service.exe", bulk("new helper"))]);
+    let mut helper = runs_from(&it, name);
+    it.publish(&[("dna-calc", bulk("new program")), ("XLCALL32.DLL", bulk("new library")), (name, bulk("new helper"))]);
     let place = it.place(1);
     let Ok(Found::Ready(release)) = it.check(&place) else { panic!("not prepared") };
     assert_eq!(in_the_way(&place, &release), None);
     exchange(&place, &release, &QUICK, &moves).unwrap();
-    assert_eq!(fs::read(it.installed("calcvba-service.exe")).unwrap(), bulk("new helper"));
-    assert!(runs(&it.installed("calcvba-service.exe.old")));
+    assert_eq!(fs::read(it.installed(name)).unwrap(), bulk("new helper"));
+    assert!(runs(&it.installed(&format!("{name}.old"))));
     helper.kill().unwrap();
     helper.wait().unwrap();
     tidy(&place);
-    assert!(!it.installed("calcvba-service.exe.old").exists() && !place.state().join(KEPT).exists());
+    assert!(!it.installed(&format!("{name}.old")).exists() && !place.state().join(KEPT).exists());
 }
 
-/// Native-only: DNA Kode is open. Its folder changes only once it is closed; a release that leaves it alone does not wait.
+/// Native-only: the product has another name since. The new program finishes the update that the old one prepared, and then
+/// takes none of the old name. The state of an installation that is gone goes.
+#[test]
+fn a_product_can_have_another_name() {
+    let mut it = Try::new("renamed");
+    let (place, _) = it.prepared();
+    let renamed = |formerly: Option<&str>| {
+        let finisher = it.finisher(&place);
+        let program = Program { product: "dnacalc-test".into(), formerly: formerly.map(str::to_owned), ..finisher.program };
+        Place { program, ..finisher }
+    };
+    assert!(matches!(finish(&renamed(Some("dna-calc-other")), How::Closed, &QUICK), Outcome::Failed(_)));
+    assert!(matches!(finish(&renamed(None), How::Closed, &QUICK), Outcome::Failed(_)));
+    assert!(it.is("old program", "old library"));
+    let new = renamed(Some(PRODUCT));
+    assert_eq!(finish(&new, How::Closed, &QUICK), Outcome::Updated);
+    assert!(it.is("new program", "new library"));
+    assert!(new.ready().is_none() && it.check(&new).is_err());
+
+    let (here, updates) = (it.folder.join("DnaCalc/dna-calc"), it.folder.join("updates"));
+    fs::create_dir_all(here.parent().unwrap()).unwrap();
+    fs::write(&here, "").unwrap();
+    crate::forget(&here, &it.installed("dna-calc"), &updates).unwrap();
+    assert!(place.state().exists(), "its program is there");
+    fs::remove_dir_all(it.folder.join("install")).unwrap();
+    crate::forget(&here, &it.installed("dna-calc"), &updates).unwrap();
+    assert!(!place.state().exists());
+}
+
+/// Native-only: DNA Calc IDE is open. Its folder changes only once it is closed; a release that leaves it alone does not wait.
 #[cfg(unix)]
 #[test]
 #[cfg_attr(target_os = "macos", ignore = "macOS does not say that a program runs, and DNA Calc has no updates for Macs yet")]
 fn an_open_program_in_a_folder_keeps_the_whole_folder() {
     let mut it = Try::new("inner");
-    let mut editor = runs_from(&it, "DnaKode/DnaKode.IDE.exe");
+    let mut editor = runs_from(&it, "IDE/CalcIDE.exe");
     let same = fs::read(ANY_NAME).unwrap();
     let publish = |it: &mut Try, library: &str| {
-        it.publish(&[("dna-calc", bulk("new program")), ("XLCALL32.DLL", bulk("new library")), ("DnaKode/DnaKode.IDE.exe", same.clone()), ("DnaKode/Tool.dll", bulk(library))]);
+        it.publish(&[("dna-calc", bulk("new program")), ("XLCALL32.DLL", bulk("new library")), ("IDE/CalcIDE.exe", same.clone()), ("IDE/Tool.dll", bulk(library))]);
         let place = it.place(1);
         let Ok(Found::Ready(release)) = it.check(&place) else { panic!("not prepared") };
         (place, release)
     };
-    fs::write(it.installed("DnaKode/Tool.dll"), bulk("old tool")).unwrap();
+    fs::write(it.installed("IDE/Tool.dll"), bulk("old tool")).unwrap();
     let (place, release) = publish(&mut it, "old tool");
     assert_eq!(in_the_way(&place, &release), None);
     fs::remove_dir_all(place.state()).unwrap();
     let (place, release) = publish(&mut it, "new tool");
-    assert_eq!(in_the_way(&place, &release).as_deref(), Some("DnaKode"));
+    assert_eq!(in_the_way(&place, &release).as_deref(), Some("IDE"));
     place.ask_to_close().unwrap();
     let finisher = it.finisher(&place);
     let Outcome::Failed(why) = finish(&finisher, How::Now, &QUICK) else { panic!("it did not wait") };
-    assert!(why.contains("DnaKode is open"), "{why}");
+    assert!(why.contains("IDE is open"), "{why}");
     assert_eq!(finish(&finisher, How::Closed, &Patience { answer: Duration::from_millis(100), ..QUICK }), Outcome::Waits);
     assert!(it.is("old program", "old library") && place.ready().is_some());
     editor.kill().unwrap();
     editor.wait().unwrap();
     assert_eq!(finish(&finisher, How::Closed, &QUICK), Outcome::Updated);
-    assert_eq!(fs::read(it.installed("DnaKode/Tool.dll")).unwrap(), bulk("new tool"));
+    assert_eq!(fs::read(it.installed("IDE/Tool.dll")).unwrap(), bulk("new tool"));
 }
 
 /// Another DNA Calc, as this process sees it.

@@ -25,7 +25,7 @@ Nothing is installed without the person's click.
 
 ## What the site has
 
-One folder for each product, `https://dnacalc.com/updates/dna-calc-windows-x64/`:
+One folder for each product, `https://dnacalc.com/updates/dnacalc-windows-x64/`:
 
 | File | What |
 |---|---|
@@ -98,9 +98,9 @@ Windows does not let go of a program that runs, and several DNA Calcs can run fr
   which no lock shows. Windows cannot be left to refuse: Windows Server 2025 exchanges a program that runs.
 - It puts the new files beside the old ones, checks them, and keeps the old ones under a second name. Then it exchanges one file
   after the other, each in one step of the file system, the program itself last. At every moment there is a whole program to start.
-- An editor that came with DNA Calc, in a folder of its own (`DnaKode`), may be open. **Restart now** then asks the person to close it, if the
+- An editor that came with DNA Calc, in a folder of its own (`IDE`), may be open. **Restart now** then asks the person to close it, if the
   release changes a file of that folder; *When I close DNA Calc* waits for a time when it is closed too.
-- A helper beside the program, such as `calcvba-service.exe`, runs on for up to 15 minutes after its last use. Windows lets a program that runs
+- A helper beside the program or in `CalcVBA`, such as `calcvba-service.exe`, runs on for up to 15 minutes after its last use. Windows lets a program that runs
   be renamed: it goes on as `.old`, the new file takes its name, and a later start removes the old one.
 - A file that is in use, by a virus scanner for example, is tried again for 20 seconds. If it stays in use, everything goes back
   and the person reads which file it was.
@@ -109,7 +109,11 @@ Windows does not let go of a program that runs, and several DNA Calcs can run fr
 - It starts the new program and waits until its window has its workbook. If the program ends before that, the old files come back,
   the old program opens the same workbooks, and that build is not offered again.
 
-The path of the program never changes, so shortcuts, "Open with" and the COM registration stay right.
+An update never changes the path of the program, so shortcuts, "Open with" and the COM registration stay right.
+
+DNA Calc moved once, with its installer, from `Programs\DNA Calc` to `Programs\DnaCalc` ([ONE_FOLDER.md](../plan/ONE_FOLDER.md)). The product was
+`dna-calc-windows-x64` before. A program of today finishes an update of that name, and in the old folder it looks for none: its
+**New version** leads to the installer.
 
 ## Signatures: which one says what
 
@@ -142,11 +146,11 @@ step from an unsigned to a signed program needs nothing special: the signature i
 cargo xtask package onecalc --out <package>
 # 2. Once there is a certificate, the owner signs the programs here (INSTALLATION.md, section 7), before the MSI and the update.
 # 3. The update, against the folders of the releases that people have. Keep each release's folder for this.
-cargo xtask package update --product dna-calc-windows-x64 --new <package>/DNA-Calc --old <0.2.0 folder> --note "What is new" --out <updates>
+cargo xtask package update --product dnacalc-windows-x64 --new <package>/DNA-Calc --old <0.2.0 folder> --note "What is new" --out <updates>
 # 4. The owner signs the list. It asks for the key's password.
 minisign -S -s dnacalc-update.key -m <updates>/release.json
 # 5. Each earlier release is updated in a folder of its own, by the code the program uses, and compared with the list.
-cargo xtask package update-check --product dna-calc-windows-x64 --out <updates> --old <0.2.0 folder>
+cargo xtask package update-check --product dnacalc-windows-x64 --out <updates> --old <0.2.0 folder>
 # 6. The files go to the site, release.json last.
 ```
 

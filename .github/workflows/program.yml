@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       parts:
-        description: "What to run: browsers (or safari alone), window, mac, installer (or open-update alone), own-update; several with commas"
+        description: "What to run: browsers (or safari alone), window, mac, installer (or open-update alone), one-folder, own-update; several with commas"
         type: string
         default: "browsers,window,mac,installer"
       suite:
@@ -14,7 +14,7 @@ on:
         type: string
         default: "core"
       page:
-        description: "The number of an earlier run whose page is taken, which saves its hour; empty builds one"
+        description: "The number of an earlier run whose page (or stand-ins of one-folder) is taken, which saves the time; empty builds one"
         type: string
         default: ""
       group:
@@ -279,6 +279,65 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: installer-windows-2025-${{ matrix.try }}
+          path: target/result
+
+  # One folder for DNA Calc, its IDE, CalcVBA and CalcDb (docs/plan/ONE_FOLDER.md): installers of small stand-in programs.
+  stand-ins:
+    if: "!inputs.page && contains(inputs.parts, 'one-folder')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The number of the build is the count of commits.
+          fetch-depth: 0
+          filter: blob:none
+      - run: sudo apt-get update && sudo apt-get install -y wixl msitools gcc-mingw-w64-x86-64
+      - run: rustup toolchain install
+      - run: tools/release/stand-ins/make.sh target/stand-ins
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: stand-ins
+          path: target/stand-ins
+
+  one-folder:
+    name: one folder, windows-2025
+    needs: stand-ins
+    if: "!cancelled() && (needs.stand-ins.result == 'success' || inputs.page) && contains(inputs.parts, 'one-folder')"
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: stand-ins
+          path: target/stand-ins
+          run-id: ${{ inputs.page || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Over the IDE alone and over the published version
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          New-Item -ItemType Directory -Force target/result, target/msi | Out-Null
+          # The newest published version that has the folder with a space.
+          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" | ConvertFrom-Json |
+            Where-Object { $_.tag_name -like 'windows-v0.3.0*' } | Sort-Object published_at -Descending | Select-Object -First 1
+          $asset = $release.assets | Where-Object name -like '*.msi'
+          $path = Join-Path (Resolve-Path target/msi) $asset.name
+          Invoke-WebRequest $asset.browser_download_url -OutFile $path
+          if ("sha256:$((Get-FileHash $path).Hash)" -ne $asset.digest) { throw "$($asset.name) is not the published file" }
+          tools/release/Limit-Trial.ps1 -Minutes 15 -Folder target/result -Trial Try-OneFolder.ps1 -With '-StandIns', 'target/stand-ins', '-Before', $path
+          exit $LASTEXITCODE
+      - *say
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: one-folder-windows-2025
           path: target/result
 
   # DNA Calc updates itself: two versions made here with a key that is thrown away, and a site on the machine itself.

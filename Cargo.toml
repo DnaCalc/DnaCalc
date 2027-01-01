@@ -96,7 +96,7 @@ members = [
 web-time = { path = "crates/web-time" }
 
 [workspace.package]
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 publish = false
 license = "MIT"

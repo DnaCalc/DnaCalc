@@ -3,11 +3,18 @@
 DNA Calc is made to give Excel's results, to the last digit, and to show your workbook as Excel does. In some places it can't, or it
 depends on your computer. This page lists them and says what you can choose. Nothing you choose here changes your workbooks.
 
-## The amber (i)
+## All the choices in one place
 
-A small amber (i) on the corner of a button or box marks such a place. Point at it, and a panel says what differs and what you can do. With
-the keyboard, go to the box and press F1. **Dismiss** closes the panel. If you don't want to see the sign again, tick **Don't show this
-sign again**. To get it back, choose **File**, **Options**, **Compatibility…**.
+**File**, **Options**, **Compatibility…** has them all:
+
+- **Fonts:** Aptos or always Morrow Sans, and whether you want the card about a missing font.
+- **Calculation:** whose processor's last digits you get, and which version of Excel DNA Calc answers as.
+
+## The card with the amber (i)
+
+A small amber (i) on the corner of a button or box marks such a place. Point at it, and a card says what differs and what you can do. With
+the keyboard, go to the box and press F1. **Dismiss** closes the card, and **All settings…** opens **Compatibility…**. If you don't want to
+see the card again, tick **Don't show this card again**. Under **Compatibility…** you can get it back.
 
 So far only the font box has one.
 
@@ -26,7 +33,7 @@ If you see Morrow Sans and would like Aptos, get it
 Safari a web page sees only the fonts that came with the Mac, so there you keep Morrow Sans.
 
 If you would rather see Morrow Sans everywhere, for example to have the same picture on all your computers, choose **Always use Morrow Sans in
-its place**, in the panel or under **Compatibility…**.
+its place**, on the card or under **Compatibility…**.
 
 When another font is missing, DNA Calc takes one like it, and the letters and their widths can differ. The workbook keeps the name of its
 font, so in Excel it looks as it always did.
@@ -43,7 +50,7 @@ DNA Calc has all of Excel's worksheet functions except these. It refuses a formu
 
 CALL and REGISTER.ID can't be used in a cell in Excel either.
 
-Some results depend on things that you can choose, under **File**, **Options**, **Processor and Excel Version…**:
+Some results depend on things that you can choose, under **File**, **Options**, **Compatibility…**, on the **Calculation** tab:
 
 - **The processor.** Excel's last digit can differ between Intel and AMD computers.
 - **The version of Excel.** Microsoft now and then changes what a function gives.

@@ -353,7 +353,7 @@ pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::S
     session.install(mini_app::commands(session));
     session.install(update::commands(session));
     session.install(dna_kit::workshop::commands(session));
-    session.install(dna_kit::notice::commands());
+    session.install(dna_kit::notice::commands(session));
     registry.arrange(session, startup);
     start_check::install(registry, session);
     chrome
@@ -1557,7 +1557,7 @@ pub fn workbook(
             <Show when=move || tabs.get()>{sheet_tabs::sheet_tabs(session, sheet_tabs::SheetTabs::default())}</Show>
             {status_bar::chooser(session)}
             {strip::of_view(session)}
-            {dna_kit::steps::sign(session)}
+            {dna_kit::steps::card(session)}
             {strip::refusal_overlay(session)}
         </div>
     }

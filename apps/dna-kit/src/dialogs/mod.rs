@@ -158,7 +158,6 @@ pub const FAMILIES: &[&Family] = &[
     &zoom::FAMILY,
     &custom_lists::FAMILY,
     &compatibility::FAMILY,
-    &processor::FAMILY,
     &macro_security::FAMILY,
     &held_macro::FAMILY,
     &report::FAMILY,
@@ -236,6 +235,7 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand>
     commands.push(crate::functions::command(view, session));
     commands.push(insert_chart::command(view, session));
     commands.push(paste_name::command(view, session));
+    commands.push(compatibility::command(view, session));
     commands.push(crate::circular::command(view, session));
     commands.push(crate::windows::command(view, session));
     commands.extend(name_manager::commands(view, session));

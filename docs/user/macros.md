@@ -99,16 +99,16 @@ DNA Calc has no code editor of its own, where Excel has its Visual Basic window.
 you like, and your edits come back into the workbook while it is open. This works in DNA Calc on your computer, not in a browser page.
 
 The first time, DNA Calc opens the [Workshop](workshop.md), a page where you choose the editor. From then on Alt+F11 goes straight there. On
-Windows, DNA Kode opens without a question where it was installed with DNA Calc. DNA Kode needs Microsoft's .NET,
-which DNA Calc doesn't install: if your computer has none that fits, DNA Kode asks before it installs it, and you can choose another editor there
+Windows, DNA Calc IDE opens without a question where it was installed with DNA Calc. It needs Microsoft's .NET,
+which DNA Calc doesn't install: if your computer has none that fits, the IDE asks before it installs it, and you can choose another editor there
 instead. To change the editor later, press **Alt+Shift+F11**, or **Workshop** on the **Developer** tab.
 
 The folder has a project file (`.basproj`) and a file for each module.
 
 - **Your edits come into the workbook when you save a file in the editor.** With an editor connected to CalcVBA they come as you type.
   [VBA in the editor of your choice](https://github.com/DnaCalc/CalcVBA/blob/master/docs/reference/EDITORS.md) says how to connect one, VS
-  Code and Neovim among them. You then also see errors and get completion. The program `calcvba-service` must stand beside `dna-calc`, or the
-  environment variable `CALCVBA_SERVICE` must name it.
+  Code and Neovim among them. You then also see errors and get completion. The program `calcvba-service` must be in the folder `CalcVBA` below
+  DNA Calc's, where the installer puts it together with DNA Calc IDE, or the environment variable `CALCVBA_SERVICE` must name it.
 - **The workbook's file changes when you save the workbook**, not before. The folder goes away when you close the workbook. Files you put
   there yourself go with it.
 - **Editing does not turn macros on.** If the workbook's macros run already, the edited ones take their place, and their variables start
