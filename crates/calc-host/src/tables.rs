@@ -2692,30 +2692,6 @@ pub fn follow_edges(host: &HostState, edits: &mut Vec<CellEdit>) -> Result<bool,
     follow_moved(host, edits, None)
 }
 
-/// The formulas that the tables keep for their columns follow cells that are cut and pasted elsewhere, as the formulas in
-/// the cells do: otherwise the next new row would read where the cells were.
-pub(crate) fn column_formulas_follow_move(host: &HostState, edits: &mut Vec<CellEdit>, change: &calc_fml::reference::StructuralEdit) {
-    let mut tables = authored_tables(host, edits);
-    let mut changed = false;
-    for table in &mut tables {
-        let held = host.model().definitions().tables().iter()
-            .find(|held| held.part == table.part || fold_workbook_name(&held.display_name) == fold_workbook_name(&table.display_name));
-        let Some(held) = held else { continue };
-        for (index, source) in table.column_formulas.iter_mut().enumerate() {
-            let at = CellKey::new(held.sheet, held.area.first().row() + held.header_rows, held.area.first().column() + index as u32);
-            let (Some(text), Ok(at)) = (source.as_deref(), at) else { continue };
-            let next = formula_text(text).ok().and_then(|formula| calc_engine::move_references(host.model(), &formula, at, change));
-            if let Some(next) = next {
-                *source = Some(next.text().to_string_lossy());
-                changed = true;
-            }
-        }
-    }
-    if changed {
-        edits.push(CellEdit::Tables(tables));
-    }
-}
-
 /// [`follow_edges`] for edits that also move the cells `from` to `to`: a moved header keeps its name, and another column
 /// that has it gets a number; a moved formula gives the text it shows (Excel 16.0.20625, 25 December 2026,
 /// table-rows.tsv).

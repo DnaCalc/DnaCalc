@@ -984,7 +984,9 @@ impl HostState {
                                                 let read = self.source_values(source, origin, None);
                                                 saved |= read.saved;
                                                 let shown = read.values.into_iter().flatten().next();
-                                                source.cache = vec![shown.map(|value| self.source_text(Some(source), origin, &value))];
+                                                // A label whose cell was deleted says so (Excel 16.0.20729, 1 January 2027).
+                                                let gone = source.formula.as_deref().is_some_and(|formula| formula.contains("#REF!"));
+                                                source.cache = vec![if gone { Some("#REF!".into()) } else { shown.map(|value| self.source_text(Some(source), origin, &value)) }];
                                             }
                                         }
                                         labels

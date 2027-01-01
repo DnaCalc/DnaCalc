@@ -4627,9 +4627,6 @@ impl HostSession {
             _ => None,
         });
         crate::tables::follow_moved(&self.host, &mut edits, moved).map_err(IntentError::Workbook)?;
-        for change in coordinates.iter().filter(|change| matches!(change, calc_fml::reference::StructuralEdit::MoveCells { .. })) {
-            crate::tables::column_formulas_follow_move(&self.host, &mut edits, change);
-        }
         if let Some((from, to)) = moved {
             crate::table_formats::left_cells(&self.host, from, to, &mut edits).map_err(IntentError::Workbook)?;
         }
@@ -4796,7 +4793,7 @@ impl HostSession {
         self.unshown.extend(filled);
         self.moved |= !coordinates.is_empty() || edits.iter().any(|edit| matches!(edit, CellEdit::Axis(_)));
         // Under Automatic calculation the calculation that follows fills them.
-        if let Some(shown) = shown.filter(|_| self.host.calc_mode() == calc_doc::CalcMode::Manual) {
+        if let Some(shown) = shown.filter(|_| self.formulas_bring_values()) {
             self.host.engine.hold_deleted(shown);
         }
         for edit in coordinates {
@@ -4816,7 +4813,7 @@ impl HostSession {
 
     /// Whether a copied, filled or sorted formula brings the value it shows along: under Manual calculation it shows that
     /// until it is calculated, and a formula on a circle goes on from it (Excel 16.0.20729, engine cases ms-sortkeys-copy,
-    /// -move and others).
+    /// -move and others). One that Undo or Redo brings back does too.
     fn formulas_bring_values(&self) -> bool {
         self.host.calc_mode() == CalcMode::Manual || self.host.model.definitions().iteration().enabled()
     }
@@ -5111,7 +5108,7 @@ impl HostSession {
             self.moving_controls(&sheets, |session| crate::command::restore(&mut session.host, &model, way.clone(), shown[0]))
         }
         .map_err(IntentError::Command)?;
-        if self.host.calc_mode() == calc_doc::CalcMode::Manual {
+        if self.formulas_bring_values() {
             self.host.engine.hold_deleted(shown[1]);
         }
         if let Some(source) = source {
