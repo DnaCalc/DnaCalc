@@ -148,7 +148,18 @@ fn handle_element(event: &PointerEvent) -> Option<Element> {
     event.current_target()?.dyn_into().ok()
 }
 
+/// The pointer is still on the square. Half of that lies over the next cells, and a click there is no drag to them.
+fn on_square(event: &PointerEvent) -> bool {
+    let Ok(Some(square)) = document().query_selector("[data-dnacalc=fill-handle]") else { return false };
+    let bounds = square.get_bounding_client_rect();
+    let (x, y) = (f64::from(event.client_x()), f64::from(event.client_y()));
+    (bounds.left()..bounds.right()).contains(&x) && (bounds.top()..bounds.bottom()).contains(&y)
+}
+
 fn destination(session: Session, event: &PointerEvent, Area(first, last): Area) -> Option<FillTarget> {
+    if on_square(event) {
+        return None;
+    }
     let Key(_, _, row, column) = super::pointer_cell(session, event, Sheet(first.0, first.1))?;
     let distance = |index: u32, first: u32, last: u32| first.saturating_sub(index).max(index.saturating_sub(last));
     let rows = distance(row, first.2, last.2);
@@ -569,10 +580,15 @@ pub(super) fn menu(session: Session) -> impl IntoView {
     ))
 }
 
-pub(super) fn handle(session: Session) -> impl IntoView {
+/// The square at the selection's corner, drawn by [`super::selection_layer`]: what a person sees is what takes the pointer.
+pub(super) fn handle(session: Session, corner: Key, (left, top, width, height): (String, String, String, String)) -> impl IntoView {
     view! {
-        <button type="button" tabindex="-1" aria-hidden="true" class="dna-fill-handle"
-            data-dnacalc="fill-handle" title="Drag outward to fill cells or inward to clear them"
+        <button type="button" tabindex="-1" aria-hidden="true" class="dna-selection-handle"
+            style:left=left style:top=top style:width=width style:height=height
+            data-dnacalc="fill-handle" data-corner=format!("{}{}", super::address::column_letters(corner.3), corner.2)
+            title="Drag outward to fill cells or inward to clear them"
+            // The worksheet keeps the keys.
+            on:mousedown=|event| event.prevent_default()
             on:pointerdown=move |event| begin(session, event)
             on:pointercancel=move |event| cancel(session, event)
             on:lostpointercapture=move |event| cancel(session, event)

@@ -57,7 +57,7 @@ builds of one commit differ (section 7).
 
 ## 3. Per-user install, upgrade, uninstall
 
-- **Where:** `%LOCALAPPDATA%\Programs\DNA Calc\` and `...\DNA OneCalc\`. No admin prompt.
+- **Where:** `%LOCALAPPDATA%\Programs\DnaCalc\` and `...\DNA OneCalc\`. No admin prompt.
   Registry under HKCU only: `Software\DNA Calc\<product>` (key paths) and `Software\Classes`.
 - **Start menu:** one shortcut per product.
 - **Upgrade:** a plain install of another build removes the installed one first, then installs, in one

@@ -12,7 +12,7 @@
 //!    executables' `build.rs`, which also make them window programs);
 //!    with `--tuned` a recording of the calculation at work is made first and the compiler uses it (`tuned.rs`):
 //!    a faster program from a build that takes twice as long; `--recording <file>` uses one made elsewhere;
-//!    With `--dna-kode <folder>`, DNA Calc's folder also gets DNA Kode, as its project delivers it, and CalcVBA's
+//!    With `--ide <folder>`, DNA Calc's folder also gets DNA Calc IDE, as its project delivers it, and CalcVBA's
 //!    `calcvba-service.exe` and `calcvba-cli.exe`, built from the CalcVBA that DNA Calc itself is built with;
 //!    `DnaCalc.Clock.xll`, the clock of models for Excel, and `DnaCalc.Uncertain.xll`, the function
 //!    DNACALC.UNCERTAIN for Excel, go into DNA Calc's folder too;
@@ -27,6 +27,7 @@
 
 use crate::app::{APPS, CALC_FONT_LICENCE, bundle};
 use crate::cargo::{self, Workspace};
+use calc_identity::places;
 use calc_platform_desktop::assets;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -38,7 +39,7 @@ mod installer;
 mod update;
 const WINDOWS_TARGET: &str = "x86_64-pc-windows-msvc";
 
-pub const USAGE: &str = "usage: cargo xtask package onecalc [--out <dir>] [--no-zip] [--without-calc | --dna-kode <its folder>] [--tuned | --recording <file>] [--target x86_64-pc-windows-msvc]\n       cargo xtask package installer [--package <existing package dir>] [--out <dir>] [--wixl <path>]\n       cargo xtask package onecalc-clean-run --package <DNA-OneCalc folder> --work <empty dir> --out <dir> [--fixtures <dir>] [--x5 <X5Native64.xll>]";
+pub const USAGE: &str = "usage: cargo xtask package onecalc [--out <dir>] [--no-zip] [--without-calc | --ide <its folder>] [--tuned | --recording <file>] [--target x86_64-pc-windows-msvc]\n       cargo xtask package installer [--package <existing package dir>] [--out <dir>] [--wixl <path>]\n       cargo xtask package onecalc-clean-run --package <DNA-OneCalc folder> --work <empty dir> --out <dir> [--fixtures <dir>] [--x5 <X5Native64.xll>]";
 
 /// The folder the zip holds, and the executable's name in it.
 pub const FOLDER: &str = "DNA-OneCalc";
@@ -51,13 +52,17 @@ pub const CALC_FOLDER: &str = "DNA-Calc";
 const CLOCK: &str = "DnaCalc.Clock.xll";
 /// The function DNACALC.UNCERTAIN for Excel (calc-uncertain-addin), in DNA Calc's folder. A person opens it in Excel.
 const UNCERTAIN: &str = "DnaCalc.Uncertain.xll";
-/// DNA Kode in DNA Calc's folder, where the program looks for it (`code_editor.rs`).
-const DNA_KODE_FOLDER: &str = "DnaKode";
-const DNA_KODE_EXE: &str = "DnaKode.IDE.exe";
-/// Finds .NET for DNA Kode, and starts it.
-const DNA_KODE_LOADER: &str = "DnaKode.Loader.exe";
-/// CalcVBA's programs for a code editor. They stand once, beside DNA Calc, which tells DNA Kode where they are.
+/// DNA Calc IDE, in the folder `places::IDE`, where the program looks for it (`code_editor.rs`).
+const IDE_EXE: &str = "CalcIDE.exe";
+/// Finds .NET for the IDE, and starts it.
+const IDE_LOADER: &str = "CalcIDE.Loader.exe";
+/// CalcVBA's programs for a code editor. They stand once, in the folder `places::CALCVBA`, and DNA Calc tells the IDE where they are.
 const MACRO_TOOLS: [&str; 2] = ["calcvba-service.exe", "calcvba-cli.exe"];
+
+/// Their names in DNA Calc's folder.
+fn macro_tool_files() -> [String; 2] {
+    MACRO_TOOLS.map(|tool| format!("{}/{tool}", places::CALCVBA))
+}
 /// The application icons each executable embeds (version.rc) and each MSI shows (dc-9oe02).
 pub const ONECALC_ICON: &str = "apps/dna-onecalc-desktop/icon/onecalc.ico";
 pub const CALC_ICON: &str = "apps/dna-calc-desktop/icon/calc.ico";
@@ -129,7 +134,7 @@ fn build(raw: &[String]) -> ExitCode {
     let mut calc = true;
     let mut tuned = false;
     let mut recording = None;
-    let mut dna_kode = None;
+    let mut ide = None;
     let mut args = raw.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -149,8 +154,8 @@ fn build(raw: &[String]) -> ExitCode {
                 }
                 None => return ExitCode::from(2),
             },
-            "--dna-kode" => match args.next() {
-                Some(path) => dna_kode = Some(PathBuf::from(path)),
+            "--ide" => match args.next() {
+                Some(path) => ide = Some(PathBuf::from(path)),
                 None => return ExitCode::from(2),
             },
             _ => {
@@ -159,7 +164,7 @@ fn build(raw: &[String]) -> ExitCode {
             }
         }
     }
-    if (dna_kode.is_some() && !calc) || (tuned && recording.is_some()) {
+    if (ide.is_some() && !calc) || (tuned && recording.is_some()) {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     }
@@ -168,7 +173,7 @@ fn build(raw: &[String]) -> ExitCode {
         .and_then(|cwd| Workspace::load(&cwd))
         .and_then(|ws| {
             let out = out.unwrap_or_else(|| ws.root.join("target/onecalc-package"));
-            package(&ws, &out, zip, calc, tuned, recording, dna_kode.as_deref())
+            package(&ws, &out, zip, calc, tuned, recording, ide.as_deref())
         });
     match result {
         Ok(manifest) => {
@@ -182,12 +187,12 @@ fn build(raw: &[String]) -> ExitCode {
     }
 }
 
-fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool, tuned: bool, recording: Option<PathBuf>, dna_kode: Option<&Path>) -> Result<Value, String> {
+fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool, tuned: bool, recording: Option<PathBuf>, ide: Option<&Path>) -> Result<Value, String> {
     // What goes with DNA Calc comes first: a fault in it shows before the long builds.
     own_identity(&ws.root)?;
     let mut beside = Vec::new();
-    if let Some(folder) = dna_kode {
-        let files = dna_kode_files(folder)?;
+    if let Some(folder) = ide {
+        let files = ide_files(folder)?;
         beside = macro_tools(ws)?;
         beside.extend(files);
     }
@@ -481,20 +486,20 @@ fn read_folder(folder: &Path) -> Result<BTreeMap<String, Vec<u8>>, String> {
     Ok(files)
 }
 
-/// DNA Kode's files by their names in DNA Calc's folder.
-fn dna_kode_files(folder: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
+/// The IDE's files by their names in DNA Calc's folder.
+fn ide_files(folder: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
     let files = read_folder(folder)?;
-    if !files.contains_key(DNA_KODE_EXE) {
-        return Err(format!("{} has no {DNA_KODE_EXE}: it is not a build of DNA Kode", folder.display()));
+    if !files.contains_key(IDE_EXE) {
+        return Err(format!("{} has no {IDE_EXE}: it is not a build of DNA Calc IDE", folder.display()));
     }
-    // CalcVBA's programs of another version beside DNA Kode would be used in place of DNA Calc's.
-    if let Some(other) = files.keys().find(|name| MACRO_TOOLS.iter().any(|tool| name.rsplit('/').next() == Some(*tool))) {
-        return Err(format!("DNA Kode's folder has a {other} of its own: it uses the one beside DNA Calc"));
+    // CalcVBA's programs of another version beside the IDE would be used in place of DNA Calc's.
+    if let Some(other) = files.keys().find(|name| name.rsplit('/').next().is_some_and(|own| MACRO_TOOLS.contains(&own))) {
+        return Err(format!("the IDE's folder has a {other} of its own: it uses DNA Calc's"));
     }
     if let Some(bad) = files.keys().find(|name| !calc_update::release::can_be_a_file(name)) {
-        return Err(format!("no update could carry DNA Kode's {bad:?}: a name has only letters, digits and . _ -"));
+        return Err(format!("no update could carry the IDE's {bad:?}: a name has only letters, digits and . _ -"));
     }
-    Ok(files.into_iter().map(|(name, bytes)| (format!("{DNA_KODE_FOLDER}/{name}"), bytes)).collect())
+    Ok(files.into_iter().map(|(name, bytes)| (format!("{}/{name}", places::IDE), bytes)).collect())
 }
 
 /// CalcVBA's programs for a code editor, built from the commit that DNA Calc is built with: a debugger of another one may
@@ -527,7 +532,7 @@ fn macro_tools(ws: &Workspace) -> Result<Vec<(String, Vec<u8>)>, String> {
             if let Some(runtime) = pe_imports(&bytes)?.iter().find(|dll| needs_redistributable(dll)) {
                 return Err(format!("{name} imports {runtime}: the folder would need the Visual C++ redistributable"));
             }
-            Ok(((*name).to_owned(), bytes))
+            Ok((format!("{}/{name}", places::CALCVBA), bytes))
         })
         .collect()
 }

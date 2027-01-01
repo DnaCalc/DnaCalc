@@ -139,6 +139,8 @@ fn sentence(update: &News) -> String {
         // A build with the same version number, or files of this one that are not here yet.
         (Some(version), true) if *version == update.current => format!("An update of DNA Calc {version} is ready. Your workbooks open again after the update."),
         (Some(version), true) => format!("DNA Calc {version} is ready. Your workbooks open again after the update."),
+        (Some(version), false) if *version == update.current => "DNA Calc moves to another folder, together with its IDE, and only its installer can do that. \
+            Download and start it once. Your settings stay, and updates come by themselves again.".into(),
         (Some(version), false) => format!(
             "DNA Calc {version} is out. This DNA Calc is in a folder that it cannot change, so install the new version the way you installed this one."
         ),
@@ -227,6 +229,7 @@ mod tests {
         assert!(says(",\"version\":\"0.2.0\",\"ready\":true").starts_with("An update of DNA Calc 0.2.0"));
         assert!(says(",\"version\":\"0.3.0\",\"ready\":true,\"when_closed\":true").contains("when you close"));
         assert!(says(",\"version\":\"0.3.0\"").contains("cannot change"));
+        assert!(says(",\"version\":\"0.2.0\"").contains("its installer"));
         assert!(says(",\"forbidden\":true,\"off\":true").contains("switched off on this computer"));
         assert_eq!(read("{}"), None);
     }

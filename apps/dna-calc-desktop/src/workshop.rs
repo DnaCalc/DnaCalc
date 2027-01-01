@@ -14,7 +14,8 @@ const FILE: &str = "workshop.json";
 const BEFORE: &str = "macro-editor";
 /// The choice to get the folder shown, and to open the files oneself.
 pub const FOLDER: &str = "folder";
-pub const DNA_KODE: &str = "dna-kode";
+/// DNA Calc IDE. Its name of before 2027 stays here, because it is in people's saved choices.
+pub const CALC_IDE: &str = "dna-kode";
 const VISUAL_STUDIO: &str = "visual-studio";
 const VERSION: u64 = 1;
 /// How many projects the list keeps.
@@ -201,7 +202,7 @@ pub struct Computer {
     path: Vec<PathBuf>,
     /// A variable of the environment, and `~` for the person's folder.
     variable: Box<dyn Fn(&str) -> Option<PathBuf>>,
-    dna_kode: Option<PathBuf>,
+    calc_ide: Option<PathBuf>,
 }
 
 impl Computer {
@@ -210,7 +211,7 @@ impl Computer {
             system: System::HERE,
             path: std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect()).unwrap_or_default(),
             variable: Box::new(|name| std::env::var_os(if name == "~" { "HOME" } else { name }).map(PathBuf::from)),
-            dna_kode: code_editor::dna_kode(),
+            calc_ide: code_editor::calc_ide(),
         }
     }
 
@@ -265,7 +266,7 @@ impl Computer {
         let inner = Self { system: self.system, path: Vec::new(), variable: Box::new({
             let folder = folder.to_owned();
             move |_| Some(folder.clone())
-        }), dna_kode: None };
+        }), calc_ide: None };
         inner.at(&format!("%here%/{rest}"))
     }
 
@@ -303,7 +304,7 @@ impl Computer {
         let known = KNOWN.iter().find(|known| known.id == id);
         let name = match known {
             Some(known) => known.name.to_owned(),
-            None if id == DNA_KODE => "DNA Kode".to_owned(),
+            None if id == CALC_IDE => "DNA Calc IDE".to_owned(),
             None => program.file_stem().unwrap_or(program.as_os_str()).to_string_lossy().into_owned(),
         };
         let terminal = known.filter(|known| known.terminal && self.system == System::Linux).and_then(|_| self.terminal());
@@ -315,13 +316,15 @@ impl Computer {
 
     /// The editors for this kind of code that are here, those the person pointed to among them.
     pub fn editors(&self, kind: Kind, choices: &Choices) -> Vec<(String, Editor)> {
-        let dna_kode = matches!(kind, Kind::Vba | Kind::Dotnet).then(|| self.dna_kode.clone()).flatten();
-        let mut found: Vec<_> = dna_kode.map(|program| (DNA_KODE.to_owned(), program)).into_iter().collect();
+        // The one the person pointed to, also where its program has a new name since.
+        let pointed = || choices.pointed(CALC_IDE).and_then(|program| if program.is_file() { Some(program) } else { code_editor::ide_in(program.parent()?) });
+        let calc_ide = matches!(kind, Kind::Vba | Kind::Dotnet).then(|| pointed().or_else(|| self.calc_ide.clone())).flatten();
+        let mut found: Vec<_> = calc_ide.map(|program| (CALC_IDE.to_owned(), program)).into_iter().collect();
         for known in KNOWN.iter().filter(|known| known.kinds.contains(&kind)) {
             found.extend(choices.pointed(known.id).filter(|program| program.is_file()).or_else(|| self.find(known)).map(|program| (known.id.to_owned(), program)));
         }
         let own = choices.programs().filter(|(id, program)| {
-            *id != DNA_KODE && !KNOWN.iter().any(|known| known.id == *id) && program.is_file()
+            *id != CALC_IDE && !KNOWN.iter().any(|known| known.id == *id) && program.is_file()
         });
         found.extend(own.map(|(id, program)| (id.to_owned(), program)));
         found.into_iter().map(|(id, program)| (id.clone(), self.editor(&id, program))).collect()
@@ -330,8 +333,8 @@ impl Computer {
     /// The name by which a program is chosen: a known editor's, or its own.
     fn name_of(&self, program: &Path) -> String {
         let stem = program.file_stem().unwrap_or(program.as_os_str()).to_string_lossy().to_lowercase();
-        if stem.starts_with("dnakode") {
-            return DNA_KODE.to_owned();
+        if code_editor::is_ide(program) {
+            return CALC_IDE.to_owned();
         }
         let known = KNOWN.iter().find(|known| {
             let mut places = known.windows.iter().chain(known.mac).filter_map(|place| Path::new(place.rsplit(['\\', '/']).next()?).file_stem());
@@ -498,7 +501,7 @@ impl Choices {
         }
     }
 
-    /// What opening this kind of code does: what the command line says, the person's choice, DNA Kode for VBA, the question.
+    /// What opening this kind of code does: what the command line says, the person's choice, DNA Calc IDE for VBA, the question.
     pub fn opens(&self, kind: Kind, command_line: Option<&Path>, computer: &Computer) -> Opens {
         if let Some(program) = command_line {
             let name = computer.name_of(program);
@@ -512,7 +515,7 @@ impl Choices {
                 Some((id, editor)) => Opens::In(id, editor),
                 None => Opens::Gone(self.gone(chosen)),
             },
-            None => match (kind == Kind::Vba).then(|| found(DNA_KODE)).flatten() {
+            None => match (kind == Kind::Vba).then(|| found(CALC_IDE)).flatten() {
                 Some((id, editor)) => Opens::In(id, editor),
                 None => Opens::Asks,
             },
@@ -522,7 +525,7 @@ impl Choices {
     /// Says that the editor `chosen` is gone, with its place where the person had shown it.
     fn gone(&self, chosen: &str) -> String {
         let known = KNOWN.iter().find(|known| known.id == chosen).map(|known| known.name);
-        let name = known.unwrap_or(if chosen == DNA_KODE { "DNA Kode" } else { chosen });
+        let name = known.unwrap_or(if chosen == CALC_IDE { "DNA Calc IDE" } else { chosen });
         match self.pointed(chosen) {
             Some(place) => format!("{name} is no longer at {}.", place.display()),
             None => format!("DNA Calc can't find {name} any more."),
@@ -556,7 +559,7 @@ impl Choices {
 
 /// What an editor opens of a project: the solution or project file for those that work with one, else the folder.
 pub fn project_file(editor: &str, folder: &Path) -> PathBuf {
-    if ![DNA_KODE, VISUAL_STUDIO, "rider"].contains(&editor) {
+    if ![CALC_IDE, VISUAL_STUDIO, "rider"].contains(&editor) {
         return folder.to_owned();
     }
     let mut files: Vec<_> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|path| path.is_file()).collect();
@@ -590,7 +593,7 @@ mod tests {
 
         fn computer(&self, system: System) -> Computer {
             let folder = self.0.clone();
-            Computer { system, path: vec![folder.join("bin")], variable: Box::new(move |name| Some(folder.join(name))), dna_kode: None }
+            Computer { system, path: vec![folder.join("bin")], variable: Box::new(move |name| Some(folder.join(name))), calc_ide: None }
         }
 
         fn settings(&self) -> PathBuf {
@@ -616,18 +619,18 @@ mod tests {
     }
 
     #[test]
-    fn the_command_line_wins_then_the_choice_then_dna_kode_then_the_question() {
+    fn the_command_line_wins_then_the_choice_then_calc_ide_then_the_question() {
         let folder = Folder::new("order");
         let mut computer = folder.computer(System::Linux);
         assert_eq!(folder.opens(&computer), Opens::Asks);
         folder.program("bin/code");
         folder.program("bin/zed");
         assert_eq!(folder.opens(&computer), Opens::Asks, "DNA Calc picks none of those it finds");
-        computer.dna_kode = Some(folder.program("DnaKode/DnaKode.IDE.exe"));
-        assert_eq!(name(folder.opens(&computer)), DNA_KODE);
+        computer.calc_ide = Some(folder.program("IDE/CalcIDE.exe"));
+        assert_eq!(name(folder.opens(&computer)), CALC_IDE);
         assert!(!folder.settings().join(FILE).exists(), "that is no choice of the person");
         assert_eq!(Choices::default().opens(Kind::Dotnet, None, &computer), Opens::Asks);
-        // The person chose Zed: DNA Kode that comes later changes nothing.
+        // The person chose Zed: DNA Calc IDE that comes later changes nothing.
         let choices = Choices::change(&folder.settings(), |choices| choices.choose(Kind::Vba, "zed")).unwrap();
         assert_eq!(name(folder.opens(&computer)), "zed");
         let line = folder.program("elsewhere/kate");
@@ -636,7 +639,7 @@ mod tests {
         Choices::change(&folder.settings(), |choices| choices.choose(Kind::Vba, FOLDER)).unwrap();
         assert_eq!(folder.opens(&computer), Opens::Folder);
         Choices::change(&folder.settings(), |choices| choices.forget(Kind::Vba)).unwrap();
-        assert_eq!(name(folder.opens(&computer)), DNA_KODE);
+        assert_eq!(name(folder.opens(&computer)), CALC_IDE);
     }
 
     #[test]
@@ -657,6 +660,33 @@ mod tests {
         let choices = Choices::change(&folder.settings(), |choices| choices.point(&computer, Kind::Vba, &zed)).unwrap();
         assert_eq!(choices.editor(Kind::Vba), Some("zed"));
         assert_eq!(choices.editors_named(&computer), ["vs-code", "zed", "my editor"]);
+    }
+
+    #[test]
+    fn a_choice_of_before_the_ides_new_name_still_opens_it() {
+        let folder = Folder::new("renamed");
+        let mut computer = folder.computer(System::Windows);
+        std::fs::create_dir_all(folder.settings()).unwrap();
+        std::fs::write(folder.settings().join(FILE), r#"{"version":1,"kinds":{"vba":{"editor":"dna-kode"},"dotnet":{"editor":"dna-kode"}}}"#).unwrap();
+        assert_eq!(folder.opens(&computer), Opens::Gone("DNA Calc can't find DNA Calc IDE any more.".into()));
+        let program = folder.program("IDE/CalcIDE.exe");
+        computer.calc_ide = Some(program.clone());
+        for kind in [Kind::Vba, Kind::Dotnet] {
+            let Opens::In(id, editor) = Choices::read(&folder.settings()).0.opens(kind, None, &computer) else { panic!("it is there") };
+            assert_eq!((id.as_str(), editor.name(), editor.program()), ("dna-kode", "DNA Calc IDE", program.as_path()));
+        }
+        // One in a place of its own, which then got the new name there.
+        let old = folder.program("own/DnaKode.IDE.exe");
+        Choices::change(&folder.settings(), |choices| choices.point(&computer, Kind::Vba, &old)).unwrap();
+        let opened = || match folder.opens(&computer) {
+            Opens::In(_, editor) => editor.program().to_owned(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(opened(), old);
+        std::fs::remove_file(&old).unwrap();
+        assert_eq!(opened(), program, "gone without another name: the installed one");
+        let new = folder.program("own/CalcIDE.exe");
+        assert_eq!(opened(), new);
     }
 
     impl Choices {
@@ -777,7 +807,8 @@ mod tests {
         let named = |program: &str| computer.name_of(Path::new(program));
         assert_eq!(named("/x/Code.exe"), "vs-code");
         assert_eq!(named("/x/devenv.exe"), "visual-studio");
-        assert_eq!(named("/x/DnaKode.IDE.exe"), DNA_KODE);
+        assert_eq!(named("/x/CalcIDE.exe"), CALC_IDE);
+        assert_eq!(named("/x/DnaKode.IDE.exe"), CALC_IDE);
         assert_eq!(named("/x/Notepad++.exe"), "notepad++");
         assert_eq!(named("/x/folder"), "folder-program");
     }

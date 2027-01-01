@@ -115,7 +115,12 @@ pub fn finish(place: &Place, how: How, patience: &Patience) -> Outcome {
         sleep(Duration::from_millis(20));
     }
     let list = fs::read(place.ready_folder().join(LIST)).map_err(|why| why.to_string());
-    let release = match list.and_then(|list| release::read(&list, &place.program.product)) {
+    // The program runs that the update brings, so its product may have another name since.
+    let Program { product, formerly, .. } = &place.program;
+    let read = |list: Vec<u8>| {
+        release::read(&list, product).or_else(|why| formerly.as_ref().map_or(Err(why), |product| release::read(&list, product)))
+    };
+    let release = match list.and_then(read) {
         Ok(release) => release,
         Err(why) => return Outcome::Failed(why),
     };
@@ -184,13 +189,14 @@ fn wait_and_exchange(place: &Place, how: How, release: &Release, patience: &Pati
 }
 
 /// A program in a folder of the installation that is open while the release changes files of that folder: the folder's name.
-/// Programs beside DNA Calc itself have no such parts, and are put aside while they run.
+/// Programs beside DNA Calc itself and those in a folder of helpers have no such parts, and are put aside while they run.
 pub fn in_the_way(place: &Place, release: &Release) -> Option<String> {
     let own = Path::new(&place.exe).parent().unwrap_or(Path::new(""));
     let folder = |name: &str| Some(Path::new(name).strip_prefix(own).ok()?.parent()?.components().next()?.as_os_str().to_owned());
     let mut folders: Vec<_> = release.files.iter().filter_map(|file| folder(&file.name)).collect();
     folders.sort();
     folders.dedup();
+    folders.retain(|folder| !place.program.helpers.iter().any(|helpers| folder == helpers.as_str()));
     folders.into_iter().find_map(|within| {
         let files = || release.files.iter().filter(|file| folder(&file.name).as_ref() == Some(&within));
         let open = files().any(|file| file.name.ends_with(".exe") && runs(&place.install.join(&file.name)));

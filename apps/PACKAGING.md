@@ -32,7 +32,7 @@ This follows [Microsoft's runtime deployment guidance](https://learn.microsoft.c
 The MSIs themselves check the documented HKCU/HKLM runtime keys and explain how to run the bootstrap
 when missing. Uninstall and maintenance do not require the runtime. No MSI custom action downloads code.
 
-DNA Calc - Formula Explorer is distributed in the OneCalc package. The MSIs install in `%LOCALAPPDATA%\Programs\DNA Calc` and `...\DNA OneCalc`, register Start menu
+DNA Calc - Formula Explorer is distributed in the OneCalc package. The MSIs install in `%LOCALAPPDATA%\Programs\DnaCalc` and `...\DNA OneCalc`, register Start menu
 shortcuts and Open-with entries, and appear in Apps and Features. Newer versions replace the installed
 program files; settings in `%LOCALAPPDATA%\DNA Calc` and `...\DNA OneCalc` remain through upgrade
 and uninstall. Excel's default associations are not changed. The MSI version is `MAJOR.MINOR.PATCH.BUILD`
@@ -47,16 +47,16 @@ also updates the MSI hashes in `installer-manifest.json` and regenerates `SHA256
 `Install.ps1` verifies those MSI hashes. Agents do not access signing material. The owner's script for these steps is
 `tools/release/sign.ps1` (two phases around the Linux `--package` rebuild; [INSTALLATION.md](../docs/plan/INSTALLATION.md) section 7).
 
-## DNA Kode in DNA Calc's package
+## DNA Calc IDE in DNA Calc's package
 
-`cargo xtask package onecalc --dna-kode <folder>` adds a build of DNA Kode, as its project delivers it, to `DNA-Calc/DnaKode`, and CalcVBA's
-`calcvba-service.exe` and `calcvba-cli.exe` once beside `dna-calc-desktop.exe`. These two are built from the CalcVBA commit that DNA Calc is built
+`cargo xtask package onecalc --ide <folder>` adds a build of DNA Calc IDE, as its project delivers it, to `DNA-Calc/IDE`, and CalcVBA's
+`calcvba-service.exe` and `calcvba-cli.exe` once to `DNA-Calc/CalcVBA`. These two are built from the CalcVBA commit that DNA Calc is built
 with. DNA Calc names both to the editor it opens (`CALCVBA_SERVICE`, `CALCVBA_CLI`), or neither where the person has named one of them. `package installer` then puts all of it into DNA Calc's MSI, with a
-component for each folder; uninstalling also removes what an update added to these folders. This needs `msibuild`, which comes with `wixl` or `msitools`.
-Neither the MSI nor DNA Calc brings .NET, which DNA Kode needs. DNA Calc starts `DnaKode.Loader.exe` where the
-folder has it (code_editor.rs has its exit codes), and that one looks for .NET and offers it. The MSI then has a Start menu entry for DNA Kode; where an
-update brought the loader, DNA Calc makes that entry at its next start, once. A package without `--dna-kode` is as before. Signing keeps the signatures that
-Microsoft and others have on their libraries in `DnaKode`, and signs only the files there that have none.
+component for each folder, the IDE's key `HKCU\Software\DNA Calc\IDE` and its line in the Start menu. It takes the place of an IDE that was
+installed alone ([ONE_FOLDER.md](../docs/plan/ONE_FOLDER.md)). Uninstalling also removes what an update added to these folders. This needs `msibuild`, which comes with `wixl` or `msitools`.
+Neither the MSI nor DNA Calc brings .NET, which the IDE needs. DNA Calc starts `CalcIDE.Loader.exe`
+(code_editor.rs has its exit codes), and that one looks for .NET and offers it. A package without `--ide` has neither folder. Signing keeps the signatures that
+Microsoft and others have on their libraries in `IDE`, and signs only the files there that have none.
 
 `cargo xtask package onecalc-clean-run --package DNA-OneCalc --work EMPTY --out DIR --x1 X1.xll --x5 X5Native64.xll`
 copies the folder to an empty directory outside the repository and drives it (formulas, add-ins, save and
