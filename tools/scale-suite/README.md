@@ -10,8 +10,9 @@ See the measurements and reproduction commands for
 [shared ranges and changing spills](INTERLEAVE.md),
 [whole-row and whole-column dependencies](SPAN.md),
 [conditional aggregation](CRITERIA.md),
-[GROUPBY and PIVOTBY](GROUPING.md) and
-[repeated use of defined names](NAMES.md).
+[GROUPBY and PIVOTBY](GROUPING.md),
+[repeated use of defined names](NAMES.md) and
+[many searches in one spill](GATHER.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -654,3 +655,47 @@ first cell below the spill.
 | vector | Once alongside SEQUENCE |
 | map | Inside the MAP lambda on each element |
 | capture | Once in LET, then the MAP lambda uses the bound value |
+
+## Many searches in one spill
+
+```powershell
+./tools/scale-suite/run.ps1 -Gather -Length '64,256,1024' -Inputs '256,1024,4096' -Shapes 'match-ref,match-array,binary-ref,binary-array' -Excel
+```
+
+N lookups in one B1 spill search a table of M sorted even numbers
+starting at 2 in C1. Use 4–8192 lookups and 4–32768 inputs, with N × M
+at most 8,388,608. The CSV records N as rows and M as cols. See
+[measurements and reproduction commands](GATHER.md).
+
+Choose a method and a source, then optional suffixes. For example,
+`smaller-range-edge-vector` requests an array of XMATCH results near the
+start of a sheet range using exact or next smaller matching.
+
+| Method | Operation |
+| --- | --- |
+| match, exact | MATCH with match type 1 or 0 |
+| lookup, vertical | LOOKUP or approximate VLOOKUP on the one column |
+| binary, floor | XMATCH with binary search and match mode 0 or −1 |
+| forward, reverse | Exact XMATCH from the start or end |
+| smaller, larger, last | XMATCH with match mode −1, 1 or −1 respectively. Only last searches backwards |
+| switch, mode | Forward XMATCH with match mode 1 − A1, switching between exact and exact or next smaller |
+| gap, gapbinary | Ask for one more than the expected even key, using match mode −1 with forward or binary search |
+| toggle | Forward XMATCH with match mode −1. Ask for the expected key at A1 = 1 and one more at A1 = 2 |
+| return, find, prefer | XLOOKUP returning from the same column. Binary exact, forward exact or forward exact or next smaller |
+| index | INDEX using the expected position |
+
+The `range` source is C1 through CM. The other three bind the table
+once with LET. Use `ref` for that same range, `array` for the range plus
+zero or `generated` for twice SEQUENCE(M). All files keep column C.
+
+* For output i counted from 1, take MOD(i − 1, M − 1) plus A1 as the
+  desired position. Append `-edge` to use a period of two instead.
+  Reverse and last count from the end. Mode, gap, gapbinary and toggle
+  use a fixed 1 in place of A1 for the position.
+* MAP issues one query per item of SEQUENCE(N). Append `-vector`
+  last to pass all queries directly as one array instead.
+* Each result adds the value found (twice the position for MATCH
+  and XMATCH) and subtracts the expected even number. The entire spill
+  must equal i + A1 after calculation and each write (1 → 2 → 1 → 2).
+  DNA checks one published anchor and the saved and reopened results.
+  Excel checks the next cell below the spill is empty.
