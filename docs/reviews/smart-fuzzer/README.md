@@ -4,14 +4,16 @@ Each row links to a comparison repeated in a fresh Excel workbook. The commit id
 
 On 1 January 2027 all 87 questions rechecked for the 14 repaired reports agreed on `782a3f6b5` with Excel for Windows 16.0.20729.20116, en-ZA. The extra XML attribute control using `//@*` was left out after an earlier timeout.
 
+After `6d0093030`, all 21 questions for TEXTJOIN, TEXTSPLIT and PROB agreed on `69c9f7cb8` with fresh answers from the same Excel build and region on 1 January. The earlier build disagreed on 13 of them.
+
 | State | What goes wrong | Function | Commit |
 |---|---|---|---|
-| Open | [A sale worth 12 drops out of a total](join-missing-flag.md) when the argument for ignoring empty cells is left out | TEXTJOIN | `782a3f6b5` |
 | Open | [Two sales count for 40 instead of zero](two-fields-one-flag.md) when a two-field summary uses one filter cell | GROUPBY | `590d9a79f` |
 | Open | [A total doubles from 20 to 40](options-from-cells.md) when two cells supply the options | TRIMRANGE, GROUPBY | `782a3f6b5` |
 | Open | [A report shows East twice](group-filter-options.md) when two total settings share a filter | GROUPBY | `590d9a79f` |
-| Open | [A report hides an invalid delimiter list](split-first-error.md) when a blank comes before an unavailable value | TEXTSPLIT | `782a3f6b5` |
-| Open | [A check reports an empty column](prob-gaps.md) when the probabilities are one row too low | PROB | `782a3f6b5` |
+| Repaired | [A sale worth 12 drops out of a total](join-missing-flag.md) when the argument for ignoring empty cells is left out | TEXTJOIN | `782a3f6b5` |
+| Repaired | [A report hides an invalid delimiter list](split-first-error.md) when a blank comes before an unavailable value | TEXTSPLIT | `782a3f6b5` |
+| Repaired | [A check reports an empty column](prob-gaps.md) when the probabilities are one row too low | PROB | `782a3f6b5` |
 | Repaired | [The first amount is 10 instead of 30](group-blank-first.md) when a descending table summary has a blank category | GROUPBY | `5af6e4300` |
 | Repaired | [A report selects East instead of West](group-tied-amounts.md) when sales tie in a two-field table | GROUPBY | `5af6e4300` |
 | Repaired | [A log shows 1 January instead of 2 January](xml-timestamp.md) when MAX skips an imported timestamp | FILTERXML | `7633283bf` |
