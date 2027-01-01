@@ -18,8 +18,9 @@ $Pictures = (Resolve-Path $Pictures).Path
 $try = Join-Path (Resolve-Path $Kit).Path 'Try-Update.ps1'
 $work = Join-Path ([IO.Path]::GetTempPath()) 'dna-update-trial'
 $install = Join-Path $work 'DNA Calc trial'
-# A DNA Calc that got --debug-port does not look for updates, so the browser in its window is told by Windows' own variable.
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port"
+# A DNA Calc that got --debug-port does not look for updates. A trial's build takes this for the browser in its window, also after
+# it started itself again. (WebView2's own variable does nothing where the program gives arguments itself.)
+$env:DNACALC_TRIAL_WEBVIEW_ARGS = "--remote-debugging-port=$port --remote-allow-origins=http://127.0.0.1:${port},http://localhost:$port"
 
 function Get-Ours { @(Get-Process dna-calc-desktop -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($work, [StringComparison]::OrdinalIgnoreCase) }) }
 function Get-OurWindows {

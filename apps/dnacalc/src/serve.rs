@@ -2443,5 +2443,5 @@ End Sub
 }
 
 fn log_form_failure(reason: &str) {
-    eprintln!("dnacalc serve: UserForm: {reason}");
+    let _ = writeln!(calc_platform_desktop::own_stderr(), "dnacalc serve: UserForm: {reason}");
 }

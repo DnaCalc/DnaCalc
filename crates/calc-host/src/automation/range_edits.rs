@@ -738,16 +738,22 @@ impl WorkbookAutomation {
         })
     }
 
-    /// `Range.Dirty`: the range's formulas are calculated again. In automatic mode that is at once.
+    /// `Range.Dirty`: the range's formulas are calculated again. In automatic mode that is at once, else with the next
+    /// calculation. Jinx and PyXLL do it for the functions that a workbook wants called again when it opens.
     fn range_dirty(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        self.with_range(target, |access, _, _, _| {
-            if Self::session_of(access, call)?.host().calc_mode() == crate::CalcMode::Manual {
-                return Err(AutoError::not_modelled("Range.Dirty in manual calculation", RANGES));
-            }
+        let mut waits = None;
+        self.with_range(target, |access, _, range, _| {
+            let manual = Self::session_of(access, call)?.host().calc_mode() == crate::CalcMode::Manual;
+            waits = manual.then(|| range.areas().to_vec());
             Ok(AutoValue::Empty)
         })?;
-        self.calculate_range(target, call)
+        let Some(areas) = waits else { return self.calculate_range(target, call) };
+        self.with_write(|session| {
+            let model = std::sync::Arc::clone(session.host.model());
+            session.host.engine.mark_areas_pending(&model, &areas);
+            Ok(AutoValue::Empty)
+        })
     }
 
     fn standard_size(&self, target: &ObjectRef, call: &Call<'_>, axis: Axis) -> Reply {
