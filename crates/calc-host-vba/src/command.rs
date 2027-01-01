@@ -1200,6 +1200,7 @@ impl WorkbookEvents {
         if let Some((owner, request)) = calc_vba::stand_in::called_project(name) {
             return self.run_in(owner, name, request, arguments);
         }
+        let bare = macro_and_book(name).0.is_none();
         let request = match macro_and_book(name) {
             (Some(book), request) => {
                 let book = unquote_book(book);
@@ -1221,9 +1222,15 @@ impl WorkbookEvents {
         let workbook = self.automation.workbook_identity()?;
         let renewed = self.automation.runtime().renewed_code(workbook, module.as_deref())
             .map_err(|why| AutoError::excel(1004, format!("Cannot run the macro '{name}'. {why}")))?;
-        if let Some(renewed) = renewed.and_then(|project| project.downcast::<Self>().ok())
-            && !std::ptr::eq(&*renewed, self)
+        let renewed = renewed.and_then(|project| project.downcast::<Self>().ok()).filter(|project| !std::ptr::eq(&**project, self));
+        // What the project itself does not have may be an add-in's (Excel 16.0.20729: the workbook's own comes first).
+        if bare
+            && !renewed.as_deref().unwrap_or(self).has_procedure(request)
+            && let Some(answer) = Handover::outside_vba(|| self.automation.run_registered_by_addin(name, arguments))?
         {
+            return Ok(answer);
+        }
+        if let Some(renewed) = renewed {
             return self.run_beside(&renewed, name, request, arguments);
         }
         self.run_here(name, request, arguments)
@@ -1585,6 +1592,39 @@ End Sub
         assert!(matches!(unquoted, Err(AutoError::Excel { number: 1004, .. })), "{unquoted:?}");
         let boom = run(&mut session, &owner, &[AutoValue::text("Boom")]);
         assert!(matches!(boom, Err(AutoError::Excel { number: 11, .. })), "{boom:?}");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn application_run_reaches_what_an_add_in_registered() {
+        use calc_value::CalcValue;
+        let (mut session, owner) = project();
+        let model = Rc::downgrade(&owner.automation);
+        owner.automation.runtime().set_addin_calls(Rc::new(move |name: &str, arguments: &[CalcValue]| match name {
+            "AddIn.Count" | "Answer" => Some(Ok(CalcValue::number(arguments.len() as f64))),
+            "AddIn.Nothing" => Some(Ok(CalcValue::missing())),
+            // It runs another macro of the workbook, with an argument of its own.
+            "AddIn.Twice" => {
+                let inner = model.upgrade().unwrap().run_workbook_macro("Inner", &[AutoValue::R8(5.0)]);
+                assert!(matches!(inner, Ok(Some(AutoValue::R8(10.0)))), "{inner:?}");
+                Some(Ok(CalcValue::text(calc_value::ExcelText::from_utf16_code_units("42.0".encode_utf16().collect::<Vec<u16>>()))))
+            }
+            _ => None,
+        }));
+        owner.automation.runtime().activate_workbook(owner.automation.workbook_identity().unwrap());
+        let outer = run(&mut session, &owner, &[AutoValue::text("Outer")]).unwrap();
+        assert_eq!(outer.as_text().as_deref(), Some("42.0"), "the add-in's answer, not the inner macro's");
+        let counted = run(&mut session, &owner, &[AutoValue::text("AddIn.Count"), AutoValue::I4(1), AutoValue::text("b"), AutoValue::Missing]);
+        assert!(matches!(counted, Ok(AutoValue::R8(2.0))), "{counted:?}");
+        let nothing = run(&mut session, &owner, &[AutoValue::text("AddIn.Nothing")]);
+        assert!(matches!(nothing, Ok(AutoValue::Null)), "{nothing:?}");
+        // The workbook's own procedure comes first, and a name with a workbook is no add-in's.
+        let own = run(&mut session, &owner, &[AutoValue::text("Answer"), AutoValue::Missing, AutoValue::I4(8)]);
+        assert!(matches!(own, Ok(AutoValue::R8(45.0))), "{own:?}");
+        for name in ["AddIn.Other", "'TEST BOOK.xlsm'!AddIn.Count"] {
+            let missing = run(&mut session, &owner, &[AutoValue::text(name)]);
+            assert!(matches!(missing, Err(AutoError::Excel { number: 1004, .. })), "{name}: {missing:?}");
+        }
     }
 
     /// A second workbook the application owns: its own session, project and automation.
@@ -2475,6 +2515,12 @@ Public Function EchoText(ByVal value As String) As String
 End Function
 Private Function PrivateAnswer() As Double
  PrivateAnswer = 1
+End Function
+Public Function Inner(ByVal x)
+ Inner = x * 2
+End Function
+Public Function Outer()
+ Outer = Application.Run("AddIn.Twice", 21)
 End Function
 Public Property Get PropertyAnswer() As Double
  PropertyAnswer = 2

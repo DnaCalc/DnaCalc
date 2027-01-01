@@ -90,6 +90,16 @@ impl Handover {
         Ok(self.give(value))
     }
 
+    /// Make `call`, which leaves VBA for an add-in. A macro that the add-in runs gets the add-in's arguments, and its value
+    /// is the add-in's, not this caller's.
+    pub fn outside_vba<T>(call: impl FnOnce() -> T) -> T {
+        let given = GIVEN.take();
+        let result = call();
+        ANSWER.take();
+        GIVEN.set(given);
+        result
+    }
+
     /// Go on with the macro that this call started, where `call` finds one.
     pub fn resume(
         call: impl FnOnce() -> Option<Result<ProcedureResult, ProcedureError>>,

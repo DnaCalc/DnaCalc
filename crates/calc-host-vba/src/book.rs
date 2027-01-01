@@ -138,27 +138,32 @@ impl LentBook {
         let events = self.0.upgrade().ok_or(AutoError::Disconnected)?;
         if events.automation.is_lent() { Ok(events) } else { Err(calc_host::automation::busy()) }
     }
+    /// Run `call` with the session that the runtime knows the workbook by.
+    fn with_session(&self, call: impl FnOnce(&Rc<WorkbookEvents>, &mut HostSession) -> Reply) -> Reply {
+        let events = self.0.upgrade().ok_or(AutoError::Disconnected)?;
+        let session = events.automation.runtime().session_of(events.automation.workbook_identity()?).ok_or(AutoError::Disconnected)?;
+        let mut session = session.try_borrow_mut().map_err(|_| calc_host::automation::busy())?;
+        call(&events, &mut session)
+    }
 }
 
 impl BookRunner for LentBook {
     fn run(&self, name: &str, request: &str, arguments: &[AutoValue]) -> Reply {
-        self.events()?.run_here(name, request, arguments)
+        // None of its macros is running when a program or an add-in asks.
+        match self.events() {
+            Ok(events) => events.run_here(name, request, arguments),
+            Err(AutoError::Disconnected) => Err(AutoError::Disconnected),
+            Err(_) => self.with_session(|_, session| self.run_on(session, name, request, arguments)),
+        }
     }
     fn run_on(&self, session: &mut HostSession, name: &str, request: &str, arguments: &[AutoValue]) -> Reply {
         let events = self.0.upgrade().ok_or(AutoError::Disconnected)?;
         events.automation.with_event_session(session, events.file_project, || events.run_here(name, request, arguments))
     }
     fn run_registered_macro(&self, procedure: &str) -> Reply {
-        let events = self.0.upgrade().ok_or(AutoError::Disconnected)?;
-        let model = &events.automation;
-        let workbook = model.workbook_identity()?;
-        let session = model.runtime().session_of(workbook).ok_or(AutoError::Disconnected)?;
-        let mut session = session.try_borrow_mut().map_err(|_| calc_host::automation::busy())?;
-        if let Some(started) = events.start_registered(&mut session, procedure) {
-            return started;
-        }
-        model.with_event_session(&mut session, events.file_project, || {
-            events.application_run(procedure, &[])
+        self.with_session(|events, session| match events.start_registered(session, procedure) {
+            Some(started) => started,
+            None => events.automation.with_event_session(session, events.file_project, || events.application_run(procedure, &[])),
         })
     }
     fn running_project(&self) -> Option<Rc<dyn std::any::Any>> {
