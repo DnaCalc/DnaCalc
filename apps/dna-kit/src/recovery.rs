@@ -30,8 +30,8 @@ struct State {
     outcome: RwSignal<Option<String>>,
     /// The file that the program opened in this page's window, until the workbook is there.
     opened: StoredValue<Option<(String, Vec<u8>)>>,
-    /// The journal of the workbooks that a restore brought back while others did not open.
-    restored: StoredValue<Option<String>>,
+    /// A restore brought some workbooks back while others did not open: this session's journal goes on from it.
+    restored: StoredValue<bool>,
     /// This start was asked for by Restore: the replay begins without another click.
     auto: RwSignal<bool>,
 }
@@ -120,8 +120,10 @@ pub fn restore(session: Session) -> Result<(), String> {
         && matches!(session.seam(), Seam::Idle)
         && stamp.is_some_and(|stamp| stamp.model == Revision(0) || !recovered.books.iter().any(|book| book.base == Base::Blank));
     let Some(stamp) = stamp.filter(|_| untouched) else {
-        // What an earlier restore brought back in this session comes back with the rest.
-        if let Some(restored) = state.restored.get_value() {
+        // What an earlier restore brought back in this session comes back with the rest, and with what was done to it since.
+        if state.restored.get_value()
+            && let Some(restored) = store.text(Slot::Current)
+        {
             let _ = store.set_text(Slot::Recovered, Some(&together(restored, &recovered)));
         }
         let _ = store.set_text(Slot::Current, None);
@@ -292,7 +294,7 @@ impl Restore {
             let text: String =
                 restored.iter().filter_map(|one| Some(one.book.rewritten(one.now?, one.replayed))).collect();
             let _ = store.set_text(Slot::Current, Some(&text));
-            state.restored.set_value((!lost.is_empty()).then_some(text));
+            state.restored.set_value(!lost.is_empty());
             session.adopt_journal();
             let kept: String = lost.iter().map(|one| one.book.unchanged()).collect();
             let _ = store.set_text(Slot::Recovered, (!lost.is_empty()).then_some(&kept));
@@ -315,7 +317,7 @@ pub fn discard(session: Session) {
         store.settled();
     }
     state.recovered.set(None);
-    state.restored.set_value(None);
+    state.restored.set_value(false);
     state.inspecting.set(false);
 }
 

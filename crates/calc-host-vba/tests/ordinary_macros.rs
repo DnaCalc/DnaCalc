@@ -1495,6 +1495,14 @@ fn shape_kind_questions() {
 fn separator_questions() {
     let code = include_str!("fixtures/separators/SeparatorQuestions.bas");
     let (excel, known) = (include_str!("fixtures/separators/excel.tsv"), include_str!("fixtures/separators/known.txt"));
+    // An entry without a year is a day of this year, and Excel answered in 2026: 46024 is 2 January 2026.
+    let now = calc_vba::files::native_vba_clock()().expect("a clock");
+    let (mut year, mut day) = (2026, 46024);
+    while f64::from(day - 1 + 365 + i32::from(year % 4 == 0)) <= now {
+        day += 365 + i32::from(year % 4 == 0);
+        year += 1;
+    }
+    let excel = excel.replace("Date 2026/01/02, format d-mmm, formula 46024,", &format!("Date {year}/01/02, format d-mmm, formula {day},"));
     let region = calc_host::FormatProfile::for_culture("en-ZA").and_then(|region| region.with_separators(".", "\u{a0}"));
     for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
         let ours = answers_in(region, code, "Call AskSeparators", "separator-questions.tsv", backend);

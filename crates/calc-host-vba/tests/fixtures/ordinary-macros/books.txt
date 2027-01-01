@@ -106,3 +106,6 @@ Set wb = Workbooks.Open(p): r = r & "/" & wb.Worksheets(1).Range("A1").Value: wb
 Dim wb, c, i, k: Dim p: p = ThisWorkbook.Path & "\novalues.xlsx": Set wb = Workbooks.Add(xlWBATWorksheet): Set c = wb.Worksheets(1).ChartObjects.Add(10, 10, 200, 120).Chart: c.ChartType = xlColumnClustered: c.SeriesCollection.NewSeries: c.SeriesCollection.NewSeries.Name = "=""two"""
 For k = 1 To 2: For i = 1 To 2: r = r & c.SeriesCollection(i).Formula & "/": Next i: r = r & UBound(c.SeriesCollection(2).Values): If k = 1 Then r = r & "/": wb.SaveAs p, 51: wb.Close: Set wb = Workbooks.Open(p): Set c = wb.Worksheets(1).ChartObjects(1).Chart
 Next k: wb.Close False
+# the_list_of_a_control_keeps_the_letters_of_a_name | Kinds|kind_2|B1:C2|Data!B1
+Dim o, t: ThisWorkbook.Names.Add "Kinds", "=Data!$A$1:$A$2": ThisWorkbook.Names.Add "kind_2", "=Data!$A$1:$A$2": Set o = Worksheets("Data").OLEObjects.Add("Forms.ComboBox.1", , , , , , , 10, 10, 80, 20)
+For Each t In Array("Kinds", "kind_2", "b1:c2", "Data!b1"): o.ListFillRange = t: r = r & IIf(r = "", "", "|") & o.ListFillRange: Next
