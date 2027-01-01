@@ -127,8 +127,14 @@
       var place = canvas.getBoundingClientRect();
       return [canvas, "left", place.left, "top", place.top];
     });
+    // What is on a whole pixel stays there. The browser counts in parts of a screen pixel where the window's scale is
+    // not 1, so a place read back differs a little from the one asked for: without this margin the canvas would step
+    // to and fro each time, and from halfway between two pixels by a whole one.
+    var near = (ratio + 1) / STEPS;
     function put(canvas, side, at) {
-      var own = at - (parseFloat(canvas.style[side]) || 0), wanted = Math.round(own * ratio) / ratio - own;
+      var moved = parseFloat(canvas.style[side]) || 0, pixel = at * ratio;
+      if (Math.abs(pixel - Math.round(pixel)) <= near && Math.abs(moved * ratio) <= 0.5 + near) { return; }
+      var own = at - moved, wanted = Math.round(own * ratio) / ratio - own;
       var now = Math.round(wanted * STEPS) / STEPS + "px";
       if (canvas.style[side] !== now) { canvas.style[side] = now; }
     }
