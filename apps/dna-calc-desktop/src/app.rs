@@ -322,11 +322,12 @@ fn persist_macro_policy(
     calc_platform_desktop::macro_security::save(settings, now.level()).map(|()| true)
 }
 
-/// The file `--open` names: its file name and bytes, read before any window shows.
+/// The file that `--open` names or the person chose: its file name and bytes. On a Mac the name has its accents whole.
 fn read_open_file(
     path: &std::path::Path,
 ) -> Result<calc_platform_desktop::origin::OpenedFile, String> {
-    calc_platform_desktop::origin::open_file(path).map_err(|e| format!("{}: {e}", path.display()))
+    let whole = calc_host_vba::macro_files::whole_name(path.to_owned());
+    calc_platform_desktop::origin::open_file(&whole).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// What runs while VBA is stopped in the debugger: the window's messages. Stopped inside a
@@ -1568,6 +1569,14 @@ mod tests {
         let opening = read_open_file(&file).unwrap();
         assert_eq!((opening.name.as_str(), opening.bytes.len()), ("named.xlsx", bytes.len()));
         assert!(read_open_file(&folder.join("missing.xlsx")).is_err());
+        // A Mac may keep a name's accents apart; macros have them whole.
+        if cfg!(target_os = "macos") {
+            let apart = folder.join("cafe\u{301}.xlsx");
+            std::fs::write(&apart, bytes).unwrap();
+            let opening = read_open_file(&apart).unwrap();
+            assert_eq!(opening.name, "caf\u{e9}.xlsx");
+            assert!(opening.path.ends_with("caf\u{e9}.xlsx"));
+        }
         std::fs::remove_dir_all(&folder).unwrap();
 
         // The person's macro security choice is stored per user; a pinned level is not (dc-15dk).

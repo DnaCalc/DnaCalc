@@ -6,6 +6,9 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
+/// A workbook, its name and its state. While it keeps them, no other workbook has anything to take in from it.
+pub(crate) type BookState = (u64, String, crate::AuthoredRevision, calc_engine::contract::ReadViewId);
+
 /// The runtime's register of open workbooks' projects. Each member reads it when it next
 /// calculates ([`crate::HostState`] keeps the generation it last applied).
 #[derive(Debug, Default)]
@@ -16,6 +19,8 @@ pub(crate) struct OpenProviders {
     books: RefCell<BTreeMap<u64, (String, calc_fml::CallableTable)>>,
     /// The open workbooks that have links to others.
     linked: RefCell<std::collections::BTreeSet<u64>>,
+    /// Every open workbook as it was when all those but the first number had taken in what they are linked to.
+    pub(crate) settled: RefCell<Option<(u64, Vec<BookState>)>>,
     /// Each open workbook's number of worksheets, which INFO("numfile") adds up.
     worksheets: RefCell<BTreeMap<u64, u32>>,
 }

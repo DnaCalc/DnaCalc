@@ -511,15 +511,31 @@ impl HostSession {
 
 fn apply_paste_arithmetic(
     host: &HostState,
-    edits: &mut [CellEdit],
+    edits: &mut Vec<CellEdit>,
     operation: PasteArithmetic,
 ) -> Result<(), PasteOptionsRefusal> {
     let refuse = PasteOptionsRefusal::NotModelled;
-    // An array formula is one edit of its own, which would take the place of the amounts in its cells. How Excel combines
-    // the two is not recorded.
-    if edits.iter().any(|edit| matches!(edit, CellEdit::SetArray { .. })) {
-        return Err(refuse("with an array formula"));
+    // Each cell of an array formula gets an ordinary one, `=60+(5+2)` and `=80+(5+2)` (Excel 16.0.20729, 1 January 2027).
+    // What becomes of references that differ from cell to cell, or of a list for the cells, is not recorded.
+    let mut apart = Vec::with_capacity(edits.len());
+    for edit in edits.drain(..) {
+        let CellEdit::SetArray { array, formula } = edit else {
+            apart.push(edit);
+            continue;
+        };
+        let (anchor, area) = (array.anchor(), array.area());
+        if area.cell_count() > 1 && formula.text().utf16_code_units().iter().any(|unit| [b':', b'{'].map(u16::from).contains(unit)) {
+            return Err(refuse("with an array formula that gives several cells their own values"));
+        }
+        for (row, column) in (area.first().row()..=area.last().row()).flat_map(|row| (area.first().column()..=area.last().column()).map(move |column| (row, column))) {
+            let at = CellKey::new(area.sheet(), row, column).expect("a cell of the array");
+            if at != anchor && calc_engine::relocate_formula(host.model(), &formula, anchor, at).is_none_or(|moved| moved.text() != formula.text()) {
+                return Err(refuse("with an array formula over several cells that has relative references"));
+            }
+            apart.push(CellEdit::Set { at, input: CellInput::Formula(formula.clone()) });
+        }
     }
+    *edits = apart;
     let cells = edits
         .iter()
         .filter_map(|edit| match edit {

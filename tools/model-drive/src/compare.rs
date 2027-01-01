@@ -19,7 +19,15 @@ fn differences(left: &str, right: &str) -> (usize, Vec<String>) {
             })
             .collect()
     };
-    let (left, right) = (split(left), split(right));
+    let (mut left, mut right) = (split(left), split(right));
+    // Runs kept before the values of short reads were written have only the digest of each repetition.
+    let step = |key: &(String, String)| key.0 == "setup" || key.0.starts_with("round ");
+    let old = |held: &std::collections::BTreeMap<(String, String), String>| !held.keys().any(|key| step(key) && !key.1.is_empty());
+    if old(&left) || old(&right) {
+        for held in [&mut left, &mut right] {
+            held.retain(|key, _| !step(key) || key.1.is_empty() && key.0 != "setup");
+        }
+    }
     let keys: BTreeSet<_> = left.keys().chain(right.keys()).collect();
     let nothing = "nothing".to_owned();
     let mut found = keys
@@ -110,6 +118,17 @@ mod tests {
         let left = "before\tS!A1\tn:3ff0000000000000\nround 0\t\t01\n";
         assert_eq!(differences(left, left).0, 0);
         assert_eq!(differences(left, "before\tS!A1\tn:3ff0000000000001\n").0, 2);
+    }
+
+    /// A repetition's short read is named by its cell; an older run without those values is compared by its digests.
+    #[test]
+    fn a_differing_repetition_names_its_cell() {
+        let new = "round 0\tS!A1\tn:01\nround 0\t\taa\n";
+        let (count, named) = differences(new, "round 0\tS!A1\tn:02\nround 0\t\tbb\n");
+        assert_eq!((count, named[1].as_str()), (2, "round 0 S!A1: n:01 and n:02"));
+        assert_eq!(differences(new, "round 0\t\taa\n").0, 0);
+        assert_eq!(differences(new, "round 0\t\tbb\n").0, 1);
+        assert_eq!(differences("setup\tS!A1\tn:01\nsetup\t\taa\n", "setup\tS!A1\tn:02\nsetup\t\tbb\n").0, 2);
     }
 
     /// What a run that failed leaves is no answer, neither its first round's nor that of an earlier run in the folder.

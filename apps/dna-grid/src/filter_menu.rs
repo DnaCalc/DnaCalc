@@ -545,6 +545,8 @@ pub(super) fn on_key(session: Session, event: &KeyboardEvent) {
                     let (typed, keys) = (act(&panel), waiting.try_update(Option::take).flatten().unwrap_or_default());
                     if typed {
                         early.try_set(keys);
+                    } else {
+                        session.held_keys(keys);
                     }
                 });
             }

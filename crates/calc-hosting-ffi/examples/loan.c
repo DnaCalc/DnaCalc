@@ -18,6 +18,15 @@ static void must(int32_t status) {
     }
 }
 
+static double amount(const dna_value *cell) { /* DNA_OK says that the call worked; the cell can still have an error or a text */
+    if (cell->kind != DNA_NUMBER) {
+        if (cell->kind == DNA_ERROR) fprintf(stderr, "there is no amount: Excel's error %d\n", (int)cell->as.integer);
+        else fprintf(stderr, "there is no amount: the cell has a value of kind %d\n", cell->kind);
+        exit(1);
+    }
+    return cell->as.number;
+}
+
 /* =RATE_FOR(score): our own function, as a cell uses it */
 static void DNA_API rate_for(void *user, dna_call_context *call, const dna_value *arguments, uint32_t count) {
     const double *table = user;
@@ -40,13 +49,13 @@ int main(void) {
     must(dna_enter(book, u"A4", u"Payment"));
     must(dna_enter(book, u"B4", u"=PMT(RATE_FOR(B3)/12, B2, -B1)"));
     must(dna_get(book, u"B4", &t));
-    printf("payment at 712: %.2f\n", t->cells[0].as.number);
+    printf("payment at 712: %.2f\n", amount(t->cells));
     dna_free(t);
 
     dna_value score = dna_number(640);
     must(dna_set(book, u"B3", &score, 1));
     must(dna_get(book, u"B4", &t));
-    printf("payment at 640: %.2f\n", t->cells[0].as.number);
+    printf("payment at 640: %.2f\n", amount(t->cells));
     dna_free(t);
 
     /* How a cell's formula came to its value: start, length, depth and value of each part. */
@@ -55,7 +64,7 @@ int main(void) {
     must(dna_workbook_steps(book, u"B5", &t));
     for (const dna_value *step = t->cells; step < t->cells + 4 * t->rows; step += 4) {
         printf("  "), say(stdout, profit + (int)step[0].as.number, (size_t)step[1].as.number);
-        printf(" = %.2f\n", step[3].as.number);
+        printf(" = %.2f\n", amount(&step[3]));
     }
     dna_free(t);
 

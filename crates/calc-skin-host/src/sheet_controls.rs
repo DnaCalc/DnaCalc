@@ -86,7 +86,11 @@ impl State {
                 ObjectUse::Page(by) => ControlUse::Page(by),
                 ObjectUse::Value(value) => ControlUse::Value(value),
             };
-            let edits = host.use_form_control(sheet, id, used);
+            let mut edits = host.use_form_control(sheet, id, used);
+            // A cell of another workbook is written there.
+            if let Some(edits) = &mut edits {
+                session.write_to_linked(edits, calc_host::Editor::Person);
+            }
             let control = host.model().definitions().controls(sheet).iter().find(|control| control.id == id);
             let shape = calc_host_vba::shown_shape(host.shapes(sheet), &|shape| shape.id == id);
             let assigned = match control {

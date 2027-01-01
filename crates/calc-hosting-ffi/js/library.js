@@ -40,14 +40,21 @@ export class Cells {
     }
 }
 
-/** The serial number of a date and time, by the clock on the wall: what the Date shows here, a cell shows. */
-export function toSerial(date) {
+/** The days from 30 December 1899 to a date and time, by the clock on the wall. */
+function daysTo(date) {
     return (Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), date.getHours(), date.getMinutes(), date.getSeconds(),
         date.getMilliseconds()) - DAY_0) / DAY;
 }
 
+/** The serial number of a date and time, by the clock on the wall: what the Date shows here, a cell shows. */
+export function toSerial(date) {
+    const days = daysTo(date);
+    return days >= 2 && days < 61 ? days - 1 : days; // Excel's calendar has a 29 February 1900
+}
+
 /** The Date that shows here what a cell with this serial number shows. */
 export function toDate(serial) {
+    if (serial >= 1 && serial < 60) serial += 1;
     const at = new Date(Math.round(serial * DAY) + DAY_0);
     return new Date(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate(), at.getUTCHours(), at.getUTCMinutes(), at.getUTCSeconds(),
         at.getUTCMilliseconds());
@@ -97,8 +104,15 @@ class Call {
     }
     list(values) {
         const at = this.space(16 * values.length);
-        values.forEach((value, index) => this.value(at + 16 * index, value));
+        Array.from(values).forEach((value, index) => this.value(at + 16 * index, value));
         return at;
+    }
+    /** What `set` gives cells. An array of rows keeps its shape, which the cells must have; a flat one fills a row or a column. */
+    given(value) {
+        const flat = isArray(value) && !Array.from(value).some(isArray);
+        if (flat && !value.length) throw new DnaCalcError("there are no values");
+        const values = flat ? value : [value];
+        return [this.list(values), values.length];
     }
     value(at, value) {
         const put = (kind, length = 0) => {
@@ -121,7 +135,7 @@ class Call {
         } else if (value instanceof CellError) put(ERROR).setUint32(at + 8, value.number, true);
         else if (value instanceof Date) {
             if (Number.isNaN(value.getTime())) throw new DnaCalcError("a Date that is no date");
-            put(DATE).setFloat64(at + 8, toSerial(value), true);
+            put(DATE).setFloat64(at + 8, daysTo(value), true);
         } else if (value instanceof Cells || isArray(value)) {
             const { at: cells, rows, columns } = this.cells(value instanceof Cells ? value.values : value), table = this.space(12);
             const view = put(value instanceof Cells ? RANGE : ARRAY);

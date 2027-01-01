@@ -26,6 +26,9 @@ calc-macro-security = { path = "../calc-macro-security" }
 calc-object-model = { path = "../calc-object-model" }
 calc-value = { path = "../calc-value" }
 
+[dev-dependencies]
+calc-doc = { path = "../calc-doc" }
+
 # DnaCalc.Application, the COM class this library serves on Windows.
 [target.'cfg(windows)'.dependencies]
 calc-platform-desktop = { path = "../../platform/calc-platform-desktop" }

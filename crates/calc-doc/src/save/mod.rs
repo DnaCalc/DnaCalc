@@ -27,7 +27,7 @@ pub(crate) mod controls;
 mod controls_edit;
 mod controls_new;
 pub use conditional_bars::BarFill;
-pub use controls_edit::ActiveXPlace;
+pub use controls_edit::{ActiveXPlace, ControlCells};
 pub use conditional::{
     conditional_rule, conditional_with_dxf, copied_conditional_source, new_condition_rule,
     BarRule, VisualRule, VisualThreshold, icon_count, new_conditional_rule, new_visual_rule, period_formula,
@@ -429,6 +429,12 @@ pub enum SaveFormat {
     /// Preserve an existing XLSB source when the snapshot needs no part rewrites.
     /// Binary authoring remains owned by dc-snz.14.
     Xlsb,
+}
+
+impl From<SpreadsheetFormat> for SaveFormat {
+    fn from(format: SpreadsheetFormat) -> Self {
+        Self::Spreadsheet(format)
+    }
 }
 
 impl SaveFormat {

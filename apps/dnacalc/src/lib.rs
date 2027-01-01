@@ -78,9 +78,10 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
   skin schema <dna.view/1|dna.arrangement/1|dna.skin/1|dna.page/1>   print a document's JSON Schema
   recalc <book> [--out <file>]            recalculate; save the result with --out,
                                           whose name says the format: .xlsx and .xltx hold no macros, .xlsm does
-  diff   <book> [--cells]                 recalculate; compare every formula cell with the file's cached values
+  diff   <book> [--cells]                 recalculate; compare every formula cell, and the cells its result fills, with the file's cached values
   get    <book> <cell>...                 a cell's formula, cached value and calculated value
-  text   <book>                           the names, cells and VBA code as saved, one line each. For git diff:
+  text   <book>                           the names, cells, filters, hidden rows and columns, validation rules, links, scenarios
+                                          and VBA code as saved, one line each. For git diff:
              git config --global diff.dnacalc.textconv \"dnacalc text\"
              and in .gitattributes: *.xls[xmb] diff=dnacalc
   set    <book> <cell> <text> [<cell> <text>]... [--out <file>]   enter cells as typed, recalculate, save with --out
@@ -123,7 +124,7 @@ workbook options: --json  one JSON document on stdout;  --macro-level off|guarde
                           $XDG_CONFIG_HOME/dnacalc/mounts.toml, where there is one.
                           Each [[mount]] has windows, host and optional mode (read or read-write). The same file's
                           native_library_dirs, where a Declare finds its library, hold without these options too.
-         NOW and TODAY read this machine's clock (UTC)
+         NOW and TODAY read this machine's local date and time, as in Excel; with TZ=UTC they are the same on every machine
 A cell is A1 or Sheet1!A1 (the first sheet when unqualified).
 exit: 0 done (diff: all cells matched), 1 done with differing or refused cells, 2 usage or refusal
 for an AI agent: https://dnacalc.com/SKILL.md";
