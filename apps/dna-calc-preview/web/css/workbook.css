@@ -1542,6 +1542,7 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
 .dna-macro-card form { display: flex; align-items: end; gap: var(--dna-gap-3); margin-block: var(--dna-gap-3) var(--dna-gap-4); }
 .dna-macro-card label { display: grid; flex: 1; gap: 3px; min-inline-size: 0; color: var(--dna-ink-2); }
 .dna-workbook .dna-macro-card input { box-sizing: border-box; inline-size: 100%; padding: 3px 7px; }
+.dna-workbook .dna-macro-list { display: block; box-sizing: border-box; inline-size: 100%; margin-block-end: var(--dna-gap-4); }
 .dna-macro-note { color: var(--dna-ink-2); }
 .dna-workbook .dna-macro-card .dna-macro-link { padding: 0; border: 0; background: none; color: var(--dna-accent-ink); text-decoration: underline; }
 .dna-macro-levels { display: flex; }

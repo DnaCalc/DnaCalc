@@ -291,7 +291,7 @@ const BUDGET: calc_skin::Budget = calc_skin::Budget {
 
 pub fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCommand; 2] {
     [
-        ViewCommand::new(view, OPEN, "Print…", &["Ctrl+P"], move |_| {
+        ViewCommand::new(view, OPEN, "Print…", &["Ctrl+P", "Ctrl+F2", "Ctrl+Shift+F12"], move |_| {
             open(session, Scope::Sheet)
         })
         .when("mode:ready"),

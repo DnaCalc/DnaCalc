@@ -3769,8 +3769,10 @@ impl HostSession {
         };
         let (entry, format) = match (read, &entry) {
             (Ok((Some(CellInput::Formula(formula)), format)), CellEntry::Program { form, .. }) => {
-                let formula = FormulaText::with_form(formula.text().clone(), *form)
-                    .expect("entry parser accepted a nonempty formula");
+                let formula = match form {
+                    calc_doc_model::FormulaForm::Legacy => crate::shown::entered_ordinary(&self.host.model, origin, &formula),
+                    form => FormulaText::with_form(formula.text().clone(), *form).expect("entry parser accepted a nonempty formula"),
+                };
                 (Some(CellInput::Formula(formula)), format)
             }
             // A link that the cell shows stays with its file where two files have one name.

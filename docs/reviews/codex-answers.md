@@ -94,3 +94,7 @@ These reports of `codex/findings-docs` describe what Excel, the programming lang
 | The file keeps a shared text that no cell uses any more, and dependents are followed within a sheet by some commands | old-discount, branch-review |
 | Each printed payment is rounded for itself, and the loan example shows a fixed number of lines | last-instalment, paid-off |
 | An Excel-DNA add-in looks for the description with its own file name; on Linux it may be tried as it is | freight-name, windows-addin-guidance |
+
+## saved-site-order.md
+
+The same in Excel (16.0.20729, asked on 1 January 2027). A custom list with the entries `Wood, East` and `Hill` is saved as `customList="Wood, East,Hill"`. After opening, Excel reads Wood, East and Hill from it, also while the custom list itself still exists, and Reapply sorts by these three. DNA Calc writes and reads it in the same way. Before the file is closed the order holds in both.

@@ -406,6 +406,8 @@ pub enum WorkbookQuery {
     InvalidCells { sheet: Sheet },
     /// How much a worksheet and the workbook hold. New in 1.35.
     Statistics { sheet: Sheet },
+    /// Today's date or the time now, as the region of the workbook types it. New in 1.124.
+    NowText { time: bool },
     /// Where the sparkline at `at` and its group take their data; nothing for another cell. New in 1.37.
     SparklineSources { at: Key },
     /// The styles that the sparkline at a cell can have. New in 1.50.

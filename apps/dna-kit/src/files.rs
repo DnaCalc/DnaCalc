@@ -195,12 +195,12 @@ pub fn commands(session: Session) -> Vec<ViewCommand> {
     ];
     let keys: [(&str, &str, &[&str]); 7] = [
         (NEW, "New", &["Ctrl+N"]),
-        (OPEN, "Open", &["Ctrl+O"]),
-        (SAVE, "Save", &["Ctrl+S"]),
-        (SAVE_AS, "Save As", &["F12"]),
+        (OPEN, "Open", &["Ctrl+O", "Ctrl+F12"]),
+        (SAVE, "Save", &["Ctrl+S", "Shift+F12", "Alt+Shift+F2"]),
+        (SAVE_AS, "Save As", &["F12", "Alt+F2"]),
         (DOWNLOAD, "Download a copy", &[]),
         (PRINT, "Print", &[]),
-        (CLOSE, "Close", &["Ctrl+W"]),
+        (CLOSE, "Close", &["Ctrl+W", "Ctrl+F4"]),
     ];
     commands.extend(keys.into_iter().map(|(id, label, chords)| {
         ViewCommand::global(id, label, chords, move |_| {
