@@ -28,7 +28,6 @@ mod sheet_controls;
 #[cfg(not(windows))]
 #[path = "app/no_com.rs"]
 mod com;
-#[cfg(not(windows))]
 mod characters;
 #[cfg(target_os = "linux")]
 mod host_desktop;

@@ -623,8 +623,6 @@ pub(super) struct NumberFit {
     pub general: bool,
     pub digit: f64,
     pub zoom: f64,
-    /// See [`CellFace::number_slack`].
-    pub slack: f64,
     /// See [`number_beside_icon`].
     pub icon: f64,
 }
@@ -885,7 +883,7 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn only_general_can_shorten_a_number_before_using_hashes() {
         let measure = |text: &str| 7. * text.len() as f64;
-        let normal = NumberFit { general: true, digit: 7., zoom: 1., slack: 0., icon: 0. };
+        let normal = NumberFit { general: true, digit: 7., zoom: 1., icon: 0. };
         let fixed = NumberFit { general: false, ..normal };
         assert_eq!(fit_number("123456789012", normal, 56., &measure), "1.23E+11");
         assert_eq!(fit_number("123456789012", normal, 28., &measure), "####");
@@ -906,13 +904,13 @@ pub(crate) mod tests {
         ] {
             let measure = |s: &str| if s == "#" { 9. * zoom } else { 6.9 * s.len() as f64 * zoom };
             let fit = |text, general, pixels: f64| {
-                fit_number(text, NumberFit { general, digit: 7., zoom, slack: 0., icon: 0. }, pixels * zoom - NumberFit::margin(zoom), &measure)
+                fit_number(text, NumberFit { general, digit: 7., zoom, icon: 0. }, pixels * zoom - NumberFit::margin(zoom), &measure)
             };
             assert_eq!(fit("1.23457E+11", true, 84.), scientific);
             assert_eq!(fit("123456789012", false, 26.), mask);
             assert_eq!(fit("2024-01-31", false, 26.), mask);
             let morning = "2026/12/15 07:05";
-            let date = NumberFit { general: false, digit: 7., zoom, slack: 0., icon: 0. };
+            let date = NumberFit { general: false, digit: 7., zoom, icon: 0. };
             let content = (109. * zoom).round() - NumberFit::margin(zoom);
             assert_eq!(date.minimum(morning) > date.available(content), zoom == 0.75);
             if zoom == 0.75 {

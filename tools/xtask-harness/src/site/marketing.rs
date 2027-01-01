@@ -122,6 +122,11 @@ const HELP: &[(&str, &str, &str)] = &[
         "Which kinds of Excel add-in load on Windows, on Linux and in the browser, and what can be built again.",
     ),
     (
+        "compatibility.md",
+        "/help/compatibility/",
+        "Where DNA Calc differs from Excel: missing functions and fonts, regions, and what you can choose.",
+    ),
+    (
         "workshop.md",
         "/help/workshop/",
         "The Workshop: choose the editor you write macros, scripts and add-ins in, and what it leaves alone.",

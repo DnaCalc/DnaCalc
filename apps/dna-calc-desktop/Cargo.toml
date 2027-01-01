@@ -32,6 +32,7 @@ calc-addin-host = { path = "../../crates/calc-addin-host" }
 calc-xll-abi = { path = "../../crates/calc-xll-abi" }
 calc-value = { path = "../../crates/calc-value" }
 calc-chart-render = { path = "../../crates/calc-chart-render" }
+calc-glyphs = { path = "../../crates/calc-glyphs" }
 calc-page-export = { path = "../../crates/calc-page-export" }
 calc-vba = { path = "../../crates/calc-vba", features = ["forms-code"] }
 
