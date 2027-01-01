@@ -4,8 +4,9 @@ See the measurements and reproduction commands for
 [spills and navigation](FINDINGS.md), [repeated aggregates](AGGREGATES.md),
 [UNIQUE on mixed keys](UNIQUE.md), [sparse range selection](SLICE.md),
 [shared text lookups](LOOKUP.md), [runs of blank cells](GAPS.md),
-[sliding references between formulas](WINDOW.md) and
-[blocked spills and linked arrays](WAVE.md).
+[sliding references between formulas](WINDOW.md),
+[blocked spills and linked arrays](WAVE.md) and
+[sorting with calculated keys](RANK.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own single-sheet, macro-free workbooks and never needs a user workbook.
@@ -385,3 +386,71 @@ current input in every B cell after every phase. DNA must publish two
 formulas per row each time and pass the saved-file checks. These cases
 use the same edit cycle and timing conventions as the window tests.
 See [the measurements and full commands](WAVE.md).
+
+## Sorting with calculated keys
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Rank -Length 128 -Group '8,32,128' -Shapes 'second,second-direct,second-ref,second-static' -Runs 3 -Excel
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Rank -Length 128 -Group '1,2,3' -Shapes 'indirect-array-calc,indirect-array-one-calc,array-calc' -Runs 3 -Excel
+```
+
+One dynamic formula in B1 must spill the consecutive integers 1 to N
+plus A1. The edit cycle goes from 1 to 2 to 1 to 2. Both engines
+verify the entire column of N outputs after each phase. Excel checks
+the next cell is blank. DNA checks the number of published results,
+the saved cache and the reopened calculation. Compare the first
+calculation separately from the warmed one. See [measurements and
+reproduction commands](RANK.md).
+
+`-Length` is N and `-Group` is K (rows and cols in the raw data).
+Use 4 ≤ N ≤ 256 and 1 ≤ K ≤ N. Defaults are lengths 64, 128 and 256,
+K of 16 and 64, and shapes second, second-ref, second-direct and
+second-static. Two sets of shapes vary different quantities.
+
+### Number of calculated keys
+
+The first K cells in E are formulas returning the row number plus
+zero times A1. The rest are literal row numbers. C holds the IDs
+1 to N, and D is all ones. R below means `INDIRECT("E1:EN")` with
+N replaced by the last row. Each result also adds A1.
+
+| Shape | Expression or comparison |
+| --- | --- |
+| read, plus, direct-plus | R, R+0 or the literal range reference plus zero |
+| material, sort-plus | SORT of R or R+0 |
+| filter, filter-plus | FILTER of R or R+0, keeping all positive IDs |
+| sum-plus | Add SUM of R+0 to the IDs and subtract the expected sum |
+| sort-key, second, third-key | SORTBY on R+0 after zero, one or two constant keys |
+| second-ref, second-offset, second-direct | Change second to R alone, OFFSET plus zero or the direct range plus zero |
+| second-static | Add zero times SUM of the direct range to second |
+| second-last | As second, with the last K rows calculated |
+| pre-first, pre-last, pre-rows | Add zero times E1, the last E cell or ROWS of E1 through EN to second |
+| pre-at | Calculate all N keys, then vary which E row K appears in the zero term of the formula |
+| pre-dead, pre-other | Include SUM of the E range in an unselected IF branch or add zero times SUM of C |
+| distinct, distinct-plus, distinct-direct, distinct-static | UNIQUE of R, R+0, the direct range plus zero, or R+0 with a separate zero times SUM of E |
+| swap, fixed, swap-offset, fixed-offset | Use E or F as the second key, switching columns on each edit or always using E, via INDIRECT or OFFSET |
+
+The two-column cases put K formulas in each key column. In the
+switching cases the unused column negates the first K IDs, so a stale
+choice changes the order for K ≥ 2.
+
+### Number of tied IDs
+
+In these shapes K is the size of each group of tied IDs. C contains
+IDs from N down to 1. D contains their group numbers and E duplicates
+the IDs. SORTBY uses D first and E to break ties unless specified.
+
+| Shape | Keys |
+| --- | --- |
+| by, array | E as a reference or E+0 as an array after D |
+| indirect, indirect-array, offset | E via INDIRECT, INDIRECT plus zero or OFFSET after D |
+| single, indirect-single, offset-single | E as the sole key, directly or via INDIRECT or OFFSET |
+| third, both | Repeat D, then use E. For both, add zero to the last two keys |
+| switch, switch-array | Switch the primary key between D and C. The secondary key is E or E+0 |
+| sort | SORT of C alone |
+
+Optional suffixes in order are `-asc` or `-zip` for ascending or
+alternating low and high IDs, `-one` to group only the lowest K IDs,
+then `-calc` for N calculated E keys. Where E is used, the calculated
+variant reverses both the sign of E and the sort direction on each
+edit. Literal-key cases allow N up to 16,384.
