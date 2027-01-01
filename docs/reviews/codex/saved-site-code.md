@@ -21,7 +21,7 @@ The first XLSX stores `Plot_x005F_x2025_North` in the shared strings and `custom
 
 On opening, [the cell reader](../../../crates/calc-doc/src/load/strings.rs#L10-L44) restores `Plot_x2025_North`. The [sort reader](../../../crates/calc-doc/src/load/filter.rs#L132-L138) splits and trims the list without [decoding the text](../../../crates/calc-doc/src/load/filter.rs#L31-L40). The first entry in the reopened workbook's sort key was literally `Plot_x005F_x2025_North`. [Reapply](../../../crates/calc-host/src/actions.rs#L2893-L2926) uses that list. Only Hill matches, so it [comes before the unlisted site](../../../crates/calc-host/src/actions.rs#L3545-L3563).
 
-This differs from the repaired [comma case](saved-site-order.md). The file holds both entries unambiguously. With a comma inside an entry, DNA Calc now [omits the sort](../../../crates/calc-doc-model/src/filter.rs#L138-L145) and Reapply leaves the rows alone. The site code problem also occurred on `33be52944`, before that repair.
+This differs from the [comma case](saved-site-order.md), which Excel confirmed. The file holds both entries unambiguously. The site code problem occurred on `33be52944`, on `84d61c75d` while DNA Calc omitted sorts with a comma inside an entry, and on `c41695146` after DNA Calc restored those sorts.
 
 ## Run the case
 

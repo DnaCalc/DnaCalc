@@ -3106,3 +3106,57 @@ fn cut_named_offset() {
     assert_eq!(results[0], ([82., 82.], [82., 82.]));
     for (before, after) in results { assert_eq!(after, before); }
 }
+
+// Compare the grid's clock entry with the same date or time typed in a second General cell.
+fn clock_entry(region: &str, time: bool, control: &str) -> [f64; 2] {
+    use calc_skin::query::Query;
+    let open = |bytes| {
+        let options = calc_host::HostOptions {
+            locale: Some(calc_host::FormatProfile::for_culture(region).unwrap()),
+            ..Default::default()
+        };
+        SkinHost::new(HostSession::open(Arc::new(MemorySource::new(bytes)), &Default::default(), options).unwrap())
+    };
+    let host = open(blank_package());
+    host.set_wall_clock(|| Some(46812. + 43170. / 86400.)); // 29 February 2028, 11:59:30
+    let sheet = host.with_session(SelectionCause::Open, |b| Sheet::of(b.host().sheets()[0].id()));
+    let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut edit = edits(&host, &port);
+    let put = |r, c, text: &str| Change::Model(ModelChange::Enter {
+        at: Key(sheet.0, sheet.1, r, c), text: text.into(), over: false,
+    });
+    let readers = if time { ["=A1*1440", "=B1*1440"] } else { ["=COUNT(A1)", "=COUNT(B1)"] };
+    edit(vec![put(1, 2, control), put(2, 1, readers[0]), put(2, 2, readers[1])]).unwrap();
+    let read = |h: &SkinHost| h.with_session(SelectionCause::Open, |b| {
+        let key = |c| CellKey::new(b.host().sheets()[0].id(), 2, c).unwrap();
+        [1, 2].map(|c| calculated(b, key(c)))
+    });
+    let before = read(&host);
+    let query = query::NowTextOf { time };
+    let typed = query::NowTextOf::decode(port.ask(query.request(), BUDGET).unwrap()).unwrap().body;
+    edit(vec![put(1, 1, &typed)]).unwrap();
+    let live = read(&host);
+    port.run(Operation::Undo).unwrap();
+    while host.advance() {}
+    assert_eq!(read(&host), before);
+    port.run(Operation::Redo).unwrap();
+    while host.advance() {}
+    assert_eq!(read(&host), live);
+    let mut bytes = vec![];
+    host.with_session(SelectionCause::Open, |b| b.save_copy(&Default::default(), &mut bytes).unwrap());
+    let back = open(bytes);
+    back.with_session(SelectionCause::Open, |b| {
+        assert!(b.dispatch(calc_host::SkinIntent::Rebuild).accepted());
+        while b.has_pending_calculation() { b.advance_calculation(); }
+    });
+    let saved = read(&back);
+    println!("{region}: {typed:?} and {control:?}, A2 and B2 live {live:?}, reopened {saved:?}");
+    assert_eq!(saved, live);
+    saved
+}
+
+#[test]
+fn shortcut_time() {
+    assert_eq!(clock_entry("sv-SE", true, "11:59"), [719.; 2]);
+    assert_eq!(clock_entry("fi-FI", true, "11:59"), [719.; 2]);
+}

@@ -1,5 +1,7 @@
 # Reapply reverses a custom sort after reopening
 
+**Rejected on January 1.** [Windows Excel 16.0.20729](../codex-answers.md#saved-site-ordermd) also reads `Wood, East` and `Hill` back as three entries, even when the original custom list is still available. DNA Calc again matches Excel on `c41695146`. The original test below still flags the change of order. That expectation was wrong for a comma. The [site code case](saved-site-code.md) uses no comma inside an entry and remains separate.
+
 **A comma in a site name changes which sighting comes first.** DNA Calc puts `Wood, East` above `Hill` as requested and reopens the file in that order. Choose Reapply without editing a cell and Hill comes first. A formula reading the first count changes from 29 to 11. Saving again keeps 11.
 
 ## Two sightings are enough
@@ -13,7 +15,7 @@
 | `Wood East` | `Wood East` (29) | `Wood East` (29) |
 | `Wood, East` | `Wood, East` (29) | **Hill (11)** |
 
-Both the table and the range gave these results. Reapplying a saved sort to two unchanged, distinct keys should repeat the original order. [The project's regression test](../../../crates/calc-host/tests/rules_edits.rs#L517-L558) checks this contract with three simple list entries. Choosing the original list again in Sort restores the intended order.
+Both the table and the range gave these results. [The project's regression test](../../../crates/calc-host/tests/rules_edits.rs#L517-L558) checks that three simple entries retain their order. I had assumed the same applied to entries containing commas. Choosing the original list again in Sort restores the intended order.
 
 ## Two different lists produce identical files
 

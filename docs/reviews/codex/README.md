@@ -83,12 +83,13 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Ctrl-drag clears a cell where Copy Cells puts 29](fill-spilled-count.md) when a neighboring formula supplies one of two counts. The total reopens as 11 instead of 40 | DNA Calc e43000ac9 |
 | Open | [Cutting a sum to the same address on another sheet changes 40 to 82](cut-named-offset.md). Adding the sheet name to an OFFSET argument does the same even on one sheet | DNA Calc 448c1aee7 |
 | Open | [A what-if table keeps 30 when its formula gives 58](linked-trial.md) after an edit and Undo in Manual. Paste Values keeps 30 after reopening | DNA Calc 4b7a232a7 |
+| Open | [The Finnish time shortcut enters November 1959 at 11:59](shortcut-time.md). All 1,440 minutes gave dates or a refusal. Typing a colon worked | DNA Calc c41695146 |
 | Open | [Changing the source of `#N/A` leaves a text length at 4 instead of 6](switched-error-length.md). A full calculation corrects the formula but the pasted number stays at 4 | DNA Calc e43000ac9 |
 | Open | [Identical columns give different averages in the Total Row](matching-averages.md). With displayed precision on, the menu gives 12.5 and 13 and the sheet still says FALSE after reopening | DNA Calc 33be52944 |
 | Open | [Reapply no longer recognizes a site code after reopening](saved-site-code.md). The cell still says `Plot_x2025_North` but the first count changes from 29 to 11 | DNA Calc 84d61c75d |
 | Repaired [11da31b5c][january] | [Reapply moves an appended subtotal above the observations](appended-subtotal.md), saving 0 instead of 40. Reapplying again hides it | DNA Calc 935730e3e |
 | Repaired [11da31b5c][january] | [Reopening before making a table keeps a sighting hidden](saved-filter-range.md), giving 11 instead of 40. Saving loses the original filter range | DNA Calc 935730e3e |
-| Repaired [11da31b5c][january] | [Reapply reverses a custom sort after reopening](saved-site-order.md) when a site name contains a comma, changing the first count from 29 to 11 | DNA Calc 95af0946d |
+| Rejected: [Excel does the same](../codex-answers.md#saved-site-ordermd) | [Reapply reverses a custom sort after reopening](saved-site-order.md) when a site name contains a comma, changing the first count from 29 to 11 | DNA Calc 95af0946d |
 | Open | [Classic saves the previous sort column](saved-sort-column.md) when the rows already happen to be in the new order | DNA Calc 2bba8acff |
 | Open | [Reapply leaves 30 above 20 in a table sorted smallest first](reapply-sales.md) even though the saved sort column is right | DNA Calc 2bba8acff |
 | Open | [The same filter on two tables leaves 48 instead of 5](second-filter.md) until the second filter is applied again or calculation is rebuilt | DNA Calc 8404e2875 |
