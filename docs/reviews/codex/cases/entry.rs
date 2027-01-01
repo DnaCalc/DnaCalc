@@ -2594,3 +2594,76 @@ fn color_sort_heading() {
     assert_eq!(results[0], (["Bird", "Owl", "Wren"].map(str::to_owned), 1.));
     assert_eq!(results[1], results[0]);
 }
+
+// Copying a fill onto a number must not leave its reader calculating in an idle workbook.
+#[test]
+fn pasted_fill_result() {
+    use calc_skin::query::Query;
+    let results = [false, true].map(|paste| {
+        let (host, s) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut commit = edits(&host, &port);
+        let (a, b) = (Key(s.0, s.1, 1, 1), Key(s.0, s.1, 1, 2));
+        let pink = [255, 199, 206];
+        let fill = |at| Change::Model(ModelChange::FormatCells {
+            areas: vec![Area(at, at)],
+            format: Box::new(CellFormatting { fill_color: Some(FormatColor::Rgb(pink)), ..Default::default() }),
+        });
+        commit(vec![
+            Change::Model(ModelChange::Enter { at: a, text: "7".into(), over: false }),
+            Change::Model(ModelChange::Enter { at: b, text: "=A1+5".into(), over: false }),
+        ]).unwrap();
+        commit(vec![fill(b)]).unwrap();
+        let read = |colored| {
+            let q = query::Cells { interest: Interest::Area(Area(a, b)) };
+            let cells = query::Cells::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap().body.cells;
+            let first = cells.iter().find(|c| c.at == a).unwrap();
+            let sum = cells.iter().find(|c| c.at == b).unwrap();
+            assert_eq!(first.shown.value.display(), "7");
+            assert_eq!(first.solid_fill, if colored { Some(pink) } else { None });
+            assert_eq!(sum.solid_fill, Some(pink));
+            assert_eq!(sum.shown.value.display(), "12");
+            host.with_session(SelectionCause::Open, |book| {
+                assert_eq!(book.host().calc_mode(), calc_host::CalcMode::Automatic);
+                assert_eq!(book.host().calculation_state(), 0);
+                assert!(!book.has_unfinished_calculation());
+            });
+            sum.shown.provenance.clone()
+        };
+        assert!(matches!(read(false), Provenance::Calculated { .. }));
+        if paste {
+            let workbook = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+            port.run(Operation::CopyCells { workbook, copy: 1, from: Area(b, b) }).unwrap();
+            commit(vec![Change::Model(ModelChange::PasteCopied {
+                copy: 1, to: Area(a, a),
+                contents: PasteContents::Special {
+                    part: PastePart::Formats, transpose: false, skip_blanks: false, arithmetic: None,
+                },
+            })]).unwrap();
+        } else {
+            commit(vec![fill(a)]).unwrap();
+        }
+        let saved = || {
+            let mut bytes = Vec::new();
+            host.with_session(SelectionCause::Open, |book| book.save(&Default::default(), &mut bytes).unwrap());
+            let mut back = HostSession::open(Arc::new(MemorySource::new(bytes)), &Default::default(), Default::default()).unwrap();
+            let sum = CellKey::new(back.host().sheets()[0].id(), 1, 2).unwrap();
+            let page = calc_host::project(back.host(), &calc_host::ProjectionRequest { cells: vec![sum] }).unwrap();
+            let before_calculation = page.cells()[0].value().shown().and_then(|v| v.as_number());
+            assert!(back.dispatch(calc_host::SkinIntent::Rebuild).accepted());
+            while back.has_pending_calculation() { back.advance_calculation(); }
+            assert_eq!(calculated(&back, sum), 12.);
+            before_calculation
+        };
+        let status = read(true);
+        let cached = saved();
+        println!("Paste Formats={paste}: B1 shows 12, {status:?}, saved {cached:?}");
+        port.run(Operation::Calculate { scope: SourceRef::Workbook }).unwrap();
+        while host.advance() {}
+        assert!(matches!(read(true), Provenance::Calculated { .. }));
+        assert_eq!(saved(), Some(12.));
+        (matches!(status, Provenance::Calculated { .. }), cached)
+    });
+    assert_eq!(results[0], (true, Some(12.)));
+    assert_eq!(results[1], results[0]);
+}
