@@ -115,8 +115,8 @@ impl<'a> Tests<'a> {
     }
     fn has(&self, test: &str) -> bool {
         let (path, case) = test.split_once('#').map_or((test, None), |(path, case)| (path, Some(case)));
-        // A test in that repository, which is no part of this checkout.
-        if path.starts_with("CalcVBA:") {
+        // In one of those repositories, which are no part of this checkout.
+        if path.starts_with("CalcVBA:") || path.starts_with("soft_x87:") {
             return case.is_some_and(|case| !case.is_empty());
         }
         if !path.contains('/') {
@@ -137,6 +137,7 @@ fn commits(root: &Path, list: &[Finding]) -> Vec<String> {
         list.iter().filter(|f| f.state == "repaired" && !f.commit.is_empty()).map(|f| f.commit.as_str()).collect();
     let missing: BTreeSet<&str> = named
         .into_iter()
+        .filter(|commit| !commit.starts_with("soft_x87:"))
         .filter(|commit| cargo::git(root, &["merge-base", "--is-ancestor", commit, "HEAD"]).is_err())
         .collect();
     list.iter()

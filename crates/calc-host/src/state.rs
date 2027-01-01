@@ -1693,6 +1693,8 @@ impl HostState {
         let node = self.engine.node(self.engine.node_at(at)?)?;
         let placed = node.prerequisites()?;
         let mut areas: Vec<GridArea> = Vec::new();
+        // The cells it fills itself: the calculation asks whether they are empty, the formula does not read them.
+        let own = self.spill_area(at);
         for prerequisite in placed.iter().chain(node.dynamic_prerequisites()) {
             let area = match *prerequisite {
                 calc_engine::Prerequisite::Name(_) => continue,
@@ -1701,7 +1703,7 @@ impl HostState {
                 calc_engine::Prerequisite::AxisValue(interval) => interval.area(),
                 calc_engine::Prerequisite::SheetSpan(span) => span.target(),
             };
-            if !areas.contains(&area) {
+            if !areas.contains(&area) && !own.is_some_and(|own| own.contains(area.first()) && own.contains(area.last()) && !area.contains(at)) {
                 areas.push(area);
             }
         }
@@ -1731,6 +1733,11 @@ impl HostState {
     ) -> Option<(&[calc_engine::Prerequisite], &[calc_engine::Prerequisite])> {
         let node = self.engine.node(self.engine.node_at(at)?)?;
         Some((node.prerequisites()?, node.dynamic_prerequisites()))
+    }
+
+    /// The first cells of the spilled results that reach into `area` from outside.
+    pub fn spills_outside(&self, area: GridArea) -> impl Iterator<Item = CellKey> + '_ {
+        self.engine.spill_anchors_meeting(area).into_iter().filter(move |at| !area.contains(*at))
     }
 
     /// Formula anchors in a reference, without expanding its blank coordinates.

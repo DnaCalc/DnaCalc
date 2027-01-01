@@ -24,7 +24,7 @@ It is the second window over `calc-skin`, and the first without a page. So it al
 - Copied cells also go to the terminal's clipboard as text (OSC 52), and the terminal's own paste brings text in. Rows end with a line break, the last one too when there are several, so an empty last cell clears the one it is pasted on. The program cannot see who filled the terminal's clipboard: a pasted text equal to the one it gave is taken as the copied cells. Esc ends the copying, so press it before pasting a figure from another program that could be the same. When hidden rows are left out of a copy, the text leaves them out too. Copying and pasting inside the workbook takes the cells whole.
 - A rule of the workbook that only warns about an entry, or informs, shows its message first: Enter keeps the entry, Esc goes back to it.
 - A cell that DNA Calc cannot calculate shows `refused`, or `?` in a narrow column, and the status line has the reason.
-- A hidden worksheet that is active has a tab with "(hidden)". Going to a hidden row or column, by Go To or Find, says that it is hidden.
+- A hidden worksheet that is active has a tab with "(hidden)". Going to a hidden row or column, by Go To or Find, says that it is hidden. Go To does not go to a hidden worksheet, as in Excel, and says which one to unhide.
 - Saving waits up to 30 seconds for a calculation that is not finished, and then says what is missing.
 - Macros do not run.
 

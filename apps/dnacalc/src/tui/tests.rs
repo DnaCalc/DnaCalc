@@ -748,6 +748,59 @@ fn a_copy_of_the_visible_cells_leaves_out_the_hidden_ones() {
     assert!(status(&window).contains("hidden"), "{}", status(&window));
 }
 
+/// Excel 16.0.20729: Enter in a selection and the arrow keys in a formula pass hidden rows and columns.
+#[test]
+fn enter_and_pointing_pass_hidden_cells() {
+    let window = window();
+    enter(&window, &["1", "2", "3"]);
+    press(&window, "Ctrl+Home ArrowDown Ctrl+9 Ctrl+Home Shift+ArrowDown Enter");
+    assert_eq!(at(&window).0, "A3", "{}", window.screen());
+    press(&window, "Enter");
+    assert_eq!(at(&window).0, "A1");
+    press(&window, "Shift+Enter");
+    assert_eq!(at(&window).0, "A3");
+    press(&window, "ArrowDown");
+    window.type_keys("=");
+    press(&window, "ArrowUp ArrowUp");
+    assert_eq!(at(&window).1, "=A1");
+    press(&window, "Escape Ctrl+Home ArrowRight Ctrl+0 ArrowRight");
+    window.type_keys("=");
+    press(&window, "ArrowLeft");
+    assert_eq!(at(&window).1, "=A1", "{}", window.screen());
+}
+
+/// Excel 16.0.20729: totals of one line take the same cells, over a gap too, and stop at a hidden column.
+#[test]
+fn totals_of_a_line_take_the_same_cells() {
+    let window = window();
+    enter(&window, &["1", "2", "3"]);
+    press(&window, "Ctrl+Home ArrowRight");
+    enter(&window, &["4"]);
+    press(&window, "ArrowDown");
+    enter(&window, &["6"]);
+    press(&window, "ArrowLeft Shift+ArrowRight Alt+=");
+    assert_eq!(row(&window, 4), ["6", "10"], "{}", window.screen());
+    press(&window, "Ctrl+Home ArrowDown ArrowRight");
+    assert_eq!(at(&window).1, "");
+    enter(&window, &["5"]);
+    assert_eq!(row(&window, 4), ["6", "15"]);
+    press(&window, "Ctrl+Home Ctrl+0 ArrowRight ArrowRight Shift+ArrowDown Shift+ArrowDown Alt+= Ctrl+Home ArrowRight ArrowRight");
+    assert_eq!(at(&window), ("C1".into(), "=SUM(B1)".into()), "{}", window.screen());
+}
+
+/// Excel 16.0.20729: a name on a hidden sheet leads nowhere.
+#[test]
+fn go_to_stays_where_it_is_when_the_sheet_is_hidden() {
+    let window = window();
+    press(&window, "Shift+F11");
+    assert!(line(&window, 22).contains("Sheet2"), "{}", line(&window, 22));
+    palette(&window, "hide sheet");
+    press(&window, "Ctrl+G");
+    enter(&window, &["Sheet2!C4"]);
+    assert!(status(&window).contains("hidden sheet Sheet2"), "{}", status(&window));
+    assert_eq!(at(&window).0, "A1");
+}
+
 #[test]
 fn a_range_that_was_pointed_at_is_fixed_at_both_ends() {
     let window = window();
