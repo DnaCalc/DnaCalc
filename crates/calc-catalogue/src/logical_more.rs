@@ -13,7 +13,7 @@ pub const IFS: FunctionId = FunctionId::new(CODE, 1);
 pub const SWITCH: FunctionId = FunctionId::new(CODE, 2);
 
 const IFS_CONDITIONS: [usize; 127] = super::alternate(&[], 0);
-const IFS_VALUES: [usize; 126] = super::alternate(&[], 3);
+const IFS_VALUES: [usize; 127] = super::alternate(&[], 1);
 
 /// Worksheet declarations in this family's member order.
 pub const ENTRIES: &[WorksheetDeclaration] = &[
@@ -45,10 +45,9 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
     }
     // dc-b1l (Touchstone 2026-11-16, three-d): a 3-D reference is a #REF! later condition and a
     // #VALUE! later value (`=IFS(FALSE,1,Ja:Ma!A1,2)` #REF!, `=IFS(FALSE,1,TRUE,Ja:Ma!A1)`
-    // #VALUE!, `=IFS(TRUE,1,TRUE,Ja:Ma!A1)` 1).
-    .with_three_d(
-        super::ThreeD::new(None, Some(&[1]), Some(&IFS_CONDITIONS)).value_arguments(&IFS_VALUES),
-    ),
+    // #VALUE!, `=IFS(TRUE,1,TRUE,Ja:Ma!A1)` 1). The first value is as the others (Excel 16.0.20729,
+    // engine case ms-inorder-tests: `=SUM(IFS(North!B1,North:East!A1,TRUE,0))` is 0 with a 0 in B1).
+    .with_three_d(super::ThreeD::new(None, None, Some(&IFS_CONDITIONS)).value_arguments(&IFS_VALUES)),
     // The values and results come in pairs, with an optional default after them (dc-mx3x):
     // SWITCH takes every count from 3 to 8 (`=SWITCH(1,1)` is refused, `=SWITCH(1,1,2)` and
     // `=SWITCH(1,1,2,3)` enter), and a call gives one of its results, which may be a
