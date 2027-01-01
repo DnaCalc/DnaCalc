@@ -77,7 +77,7 @@ reviewer	overflow-reader	testing	repaired	PR 107	5dbdcdc70	what_reads_a_rounding
 reviewer	page-members	forms	repaired	PR 65	8a389a5ef	another_object_can_have_the_name_of_a_multipage	An unused form makes a macro write 2 instead of 175	
 reviewer	page-value	addins	repaired	PR 77	d983d0ef1	a_function_is_called_through_a_name_for_it	A page add-in disappears when passed through LET or LAMBDA	
 reviewer	paste-add	copy	repaired	PR 32	fa0580fe3	an_operation_combines_an_amount_with_a_copied_array_formula_or_leaves_it	Paste Special with Add replaces 40 with 7	
-reviewer	paste-header	copy	repaired	PR 78	7b845bb04	a_formula_pasted_under_a_new_heading_gets_its_own_value	Pasting a table heading and formula together keeps the old number	
+reviewer	paste-header	copy	repaired	PR 78	0a272aedf	a_formula_pasted_under_a_new_heading_gets_its_own_value a_formula_pasted_under_a_heading_that_the_old_one_names_gets_its_own_value	Pasting a table heading and formula together keeps the old number	7b845bb04 repaired part of it; the rest, a formula keeping the old number when the old formula names the old heading, came with pull request 78 (merged in 4b62671df)
 reviewer	pasted-scan	calculation	repaired	PR 117	0761021e8	scan_hands_on_the_value_it_shows	SCAN gives 2 instead of 9 before a copy	extends a group of the engine workbooks
 reviewer	paused-recording	views	repaired	PR 29	03e925d89	a_number_that_goes_within_a_tick_leaves_a_gap	The Model map saves a number that an error replaced	
 reviewer	pending-payment	rules	repaired	PR 54	06d4db241	crates/calc-host-vba/tests/fixtures/ordinary-macros/workbook_settings.txt	A macro approves 40 while its maximum stays at 17	
