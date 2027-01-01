@@ -1394,6 +1394,8 @@ pub(super) fn settled_top_left(
     scroll: (f64, f64),
     frozen: (u32, u32),
 ) -> (u32, u32) {
+    // A window from the first cell on draws the frozen ones in front of those that scroll.
+    let first = (first.0.max(frozen.0.saturating_add(1)), first.1.max(frozen.1.saturating_add(1)));
     let row = measures.row_at(measures.row_start(first.0) + scroll.1, super::LAST_ROW);
     let column = measures.col_at(
         (measures.col_start(first.1) * column_scale + scroll.0) / column_scale,
@@ -1441,6 +1443,9 @@ mod tests {
         assert_eq!(settled_top_left(&measures, 2.0, (37, 19), (320.0, 44.0), (0, 0)), (39, 21));
         // Frozen rows and columns are not scrolling cells.
         assert_eq!(settled_top_left(&measures, 1.0, (1, 1), (0.0, 0.0), (3, 2)), (4, 3));
+        // Scrolled two rows and two columns on, they don't count as scrolled over.
+        assert_eq!(settled_top_left(&measures, 1.0, (1, 1), (160.0, 44.0), (3, 2)), (6, 5));
+        assert_eq!(settled_top_left(&measures, 1.0, (37, 19), (160.0, 44.0), (3, 2)), (39, 21));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
