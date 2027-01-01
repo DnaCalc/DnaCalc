@@ -14996,7 +14996,7 @@ fn dc_jtl4m__paste_special_operation_skip_blanks_and_worksheet_paste_special() {
 /// array formula took the cell's place and lost the amount in it (paste-add of the reviewer's findings).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn an_operation_never_replaces_an_amount_with_a_copied_array_formula() {
+fn an_operation_combines_an_amount_with_a_copied_array_formula_or_leaves_it() {
     let (host, model) = setup_session(
         HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions::default()).unwrap(),
     );
@@ -15009,15 +15009,24 @@ fn an_operation_never_replaces_an_amount_with_a_copied_array_formula() {
     };
     let held = || ["C1", "C2", "C3", "C4", "D1"].map(|address| text(&model, &range(&model, address), "Formula"));
     let (all, formulas, values) = (-4104, -4123, -4163);
-    // One array alone, one with an ordinary formula above it, a whole array, a part of one and all of them.
-    for from in ["B2", "B1:B2", "B3:B4", "B3", "B1:B4"] {
+    // One array alone, one with an ordinary formula above it, a whole array that gives each cell its own value, and all of them.
+    for from in ["B2", "B1:B2", "B3:B4", "B1:B4"] {
         for part in [all, formulas] {
             for operation in 2..=5 {
                 for old in [["40", "42", "60", "80"], ["", "", "", ""], ["=A1*2", "=A1*2", "=A1*2", "=A1*2"]] {
                     fill(&host, (1, 3), &old.each_ref().map(std::slice::from_ref));
                     let before = held();
                     call(from, "Copy", vec![]).unwrap();
+                    let several = from.ends_with("B4");
                     let told = call("C1", "PasteSpecial", vec![AutoValue::I4(part), AutoValue::I4(operation)]);
+                    if old[0] == "40" && !several {
+                        // Excel 16.0.20729, 1 January 2027.
+                        told.unwrap();
+                        let sign = ["+", "-", "*", "/"][operation as usize - 2];
+                        let second = if from == "B2" { "42".to_owned() } else { format!("=42{sign}(5+2)") };
+                        assert_eq!(held(), [format!("=40{sign}(5+2)"), second, "60".into(), "80".into(), String::new()]);
+                        continue;
+                    }
                     assert!(matches!(told, Err(AutoError::NotModelled { .. })), "{from} {part} {operation} {old:?}: {told:?}");
                     assert_eq!(held(), before, "{from} {part} {operation}");
                 }
@@ -15031,6 +15040,12 @@ fn an_operation_never_replaces_an_amount_with_a_copied_array_formula() {
     assert_eq!(held(), ["47", "49", "63", "84", ""]);
     call("C1", "PasteSpecial", vec![AutoValue::I4(all)]).unwrap();
     assert_eq!(held(), ["=5+2", "=5+2", "=$A$1:$A$2", "=$A$1:$A$2", ""]);
+    // One over two cells gives each of them an ordinary formula.
+    invoke_kind(&model, &range(&model, "E3:E4"), "FormulaArray", InvokeKind::Put, vec![AutoValue::text("=5+2")]).unwrap();
+    fill(&host, (1, 6), &[&["60"], &["80"]]);
+    call("E3:E4", "Copy", vec![]).unwrap();
+    call("F1", "PasteSpecial", vec![AutoValue::I4(all), AutoValue::I4(2)]).unwrap();
+    assert_eq!(["F1", "F2"].map(|address| text(&model, &range(&model, address), "Formula")), ["=60+(5+2)", "=80+(5+2)"]);
 }
 
 /// dc-jtl4m: Worksheets.Add Count, worksheet-scoped Names.Add and a Sort of one cell (its current region).

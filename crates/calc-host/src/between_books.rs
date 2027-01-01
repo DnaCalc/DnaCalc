@@ -229,7 +229,9 @@ impl<'a> Between<'a> {
             let formula = calc_engine::name_for_workbook(self.source, &formula, name.scope, self.moving.as_ref(), &qualify).unwrap_or(formula);
             let formula = crate::sheet_copy::of_copied_tables(&formula, &self.tables).unwrap_or(formula);
             let scope = match held {
-                Some(held) if !self.reads(&name.formula, &self.together) && self.same_meaning(&held.definition().formula, &formula) => continue,
+                // With several worksheets at once the workbook's own name stays the one that they read, whatever it means
+                // (Excel 16.0.20729, 1 January 2027).
+                Some(held) if !self.together.is_empty() || self.same_meaning(&held.definition().formula, &formula) => continue,
                 // The worksheet has it for itself.
                 Some(_) => {
                     self.localised.borrow_mut().push(name.name.clone());

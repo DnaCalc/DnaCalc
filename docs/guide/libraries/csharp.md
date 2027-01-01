@@ -32,7 +32,9 @@ excel.Dispose();
 1.2583057392117916
 ```
 
-A one-dimensional array is one column; `object[,]` and `double[,]` are rows and columns, and answers count from 0.
+A one-dimensional array is one row, as in Excel-DNA; `object[,]` and `double[,]` are rows and columns, and answers count from 0.
+`Call` takes the arguments of the function, so C# spreads an `object[]` that stands alone over them. Write `(object)values` to give it as
+one argument.
 
 ## Settings
 
@@ -126,7 +128,10 @@ unsupported True True
 
 ## A function of your own
 
-The types of the parameters convert what the cells hold. An exception gives `#VALUE!`.
+The types of the parameters convert what the cells hold, by Excel's rules: `double`, `int`, `long`, `decimal`, `bool`, `string` and
+`DateTime`. A nullable type such as `double?` gets null for an empty cell or an argument left out. A whole number is rounded to
+the nearest, and from halfway to the even one; one too large for the type gives `#VALUE!`. `double[]` and `object[]` get the only
+column of an area, or its first row: take `double[,]` or `object[,]` for more. An exception gives `#VALUE!`.
 
 ```csharp
 engine.Define("RATE_FOR", (double score) => score >= 700 ? 0.0925 : 0.115);
@@ -140,8 +145,9 @@ Console.WriteLine($"{book["B3"]} {book["B4"]:F2}");
 
 ## Excel's object model
 
-`book.Application()` is Excel's `Application` with this workbook active. Its classes have the names and members of
-`Microsoft.Office.Interop.Excel`, so code written for that mostly compiles here. There is no COM in it.
+`book.Application()` is Excel's `Application`, and calling it makes this workbook active. Its classes have the names and members of
+`Microsoft.Office.Interop.Excel`, so code written for that mostly compiles here. There is no COM in it, but the values are COM's: `Value2` gives null for an empty cell and
+an `int` such as -2146826246 for `#N/A`. Test for that before you write a value elsewhere, or use `book[...]`, whose errors stay errors.
 
 ```csharp
 Excel.Application application = book.Application();

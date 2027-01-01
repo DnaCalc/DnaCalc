@@ -319,7 +319,7 @@ impl Library {
         let Some(get) = get else {
             let put = put.expect("a property is read or written");
             let ty = put.arguments().last().map_or_else(|| "object".into(), |param| self.cs(&param.type_ref()));
-            writeln!(out, "        public {ty} {name} {{ set => Put(\"{name}\", value); }}").unwrap();
+            writeln!(out, "        public {ty} {name} {{ set => Put(\"{name}\", (object)value); }}").unwrap();
             return;
         };
         let ty = self.answer(get);
@@ -329,7 +329,9 @@ impl Library {
         if names.is_empty() || (optional && shown == "dynamic") {
             write!(out, "        public {shown} {name} {{ get => {cast}(Get(\"{name}\"));").unwrap();
             if put.is_some() {
-                write!(out, " set => Put(\"{name}\", value);").unwrap();
+                // As one object: a `dynamic` null or object[] would become the list of the arguments.
+                let one = if shown == "dynamic" { "(object)" } else { "" };
+                write!(out, " set => Put(\"{name}\", {one}value);").unwrap();
             }
             out.push_str(" }\n");
         }
@@ -401,8 +403,8 @@ mod tests {
             "public global::Microsoft.Office.Interop.Excel.Range this[object @Cell1, [global::System.Runtime.InteropServices.Optional] object @Cell2]",
             "public static implicit operator string(AddressOf of)",
             // Value takes an argument that nobody gives.
-            "public dynamic Value { get => (Get(\"Value\")); set => Put(\"Value\", value); }",
-            "public dynamic Value2 { get => (Get(\"Value2\")); set => Put(\"Value2\", value); }",
+            "public dynamic Value { get => (Get(\"Value\")); set => Put(\"Value\", (object)value); }",
+            "public dynamic Value2 { get => (Get(\"Value2\")); set => Put(\"Value2\", (object)value); }",
             "DefaultParameterValue((global::Microsoft.Office.Interop.Excel.XlSortOrder)(1))] global::Microsoft.Office.Interop.Excel.XlSortOrder @Order1",
             "public static Application Connect(",
             "public abstract class WorksheetMembers : ExcelObject, DocEvents_Event\n",

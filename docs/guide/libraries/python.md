@@ -26,7 +26,12 @@ print(STDEV_S([2, 4, 4, 5]))
 ```
 
 A point in a function's name is written `_`. A flat list is one column; a list of lists is rows. A NumPy array
-or a pandas column can stand where a list can.
+or a pandas column can stand where a list can, with dates and all kinds of numbers. A number is a double in the end, so a
+`longdouble` loses its extra digits, and a missing date (`NaT`) is an empty cell. A date and time with a time zone is refused,
+because a cell has none: choose the zone, and leave it out with `at.astimezone(zone).replace(tzinfo=None)`.
+
+`Missing` is an argument left out between two commas. At the end it stands for the last comma, as in `=MATCH(5, A1:A9, )`, which looks
+for the exact value; `MATCH(5, values)` does not.
 
 ## Settings
 
@@ -139,8 +144,10 @@ PMT(B3/12, B2, -B1) = 2666.0741
 
 ## A function of your own
 
-An annotation converts what the cell holds; without one the value comes as it is. An exception gives `#VALUE!`, and
-`engine.failure` keeps it.
+An annotation converts what the cell holds, by Excel's rules: `float`, `int`, `str`, `bool`, `datetime.date`, `datetime.datetime` or
+`numpy.ndarray`. `float | None` gives `None` for an empty cell. An `int` is rounded to the nearest whole number, and from
+halfway to the even one. Without an annotation the value comes as it is. An exception gives `#VALUE!`, and a division by
+zero `#DIV/0!`; `engine.failure` keeps the last one.
 
 ```python
 @engine.function
@@ -157,7 +164,7 @@ print(book["B3"], round(book["B4"], 2))
 
 ## Excel's object model
 
-`application` is Excel's `Application`, with this workbook active. Members have Excel's names. One that takes arguments
+`application` is Excel's `Application`, and asking for it makes this workbook active. Members have Excel's names. One that takes arguments
 goes through `get` for a property and `call` for a method.
 
 ```python

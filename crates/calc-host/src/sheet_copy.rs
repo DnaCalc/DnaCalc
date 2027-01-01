@@ -442,6 +442,10 @@ pub(crate) fn prepare(
     if from.is_some() {
         let home = host.model().definitions().macro_enabled().then_some(source_name.as_str());
         controls.iter_mut().for_each(|control| crate::shapes::macro_of_book(&mut control.macro_name, home));
+        // Those of sheets that come along are read there, once all have come.
+        if together.len() < 2 {
+            crate::sparklines::controls_read_from(host, source, &mut controls, source_name.rsplit(['\\', '/']).next().unwrap_or(&source_name));
+        }
     }
     for control in &mut controls {
         control.id = numbered(control.id);

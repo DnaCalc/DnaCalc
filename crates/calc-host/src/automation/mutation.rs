@@ -381,7 +381,7 @@ impl WorkbookAutomation {
             let previous = std::mem::replace(&mut session.host.editor, crate::Editor::Program);
             session.program_edited = true;
             let meant = session.host().cells_meant();
-            let reply = call(session);
+            let reply = self.with_linked_files(|| call(session));
             session.host.editor = previous;
             if session.host().cells_meant() != meant {
                 session.tell_cells_moved();

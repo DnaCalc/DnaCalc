@@ -27,7 +27,7 @@ use crate::state::HostState;
 use crate::{ProjectionRequest, project};
 use calc_doc::Validation;
 use calc_doc_model::{CellInput, ModelRoot};
-use calc_doc_model::value::{CalcValue, CellKey, CoreRef, GridArea};
+use calc_doc_model::value::{CalcValue, CellKey, CoreRef, GridArea, SheetId};
 use calc_engine::{DetachedEvaluationContext, DetachedReadPolicy};
 use std::fmt;
 
@@ -115,6 +115,11 @@ fn literal_source(formula: &str) -> Option<String> {
 /// Whether a rule's fields can be rewritten without losing metadata of the workbook file.
 pub fn validation_editable(rule: &Validation) -> bool {
     calc_doc::validation_movement_supported(rule)
+}
+
+/// A validation rule's formula, as the file keeps it, in the form a person reads, with its `=`.
+pub fn validation_formula_shown(formula: &str) -> String {
+    calc_fml::assist::display_formula(&format!("={formula}"))
 }
 
 /// The source of a native validation list whose formula can be replaced without losing
@@ -313,6 +318,16 @@ impl HostState {
                 .flatten()
                 .collect(),
         )
+    }
+
+    /// A formula that a person or a macro wrote for a validation rule on `sheet`, without its `=`, as the file keeps it: a
+    /// function newer than Excel 2007 takes the prefix without which it is an unknown name, and `A1#` is a call.
+    pub fn validation_formula_filed(&self, sheet: SheetId, formula: &str) -> String {
+        let formula = formula.trim();
+        let text = calc_doc_model::value::ExcelText::from_utf16_code_units(formula.encode_utf16().collect());
+        let form = calc_doc_model::FormulaText::new(text).ok()
+            .and_then(|text| calc_doc::file_form_on_sheet(&text, &self.model, sheet).ok());
+        form.and_then(|form| String::from_utf16(&form.text).ok()).unwrap_or_else(|| formula.to_owned())
     }
 
     /// Whether `formula`, a bound of a rule about numbers, dates, times or lengths, names several cells, which Excel
