@@ -1,0 +1,132 @@
+{
+ "runs": [
+  {
+   "requested_mode": "automatic",
+   "keep_final": 1,
+   "stop_mechanism": "ShowRef returns Integer 1; no SolverStop call",
+   "setup_calls": [
+    { "call": "SolverReset()", "result": 0 },
+    { "call": "SolverOk(\"$B$1\", 1, , \"$A$1\", 2)", "result": 0 },
+    { "call": "SolverAdd(\"$A$1\", 1, 5)", "result": 0 },
+    { "call": "SolverOptions(, , , , True)", "result": 0 }
+   ],
+   "calibration": {
+    "count": 4,
+    "records": [ "calculate A1=2 B1=5", "change A1=2 B1=5", "calculate A1=1 B1=3", "change A1=1 B1=3" ]
+   },
+   "solve_call": { "call": "SolverSolve(True, \"SolverProgress\")", "result": 6 },
+   "trace": {
+    "count": 19,
+    "records": [
+     "change A1=0 B1=3",
+     "calculate A1=0 B1=1",
+     "change A1=8 B1=1",
+     "calculate A1=8 B1=17",
+     "change A1=4 B1=17",
+     "calculate A1=4 B1=9",
+     "change A1=1 B1=9",
+     "calculate A1=1 B1=3",
+     "change A1=0 B1=3",
+     "calculate A1=0 B1=1",
+     "change A1=1 B1=1",
+     "calculate A1=1 B1=3",
+     "change A1=1 B1=3",
+     "calculate A1=1 B1=3",
+     "change A1=5 B1=3",
+     "calculate A1=5 B1=11",
+     "callback A1=5 B1=11 reason 1",
+     "change A1=5 B1=11",
+     "calculate A1=5 B1=11"
+    ]
+   },
+   "finish_call": { "call": "SolverFinish(1)", "result": 0 },
+   "finish_trace": { "count": 0 },
+   "before_solve": {
+    "enable_events": true,
+    "cells": { "A1": 1, "B1": "3  =2*A1+1" },
+    "names": {
+     "solver_adj": "=Capture!$A$1",
+     "solver_eng": "=2",
+     "solver_lhs1": "=Capture!$A$1",
+     "solver_neg": "=1",
+     "solver_num": "=1",
+     "solver_opt": "=Capture!$B$1",
+     "solver_rel1": "=1",
+     "solver_rhs1": "=5",
+     "solver_sho": "=1",
+     "solver_typ": "=1",
+     "solver_val": "=0",
+     "solver_ver": "=3"
+    }
+   },
+   "after_solve": {
+    "enable_events": true,
+    "cells": { "A1": 5, "B1": "11  =2*A1+1" },
+    "names": "same"
+   },
+   "after_finish": { "enable_events": true, "cells": "same", "names": "same" },
+   "after_save_reopen": { "enable_events": true, "cells": "same", "names": "same" }
+  },
+  {
+   "requested_mode": "automatic",
+   "keep_final": 2,
+   "stop_mechanism": "ShowRef returns Integer 1; no SolverStop call",
+   "setup_calls": [
+    { "call": "SolverReset()", "result": 0 },
+    { "call": "SolverOk(\"$B$1\", 1, , \"$A$1\", 2)", "result": 0 },
+    { "call": "SolverAdd(\"$A$1\", 1, 5)", "result": 0 },
+    { "call": "SolverOptions(, , , , True)", "result": 0 }
+   ],
+   "calibration": {
+    "count": 4,
+    "records": [ "calculate A1=2 B1=5", "change A1=2 B1=5", "calculate A1=1 B1=3", "change A1=1 B1=3" ]
+   },
+   "solve_call": { "call": "SolverSolve(True, \"SolverProgress\")", "result": 6 },
+   "trace": {
+    "count": 19,
+    "records": [
+     "change A1=0 B1=3",
+     "calculate A1=0 B1=1",
+     "change A1=8 B1=1",
+     "calculate A1=8 B1=17",
+     "change A1=4 B1=17",
+     "calculate A1=4 B1=9",
+     "change A1=1 B1=9",
+     "calculate A1=1 B1=3",
+     "change A1=0 B1=3",
+     "calculate A1=0 B1=1",
+     "change A1=1 B1=1",
+     "calculate A1=1 B1=3",
+     "change A1=1 B1=3",
+     "calculate A1=1 B1=3",
+     "change A1=5 B1=3",
+     "calculate A1=5 B1=11",
+     "callback A1=5 B1=11 reason 1",
+     "change A1=5 B1=11",
+     "calculate A1=5 B1=11"
+    ]
+   },
+   "finish_call": { "call": "SolverFinish(2)", "result": 0 },
+   "finish_trace": {
+    "count": 2,
+    "records": [ "calculate A1=1 B1=3", "change A1=1 B1=3" ]
+   },
+   "before_solve": {
+    "enable_events": true,
+    "cells": { "A1": 1, "B1": "3  =2*A1+1" },
+    "names": "same"
+   },
+   "after_solve": {
+    "enable_events": true,
+    "cells": { "A1": 5, "B1": "11  =2*A1+1" },
+    "names": "same"
+   },
+   "after_finish": {
+    "enable_events": true,
+    "cells": { "A1": 1, "B1": "3  =2*A1+1" },
+    "names": "same"
+   },
+   "after_save_reopen": { "enable_events": true, "cells": "same", "names": "same" }
+  }
+ ]
+}
