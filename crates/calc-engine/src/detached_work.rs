@@ -307,6 +307,7 @@ impl NameCalculationWork {
             progress: &self.progress,
             spills: &self.spills,
             iterates: None,
+            sought: None,
             kept: None,
             own_cells: None,
         };

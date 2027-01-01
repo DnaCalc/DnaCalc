@@ -157,15 +157,15 @@ function-fuzzer	flag-pairs	functions	repaired	engine thread	31d49ed4	fn1_excel_r
 calcvba-reviewer	byref-array-index	macros	repaired	engine thread	74d800aed	CalcVBA:crates/calcvba-differential/tests/it/byref_arguments.rs#a_copied_byref_argument_returns_to_its_own_element	A ByRef call can replace a different array element	CalcVBA d6eaf8dfa
 calcvba-reviewer	member-arguments	macros	repaired	CalcVBA thread	74d800aed	CalcVBA:crates/calcvba-differential/tests/it/byref_arguments.rs#a_failed_member_argument_stops_the_reads_after_it	JIT reads a later property after a failed argument	CalcVBA 7b168006e
 calcvba-reviewer	build-comment	macros	written	engine thread			A build error points to the wrong file when a comment mentions Sub Main	repaired in CalcVBA 625fef3b9, test a_refused_procedure_is_found_where_it_is_declared
-engine-workbooks	dotorder	calculation	taken	engine thread			98 workbooks differed from Excel on 31 December, 22:15 SAST	67 left on 1 January
+engine-workbooks	dotorder	calculation	taken	engine thread			98 workbooks differed from Excel on 31 December, 22:15 SAST	13 left on 1 January
 engine-workbooks	refspell	formulas	taken	engine thread			92 workbooks differed from Excel on 31 December, 22:15 SAST	20 left on 1 January
 engine-workbooks	digitkey	filters	taken	engine thread			86 workbooks differed from Excel on 31 December, 22:15 SAST	2 left on 1 January
-engine-workbooks	rollgrid	calculation	taken	engine thread			85 workbooks differed from Excel on 31 December, 22:15 SAST	63 left on 1 January
+engine-workbooks	rollgrid	calculation	taken	engine thread			85 workbooks differed from Excel on 31 December, 22:15 SAST	15 left on 1 January
 engine-workbooks	fitpaths	functions	taken	engine thread			80 workbooks differed from Excel on 31 December, 22:15 SAST	33 left on 1 January
-engine-workbooks	lastrows	functions	taken	engine thread			77 workbooks differed from Excel on 31 December, 22:15 SAST	27 left on 1 January
+engine-workbooks	lastrows	functions	taken	engine thread			77 workbooks differed from Excel on 31 December, 22:15 SAST	19 left on 1 January
 engine-workbooks	weekmask	functions	taken	engine thread			67 workbooks differed from Excel on 31 December, 22:15 SAST	67 left on 1 January
 engine-workbooks	rankties	filters	taken	engine thread			53 workbooks differed from Excel on 31 December, 22:15 SAST	32 left on 1 January
-engine-workbooks	sortkeys	filters	taken	engine thread			49 workbooks differed from Excel on 31 December, 22:15 SAST	24 left on 1 January: 11 where Excel sorts a table's header among its rows, which we leave, and lists side by side whose filters share rows
+engine-workbooks	sortkeys	filters	taken	engine thread			49 workbooks differed from Excel on 31 December, 22:15 SAST	23 left on 1 January: 11 where Excel sorts a table's header among its rows, which we leave, and lists side by side whose filters share rows
 engine-workbooks	rankcut	formulas	taken	engine thread			41 workbooks differed from Excel on 31 December, 22:15 SAST	22 left on 1 January
 engine-workbooks	csefit	formulas	taken	engine thread			34 workbooks differed from Excel on 31 December, 22:15 SAST	5 left on 1 January
 engine-workbooks	delimgrid	functions	taken	engine thread			31 workbooks differed from Excel on 31 December, 22:15 SAST	12 left on 1 January
@@ -187,16 +187,16 @@ engine-workbooks	phasor	formulas	taken	engine thread			17 workbooks differed fro
 engine-workbooks	dbedit	functions	taken	engine thread			16 workbooks differed from Excel on 31 December, 22:15 SAST	16 left on 1 January
 engine-workbooks	arrayzero	formulas	repaired	engine thread	31d49ed46	crates/calc-host/tests/fixtures/engine/summary.json	15 workbooks differed from Excel on 31 December, 22:15 SAST	0 left on 1 January
 engine-workbooks	lineedit	formulas	repaired	engine thread	e8e55c434	crates/calc-host/tests/fixtures/engine/summary.json	15 workbooks differed from Excel on 31 December, 22:15 SAST	0 left on 1 January
-engine-workbooks	flowedit	functions	taken	engine thread			13 workbooks differed from Excel on 31 December, 22:15 SAST	13 left on 1 January
+engine-workbooks	flowedit	functions	taken	engine thread			13 workbooks differed from Excel on 31 December, 22:15 SAST	8 left on 1 January
 engine-workbooks	trialself	calculation	taken	engine thread			12 workbooks differed from Excel on 31 December, 22:15 SAST	12 left on 1 January
-engine-workbooks	distedit	functions	taken	engine thread			11 workbooks differed from Excel on 31 December, 22:15 SAST	11 left on 1 January
+engine-workbooks	distedit	functions	taken	engine thread			11 workbooks differed from Excel on 31 December, 22:15 SAST	4 left on 1 January
 engine-workbooks	histedit	functions	taken	engine thread			11 workbooks differed from Excel on 31 December, 22:15 SAST	11 left on 1 January
 engine-workbooks	unitpath	functions	taken	engine thread			10 workbooks differed from Excel on 31 December, 22:15 SAST	10 left on 1 January
 engine-workbooks	reopen	calculation	taken	engine thread			10 workbooks differed from Excel on 31 December, 22:15 SAST	10 left on 1 January
 engine-workbooks	triallink	calculation	taken	engine thread			10 workbooks differed from Excel on 31 December, 22:15 SAST	10 left on 1 January
 engine-workbooks	fitedit	functions	taken	engine thread			9 workbooks differed from Excel on 31 December, 22:15 SAST	9 left on 1 January
 engine-workbooks	cellformat	functions	taken	engine thread			7 workbooks differed from Excel on 31 December, 22:15 SAST	7 left on 1 January
-engine-workbooks	loopoff	calculation	taken	engine thread			7 workbooks differed from Excel on 31 December, 22:15 SAST	7 left on 1 January
+engine-workbooks	loopoff	calculation	taken	engine thread			7 workbooks differed from Excel on 31 December, 22:15 SAST	1 left on 1 January
 engine-workbooks	weekstate	functions	taken	engine thread			4 workbooks differed from Excel on 31 December, 22:15 SAST	4 left on 1 January
 engine-workbooks	filterresize	filters	taken	engine thread			2 workbooks differed from Excel on 31 December, 22:15 SAST	2 left on 1 January
 engine-workbooks	trialmeet-two-spills	calculation	taken	engine thread			1 workbooks differed from Excel on 31 December, 22:15 SAST	1 left on 1 January

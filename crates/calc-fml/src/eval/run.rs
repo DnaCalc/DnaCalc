@@ -663,7 +663,11 @@ fn spill_blocked_over_itself(
                 return Ok(true);
             }
             let value = reader.value_of(&ReferenceLike::cell(cell))?;
-            if !matches!(value.core_ref(), CoreRef::Empty | CoreRef::Missing) {
+            // While a circle is iterated the formula reads what it filled itself, which blocks nothing (Excel 16.0.20729,
+            // engine cases ms-dotorder-self and -hash).
+            if !matches!(value.core_ref(), CoreRef::Empty | CoreRef::Missing)
+                && !matches!(reader.spill_extent(at), SpillExtent::Area(own) if own.contains(cell))
+            {
                 return Ok(true);
             }
         }

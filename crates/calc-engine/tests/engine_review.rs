@@ -1400,3 +1400,28 @@ fn dc_ccur7__a_blocked_spill_beside_a_volatile_formula_is_settled() {
         }
     }
 }
+
+/// With iteration on, formulas that are circular only by what they name are calculated in the order of what they read,
+/// in one pass (Excel 16.0.20729, engine cases ms-rollgrid-*): here B1 reads B2 and so on, and the last names B1 in the
+/// branch that IF leaves out. A formula that does read itself goes on with every calculation, also with nothing edited.
+#[test]
+fn a_circle_only_by_names_is_calculated_in_its_order() {
+    const ROWS: u32 = 20_000;
+    let (ids, entries) = sheets(&["S"]);
+    let s = ids[0];
+    let mut cells: Cells = vec![(at(s, 1, 1), number(5.0)), (at(s, 1, 3), formula("N(C1)+1")), (at(s, 2, 3), formula("C1"))];
+    cells.extend((1..ROWS).map(|row| (at(s, row, 2), formula(&format!("B{}", row + 1)))));
+    cells.push((at(s, ROWS, 2), formula("IF(TRUE,A1,B1)")));
+    let root = root(entries, cells, none().with_iteration(IterationSettings::new(true, 1, 0.001)));
+    let mut state = EngineState::new(&root);
+    recalc(&mut state, &root);
+    assert_eq!(value(&state, at(s, 1, 2)), n(5.0));
+    assert_eq!(value(&state, at(s, 1, 3)), n(1.0));
+    let next = edit(&mut state, &root, vec![set(at(s, 1, 1), number(9.0))]);
+    recalc(&mut state, &next);
+    assert_eq!(value(&state, at(s, 1, 2)), n(9.0));
+    assert_eq!(value(&state, at(s, 1, 3)), n(2.0));
+    recalc(&mut state, &next);
+    assert_eq!(value(&state, at(s, 1, 3)), n(3.0));
+    assert_eq!(value(&state, at(s, 2, 3)), n(3.0));
+}

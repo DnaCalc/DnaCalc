@@ -577,6 +577,9 @@ pub struct RecalcWork {
     same_values: bool,
     /// With iteration on, the formulas of the sweep and their values.
     iterates: Sweep,
+    /// With iteration on, the formulas that are circular by what they name and those below them, while their
+    /// evaluations show which wait for themselves ([`RecalcWork::seek`]).
+    sought: Option<Sought>,
     /// The formulas the ordering found below a cycle: they take the places of the sweep, and one of
     /// them may read another that comes later.
     below: BTreeSet<NodeId>,
@@ -777,6 +780,13 @@ pub(crate) struct Sweep {
     ranks: BTreeMap<calc_value::SheetId, usize>,
 }
 
+/// See [`RecalcWork::seek`].
+#[derive(Clone, Debug)]
+struct Sought {
+    cyclic: BTreeSet<NodeId>,
+    below: BTreeSet<NodeId>,
+}
+
 /// The value of a formula of the [`Sweep`]; `None` when its result is no value.
 #[derive(Debug)]
 pub(crate) struct SweepValue {
@@ -919,6 +929,7 @@ pub(crate) struct EvalShared<'a> {
     pub(crate) progress: &'a Progress,
     pub(crate) spills: &'a SpillIndex,
     pub(crate) iterates: Option<&'a Sweep>,
+    sought: Option<&'a BTreeSet<NodeId>>,
     below: &'a BTreeSet<NodeId>,
     pub(crate) kept: Option<&'a BTreeSet<NodeId>>,
     kept_spread: bool,
@@ -1003,6 +1014,7 @@ impl<'a> EvalShared<'a> {
             boundary_caches: Some(self.boundary_caches),
             boundary_used: Some(&local.boundary_used),
             iterates: self.iterates,
+            sought: self.sought,
             kept: self.kept.map(|kept| (kept, &local.kept_read)),
             own_cells: local.own_cells.as_ref(),
         }
@@ -1042,6 +1054,7 @@ macro_rules! shared_of {
             progress: &$work.progress,
             spills: &$work.spills,
             iterates: $work.iterating().then_some(&$work.iterates),
+            sought: $work.sought.as_ref().map(|sought| &sought.cyclic),
             below: &$work.below,
             kept: (!$work.iteration.enabled()).then_some(&$work.kept),
             kept_spread: $work.kept_spread,
@@ -1511,6 +1524,49 @@ impl RecalcWork {
                 self.pass_start.insert(node, PassStart { value: Some(start), fill: starting_fill(state, node) });
             }
         }
+    }
+
+    /// Begins with the formulas `cyclic`, circular by what they name, and `below`, those that name one of them.
+    ///
+    /// Excel calculates in the order of what each formula reads, and only what then waits for itself is swept: with
+    /// `=C1` in B1 and `=IF(TRUE,A1,B1)` in C1, B1 shows the new A1 after one pass (Excel 16.0.20729, engine cases
+    /// ms-rollgrid-* and cw-loopoff-*). So they are evaluated as formulas off a circle first, and those left waiting
+    /// are the circle ([`Self::sweep_what_waits`]). Calls of user functions are counted, and a range's calculation has
+    /// its own rules: both sweep at once.
+    fn seek(&mut self, state: &EngineState, cyclic: BTreeSet<NodeId>, below: BTreeSet<NodeId>) {
+        let calls = |node: &NodeId| {
+            !matches!(state.bindings.get(node), Some(Binding::Placed(instance, _)) if !instance.plan().has_user_calls())
+        };
+        if !cyclic.is_empty()
+            && self.iteration.enabled()
+            && self.cyclic.is_empty()
+            && self.admission.scope == CalcScope::Workbook
+            && !cyclic.iter().chain(&below).any(calls)
+        {
+            self.below.clear();
+            self.sought = Some(Sought { cyclic, below });
+        } else {
+            self.add_cyclic(state, cyclic);
+            self.below = below;
+        }
+    }
+
+    /// Sweeps the formulas that wait for themselves and those that wait for them, in the order they have.
+    fn sweep_what_waits(&mut self, state: &EngineState, sought: Sought) {
+        let progress = &self.progress;
+        let open = |node: &NodeId| progress.is_scheduled(*node) && !progress.is_evaluated(*node);
+        let Sought { mut cyclic, mut below } = sought;
+        cyclic.retain(open);
+        below.retain(open);
+        self.order.retain(open);
+        if cyclic.is_empty() {
+            cyclic.extend(self.waits_on.keys().copied());
+        }
+        self.waits_on.clear();
+        self.waiting.clear();
+        self.next = 0;
+        self.below = below;
+        self.add_cyclic(state, cyclic);
     }
 
     /// Takes `node`, which read a formula of the sweep, into the sweep: with the value of the last
@@ -2260,6 +2316,7 @@ fn begin_with_scope(
             },
             ..Sweep::default()
         },
+        sought: None,
         below: BTreeSet::new(),
         pass_start: BTreeMap::new(),
         passes: 0,
@@ -2269,8 +2326,7 @@ fn begin_with_scope(
         table_sets: Default::default(),
     })
     .map(|mut work| {
-        work.add_cyclic(state, cyclic);
-        work.below = swept;
+        work.seek(state, cyclic, swept);
         if work.iterating()
             && selection.forces_all()
             && work
@@ -6808,6 +6864,12 @@ fn next_node(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) -> 
             }
             return Some(node);
         }
+        if let Some(sought) = work.sought.take()
+            && !work.waits_on.is_empty()
+        {
+            work.sweep_what_waits(state, sought);
+            continue;
+        }
         if !work.waits_on.is_empty() {
             // Each waits on a formula that waits too: a cycle only the evaluations found.
             let stuck: Vec<NodeId> = work.waits_on.keys().copied().collect();
@@ -7663,9 +7725,8 @@ fn next_wave(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) {
                 work.failure = Some(dynamic_range_failure());
                 return;
             }
-            work.add_cyclic(state, cyclic);
             swept.retain(|node| work.admission.scope.contains(live_anchor(state, *node)));
-            work.below = swept;
+            work.seek(state, cyclic, swept);
             work.iterates.begin();
             for node in &order {
                 let evaluated = work.progress.is_evaluated(*node);
@@ -7888,7 +7949,8 @@ fn defer(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork, node: N
         }
     }
     let mut cursor = on;
-    loop {
+    // While circles are sought, each is left waiting until nothing else can go on.
+    while work.sought.is_none() {
         if cursor == node {
             let mut chain = vec![node];
             let mut link = on;
@@ -10461,6 +10523,7 @@ fn evaluate_unstamped(
             && !shared.ready.contains(&on)
             && !shared.cyclic.contains(&on)
             && !shared.below.contains(&on)
+            && shared.sought.is_none()
         {
             return Err(RecalcFailure::UnscheduledRead { formula, cell });
         }
