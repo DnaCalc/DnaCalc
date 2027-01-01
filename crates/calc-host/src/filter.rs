@@ -42,6 +42,11 @@ fn with_rows_below(host: &HostState, area: GridArea) -> GridArea {
     if tables.any(|table| table.area.intersection(longer).is_some()) { area } else { longer }
 }
 
+/// The range that a condition set now decides about: what a filter's menu offers comes from there.
+fn reached(host: &HostState, area: GridArea, table: Option<&str>) -> GridArea {
+    if table.is_none() { with_rows_below(host, area) } else { area }
+}
+
 fn region_around(area: GridArea, filled: impl Fn(CellKey) -> bool) -> GridArea {
     let sheet = area.sheet();
     let occupied = |row: u32, column: u32| CellKey::new(sheet, row, column).is_ok_and(&filled);
@@ -1503,7 +1508,7 @@ pub fn prepare_filter_header(
         // that it lets through by its text would be chosen as a date, or with its whole year.
         matches!(held, FilterCriteria::Values { .. } | FilterCriteria::Dates { .. })
             && listed.values.iter().all(|value| value.chosen == chosen.contains(value.text.as_str()))
-            && chosen.iter().all(|text| listed.values.iter().any(|value| value.text == *text))
+            && chosen.is_subset(&listed.values.iter().map(|value| value.text.as_str()).collect())
             && (!listed.has_blank || listed.blank == blank)
     });
     let criteria = held.cloned().unwrap_or_else(|| menu::chosen_criteria(&listed.values, values.clone(), blank));
@@ -1566,7 +1571,8 @@ fn collect_filter_values(
     column: u32,
 ) -> Result<FilterValues, String> {
     validate_area(host, f.area, table, crate::ProtectedEdit::Filter)?;
-    read_filter_values(host, f, column, false)
+    let reached = AutoFilter { area: reached(host, f.area, table), ..f.clone() };
+    read_filter_values(host, &reached, column, false)
 }
 
 /// As [`collect_filter_values`], also on a protected sheet. With `others` a value tells whether the filters of the other

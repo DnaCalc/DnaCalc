@@ -784,7 +784,7 @@ fn shown(rule: &Validation, formula: Option<&str>) -> AutoValue {
     {
         return AutoValue::text(&list.replace("\"\"", "\""));
     }
-    if formula.parse::<f64>().is_ok() { AutoValue::text(formula) } else { AutoValue::text(&format!("={formula}")) }
+    if formula.parse::<f64>().is_ok() { AutoValue::text(formula) } else { AutoValue::text(&calc_fml::assist::display_formula(&format!("={formula}"))) }
 }
 
 fn rebase(host: &crate::HostState, rule: &mut Validation, from: CellKey, to: CellKey) -> Result<(), AutoError> {

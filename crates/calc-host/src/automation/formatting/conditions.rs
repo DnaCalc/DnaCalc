@@ -745,7 +745,7 @@ impl WorkbookAutomation {
                 "Formula1" | "Formula2" => {
                     let place = usize::from(member == "Formula2");
                     match source.formulas.get(place) {
-                        Some(f) => Ok(AutoValue::text(&format!("={f}"))),
+                        Some(f) => Ok(AutoValue::text(&calc_fml::assist::display_formula(&format!("={f}")))),
                         None if place == 1 => Err(refused()),
                         None => Err(AutoError::not_modelled(
                             "FormatCondition.Formula1 of a rule without a formula",

@@ -585,8 +585,12 @@ pub fn replace_edits(
     // A display page is not the scope of a replacement. Finish the same bounded
     // search before preparing any edits, even when only the first page is visible.
     let walk = SearchWalk { by_columns: false, mode: SearchMode::ReplaceAll };
-    let sought = if by_program { edited_text } else { sought_text };
-    let found = find_ordered(host, options, walk, |cell| sought(host, cell.at(), cell.input()))?;
+    let own = if by_program { crate::automation::formula::own_function_names(host) } else { Vec::new() };
+    let sought = |at, input: Option<&CellInput>| match input {
+        Some(CellInput::Formula(_)) if by_program => crate::automation::formula::sought_by_macros(host, at, input, &own),
+        _ => sought_text(host, at, input),
+    };
+    let found = find_ordered(host, options, walk, |cell| sought(cell.at(), cell.input()))?;
     if found.partial {
         return Err(REPLACE_LIMIT.into());
     }
@@ -595,7 +599,7 @@ pub fn replace_edits(
     let mut output_characters = 0usize;
     for row in found.rows {
         let at = row.at();
-        let source = sought(host, at, row.input());
+        let source = sought(at, row.input());
         let label = cell_label(host, at);
         if only.is_some_and(|only| only != at) {
             continue;
