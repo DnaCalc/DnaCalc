@@ -50,7 +50,7 @@ pub fn look(case: &Case, context: &WitnessInvocation) -> Seen {
     at(Some((started, case.clone())));
     cover::clear();
     let answer = catch_unwind(AssertUnwindSafe(|| match case.function.as_str() {
-        function if super::named::position(function).is_some() || super::named::sheet_reader(function) || case.has_branch() => {
+        function if super::named::position(function).is_some() || super::named::sheet_reader(function) || case.has_branch() || case.has_total() => {
             super::named::look(case, context)
         }
         _ => evaluate_traced(&case.function, &case.args, context).0,

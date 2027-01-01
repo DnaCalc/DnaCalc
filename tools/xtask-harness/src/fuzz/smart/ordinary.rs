@@ -343,8 +343,41 @@ fn price_places(rng: &mut Rng) -> Vec<Value> {
     vec![records(vec![prices], along), records(vec![places], along ^ cross)]
 }
 
+/// SUM sees a different value from what spills on the sheet. Put a list
+/// of options in cells or write the same kind of list in the formula.
+fn total_by_option(group: bool, rng: &mut Rng) -> Vec<Value> {
+    let count = 2 + rng.gen_range(3);
+    let amounts = (0..count).map(|_| whole(rng, 1, 150)).collect::<Vec<_>>();
+    let mut amounts = records(vec![amounts], false);
+    let first = rng.chance(0.5);
+    let mut options = |choices: &[f64]| {
+        let values = (0..2 + rng.gen_range(2)).map(|_| [hex_f64(*rng.pick(choices))]).collect::<Vec<_>>();
+        if rng.chance(0.7) { json!({"range": values}) } else { json!(values) }
+    };
+    if group {
+        let keys = &["East", "West", "North", "South"][..count];
+        let mut args = vec![
+            json!({"range": keys.iter().map(|k| [k]).collect::<Vec<_>>(), "total": true}),
+            amounts, json!("SUM"), hex_f64(0.0), hex_f64(0.0),
+        ];
+        if first {
+            args[3] = options(&[0.0, 1.0, 2.0, 3.0]);
+        } else {
+            args[4] = options(&[-1.0, 0.0, 1.0]);
+        }
+        args
+    } else {
+        amounts["total"] = json!(true);
+        let modes = options(&[0.0, 1.0, 2.0, 3.0]);
+        if first { vec![amounts, modes] } else { vec![amounts, hex_f64(3.0), modes] }
+    }
+}
+
 /// The arguments of an everyday call.
 pub fn arguments(spec: &MergedSpec, rng: &mut Rng) -> Vec<Value> {
+    if matches!(spec.function.as_str(), "TRIMRANGE" | "GROUPBY") && rng.chance(0.2) {
+        return total_by_option(spec.function == "GROUPBY", rng);
+    }
     if spec.function == "INDIRECT" {
         let table = Table { rows: 2 + rng.gen_range(5), width: 1 + rng.gen_range(3), mix: rng.gen_range(7), along: rng.chance(0.5) };
         let mut target = block(&table, "reference", rng);
@@ -426,6 +459,38 @@ mod tests {
     use super::*;
     use crate::fuzz::domain::DomainSpec;
     use crate::fuzz::smart::case::Case;
+
+    #[test]
+    fn totals_take_options_from_cells_and_from_the_formula() {
+        use crate::fuzz::smart::{case::rows, excel, explore};
+        let context = excel::invocation(&excel::usual_settings());
+        let mut rng = Rng::from_seed(829);
+        for function in ["TRIMRANGE", "GROUPBY"] {
+            let spec = DomainSpec::for_function(function).unwrap();
+            let mut reached = [[false; 2]; 2];
+            for _ in 0..160 {
+                let args = arguments(&spec.merged, &mut rng);
+                let case = Case { function: function.into(), args, typed: 0, edge: false };
+                if !case.has_total() {
+                    continue;
+                }
+                let start = if function == "TRIMRANGE" { 1 } else { 3 };
+                let pos = case.args[start..].iter().position(|v| rows(v).is_some()).unwrap();
+                let inline = case.args[start + pos].is_array();
+                let (cells, formula) = case.alone().unwrap();
+                assert!(formula.starts_with(&format!("=SUM({function}(")));
+                assert_eq!(formula.contains('{'), inline);
+                let on_sheet = excel::ours_alone(&cells, &formula, &excel::usual_settings());
+                assert_eq!(explore::look(&case, &context).answer, on_sheet["value"]);
+                let together = excel::ours(&[case.clone(), case], &excel::usual_settings());
+                assert_eq!(together, [on_sheet.clone(), on_sheet.clone()], "{formula}");
+                if on_sheet["value"].as_str().is_some_and(|x| x.starts_with("0x")) {
+                    reached[pos][usize::from(inline)] = true;
+                }
+            }
+            assert_eq!(reached, [[true; 2]; 2], "{function}");
+        }
+    }
 
     #[test]
     fn prices_and_places_line_up_run_short_or_cross() {

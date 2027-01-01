@@ -28,7 +28,18 @@ fn sheet(cases: &[Case]) -> (Map<String, Value>, Vec<(String, String)>) {
     let mut cells = Map::new();
     let formulas = cases.iter().enumerate().map(|(i, case)| {
         let top = i * BAND + 1;
-        (format!("A{top}"), case.place("D!", top, &mut cells).unwrap_or_else(|_| "=NA()".to_owned()))
+        let at = format!("A{top}");
+        // A range of options can behave differently across sheets. Keep a
+        // summary beside its inputs, as when it is asked alone. Its SUM is
+        // one cell, so the probe can read it without losing a spill.
+        let formula = if case.has_total() {
+            let total = case.place("", top, &mut cells).unwrap_or_else(|_| "=NA()".to_owned());
+            cells.insert(at.clone(), total.into());
+            format!("=D!{at}")
+        } else {
+            case.place("D!", top, &mut cells).unwrap_or_else(|_| "=NA()".to_owned())
+        };
+        (at, formula)
     });
     let mut formulas: Vec<_> = formulas.collect();
     formulas.push((format!("A{}", cases.len() * BAND + 1), "=0".to_owned()));

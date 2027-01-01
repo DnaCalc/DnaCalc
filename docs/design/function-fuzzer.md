@@ -51,6 +51,12 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    categories, filters, totals and both sort directions. MAP pairs two ranges, sometimes of different sizes.
    SCAN and REDUCE try a starting value, a blank cell or an omitted start.
 
+   Some questions put SUM around TRIMRANGE or GROUPBY. They supply two or
+   three options in cells or as an array in the formula. A difference in
+   which values reach the total can be invisible in a direct call. Both
+   exploration and comparison keep the total beside its inputs. On a
+   shared sheet the probe reads that single result from column A.
+
    ROUND, ROUNDUP, ROUNDDOWN, TRUNC, DOLLAR and FIXED also get lists of prices
    and decimal places. The lists run alongside each other or across one another.
    When the last price has no matching digit count, a word such as `pending`,
