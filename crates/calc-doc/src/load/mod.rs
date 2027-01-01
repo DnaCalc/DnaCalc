@@ -412,7 +412,7 @@ impl LoadedSheet {
             .unwrap_or_else(|| self.default_style(row, column))
     }
 
-    /// The last row the sheet's part has an element for, however empty; 0 for none.
+    /// The last row the sheet's part has an element for, however empty, except one that only shows a spill; 0 for none.
     pub fn last_row(&self) -> u32 {
         self.last_row
     }
