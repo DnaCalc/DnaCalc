@@ -42,7 +42,8 @@ $steps=foreach($axis in 'rows','cols'){
                 [pscustomobject]@{engine=$p.engine;shape=$p.shape;axis=$axis;fixed_size=$p.$fixed
                     threads=$p.threads;phase=$p.phase;unit=$p.unit;from=$last.$axis;to=$p.$axis
                     low=$last.median;high=$p.median;ratio=$ratio
-                    exponent=([math]::Log($ratio)/[math]::Log($p.$axis/$last.$axis))
+                    # No multiplicative change in size is defined from zero extra rows.
+                    exponent=if($last.$axis -gt 0){[math]::Log($ratio)/[math]::Log($p.$axis/$last.$axis)}
                     min_runs=[math]::Min($last.runs,$p.runs)}
             }
             $last=$p

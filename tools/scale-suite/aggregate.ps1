@@ -118,8 +118,9 @@ function Read-FanPoint($Job,[string]$Line,$Threads){
         if($phase -ne 'save'){$phases[$phase+'_published']=$r.($phase+'_published')}
     }
     # The fan oracle counts checked B cells. Spill cases also publish their C anchors.
-    if($Job.window -or $Job.wave -or $Job.rank -or $Job.interleave -or $Job.span -or $Job.criteria){
+    if($Job.window -or $Job.wave -or $Job.rank -or $Job.interleave -or $Job.span -or $Job.criteria -or $Job.grouping){
         $expected=if($Job.wave -or $Job.span){2*$Job.outputs}
+            elseif($Job.grouping){1}
             elseif($Job.rank -or $Job.interleave){$Job.anchors}
             else{$Job.outputs}
         foreach($phase in 'edit','restore','reedit'){
@@ -145,7 +146,7 @@ function Read-FanPoint($Job,[string]$Line,$Threads){
         ($r.first_published -ne $Job.outputs -or $r.full_published -ne $Job.outputs -or $r.edit_published -ne $Job.outputs)){
         throw 'Expected one published result per formula per phase'
     }
-    if(($Job.unique -or $Job.slice) -and ($r.first_published -ne 1 -or $r.full_published -ne 1 -or $r.edit_published -ne 1)){
+    if(($Job.grouping -or $Job.unique -or $Job.slice) -and ($r.first_published -ne 1 -or $r.full_published -ne 1 -or $r.edit_published -ne 1)){
         throw 'Expected one published anchor per phase'
     }
     [pscustomobject]@{shape=$Job.shape;rows=$Job.rows;cols=$Job.cols;threads=$r.threads
