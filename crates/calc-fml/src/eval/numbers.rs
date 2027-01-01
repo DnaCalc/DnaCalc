@@ -8,6 +8,7 @@
 //! as any other.
 
 use super::{CompiledPlan, FormulaInstance, Instruction, Literal};
+use calc_catalogue::aggregate::{MAX, MIN};
 use calc_catalogue::logical::IF;
 use calc_func::value::{CalcValue, CellKey, NumericMode};
 
@@ -127,6 +128,60 @@ impl FormulaInstance {
         let answer = operands.last(1, &mut number)?[0];
         let compared = matches!(self.plan.blocks[0].last(), Some(Instruction::Call { target, .. }) if target.0.is_comparison());
         Some(if compared { CalcValue::logical(answer != 0.0) } else { CalcValue::number(answer) })
+    }
+
+    /// Shows `visit` single cells that every evaluation of the formula in one cell reads, whatever they hold: those
+    /// that operators, MAX, MIN (the first) and the functions of one or two numbers take outside an argument that may be
+    /// left out. It may read others, and where `visit` is shown none that says nothing.
+    pub fn surely_reads(&self, visit: &mut impl FnMut(CellKey)) {
+        let mut operands = Vec::new();
+        if self.sure_block(0, &mut operands, visit)
+            && let Some(Some(cell)) = operands.pop()
+        {
+            visit(cell);
+        }
+    }
+
+    /// Goes through `block` with the cells its operands stand for; `false` where it holds more than is known here.
+    fn sure_block(&self, block: usize, operands: &mut Vec<Option<CellKey>>, visit: &mut impl FnMut(CellKey)) -> bool {
+        let block = &self.plan.blocks[block];
+        let mut at = 0;
+        while let Some(instruction) = block.get(at) {
+            at += 1;
+            match instruction {
+                Instruction::Reference(reference) => {
+                    operands.push(self.areas[*reference].ok().filter(|area| area.first() == area.last()).map(|area| area.first()));
+                }
+                Instruction::Literal(_) => operands.push(None),
+                Instruction::Call { target, argc, retain, .. }
+                    if target.0.takes_ordinary_numbers(*argc) || *argc == 2 && target.0.is_comparison() =>
+                {
+                    let first = operands.len() - argc;
+                    // MAX and MIN stop at an error.
+                    let read = if [MAX, MIN].contains(&target.0.id()) { 1 } else { *argc };
+                    operands[first..first + read].iter_mut().filter_map(Option::take).for_each(&mut *visit);
+                    if !retain {
+                        operands.truncate(first);
+                    }
+                    operands.push(None);
+                }
+                // IF reads its condition, and then one of the others.
+                Instruction::LazyCall { target, first_block, .. } if target.0.id() == IF => {
+                    if !self.sure_block(*first_block, operands, visit) {
+                        return false;
+                    }
+                    if let Some(cell) = operands.last_mut().and_then(Option::take) {
+                        visit(cell);
+                    }
+                }
+                Instruction::NearZeroGuard { skip } => {
+                    operands.truncate(operands.len() - 2);
+                    at += skip;
+                }
+                _ => return false,
+            }
+        }
+        true
     }
 
     /// Runs `block`, which leaves one operand more: a number, or 1 or 0 for a comparison's answer.
