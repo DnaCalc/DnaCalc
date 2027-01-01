@@ -354,6 +354,7 @@ impl HostState {
         area: Option<GridArea>,
         context: Option<&calc_engine::DetachedEvaluationContext<'_>>,
     ) -> ConditionalFormats {
+        let functions = self.base_functions.registrations().next().is_some().then(|| self.base_functions.bindings());
         let mut rules = Vec::new();
         for (index, source) in self
             .model
@@ -367,7 +368,7 @@ impl HostState {
         {
             if let (Ok(rule), Some(origin)) = (calc_doc::conditional_rule(source), source.origin())
             {
-                let mut prepared = self.prepare(&rule, &source.areas, origin, context);
+                let mut prepared = self.prepare(&rule, &source.areas, origin, context, functions.as_ref());
                 prepared.source_index = index;
                 rules.push(prepared);
             }
@@ -437,19 +438,17 @@ impl HostState {
         areas: &[GridArea],
         origin: CellKey,
         context: Option<&calc_engine::DetachedEvaluationContext<'_>>,
+        functions: Option<&calc_fml::CallableBindings>,
     ) -> Prepared {
         let compile = |text: &str| {
-            let Some(context) = context else {
-                let mut compiled = DetachedFormula::compile(&self.model, text, origin).map_err(|_| ())?;
-                let mut calls = None;
-                if compiled.has_user_calls() && self.base_functions.names().next().is_some() {
-                    compiled = DetachedFormula::compile_with_bindings(&self.model, text, origin, &self.base_functions.bindings()).map_err(|_| ())?;
-                    calls = Some((std::rc::Rc::from(text), origin));
-                }
-                return Ok(Formula { compiled, calls });
-            };
-            let compiled = context.compile(text, origin, calc_fml::FormulaForm::Legacy).map_err(|_| ())?;
-            let calls = None;
+            // A filter by color changes the workbook by what the rules say, and calls no function for it.
+            let compiled = match (context, functions) {
+                (Some(context), _) => context.compile(text, origin, calc_fml::FormulaForm::Legacy),
+                (None, Some(functions)) => DetachedFormula::compile_with_bindings(&self.model, text, origin, functions),
+                (None, None) => DetachedFormula::compile(&self.model, text, origin),
+            }
+            .map_err(|_| ())?;
+            let calls = (functions.is_some() && compiled.has_user_calls()).then(|| (std::rc::Rc::from(text), origin));
             Ok(Formula { compiled, calls })
         };
         let condition = match rule.kind.as_str() {
