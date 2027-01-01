@@ -167,7 +167,7 @@ engine-workbooks	weekmask	functions	taken	engine thread			67 workbooks differed 
 engine-workbooks	rankties	filters	taken	engine thread			53 workbooks differed from Excel on 31 December, 22:15 SAST	32 left on 1 January
 engine-workbooks	sortkeys	filters	taken	engine thread			49 workbooks differed from Excel on 31 December, 22:15 SAST	49 left on 1 January
 engine-workbooks	rankcut	formulas	taken	engine thread			41 workbooks differed from Excel on 31 December, 22:15 SAST	22 left on 1 January
-engine-workbooks	csefit	formulas	taken	engine thread			34 workbooks differed from Excel on 31 December, 22:15 SAST	30 left on 1 January
+engine-workbooks	csefit	formulas	taken	engine thread			34 workbooks differed from Excel on 31 December, 22:15 SAST	5 left on 1 January
 engine-workbooks	delimgrid	functions	taken	engine thread			31 workbooks differed from Excel on 31 December, 22:15 SAST	12 left on 1 January
 engine-workbooks	recalcmap	calculation	taken	engine thread			29 workbooks differed from Excel on 31 December, 22:15 SAST	11 left on 1 January
 engine-workbooks	numtxt	functions	taken	engine thread			28 workbooks differed from Excel on 31 December, 22:15 SAST	14 left on 1 January

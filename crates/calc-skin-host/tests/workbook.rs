@@ -13740,11 +13740,13 @@ fn dc_p1ef1__a_paste_past_the_end_of_a_table_loses_no_cell() {
     for (special, to, expected) in [
         ("", 3, Some((5, "x 100 200 300 mine"))),
         ("edge", 3, None),
-        // Excel lets the total row cover the last value.
-        ("filtered", 3, Some((5, "x 100 200 300 mine"))),
+        // The filter hides row 2, so Copy leaves E2 out, though it isn't in the list (Excel 16.0.20729, engine cases
+        // ms-pastegrid-*).
+        ("filtered", 3, Some((4, "x 100 300 mine "))),
         ("empty", 2, Some((4, "100 200 300 mine "))),
         ("formats", 3, Some((3, "x y mine  "))),
         ("formats", 4, Some((3, "x y mine  "))),
+        // Excel lets the total row cover the last value.
         ("total", 4, Some((7, "x y 100 200 300"))),
     ] {
         let (host, sheet) = workbook();

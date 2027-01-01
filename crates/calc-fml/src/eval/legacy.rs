@@ -961,9 +961,10 @@ mod tests {
         ] {
             assert_eq!(shown(text).as_deref(), Some(expected), "{text}");
         }
-        // One key gives the whole of either direction, and a computed range has no direction here.
+        // One key gives the whole of either direction, and a computed range has no direction here: what such a call gives
+        // isn't known, so it is shown as it is written.
         for text in ["XLOOKUP(A2,A1,B1:B2)", "XLOOKUP(A2,A1:A2*1,B1:B2)", "XLOOKUP(A2,A1:B2,C1:D2)"] {
-            assert_eq!(shown(text), None, "{text}");
+            assert_eq!(shown(text).as_deref(), Some(text));
         }
     }
 

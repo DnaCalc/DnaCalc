@@ -309,6 +309,7 @@ impl CompiledPlan {
                     | Instruction::ImplicitReference
                     | Instruction::ImplicitName
                     | Instruction::WholeReference
+                    | Instruction::KeepReferences
                     | Instruction::ImplicitResult
                     | Instruction::HandOn
                     | Instruction::FormulaTextSource { .. }
@@ -1031,6 +1032,21 @@ enum Admission {
 /// The count of a [`Instruction::UserCall`] that takes every value of its block's own stack: a call through a value.
 const FRAME_ARGUMENTS: usize = usize::MAX;
 
+/// Whether an old array formula runs `target` once for each reference of an array of them given as argument `index`.
+/// SUMPRODUCT and others that work on arrays take all of them together (Excel 16.0.20729, engine case
+/// ms-csefit-sumproduct).
+fn runs_for_each_reference(target: Target, index: usize) -> bool {
+    use calc_catalogue::lookup::{COLUMNS, ROWS};
+    use calc_func::LegacyPlace;
+    target.0.parameter_class(index) != Some(calc_func::ParameterClass::Value)
+        && (matches!(target.0.id(), ROWS | COLUMNS)
+            || !matches!(
+                target.0.legacy_place(index),
+                Some(LegacyPlace::ArrayAlways | LegacyPlace::ArrayAlwaysRepeated | LegacyPlace::ArrayAtRoot | LegacyPlace::ArrayAtRootRepeated)
+            )
+            || target.0.traits().lift_dynamic_references)
+}
+
 /// One step of a plan.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Instruction {
@@ -1109,6 +1125,9 @@ enum Instruction {
     /// The array of its cells for a reference of several cells, for the operand of a legacy formula that is the answer
     /// of TAKE, DROP and their kind. Any other value stays as it is.
     WholeReference,
+    /// Changes nothing. The call after it, INDEX or XLOOKUP over an array of positions or keys, gives an array of
+    /// references in an array formula over several cells, for it stands where a function takes a reference.
+    KeepReferences,
     /// Pops the result of ROW, COLUMN or FILTERXML in a legacy formula and pushes the one value
     /// implicit intersection takes of it, as the `@` Excel writes before such a call does. The error
     /// these give in an array of one element, for a computed array of one element where a reference

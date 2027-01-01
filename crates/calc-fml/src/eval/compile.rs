@@ -524,6 +524,7 @@ fn compile_analyzed_as(
         notation,
         in_name: false,
         name_ranges: Vec::new(),
+        gives_references: Vec::new(),
         scope: Vec::new(),
         floor: 0,
         names: HashMap::new(),
@@ -637,6 +638,8 @@ struct Lowering<'c> {
     in_name: bool,
     /// The blocks `[first, end)` each defined name's body was lowered into, nested ones inside.
     name_ranges: Vec<(usize, usize)>,
+    /// The calls in a dynamic form that stand where a function takes a reference ([`Instruction::KeepReferences`]).
+    gives_references: Vec<TextSpan>,
     /// The LET names and LAMBDA parameters in scope, innermost last, each with its local slot.
     scope: Vec<(String, u32)>,
     /// The first entry of `scope` the tree being lowered sees: a defined name's formula sees none
@@ -1626,6 +1629,14 @@ impl<'c> Lowering<'c> {
                     admission,
                 },
             });
+            if matches!(target.0.id(), calc_catalogue::lookup::INDEX | calc_catalogue::lookup::XLOOKUP)
+                && self.gives_references.contains(&span)
+                // N over a call makes one array of the positions: `=SUM(INDEX(A1:A3,N(IF(1,{1;2;3}))))` adds all three
+                // (Excel 16.0.20729, engine case ms-csefit-coerce).
+                && !arguments.iter().skip(1).any(|argument| over_a_call(argument, "N"))
+            {
+                tasks.push(Task::Emit { block, instruction: Instruction::KeepReferences });
+            }
             for (index, argument) in arguments.into_iter().enumerate().rev() {
                 if let Some(instructions) = three_d[index].take() {
                     for instruction in instructions.into_iter().rev() {
@@ -1654,6 +1665,11 @@ impl<'c> Lowering<'c> {
                 let under = place.argument(spelled, index, class, false);
                 if class == Some(ParameterClass::Value) {
                     self.take_operand(argument, under, block, tasks);
+                } else if self.form == FormulaForm::Dynamic
+                    && argument.kind() == SyntaxKind::CallExpr
+                    && super::runs_for_each_reference(target, index)
+                {
+                    self.gives_references.push(argument.span());
                 }
                 tasks.push(Task::Lower {
                     node: argument,
@@ -2860,9 +2876,6 @@ fn target(notation: Notation, token: &Token) -> Result<Target, CompileError> {
         .map_err(|_| unknown(token.span(), token.text().to_owned()))
 }
 
-/// The catalogue entry a named call written `name` calls: the entry of its spelling after the
-/// prefixes a file stores before a function's name ([`file_unprefixed`]). A refusal keeps the
-/// spelling as written.
 /// Whether `node` is a call whose answer Excel reads as a value that may hold a reference, not as a reference
 /// operand ([`calc_catalogue::ResultForm::is_reference_operand`]).
 fn gives_a_value(node: &SyntaxNode) -> bool {
@@ -2882,6 +2895,17 @@ fn gives_a_value(node: &SyntaxNode) -> bool {
         })
 }
 
+/// Whether `node` is a call of `name` over another call.
+fn over_a_call(node: &SyntaxNode, name: &str) -> bool {
+    matches!(node.children(), [SyntaxChild::Token(called), SyntaxChild::Node(list)]
+        if node.kind() == SyntaxKind::CallExpr
+            && called.text().eq_ignore_ascii_case(name)
+            && list.child_nodes().any(|argument| argument.kind() == SyntaxKind::CallExpr))
+}
+
+/// The catalogue entry a named call written `name` calls: the entry of its spelling after the
+/// prefixes a file stores before a function's name ([`file_unprefixed`]). A refusal keeps the
+/// spelling as written.
 fn call_target(name: &Token) -> Result<Target, CompileError> {
     let target = catalogue()
         .resolve_surface(Notation::Call, file_function(name.text()))
