@@ -30,16 +30,21 @@ use std::collections::BTreeMap;
 /// there and not to the menu. They are heard on their way down, before the sheet takes them. `take` says whether
 /// it used the key, and gets the element that has the keys, which answers for its own menu itself.
 fn on_key_elsewhere(take: impl Fn(&str, Option<&web_sys::Element>) -> bool + 'static) {
-    if !cfg!(target_arch = "wasm32") {
-        return;
-    }
-    let listener = Closure::<dyn Fn(web_sys::KeyboardEvent)>::new(move |event: web_sys::KeyboardEvent| {
+    hear_keys_first(move |event| {
         let bare = !(event.ctrl_key() || event.alt_key() || event.meta_key() || event.shift_key() || event.is_composing());
         if bare && take(&event.key(), element(event.target()).as_ref()) {
             event.stop_propagation();
             event.prevent_default();
         }
     });
+}
+
+/// Gives `hear` each key on its way down, before any part of the page, for as long as its owner is there.
+pub(crate) fn hear_keys_first(hear: impl Fn(web_sys::KeyboardEvent) + 'static) {
+    if !cfg!(target_arch = "wasm32") {
+        return;
+    }
+    let listener = Closure::<dyn Fn(web_sys::KeyboardEvent)>::new(hear);
     let _ = window().add_event_listener_with_callback_and_bool("keydown", listener.as_ref().unchecked_ref(), true);
     let listener = StoredValue::new_local(listener);
     on_cleanup(move || {

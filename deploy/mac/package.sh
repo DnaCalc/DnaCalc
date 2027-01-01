@@ -67,6 +67,7 @@ cp LICENSE "$app/Contents/Resources/LICENSE.txt"
 notices dna-calc-desktop "$target" --features dna-calc-desktop/window > "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
 printf 'dna-calc %s\ncommit %s\ntarget %s\n' "$version" "$commit" "$target" > "$app/Contents/Resources/BUILD.txt"
 
+no_builders_folders "$app"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 rm -rf "$out/DNA Calc.app"
