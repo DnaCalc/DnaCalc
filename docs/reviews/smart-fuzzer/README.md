@@ -7,6 +7,7 @@ On 1 January 2027 all 87 questions rechecked for the 14 repaired reports agreed 
 | State | What goes wrong | Function | Commit |
 |---|---|---|---|
 | Open | [A sale worth 12 drops out of a total](join-missing-flag.md) when the argument for ignoring empty cells is left out | TEXTJOIN | `782a3f6b5` |
+| Open | [Two sales count for 40 instead of zero](two-fields-one-flag.md) when a two-field summary uses one filter cell | GROUPBY | `590d9a79f` |
 | Open | [A total doubles from 20 to 40](options-from-cells.md) when two cells supply the options | TRIMRANGE, GROUPBY | `782a3f6b5` |
 | Open | [A report hides an invalid delimiter list](split-first-error.md) when a blank comes before an unavailable value | TEXTSPLIT | `782a3f6b5` |
 | Open | [A check reports an empty column](prob-gaps.md) when the probabilities are one row too low | PROB | `782a3f6b5` |
