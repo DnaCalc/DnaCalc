@@ -940,6 +940,12 @@ impl SkinHost {
             || !state.runtime.macro_waits() && (state.session().has_pending_calculation() || state.calculating_beside().is_some())
     }
 
+    /// Whether the calculation in progress calculates every formula again. A new value from a live data server would
+    /// start it from the beginning, with every add-in function in it, so the servers keep theirs until it ends.
+    pub fn calculates_everything(&self) -> bool {
+        self.state.borrow().session().host().calculates_everything()
+    }
+
     /// What the calculation in progress is at, in words for a diagnostic log; empty while there is none. The
     /// part after `;` changes as it goes on.
     pub fn describe_calculation(&self) -> String {
@@ -2369,13 +2375,14 @@ impl WorkbookPort for Connection {
                 state.runtime.wrote_copy(calc_host::automation::WrittenCopy { id: written.copy, text: written.text, cut: written.cut });
                 return Ok(before);
             }
-            Operation::ClearCopyMark { workbook } => {
+            Operation::ClearCopyMark { workbook, all } => {
                 if workbook != before.workbook {
                     return Err(Refusal::StaleSelection);
                 }
+                let end = if all { calc_host::automation::AppCommand::ClearMark } else { calc_host::automation::AppCommand::Unmark };
                 state
                     .runtime
-                    .execute_app(calc_host::automation::Actor::User, calc_host::automation::AppCommand::Unmark)
+                    .execute_app(calc_host::automation::Actor::User, end)
                     .map_err(|error| Refusal::Excel { reason: format!("{error:?}") })?;
                 return Ok(before);
             }

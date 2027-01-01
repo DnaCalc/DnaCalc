@@ -737,11 +737,23 @@ impl WorkbookAutomation {
         Ok(AutoValue::Empty)
     }
 
+    /// The cells that an object's text names. Sheets and names are those of its own workbook, whichever workbook is
+    /// active (Excel 16.0.20729); an address without a sheet is on `sheet`.
+    pub(super) fn own_cells(&self, text: &str, sheet: Option<calc_value::SheetId>) -> Reply {
+        if self.book_named_in(text).is_some() {
+            return self.invoke_named(&self.application(), "Range", Get, &[AutoValue::text(text)]);
+        }
+        self.with_target(&self.application(), |access, meta| {
+            let cells = self.range_argument(access, meta, &AutoValue::text(text), sheet)?;
+            self.acquire(access, &cells, super::RangeAxis::Cells)
+        })
+    }
+
     /// The cell of `=Sheet!A1`, or of the same in R1C1 notation, which Excel's own macros write: as `Sheet!$A$1`, and the
     /// text it shows.
     pub(super) fn linked_cell(&self, formula: &str) -> Result<(String, String), AutoError> {
         let bad = || AutoError::excel(1004, "Application-defined or object-defined error");
-        let read = |formula: &str| self.invoke_named(&self.application(), "Range", Get, &[AutoValue::text(formula.trim_start_matches('='))]);
+        let read = |formula: &str| self.own_cells(formula.trim_start_matches('='), None);
         let cell = match read(formula) {
             Ok(cell) => cell,
             Err(_) => {

@@ -2785,11 +2785,13 @@ pub fn prepare_sort_on_top(
             .and_then(|(from, to)| GridArea::new(from, to).ok())
             .ok_or("The table has no data rows")?;
         (body, false)
-    } else if let Some(filter) = definitions
+    } else if let Some(list) = definitions
         .auto_filter(at.sheet())
-        .filter(|filter| filter.area.contains(at))
+        .map(|filter| if filter.area.contains(at) { filter.area } else { crate::filter::with_rows_below(host, filter.area) })
+        .filter(|list| list.contains(at))
     {
-        (filter.area, true)
+        // The arrow offers the colors of the rows right below the filter too, and they come in as with a condition.
+        (list, true)
     } else {
         let region = crate::filter::current_region(host.model(), at);
         (region, has_header(host, region))
@@ -2870,6 +2872,16 @@ enum RowOrder<'a> {
     /// The keys' values, once the filter of the table with this part, or without one the worksheet's own, hides these rows
     /// in place of its present ones.
     Refiltered(Option<&'a str>, &'a BTreeSet<u32>),
+}
+
+/// Whether the filter of the table with this part, or without one the worksheet's own, has a condition.
+fn filter_decides(host: &HostState, sheet: SheetId, part: Option<&str>) -> bool {
+    let definitions = host.model().definitions();
+    let filter = match part {
+        Some(part) => definitions.tables().iter().find(|table| table.part == part).and_then(|table| table.filter.as_ref()),
+        None => definitions.auto_filter(sheet),
+    };
+    filter.is_some_and(|filter| !filter.columns.is_empty())
 }
 
 /// Sort the rows of `table` that `filtered` leaves visible once more as they were sorted last: the second half of
@@ -3069,16 +3081,19 @@ fn sort_rows(
         }
     }
     let geometry = match order {
-        // The filters' rows are counted above.
-        RowOrder::Refiltered(..) => host.own_sheet_geometry(area.sheet()),
+        // The filters' rows are counted above. A filter with conditions has shown what others hide in its range.
+        RowOrder::Refiltered(part, _) if filter_decides(host, area.sheet(), part) => host.own_sheet_geometry(area.sheet()),
         _ => host.sheet_geometry(area.sheet()),
     };
     // A filter's own sort leaves its line of totals last, as the filter leaves it visible (Excel 16.0.20729).
     if !matches!(order, RowOrder::Given(_)) && !options.unremembered {
         fixed_rows.extend(
             host.model().definitions().auto_filter(area.sheet())
-                .filter(|filter| !filter.unsupported && filter.area.contains(data.first()) && filter.area.contains(data.last()))
-                .and_then(|filter| crate::filter::totals_row(host, filter.area))
+                .filter(|filter| !filter.unsupported && filter.area.contains(data.first()))
+                // Reapply takes in the rows right below before it sorts, a total among them.
+                .map(|filter| if filter.area.contains(data.last()) { filter.area } else { crate::filter::with_rows_below(host, filter.area) })
+                .filter(|list| list.contains(data.last()))
+                .and_then(|list| crate::filter::totals_row(host, list))
                 .filter(|row| (first..=area.last().row()).contains(row)),
         );
     }
@@ -3232,7 +3247,7 @@ fn sort_rows(
             }
         }
     }
-    for spill in host.engine.spills() {
+    for spill in host.engine.standing_spills() {
         let extent = spill.area();
         if extent.row_count() > 1 && extent.intersection(data).is_some() {
             require_stationary(extent, false)?;
@@ -3388,11 +3403,15 @@ fn sort_rows(
         // The filter of a sheet remembers a sort of its own list too.
         if let Some(filter) = host.model().definitions().auto_filter(data.sheet())
             && !filter.unsupported
-            && data.last() == filter.area.last()
+            && (data.last() == filter.area.last()
+                || matches!(order, RowOrder::MarkFirst(..)) && header && data.last() == crate::filter::with_rows_below(host, filter.area).last())
             && (data.first().row(), data.first().column()) == (filter.area.first().row() + 1, filter.area.first().column())
         {
             let mut now = filter.clone();
             now.sorted = remembered(0);
+            let list = GridArea::new(now.area.first(), data.last()).map_err(|why| why.to_string())?;
+            now.taken_in += list.row_count() - now.area.row_count();
+            now.area = list;
             if now != *filter {
                 edits.push(CellEdit::AutoFilter { sheet: data.sheet(), filter: Some(now) });
             }

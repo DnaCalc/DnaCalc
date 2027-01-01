@@ -412,7 +412,7 @@ impl LoadedSheet {
             .unwrap_or_else(|| self.default_style(row, column))
     }
 
-    /// The last row the sheet's part has an element for, however empty; 0 for none.
+    /// The last row the sheet's part has an element for, however empty, except one that only shows a spill; 0 for none.
     pub fn last_row(&self) -> u32 {
         self.last_row
     }
@@ -3009,6 +3009,22 @@ fn load_as_it_is(
                 .iter()
                 .any(|block| block.anchor().is_some() && block.locator().is(&name.name))
     };
+    // Excel's own name for a filter keeps the range it was given, while `autoFilter` has the rows taken in from below
+    // (Excel 16.0.20729, set 27: `A1:B2` and `A1:B3`). Our record says it where there is one.
+    for (sheet, filter, _) in auto_filters.iter_mut().filter(|(_, _, own)| own.is_none()) {
+        let given = defined_names.iter().find(|name| {
+            name.name.eq_ignore_ascii_case("_xlnm._FilterDatabase")
+                && name.local_sheet.is_some_and(|position| issued.get(position as usize) == Some(&*sheet))
+        });
+        let range = given.and_then(|name| address::area(&name.text.rsplit('!').next()?.replace('$', "")));
+        let (first, last) = (filter.area.first(), filter.area.last());
+        if let Some((top, left, bottom, right)) = range
+            && (top, left, right) == (first.row(), first.column(), last.column())
+            && (top..last.row()).contains(&bottom)
+        {
+            filter.taken_in = last.row() - bottom;
+        }
+    }
     let names: Vec<calc_doc_model::DefinedName> = defined_names
         .iter()
         .filter(|name| !is_locator(name))

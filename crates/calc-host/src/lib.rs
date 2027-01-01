@@ -317,7 +317,7 @@ pub use save_calculation::{
 };
 pub use session::{
     AsyncSource, BeforePaste, CalculationWatch, CommandIngress, DeltaCause, DeltaGap, DeltaMirror, DeltaSink, FileWritten, HostDelta, HostSession,
-    INTENT_LOG_LIMIT, IntentError, IntentReceipt, IntentRecord, Interest, MacroHistory, ReplayOutcome,
+    INTENT_LOG_LIMIT, IntentError, IntentReceipt, IntentRecord, Interest, MacroHistory, ProgramEntry, ReplayOutcome,
     SkinEditUnit, SkinIntent, SkinMove, SubscriptionId, UNDO_LIMIT, replay, watch_calculations,
 };
 pub use session_command::SessionCommand;

@@ -70,6 +70,7 @@ calculation	calc-fml	*
 pivots	calc-engine	*pivot*
 calculation	calc-engine	*
 calculation	calc-solver	*
+calculation	web-time	*
 # Modules of the packages that hold many areas.
 calculation	calc-host	circular*|manual_*|trials::*|settles::*|incremental::*|threads::*|stepping::*|uncalculated::*|held_arrays::*|whole_columns::*|numbers_at_the_edges::*|gradients::*|solver::*|processor::*|reference_arrays::*|name_calculation::*|size_limits::*
 addins	calc-host	c_api_*|overlapping_calls::*|addin_object_calls::*|fetch::*|uncertain::*

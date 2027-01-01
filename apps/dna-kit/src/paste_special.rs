@@ -125,7 +125,8 @@ struct Painter {
 #[derive(Default)]
 struct ClipboardState {
     sequence: u64,
-    last_cut: u64,
+    /// The last cut, or a copy that is over: its text on the system clipboard isn't pasted as another program's.
+    last_spent: u64,
     pending: Option<CopySource>,
     copied: Option<CopySource>,
     outline: Option<CopySource>,
@@ -237,7 +238,7 @@ impl Clipboard {
     /// The host answered for `copy`: it holds the cells now, or the page is back to what is marked.
     fn settle(self, session: Session, copy: &CopySource, accepted: bool) {
         self.0.update(|state| {
-            if accepted && copy.id > state.last_cut && state.copied.as_ref().is_none_or(|older| older.id < copy.id) {
+            if accepted && copy.id > state.last_spent && state.copied.as_ref().is_none_or(|older| older.id < copy.id) {
                 state.copied = Some(copy.clone());
             }
             if state.pending.as_ref() == Some(copy) {
@@ -278,7 +279,7 @@ impl Clipboard {
             state.copied = None;
             state.system = elsewhere.is_none().then_some(SystemText { id, text: None });
             if cut {
-                state.last_cut = id;
+                state.last_spent = id;
             }
         });
         // The other workbook's page puts its cells on the system clipboard.
@@ -398,7 +399,7 @@ impl Clipboard {
         self.succeed(session);
         self.0.update(|state| {
             state.sequence = id;
-            state.last_cut = id;
+            state.last_spent = id;
             state.cut = Some(CutSource { workbook, revision, id, area: *area, grouped, marked: false, elsewhere: false });
             state.cut_sheets = cut_sheets;
             state.foreign = None;
@@ -510,7 +511,7 @@ impl Clipboard {
             system.text = Some(text);
             // The cells cut from grouped worksheets stay with this page: another one can only paste their text.
             let grouped = state.cut.is_some_and(|cut| cut.id == id && cut.grouped);
-            Some(calc_skin::WrittenCopy { copy: id, text: name, cut: state.last_cut == id && !grouped })
+            Some(calc_skin::WrittenCopy { copy: id, text: name, cut: state.last_spent == id && !grouped })
         });
         if let Some(written) = written.flatten() {
             session.wrote_copy(written);
@@ -549,7 +550,7 @@ impl Clipboard {
             // cut still goes through paste_all so it cannot be entered twice.
             if let Some(id) = args.get(COPY_ARG).and_then(|v| v.as_u64()) {
                 let ours = spent.is_some_and(|written| written.copy == id) || self.0.with_untracked(|state| {
-                    if let Some(held) = state.elsewhere.filter(|held| active == Some(held.id) || state.last_cut == held.id) {
+                    if let Some(held) = state.elsewhere.filter(|held| active == Some(held.id) || state.last_spent == held.id) {
                         return held.written.is_none_or(|written| written == id);
                     }
                     let Some(system) = &state.system else { return false };
@@ -563,7 +564,7 @@ impl Clipboard {
                     if active == Some(system.id) && system.text.is_none() && previous {
                         return true;
                     }
-                    system.id == id && (active == Some(id) || state.last_cut == id)
+                    system.id == id && (active == Some(id) || state.last_spent == id)
                         // Both sides use our encoder. A trailing empty row
                         // here is a cell, unlike the platform's TSV terminator.
                         && system.text.as_ref().is_none_or(|written| is_text_of(written, &rows))
@@ -585,7 +586,7 @@ impl Clipboard {
             // the cut. Treat it as an internal paste so it cannot reinsert the
             // old display value as if another program had copied it.
             Some(SystemText { id, text: Some(written) }) =>
-                (internal || *id == state.last_cut) && crate::system_clipboard::same_text(written, text),
+                (internal || *id == state.last_spent) && crate::system_clipboard::same_text(written, text),
             Some(SystemText { text: None, .. }) => internal,
             None => text.is_empty(),
         });
@@ -797,6 +798,37 @@ pub fn cancel_clipboard(session: Session) -> bool {
         session.clear_copy_mark();
     }
     cancelled
+}
+
+/// Typing an entry ends the copy or cut, whoever made it, and its text on the system clipboard is not pasted either
+/// (Excel 16.0.20729, 1 January 2027). Copied charts, pictures and shapes stay.
+pub(crate) fn end_copy(session: Session) {
+    let clipboard = session.local::<Clipboard>();
+    let marked = untrack(|| session.copy_mark()).is_some();
+    let written = session.written_copy();
+    let over = clipboard.0.with_untracked(|state| {
+        let held = state.pending.is_some() || state.copied.is_some() || state.outline.is_some() || state.cut.is_some() || state.foreign.is_some();
+        (marked || held) && state.objects.is_none()
+    });
+    if !over {
+        return;
+    }
+    let text = clipboard.0.try_update(|state| {
+        (state.pending, state.copied, state.outline, state.cut, state.foreign, state.painter) = (None, None, None, None, None, None);
+        state.last_spent = state.sequence;
+        // The application's other pages don't paste it either.
+        let own = state.system.as_ref().and_then(|system| {
+            Some(calc_skin::WrittenCopy { copy: system.id, text: calc_skin::clipboard::text_name(system.text.as_ref()?), cut: true })
+        });
+        own.or_else(|| {
+            let held = state.elsewhere?;
+            written.filter(|written| held.written.is_none_or(|id| id == written.copy)).map(|written| calc_skin::WrittenCopy { cut: true, ..written })
+        })
+    });
+    session.end_copy();
+    if let Some(text) = text.flatten() {
+        session.wrote_copy(text);
+    }
 }
 
 fn cancel_own(session: Session) -> bool {

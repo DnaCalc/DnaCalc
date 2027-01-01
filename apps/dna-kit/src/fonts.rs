@@ -121,13 +121,13 @@ fn describe(family: &str, prefers_own: bool, installs: bool) -> Gap {
         } else {
             format!("DNA Calc shows it in another font, so the letters and their widths can differ from what Excel shows. {stays}")
         };
-        return Gap { notice: NOTICE, title: format!("{family} isn't on this computer"), text, ..Gap::default() };
+        return Gap { notice: Some(NOTICE), title: format!("{family} isn't on this computer"), text, ..Gap::default() };
     };
     let title = if prefers_own { format!("{family} is shown in {own}") } else { format!("{family} isn't on this computer") };
     let text = format!("{}DNA Calc shows it in {own}, an open font that is as wide, so a text takes the room that it takes in Excel. \
         The letters look a little different. {stays}", if prefers_own { "You chose this. " } else { "It comes with Office. " });
     Gap {
-        notice: NOTICE, title, text,
+        notice: Some(NOTICE), title, text,
         choices: vec![
             Choice { label: "Use Aptos when this computer has it", chosen: !prefers_own, choose: || choose(false) },
             Choice { label: "Always use Morrow Sans in its place", chosen: prefers_own, choose: || choose(true) },

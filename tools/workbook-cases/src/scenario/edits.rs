@@ -390,15 +390,12 @@ pub(super) fn apply(
             } else {
                 FilterChange::Reapply
             };
-            send(
-                session,
-                SkinIntent::Command(WorkbookCommand::AutoFilter {
-                    sheet,
-                    revision,
-                    change,
-                }),
-                drive,
-            )
+            // `Worksheet.AutoFilter` is the filter of the active cell's table, also where the sheet has one.
+            let command = match session.filtered_table_at_active_cell(sheet).filter(|_| !off) {
+                Some(part) => WorkbookCommand::TableFilter { sheet, revision, part, change },
+                None => WorkbookCommand::AutoFilter { sheet, revision, change },
+            };
+            send(session, SkinIntent::Command(command), drive)
         }
         Edit::Cut { from, to } => {
             let from = area_of(session.host(), from)?;
@@ -479,7 +476,7 @@ pub(super) fn apply(
             received(session, receipt, drive)
         }
         Edit::Enter { range, text } => {
-            let entries = vec![(area_of(session.host(), range)?, text.clone())];
+            let entries = vec![(area_of(session.host(), range)?, text.as_str().into())];
             let (form, regional) = (FormulaForm::Dynamic, true);
             send(
                 session,

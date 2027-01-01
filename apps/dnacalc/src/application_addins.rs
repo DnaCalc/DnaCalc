@@ -511,16 +511,17 @@ impl ApplicationAddins {
     }
 
     /// What the native add-ins sent back since the last turn: asynchronous returns, and the RTD
-    /// updates (only those an evaluation in progress may see while `evaluating`).
-    pub(crate) fn poll(&self, evaluating: bool) -> Polled {
+    /// updates (only those an evaluation in progress may see while `evaluating`). While `all_again`, a calculation of
+    /// every formula that an update would start from the beginning, the servers keep theirs.
+    pub(crate) fn poll(&self, evaluating: bool, all_again: bool) -> Polled {
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         if let Some(host) = &self.native {
             return Polled {
                 returns: host.take_async_returns(),
-                rtd: host.poll_rtd(evaluating).unwrap_or_default(),
+                rtd: if all_again { Vec::new() } else { host.poll_rtd(evaluating).unwrap_or_default() },
             };
         }
-        let _ = evaluating;
+        let _ = (evaluating, all_again);
         Polled::default()
     }
 }

@@ -27,7 +27,9 @@ fn region(host: &HostState, area: GridArea) -> GridArea {
     let definitions = host.model().definitions();
     region_around(area, |key| {
         host.model().cell(key).is_some()
-            || definitions.arrays_meeting(GridArea::cell(key)).next().is_some()
+            || definitions.arrays_meeting(GridArea::cell(key)).any(|array| {
+                array.kind() == calc_doc_model::ArrayKind::Legacy || host.engine.cached_array(array.anchor()).is_some()
+            })
             || definitions.data_table_containing(key).is_some()
             || host.spill_owner(key).is_some()
     })
@@ -35,7 +37,7 @@ fn region(host: &HostState, area: GridArea) -> GridArea {
 
 /// `area` of a worksheet's filter with the rows right below it, as far down as the block of cells around it reaches:
 /// setting a condition and Reapply take those in (Excel 16.0.20729, engine cases ms-fillrows-remote-*).
-fn with_rows_below(host: &HostState, area: GridArea) -> GridArea {
+pub(crate) fn with_rows_below(host: &HostState, area: GridArea) -> GridArea {
     let last = region(host, area).last().row().max(area.last().row());
     let end = CellKey::new(area.sheet(), last, area.last().column()).expect("inside the grid");
     let longer = GridArea::new(area.first(), end).expect("an ordered area");
@@ -195,8 +197,12 @@ fn selected_filter(host: &HostState, at: CellKey) -> Result<(GridArea, Option<&s
         Some(table) => table.filter.as_ref().map(|filter| filter.area)
             .or_else(|| table_filter_area(table))
             .ok_or("The table must have a header and data rows")?,
-        None => definitions.auto_filter(sheet).map(|filter| filter.area)
-            .unwrap_or_else(|| current_region(host.model(), at)),
+        // The menu offers the colors of the rows right below too, and these come in with the condition.
+        None => match definitions.auto_filter(sheet).map(|filter| filter.area) {
+            Some(own) if own.contains(at) => own,
+            Some(own) => with_rows_below(host, own),
+            None => current_region(host.model(), at),
+        },
     };
     if !area.contains(at) || at.row() == area.first().row() {
         return Err(refusal("needs a selected cell inside the filter's data rows"));
@@ -546,28 +552,7 @@ fn validate_editable_sheet(host: &HostState, sheet: SheetId, edit: crate::Protec
     Ok(())
 }
 
-fn validate_area(
-    host: &HostState,
-    area: GridArea,
-    table: Option<&str>,
-    edit: crate::ProtectedEdit<'_>,
-) -> Result<(), String> {
-    validate_editable_sheet(host, area.sheet(), edit)?;
-    // A header row alone gets its buttons too (Excel 16.0.20729, ExcelQuestions4).
-    if host.model().definitions().tables().iter().any(|t| {
-        table.is_none()
-            && hides_rows(t)
-            && t.sheet == area.sheet()
-            && t.area.first().row() <= area.last().row()
-            && t.area.last().row() > area.first().row()
-    }) {
-        return Err(refusal("on rows of a filtered table is not modelled"));
-    }
-    Ok(())
-}
-
-/// Whether the table's own filter chooses rows. A filter beside a table without one hides the table's rows too
-/// (Excel 16.0.20729); two filters over the same rows are left out.
+/// Whether the table's own filter chooses rows.
 fn hides_rows(table: &calc_doc_model::Table) -> bool {
     table.filter.as_ref().is_some_and(|filter| !filter.columns.is_empty() || !filter.filtered_rows.is_empty())
 }
@@ -664,18 +649,6 @@ pub(crate) fn prepare_for(
         || host.model().definitions().auto_filter(sheet),
         |t| t.filter.as_ref(),
     );
-    if let Some(filter) = old
-        && table.is_none()
-        && host.model().definitions().tables().iter().any(|t| {
-            t.sheet == sheet
-                && hides_rows(t)
-                && t.area.first().row() <= filter.area.last().row()
-                && t.area.last().row() > filter.area.first().row()
-        })
-    {
-        return Err(refusal("on rows of a filtered table is not modelled"));
-    }
-
     let edit = filter_edit(matches!(change, FilterChange::Enable { .. } | FilterChange::Remove));
     let mut seed = None;
     let change = match change {
@@ -688,7 +661,7 @@ pub(crate) fn prepare_for(
                 if area.sheet() != sheet {
                     return Err(refusal("range belongs to another worksheet"));
                 }
-                validate_area(host, area, table, edit)?;
+                validate_editable_sheet(host, area.sheet(), edit)?;
                 seed = Some(begin(host, area));
             }
             FilterChange::Column { column, criteria }
@@ -711,7 +684,7 @@ pub(crate) fn prepare_for(
                     "already exists; remove it before choosing another range",
                 ));
             }
-            validate_area(host, area, table, edit)?;
+            validate_editable_sheet(host, area.sheet(), edit)?;
             if target.is_some_and(|t| {
                 t.header_rows == 0
                     || t.area.first() != area.first()
@@ -727,7 +700,7 @@ pub(crate) fn prepare_for(
                 .cloned()
                 .or(seed)
                 .ok_or("Select a range and enable AutoFilter first")?;
-            validate_area(host, f.area, table, edit)?;
+            validate_editable_sheet(host, f.area.sheet(), edit)?;
             if f.unsupported {
                 return Err(refusal(
                     "has imported criteria or metadata whose editing is not modelled; the original XML is retained",
@@ -781,7 +754,7 @@ pub(crate) fn prepare_for(
     {
         return Err("AutoFilter visibility with this imported outline is not modelled (dc-971p); nothing changed".into());
     }
-    // Removal also reaches this check without validating an area.
+    // Removal reaches only this check.
     validate_editable_sheet(host, sheet, edit)?;
     // A filter with criteria decides about all rows of its range: those hidden by hand show again, and a row hidden while
     // it is on counts as filtered (Excel 16.0.20729, engine cases creator-visibility-mixed and cw-rowcalc-swap).
@@ -799,20 +772,42 @@ pub(crate) fn prepare_for(
             .collect(),
         _ => Vec::new(),
     };
-    let mut edits = if next.as_ref() == old {
-        Vec::new()
-    } else {
-        if let Some(part) = table {
-            let mut tables = host.model().definitions().tables().to_vec();
-            tables.iter_mut().find(|t| t.part == part).unwrap().filter = next;
-            vec![CellEdit::Tables(tables)]
-        } else {
-            vec![CellEdit::AutoFilter {
-                sheet,
-                filter: next,
-            }]
+    // The last filter applied decides about the rows of its range: one that it shows is hidden by no other filter any
+    // more (Excel 16.0.20729, engine cases ms-sortkeys-adjacent, -gone and -tableright).
+    let decides = |filter: &&AutoFilter| !filter.columns.is_empty() || !filter.filtered_rows.is_empty();
+    let shown_now = next.as_ref().filter(decides).or(old.filter(decides)).map(|filter| {
+        let hidden = next.as_ref().map(|filter| filter.filtered_rows.clone()).unwrap_or_default();
+        (filter.area.first().row() + 1..=filter.area.last().row(), hidden)
+    });
+    let show_in = |filter: &mut AutoFilter| {
+        if let Some((rows, hidden)) = &shown_now {
+            filter.filtered_rows.retain(|row| !rows.contains(row) || hidden.contains(row));
         }
     };
+    let definitions = host.model().definitions();
+    let mut tables = definitions.tables().to_vec();
+    for other in tables.iter_mut().filter(|other| other.sheet == sheet && Some(other.part.as_str()) != table) {
+        if let Some(filter) = &mut other.filter {
+            show_in(filter);
+        }
+    }
+    let mut own = definitions.auto_filter(sheet).cloned();
+    match table {
+        Some(part) => {
+            tables.iter_mut().find(|t| t.part == part).unwrap().filter = next;
+            if let Some(filter) = &mut own {
+                show_in(filter);
+            }
+        }
+        None => own = next,
+    }
+    let mut edits = Vec::new();
+    if tables != definitions.tables() {
+        edits.push(CellEdit::Tables(tables));
+    }
+    if own.as_ref() != definitions.auto_filter(sheet) {
+        edits.push(CellEdit::AutoFilter { sheet, filter: own });
+    }
     if let Some(styles) = staged_styles.filter(|s| s != host.styles().as_ref()) {
         edits.insert(0, CellEdit::Styles(std::sync::Arc::new(styles)));
     }
@@ -852,7 +847,7 @@ pub(crate) fn hidden_under_filters(host: &HostState, sheet: SheetId, bands: &[(u
         if filter.columns.is_empty() || filter.unsupported || filter.area.sheet() != sheet {
             return None;
         }
-        let (top, bottom) = (filter.area.first().row() + 1, filter.area.last().row());
+        let (top, bottom) = (filter.area.first().row() + 1, last_decided_row(host, filter.area));
         let mut next = filter.clone();
         for row in bands.iter().flat_map(|&(first, last)| first.max(top)..=last.min(bottom)) {
             taken.insert(row);
@@ -1417,7 +1412,19 @@ pub(crate) fn apply(
             hidden.remove(&row);
         }
     }
+    let last = last_decided_row(host, filter.area);
+    hidden.retain(|row| *row <= last);
     Ok(hidden)
+}
+
+/// The last row that a filter over `area` decides about: a worksheet's own leaves the rows below what the sheet uses as
+/// they are (Excel 16.0.20729, engine cases ms-fitpaths-dfhidden and -dfreverse). Of a table it is taken to be the last.
+fn last_decided_row(host: &HostState, area: GridArea) -> u32 {
+    let last = area.last().row();
+    if host.model().definitions().tables().iter().any(|table| table.area.intersection(area).is_some()) {
+        return last;
+    }
+    last.min(host.used_extent(area.sheet()).map_or(0, |used| used.last().row()))
 }
 
 /// The last row of a worksheet's AutoFilter where it is a line of totals, which a filter leaves as it is: a cell of it
@@ -1629,7 +1636,7 @@ fn collect_filter_values(
     table: Option<&str>,
     column: u32,
 ) -> Result<FilterValues, String> {
-    validate_area(host, f.area, table, crate::ProtectedEdit::Filter)?;
+    validate_editable_sheet(host, f.area.sheet(), crate::ProtectedEdit::Filter)?;
     let reached = AutoFilter { area: reached(host, f.area, table), ..f.clone() };
     read_filter_values(host, &reached, column, false)
 }

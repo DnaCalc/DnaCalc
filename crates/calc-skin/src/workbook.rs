@@ -406,6 +406,8 @@ pub enum WorkbookQuery {
     InvalidCells { sheet: Sheet },
     /// How much a worksheet and the workbook hold. New in 1.35.
     Statistics { sheet: Sheet },
+    /// Today's date or the time now, as the region of the workbook types it. New in 1.124.
+    NowText { time: bool },
     /// Where the sparkline at `at` and its group take their data; nothing for another cell. New in 1.37.
     SparklineSources { at: Key },
     /// The styles that the sparkline at a cell can have. New in 1.50.
@@ -1015,6 +1017,21 @@ pub struct WorksheetGeometry {
 }
 
 impl WorksheetGeometry {
+    /// The row and column where Ctrl+Home goes: the first ones behind the frozen panes that are not hidden.
+    pub fn home(&self) -> (u32, u32) {
+        let gone = |size: Option<f64>, hidden: bool| hidden || size == Some(0.0);
+        let (first_row, first_column) = (self.frozen_rows + 1, self.frozen_columns + 1);
+        let row = if self.rows_hidden {
+            self.rows.iter().filter(|row| row.0 >= first_row && !gone(row.1, row.2)).map(|row| row.0).min()
+        } else {
+            let hidden: std::collections::HashSet<u32> = self.rows.iter().filter(|row| gone(row.1, row.2)).map(|row| row.0).collect();
+            (first_row..=calc_value::MAX_ROWS).find(|row| !hidden.contains(row))
+        };
+        let hidden: Vec<(u32, u32)> = self.columns.iter().filter(|span| gone(span.2, span.3)).map(|span| (span.0, span.1)).collect();
+        let column = (first_column..=calc_value::MAX_COLUMNS).find(|at| !hidden.iter().any(|(first, last)| (*first..=*last).contains(at)));
+        (row.unwrap_or(first_row), column.unwrap_or(first_column))
+    }
+
     /// The table that holds the cell `at` of this worksheet.
     pub fn table_at(&self, at: Key) -> Option<&TableFacts> {
         self.tables.iter().find(|table| table.area.area().zip(at.cell()).is_some_and(|(area, at)| area.contains(at)))
@@ -3759,8 +3776,13 @@ pub enum Operation {
     /// The page put its copy or cut on the system clipboard. The application's other pages hear it as
     /// [`Event::ClipboardWritten`]. New in 1.121.
     WroteCopy { workbook: WorkbookId, written: WrittenCopy },
-    /// End the marked copy or cut, whoever made it. The page can still paste its own last copy.
-    ClearCopyMark { workbook: WorkbookId },
+    /// End the marked copy or cut, whoever made it. The page can still paste its own last copy, unless `all` is set.
+    ClearCopyMark {
+        workbook: WorkbookId,
+        /// Nothing is left to paste either, as when the person types an entry. New in 1.123.
+        #[serde(default)]
+        all: bool,
+    },
     /// Pin the current publication for these page bindings without editing the workbook.
     PinBaseline { expected: Stamp, bounds: Vec<Bound>, budget: Budget },
     /// Protect a worksheet or the workbook's structure, with the password `credential` names or without one.

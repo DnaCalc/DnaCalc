@@ -680,3 +680,182 @@ fn what_is_back_where_the_file_had_it_after_rows_came_and_went_is_saved_there() 
     assert_eq!(before.0, area(sheet, "A1", "B3"));
     assert_eq!(seen(&reopened(&mut book)), before);
 }
+
+fn number(book: &HostSession, cell: &str) -> Option<f64> {
+    let host = book.host();
+    calculated(host, at(host.sheets()[0].id(), cell)).and_then(|value| value.as_number())
+}
+
+/// The rows of the first sheet that do not show.
+fn hidden(book: &HostSession) -> Vec<u32> {
+    let host = book.host();
+    host.model().definitions().hidden_rows(host.sheets()[0].id(), 1, 20).map(|(row, _)| row).collect()
+}
+
+fn sheet_filter(book: &mut HostSession, sheet: SheetId, change: calc_host::FilterChange) {
+    let revision = book.host().revision().get();
+    done(book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::AutoFilter { sheet, revision, change })));
+}
+
+fn sheet_filter_for(book: &mut HostSession, area: GridArea, value: &str) {
+    sheet_filter(book, area.sheet(), calc_host::FilterChange::EnableColumn {
+        area,
+        column: area.first().column(),
+        criteria: Some(calc_doc_model::FilterCriteria::Values { values: vec![value.into()], blank: false }),
+    });
+}
+
+fn calculate_all(book: &mut HostSession) {
+    let scope = calc_host::CalcScope::Workbook;
+    done(book.dispatch(SkinIntent::Calculate { scope, selection: calc_host::EvalSelection::ForceAll }));
+}
+
+fn hide(book: &mut HostSession, sheet: SheetId, row: u32, hide: bool) {
+    done(book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::AxisFormat {
+        sheet,
+        rows: true,
+        first: row,
+        count: 1,
+        size_bits: None,
+        hidden: Some(hide),
+    })));
+}
+
+/// Excel 16.0.20729, engine cases ms-sortkeys-adjacent, -besidetable, -gone and -show: of lists side by side the one
+/// filtered last decides which of its rows show, also where another one's condition hides them.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_h97ny__the_last_filter_of_lists_side_by_side_decides_about_their_rows() {
+    let (mut book, sheet, part) = sales();
+    for (cell, text) in [("D1", "Name"), ("D2", "p"), ("D3", "q"), ("D4", "p")] {
+        enter(&mut book, at(sheet, cell), text);
+    }
+    enter(&mut book, at(sheet, "F1"), "=SUBTOTAL(109,B2:B3)");
+    filter(&mut book, sheet, &part, 1, "y");
+    assert_eq!((hidden(&book), number(&book, "F1")), (vec![2], Some(9.0)));
+    let seen = |book: &HostSession| (hidden(book), number(book, "F1"));
+    let before = seen(&book);
+    sheet_filter_for(&mut book, area(sheet, "D1", "D4"), "p");
+    stays(&mut book, before, (vec![3], Some(5.0)), seen);
+    // The table's own filter again, and it decides again about its rows, not about the one below.
+    filter(&mut book, sheet, &part, 1, "y");
+    assert_eq!(seen(&book), (vec![2], Some(9.0)));
+}
+
+/// Excel 16.0.20729, engine cases ms-fitpaths-dfhidden and -dfreverse: a filter leaves the blank rows below what the
+/// sheet uses, and a row hidden there by hand stays hidden when the filter goes.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_h97ny__a_filter_leaves_the_rows_below_what_the_sheet_uses() {
+    let mut book = session(&calc_host::blank_package());
+    let sheet = book.host().sheets()[0].id();
+    for (cell, text) in [("A1", "K"), ("E1", "K"), ("B1", "Flag"), ("B2", "yes"), ("B4", "no"), ("A2", "1"), ("F1", "=DCOUNT(A1:A10,,E1:E2)")] {
+        enter(&mut book, at(sheet, cell), text);
+    }
+    sheet_filter_for(&mut book, area(sheet, "B1", "B10"), "yes");
+    assert_eq!(hidden(&book), [3, 4]);
+    hide(&mut book, sheet, 10, true);
+    assert_eq!((hidden(&book), number(&book, "F1")), (vec![3, 4, 10], Some(9.0)));
+    sheet_filter(&mut book, sheet, calc_host::FilterChange::Remove);
+    assert_eq!(hidden(&book), [10]);
+    // The row counts for the calculation that showing it starts, and not for a later one.
+    hide(&mut book, sheet, 10, false);
+    assert_eq!((hidden(&book), number(&book, "F1")), (vec![], Some(9.0)));
+    calculate_all(&mut book);
+    assert_eq!(number(&book, "F1"), Some(3.0));
+}
+
+/// Excel 16.0.20729, engine cases ms-filterresize-shrink and filterhide-shrink: a table that gets smaller shows the rows
+/// that leave it, and only the formulas that name the table are calculated.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_h97ny__a_smaller_table_calculates_only_what_names_it() {
+    let (mut book, sheet, part) = sales();
+    for (cell, text) in [("F1", "=SUBTOTAL(109,B3)"), ("G1", "=SUM(Sales[Amount])")] {
+        enter(&mut book, at(sheet, cell), text);
+    }
+    filter(&mut book, sheet, &part, 1, "x");
+    assert_eq!((hidden(&book), number(&book, "F1"), number(&book, "G1")), (vec![3], Some(0.0), Some(14.0)));
+    done(table_action(&mut book, resize(&part, area(sheet, "A1", "B2"))));
+    assert_eq!((hidden(&book), number(&book, "F1"), number(&book, "G1")), (vec![], Some(0.0), Some(5.0)));
+    calculate_all(&mut book);
+    assert_eq!(number(&book, "F1"), Some(9.0));
+}
+
+/// Excel 16.0.20729, engine case cw-filtervolatile-sumif: SUMIF with a sum range smaller than its range makes its formula
+/// one that every calculation calculates.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_h97ny__sumif_with_a_smaller_sum_range_is_calculated_every_time() {
+    let mut book = session(&calc_host::blank_package());
+    let sheet = book.host().sheets()[0].id();
+    let filled = [("A1", "Amount"), ("A2", "2"), ("A3", "4"), ("D4", "8"), ("H8", "1"), ("H9", "2"), ("I8", "1"), ("I9", "-1")];
+    for (cell, text) in filled {
+        enter(&mut book, at(sheet, cell), text);
+    }
+    for (cell, sums) in [("F1", "I8"), ("F2", "I8:I9")] {
+        enter(&mut book, at(sheet, cell), &format!("=SUBTOTAL(9,D4)+SUMIF(H8:H9,\">0\",{sums})"));
+    }
+    hide(&mut book, sheet, 4, true);
+    sheet_filter_for(&mut book, area(sheet, "A1", "A3"), "2");
+    assert_eq!([number(&book, "F1"), number(&book, "F2")], [Some(0.0), Some(8.0)]);
+}
+
+/// Excel 16.0.20729, engine case ms-dbedit-frommany: a spill that got shorter since the file was saved ends where it ends
+/// now, for DCOUNT as for Ctrl+End.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_h97ny__the_used_rows_end_with_a_spill_that_got_shorter() {
+    let mut book = session(&calc_host::blank_package());
+    let sheet = book.host().sheets()[0].id();
+    for (cell, text) in [("A1", "K"), ("A2", "1"), ("E1", "K"), ("J1", "7"), ("H2", "=SEQUENCE(J1)"), ("K1", "=DCOUNT(A1:B20,,E1:E2)")] {
+        enter(&mut book, at(sheet, cell), text);
+    }
+    let mut book = reopened(&mut book);
+    let sheet = book.host().sheets()[0].id();
+    calculate_all(&mut book);
+    assert_eq!((number(&book, "K1"), book.host().used_end(sheet).map(|at| at.row())), (Some(7.0), Some(8)));
+    enter(&mut book, at(sheet, "J1"), "2");
+    calculate_all(&mut book);
+    assert_eq!((number(&book, "K1"), book.host().used_end(sheet).map(|at| at.row())), (Some(2.0), Some(3)));
+}
+
+/// Excel 16.0.20729, engine cases ms-fitpaths-dname and -dplace: the blank input cell of a what-if table is in use while
+/// the table is there, if a formula reads it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_h97ny__the_blank_input_of_a_what_if_table_is_in_use_when_read() {
+    for (read, counted) in [("+0*B10", 9.0), ("", 2.0)] {
+        let mut book = session(&calc_host::blank_package());
+        let sheet = book.host().sheets()[0].id();
+        for (cell, text) in [("A1", "K"), ("A2", "1"), ("E1", "K"), ("C2", "5"), ("C3", "8")] {
+            enter(&mut book, at(sheet, cell), text);
+        }
+        enter(&mut book, at(sheet, "D1"), &format!("=DCOUNT(A1:A12,,E1:E2){read}"));
+        let input = calc_doc_model::DataTableInputs::Column(at(sheet, "B10"));
+        let table = calc_doc_model::DataTable::new(area(sheet, "D2", "D3"), input).unwrap();
+        done(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::SetDataTable(table)] }));
+        assert_eq!([number(&book, "D1"), number(&book, "D2")], [Some(counted); 2], "{read}");
+    }
+}
+
+/// Excel 16.0.20729.20116, 1 January 2027, `TotalsRowFormats` in bundle 3: a new total row shows only its totals as their
+/// columns do. A total chosen later is shown so too, but a count as a plain number.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1__only_the_totals_of_a_new_total_row_get_a_number_format() {
+    let (mut book, sheet, part) = sales();
+    let patch = calc_host::FormatPatch { number_format: Some("0.00".into()), ..Default::default() };
+    let areas = vec![area(sheet, "A2", "B3")];
+    done(book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::FormatCells { areas, patch })));
+    done(table_action(&mut book, options(&part, true, true)));
+    let seen = |book: &HostSession| ["A4", "B4"].map(|cell| book.host().number_format(at(book.host().sheets()[0].id(), cell)).unwrap_or("General").to_owned());
+    assert_eq!(seen(&book), ["General", "0.00"]);
+    done(table_action(&mut book, Change::Total { part: part.clone(), column: 1, function: "max".into() }));
+    stays(&mut book, ["General", "0.00"].map(str::to_owned), ["0.00", "0.00"].map(str::to_owned), seen);
+    // A count is a plain number, until the cell sums again.
+    for (function, shown) in [("count", "General"), ("sum", "0.00")] {
+        done(table_action(&mut book, Change::Total { part: part.clone(), column: 2, function: function.into() }));
+        assert_eq!(seen(&book)[1], shown, "{function}");
+    }
+}

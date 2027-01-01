@@ -1221,7 +1221,7 @@
 .dna-book-search { grid-row: 5; }
 .dna-book-stage { grid-row: 6; }
 .dna-book-sheets { grid-row: 7; }
-.dna-workbook > .dna-book-strip { grid-row: 8; }
+.dna-workbook > :is(.dna-book-strip, .dna-steps-sign) { grid-row: 8; grid-column: 1; }
 /* A refusal no strip on the page shows. */
 .dna-refusal-overlay {
     position: fixed;
@@ -1542,6 +1542,7 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
 .dna-macro-card form { display: flex; align-items: end; gap: var(--dna-gap-3); margin-block: var(--dna-gap-3) var(--dna-gap-4); }
 .dna-macro-card label { display: grid; flex: 1; gap: 3px; min-inline-size: 0; color: var(--dna-ink-2); }
 .dna-workbook .dna-macro-card input { box-sizing: border-box; inline-size: 100%; padding: 3px 7px; }
+.dna-workbook .dna-macro-list { display: block; box-sizing: border-box; inline-size: 100%; margin-block-end: var(--dna-gap-4); }
 .dna-macro-note { color: var(--dna-ink-2); }
 .dna-workbook .dna-macro-card .dna-macro-link { padding: 0; border: 0; background: none; color: var(--dna-accent-ink); text-decoration: underline; }
 .dna-macro-levels { display: flex; }
@@ -1853,6 +1854,11 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
 .dna-notice-panel label { display: flex; align-items: baseline; gap: 6px; }
 .dna-notice-panel label input { margin: 0; flex: none; }
 .dna-notice-hide { padding-block-start: 8px; border-block-start: 1px solid var(--dna-line); }
+/* At the end of the status bar, so its panel opens upwards. */
+.dna-steps-sign { position: relative; place-self: center end; inline-size: 14px; block-size: 14px; margin: 6px; }
+.dna-steps-sign .dna-notice-panel { inset-block: auto calc(100% + 2px); inset-inline: auto 0; max-inline-size: calc(100vw - 12px); }
+.dna-steps { margin: 0; padding-inline-start: 24px; max-block-size: 40vh; overflow-y: auto; }
+.dna-steps:empty { display: none; }
 .dna-notice-foot { display: flex; align-items: center; justify-content: space-between; }
 .dna-ribbon-flyout { position: absolute; inset-block-start: 100%; z-index: 30; inline-size: max-content; padding: 2px; border: 1px solid var(--dna-line); background: var(--dna-bg); box-shadow: 0 4px 12px rgb(0 0 0 / 0.2); }
 .dna-ribbon-flyout[data-side=start] { inset-inline-start: 0; }

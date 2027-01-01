@@ -280,6 +280,9 @@ query!(
     /// How much a worksheet and the workbook hold.
     StatisticsOf { sheet: Sheet } => crate::WorkbookStatistics, |q: &StatisticsOf| WorkbookQuery::Statistics { sheet: q.sheet });
 query!(
+    /// Today's date or the time now, as a person types it.
+    NowTextOf { time: bool } => String, |q: &NowTextOf| WorkbookQuery::NowText { time: q.time });
+query!(
     /// The duplicate rows of a range.
     DuplicatesIn { selected: Area, columns: Vec<u32>, header: Option<bool> } => crate::DuplicateSummary,
     |q: &DuplicatesIn| WorkbookQuery::DuplicateRows { selected: q.selected, columns: q.columns.clone(), header: q.header });

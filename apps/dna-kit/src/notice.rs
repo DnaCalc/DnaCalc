@@ -1,7 +1,7 @@
 //! The sign for a gap between DNA Calc and Excel that a person can do something about: a small amber (i) on the corner of
 //! the control it concerns. The pointer on it, or the keyboard in that control, opens a panel that says what differs, with
 //! the choice, the way to more help, and the way to be rid of the sign. Every such gap uses this one sign, and has its
-//! entry in docs/design/COMPATIBILITY.md.
+//! entry in docs/design/COMPATIBILITY.md. The sign that steps are kept for a report ([`crate::steps::sign`]) is drawn here too.
 use crate::ViewCommand;
 use calc_skin::site::SitePage;
 use dna_skin_runtime::commands::Args;
@@ -27,8 +27,8 @@ impl PartialEq for Choice {
 /// What a sign says.
 #[derive(Clone, Default, PartialEq)]
 pub struct Gap {
-    /// The name its hiding is remembered under.
-    pub notice: &'static str,
+    /// The name its hiding is remembered under. A sign without one stays, and is not about Excel.
+    pub notice: Option<&'static str>,
     pub title: String,
     pub text: String,
     pub choices: Vec<Choice>,
@@ -147,15 +147,18 @@ impl Panel {
 }
 
 /// The sign and its panel, at the upper right corner of the control that stands at `place` (left, top, width, height).
-pub(crate) fn sign(panel: Panel, gap: Memo<Option<Gap>>, place: impl Fn() -> Option<[f64; 4]> + Copy + Send + Sync + 'static, back: Callback<()>) -> impl IntoView {
+/// `more` is drawn below the text.
+pub(crate) fn sign(panel: Panel, gap: Memo<Option<Gap>>, place: impl Fn() -> Option<[f64; 4]> + Copy + Send + Sync + 'static, back: Callback<()>,
+    more: impl Fn() -> AnyView + Copy + Send + Sync + 'static) -> impl IntoView {
     let is_there = Memo::new(move |_| gap.with(Option::is_some) && place().is_some());
     let said = move |read: fn(&Gap) -> String| move || gap.with(|gap| gap.as_ref().map(read).unwrap_or_default());
     let choices = Memo::new(move |_| gap.with(|gap| gap.as_ref().map(|gap| gap.choices.clone()).unwrap_or_default()));
     let link = Memo::new(move |_| gap.with(|gap| gap.as_ref().and_then(|gap| gap.link)));
+    let hides = Memo::new(move |_| gap.with(|gap| gap.as_ref().and_then(|gap| gap.notice)));
     let side = move |at: fn([f64; 4]) -> f64| move || place().map(|place| format!("{}px", at(place)));
     view! {
         <Show when=move || is_there.get()>
-            <div class="dna-notice" data-dnacalc="notice" style:left=side(|[x, _, w, _]| x + w - 7.) style:top=side(|[_, y, ..]| y - 7.)
+            <div class="dna-notice" data-dnacalc="compatibility-sign" style:left=side(|[x, _, w, _]| x + w - 7.) style:top=side(|[_, y, ..]| y - 7.)
                 on:pointerenter=move |_| panel.stay() on:pointerleave=move |_| panel.leave()
                 on:focusin=move |_| panel.stay() on:focusout=move |_| panel.leave()
                 on:keydown=move |event| if event.key() == "Escape" {
@@ -163,12 +166,13 @@ pub(crate) fn sign(panel: Panel, gap: Memo<Option<Gap>>, place: impl Fn() -> Opt
                     panel.close();
                     back.run(());
                 }>
-                <button type="button" class="dna-notice-sign" aria-label=said(|gap| format!("Compatibility: {}", gap.title))
+                <button type="button" class="dna-notice-sign" aria-label=said(|gap| if gap.notice.is_some() { format!("Compatibility: {}", gap.title) } else { gap.title.clone() })
                     aria-expanded=move || panel.open.get().to_string() on:click=move |_| panel.stay()>"i"</button>
                 <Show when=move || panel.open.get()>
                     <div class="dna-notice-panel" role="dialog" aria-label=said(|gap| gap.title.clone()) node_ref=panel.node>
                         <strong>{said(|gap| gap.title.clone())}</strong>
                         <p>{said(|gap| gap.text.clone())}</p>
+                        {more()}
                         {move || choices.get().into_iter().map(|choice| view! {
                             <label><input type="radio" name="dna-notice-choice" prop:checked=choice.chosen
                                 on:change=move |_| (choice.choose)()/>{choice.label}</label>
@@ -176,15 +180,17 @@ pub(crate) fn sign(panel: Panel, gap: Memo<Option<Gap>>, place: impl Fn() -> Opt
                         {move || link.get().map(|(label, address, then)| view! {
                             <p><a href=address target="_blank" rel="noopener">{label}</a>". "{then}</p>
                         })}
-                        <label class="dna-notice-hide"><input type="checkbox" on:change=move |_| {
-                            if let Some(notice) = gap.with_untracked(|gap| gap.as_ref().map(|gap| gap.notice)) {
+                        {move || hides.get().map(|notice| view! {
+                            <label class="dna-notice-hide"><input type="checkbox" on:change=move |_| {
                                 panel.close();
                                 show(notice, false);
                                 back.run(());
-                            }
-                        }/>"Don't show this sign again"</label>
+                            }/>"Don't show this sign again"</label>
+                        })}
                         <div class="dna-notice-foot">
-                            <a href=SitePage::CompatibilityGuide.url() target="_blank" rel="noopener">"More about compatibility"</a>
+                            {move || hides.get().map(|_| view! {
+                                <a href=SitePage::CompatibilityGuide.url() target="_blank" rel="noopener">"More about compatibility"</a>
+                            })}
                             <button type="button" on:click=move |_| { panel.close(); back.run(()); }>"Dismiss"</button>
                         </div>
                         <Show when=move || panel.by_keys.get()><small>"Press F1 to go into this panel."</small></Show>

@@ -1220,7 +1220,10 @@ public interfaces. Several need a visible Excel driven through its UI on the pri
     box and call `Range.Find` without `LookAt`. Also record whether the settings are per application
     across two workbooks.
 21. **CutCopyMode after an unrelated edit.** `Range("A1").Copy`, then write C1 from a macro and from
-    the UI; read `CutCopyMode` each time.
+    the UI; read `CutCopyMode` each time. Answered 1 January 2027 (16.0.20729): typing ends the copy, also
+    with Esc after it, and nothing is left to paste; what a macro writes leaves it on.
+    Answered for the keyboard (Excel 16.0.20729, 1 January 2027): typing a value and Enter, or typing and Esc, ends the
+    copy, and no paste works after it (`typing-ends-copy` in docs/reviews/findings.tsv).
 22. **StatusBar and DisplayAlerts after a macro.** Set both in a macro that ends; read them from a
     second macro and from COM.
 23. **Esc in a running macro.** A loop with `EnableCancelKey = xlErrorHandler`; send Esc through the

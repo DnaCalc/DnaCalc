@@ -20,13 +20,17 @@ pub(crate) fn order_statistic_index(len: usize, rank: f64, largest: bool) -> Res
 
 /// The check Excel makes at the place an order statistic chooses in its sorted values (MEDIAN,
 /// LARGE, SMALL, PERCENTILE, QUARTILE and their .INC and .EXC forms, AGGREGATE 12 and 14 to 19;
-/// for an interpolation or an even MEDIAN, the lower of the two places). At a place strictly
-/// between the first and the last whose value just below (`low`) is above 10000, Excel divides the
-/// span from `low` to the largest value into eight steps: the span is an x87 difference stored to
+/// for an interpolation or an even MEDIAN, the lower of the two places). Excel takes the values above
+/// 10000 by themselves. At a place strictly between the first and the last of them it divides the span
+/// from the first (`low`) to the largest value into eight steps: the span is an x87 difference stored to
 /// binary64, the step an eighth of it, and eight x87 additions of the step to `low`, each stored,
 /// must all give a number; one past the largest double is #NUM!. A largest value past the double
 /// range (a NaN) gives no number, so every such place is #NUM!; a value past the range below the
 /// place is no number above 10000 and is not checked.
+///
+/// That the span starts at the first value above 10000 and not at the one just below the place: M the largest
+/// double, `=SMALL(VSTACK(1E+307,M,M),2)` and `=SMALL(VSTACK(1,1E+307,1E+307,M),3)` are #NUM!,
+/// `=SMALL(VSTACK(2E+154,1E+307,M,M),3)` is M (Excel 16.0.20729, 173 questions of 1 January 2027).
 ///
 /// Excel 16.0.20625, sweep280 stats: r3 ov1..ov7, r6 ovr6, agg12 and fin1..fin9, r8 band1,
 /// edges1..edges4 (482 pairs of `low` and the largest value, every answer equal) and fresh1 (110
@@ -45,10 +49,10 @@ pub(crate) fn chosen_place(sorted: &[f64], place: usize) -> Result<(), Worksheet
     if place == 0 || place + 1 >= sorted.len() {
         return Ok(());
     }
-    let low = sorted[place - 1];
-    if !(low > 10000.0) {
+    if !(sorted[place - 1] > 10000.0) {
         return Ok(());
     }
+    let low = sorted.iter().copied().find(|value| *value > 10000.0).expect("the value below the place is one");
     let top = sorted[sorted.len() - 1];
     let step = excel_x87_sub(top, low) / 8.0;
     let mut boundary = low;

@@ -181,7 +181,7 @@ pub enum SkinIntent {
     /// of them are one transaction and one undo step.
     EnterEntries {
         /// Areas and their entries, each interpreted at its own starting cell.
-        entries: Vec<(GridArea, String)>,
+        entries: Vec<(GridArea, ProgramEntry)>,
         /// The dialect selected by the formula property that supplied the entries.
         form: FormulaForm,
         /// Whether texts read under the user's region (Range.Formula2Local), not as US English.
@@ -680,13 +680,29 @@ impl fmt::Debug for HostSession {
     }
 }
 
+/// What a program puts into a cell through a formula property.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProgramEntry {
+    /// The entry as it would be typed.
+    pub text: String,
+    /// The number, where the program gave one and no text: the cell holds every bit of it, more than the 15 digits that
+    /// are read of a text (Excel 16.0.20729).
+    pub number: Option<calc_doc_model::FiniteNumber>,
+}
+
+impl<T: Into<String>> From<T> for ProgramEntry {
+    fn from(text: T) -> Self {
+        Self { text: text.into(), number: None }
+    }
+}
+
 enum CellEntry<'a> {
     /// What a person typed.
     Typed(&'a str),
     /// A field of plain text from the clipboard.
     Pasted(&'a str),
     /// What a program put through a formula property, read as US English unless `regional`.
-    Program { text: &'a str, form: FormulaForm, regional: bool },
+    Program { text: &'a str, number: Option<calc_doc_model::FiniteNumber>, form: FormulaForm, regional: bool },
     Literal(CellInput),
 }
 
@@ -1676,6 +1692,17 @@ impl HostSession {
     /// The selection `sheet` held when it was last left, if it was ever the active sheet with one.
     pub fn remembered_selection(&self, sheet: SheetId) -> Option<Selection> {
         self.view.borrow().borrow().remembered.get(&sheet).cloned()
+    }
+
+    /// The table with a filter that holds the active cell of `sheet`, by its part: `Worksheet.AutoFilter`, `FilterMode` and
+    /// `ShowAllData` are about that table's filter, `AutoFilter` also where the sheet has one of its own (Excel 16.0.20729,
+    /// engine cases ms-sortkeys-tableagain and shared-again-both).
+    pub fn filtered_table_at_active_cell(&self, sheet: SheetId) -> Option<String> {
+        let here = self.selection().active.filter(|at| at.sheet() == sheet);
+        let left = || self.remembered_selection(sheet).and_then(|selection| selection.active);
+        let at = here.or_else(left).or_else(|| self.worksheet_start(sheet).active)?;
+        let mut tables = self.host.model().definitions().tables().iter();
+        tables.find(|table| table.filter.is_some() && table.area.contains(at)).map(|table| table.part.clone())
     }
 
     /// The selection `sheet` gets when it is next activated.
@@ -2706,11 +2733,11 @@ impl HostSession {
             SkinIntent::EnterEntries { entries, form, regional } => {
                 let mut typed = Vec::new();
                 let mut refused = None;
-                for (area, text) in &entries {
+                for (area, ProgramEntry { text, number }) in &entries {
                     match self.prepare_entries_from(
                         area.first(),
                         &[*area],
-                        CellEntry::Program { text, form, regional },
+                        CellEntry::Program { text, number: *number, form, regional },
                     ) {
                         Ok(entry) => typed.push(entry),
                         Err(error) => {
@@ -2723,6 +2750,9 @@ impl HostSession {
                     Some(error) => Err(error),
                     None => {
                         let entered = crate::tables::entered_area(entries.iter().map(|(area, _)| *area));
+                        // All of it was for cells under a merged one.
+                        let nothing = typed.iter().all(|entry| entry.edits.is_empty());
+                        let entered = entered.filter(|_| !nothing);
                         let done = self.prepare_entry_formats(&typed).and_then(|formats| {
                             let mut edits = typed.into_iter().flat_map(|entry| entry.edits).chain(formats).collect();
                             if self.table_typing().fill {
@@ -3029,8 +3059,9 @@ impl HostSession {
             // Excel permanently changes the stored constants. Keep those changes on
             // the authored document and graph, through the ordinary edit transaction.
             self.commit_coordinates(&edits, None, receipt)?;
-            self.history.rounded();
         }
+        // Also for a number that no cell holds now and an undo would bring back.
+        self.history.rounded();
         self.host.revoke_calculation_handles();
         self.host.options.precision_as_displayed = Some(true);
         if self.host.calc_mode() == CalcMode::Manual {
@@ -3606,7 +3637,7 @@ impl HostSession {
     pub(crate) fn prepare_program_entries(&self, areas: &[GridArea], text: &str) -> Result<Vec<CellEdit>, IntentError> {
         let mut edits = Vec::new();
         for area in areas {
-            let entry = CellEntry::Program { text, form: FormulaForm::Dynamic, regional: false };
+            let entry = CellEntry::Program { text, number: None, form: FormulaForm::Dynamic, regional: false };
             let typed = self.prepare_entries_from(area.first(), &[*area], entry)?;
             let formats = self.prepare_entry_formats(std::slice::from_ref(&typed))?;
             edits.extend(typed.edits.into_iter().chain(formats));
@@ -3681,9 +3712,9 @@ impl HostSession {
         let mut seen = BTreeSet::new();
         // Ctrl+Enter targets each merged cell once. Exclude covered addresses
         // before relocating formulas or validating inputs, or Unmerge would
-        // expose entries the user never saw. Keep explicit automation writes
-        // (EnterEntries supplies the formula form) on their own target list.
-        if count > 1 && !matches!(entry, CellEntry::Program { .. }) {
+        // expose entries the user never saw. What a macro puts into a covered
+        // cell is dropped without an error (Excel 16.0.20729).
+        if count > 1 || program {
             let merges = self.host.merged_areas(origin.sheet());
             for area in areas {
                 for merged in &merges {
@@ -3713,6 +3744,9 @@ impl HostSession {
             CellEntry::Typed(text) | CellEntry::Pasted(text) => {
                 (crate::entry::person_entry_at(text, &environment, &self.host.model, origin), Some(*text))
             }
+            CellEntry::Program { text, number: Some(number), .. } => {
+                (Ok((Some(CellInput::Number(*number)), calc_fml::EntryFormat::General)), Some(*text))
+            }
             CellEntry::Program { text, .. } => {
                 let read = match read_entry_at(text, &environment, &self.host.model, origin) {
                     Err(EntryRefusal::Signed { .. } | EntryRefusal::EmptyFormula) => crate::entry::program_entry(text, &environment),
@@ -3736,8 +3770,10 @@ impl HostSession {
         };
         let (entry, format) = match (read, &entry) {
             (Ok((Some(CellInput::Formula(formula)), format)), CellEntry::Program { form, .. }) => {
-                let formula = FormulaText::with_form(formula.text().clone(), *form)
-                    .expect("entry parser accepted a nonempty formula");
+                let formula = match form {
+                    calc_doc_model::FormulaForm::Legacy => crate::shown::entered_ordinary(&self.host.model, origin, &formula),
+                    form => FormulaText::with_form(formula.text().clone(), *form).expect("entry parser accepted a nonempty formula"),
+                };
                 (Some(CellInput::Formula(formula)), format)
             }
             // A link that the cell shows stays with its file where two files have one name.
@@ -4328,7 +4364,7 @@ impl HostSession {
     fn spills_over_content(&self) -> Vec<CellKey> {
         let engine = &self.host.engine;
         let mut anchors = BTreeSet::new();
-        for spill in engine.spills().chain(engine.cached_arrays()).chain(engine.crowded_spills()).filter(|spill| !spill.is_fixed()) {
+        for spill in engine.standing_spills().chain(engine.crowded_spills()).filter(|spill| !spill.is_fixed()) {
             let mut held = self.host.model.cells(spill.area()).into_iter().flatten();
             let merges = self.host.model.definitions().merges(spill.area().sheet()).unwrap_or_default();
             if held.any(|(at, _)| at != spill.anchor()) || merges.iter().any(|area| area.intersection(spill.area()).is_some()) {
@@ -5083,7 +5119,10 @@ impl HostSession {
                 let coordinates = step.coordinates.iter().rev()
                     .map(crate::history::inverse_coordinates)
                     .collect::<Vec<_>>();
-                self.commit_moves(&edits, &coordinates, Some(&step.taken), receipt)
+                self.host.numbers_as_they_were = !step.rounded;
+                let undone = self.commit_moves(&edits, &coordinates, Some(&step.taken), receipt);
+                self.host.numbers_as_they_were = false;
+                undone
             }
             Inverse::Restore {
                 model,
@@ -5601,7 +5640,7 @@ impl HostSession {
             }
             // The cells a published spill fills, which no input or definition names: a dynamic
             // array's result spills past the area the model gives it.
-            for spill in self.host.engine.spills() {
+            for spill in self.host.engine.standing_spills() {
                 cells.extend(cells_of(intersection(spill.area(), area)));
             }
             cells.extend(definitions.unloaded_in(area).map(|(at, _)| at));

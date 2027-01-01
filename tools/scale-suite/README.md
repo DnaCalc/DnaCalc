@@ -1,8 +1,11 @@
 # Calculation and navigation at scale
 
 See the measurements and reproduction commands for
-[spills and navigation](FINDINGS.md), [repeated aggregates](AGGREGATES.md)
-and [UNIQUE on mixed keys](UNIQUE.md).
+[spills and navigation](FINDINGS.md), [repeated aggregates](AGGREGATES.md),
+[UNIQUE on mixed keys](UNIQUE.md), [sparse range selection](SLICE.md),
+[shared text lookups](LOOKUP.md), [runs of blank cells](GAPS.md),
+[sliding references between formulas](WINDOW.md) and
+[blocked spills and linked arrays](WAVE.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own single-sheet, macro-free workbooks and never needs a user workbook.
@@ -140,10 +143,53 @@ with its `fan` answer check. DNA verifies all B cells after initial calculation,
 full calculation, edit, reopening the saved cache and recalculating the saved
 file. The raw `growth` object retains those worker metrics. Save time includes
 writing the file. Excel checks the same B cells after warm-up, full calculation
-and automatic edit. These probes omit navigation and restore. The DNA process
-has the usual sampled memory limit, but this worker reports no Windows peak
-private memory. Use `meta.json` to identify the checkout and binary separately
-when reusing an earlier build.
+and automatic edit. These probes omit navigation and restore. On Windows,
+the growth worker now records cumulative private memory peaks before and
+after first calculation, plus lifetime private and working set peaks through
+the saved-file checks. These counters also apply to UNIQUE and slice tests.
+Older builds only have the sampled memory limit for this worker. Use
+`meta.json` to identify the checkout and binary separately.
+
+### Changing the arrangement of blanks
+
+Use the same `-Aggregate` command with a method and a gap layout. See
+[measurements and full commands](GAPS.md). A run is a contiguous group
+of blanks in the order the range is read, from left to right across each row.
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Aggregate -Shapes 'sum-g32,sum-g33,source-g32,source-g33' -Readers '32,128' -Inputs '256,1024' -Runs 3 -Excel
+```
+
+The source starts at C1. Column A has the same values and gaps before
+the edit. B contains the readers. The `source` method sums A, including
+the edited cell. All other methods read the range starting at C1 and add
+A1 separately. The reader formulas subtract the expected constant and
+add ROW() for the same checks as above. DNA must publish one result per
+reader per calculation.
+
+| Method | Expression or input |
+| --- | --- |
+| sum, source | SUM of the fixed range or the edited range |
+| average, max, median, countblank | Corresponding function on the fixed range |
+| countif, sumif | Criterion 1, which matches every number |
+| filled | SUM with a literal zero in every gap |
+| match, front | Exact MATCH of 2 at the end or 1 at the start of the same data |
+
+Except in the MATCH pair the numbers are all 1 before the edit, with
+zeros added only for `filled`.
+
+| Layout | Where the gaps go |
+| --- | --- |
+| g1 through g64 | 64 blanks in G runs. Leave G − 1 isolated blanks at positions 2, 4, … and the rest together starting at 2G |
+| tail32, tail33 | Reverse the g32 or g33 pattern |
+| row32, row33 | Same sequence in one row, for sum and average |
+| box32, box33 | Same sequence in a 16-column rectangle, for sum and average |
+| packed, alternating | Half the inputs minus one are blank, either together after the first value or at every even position except the last |
+
+Choose 4–8,192 readers and 130–65,536 input positions, with at most
+8,388,608 reader × input pairs. A single row allows 16,382 inputs and
+a rectangle needs a multiple of 16. The packed and alternating layouts
+require even lengths and at most 1,048,576 pairs.
 
 ## UNIQUE with mixed numeric and text keys
 
@@ -183,3 +229,159 @@ apply. The raw growth record's `shape` and `formulas` describe the fan
 oracle. Each measured workbook actually has one formula in B1 and the
 runner requires one published anchor per phase. All N expected numbers
 are checked in both engines. Excel also checks that B(N+1) is empty.
+
+## Selecting one line from a sparse range
+
+Use `-Slice` to vary output length N (4 to 8,192) and source width W
+(2 to 8,192) independently. The suite caps N × W at 2,097,152 cells.
+The runner records N as `rows` and W as `cols` in both orientations.
+See [measurements and full commands](SLICE.md).
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Slice -Length '128,1024' -Width '8,1024' -Shapes 'choose,take,narrow,compact' -Runs 3 -Excel
+```
+
+The first column of the N × W range starting at C1 holds 1 through N.
+The other columns are blank. Append `-last` to move the numbers and
+selection to the last column. Append `-row` or `-row-last` to use the
+first or last row of a W × N range. A single 1 outside the range marks
+the selected line for FILTER and XLOOKUP. A second marker keeps the
+far corner in the used area for all methods.
+
+| Shape | How it returns the populated line |
+| --- | --- |
+| direct, index | Address the line directly or use INDEX with a zero axis |
+| choose | CHOOSECOLS or CHOOSEROWS with 1 or −1 |
+| choose-id, narrow | Apply the same selector to a one-line reference or to the result of TAKE |
+| take, drop | Keep one line or drop W − 1 from the opposite end |
+| filter, lookup | FILTER on the marker or use XLOOKUP to find it |
+| compact, scan | TOCOL ignoring blanks, scanning by row or by column |
+| rowpack | TOROW ignoring blanks |
+
+Horizontal results are transposed before adding A1. Each sheet has one
+formula. The runner applies the same publication and cell checks as UNIQUE.
+The A1 edit changes every output value while leaving the source untouched.
+
+## Looking up text identifiers in a shared table
+
+Use `-Lookup` with `-Readers` (4–8,192 formulas) and `-Inputs` (4–16,384
+table rows). The product is capped at 1,048,576. These axes appear as
+`rows` and `cols` in the suite output. See [results and commands](LOOKUP.md).
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Lookup -Shapes 'match-plain,match-key,match-other,match-pipe' -Readers '16,64' -Inputs '64,256' -Runs 3 -Excel
+```
+
+Column C holds unique text IDs such as `Kz00001` and D holds three times
+the row number. Column B searches this fixed table. Editing A1 from 1 to
+2 changes each query from column E to F, the key one position later. The
+formula converts the position or returned value to the expected `ROW()+A1`
+by subtracting a fixed offset after dividing return values by three where
+needed. The [fan checks](#repeated-totals-and-reference-placement) apply.
+DNA also has to publish exactly one result per reader in each measured phase.
+
+Names combine a method and a variation, for example `xmatch-headplain`.
+`match`, `xmatch`, `vlookup` and `xlookup` use exact forward search.
+`reverse` and `binary` use exact XMATCH with search mode −1 or 2.
+`smaller` and `larger` use forward XMATCH with match mode −1 or 1.
+Every query has an exact hit, including in these last two modes.
+
+| Variation | Table and query |
+| --- | --- |
+| plain, pipe | Separator z or vertical bar, query the final two positions |
+| headplain, head | Same separators, query the first two positions |
+| manyplain, many | Same separators, stagger queries backwards from the end over half the table |
+| key, other | Vertical bars only in the final two positions, or everywhere except those two |
+| enter, leave | Only the new query key or only the old query key contains a vertical bar |
+| one, quarter | Vertical bars only in row 1 or every fourth row before the final two positions |
+| dash, brace, close, accent | Replace z with a hyphen, opening brace, closing brace or é |
+| suffixplain, suffix | Move z or the vertical bar after the digits |
+
+Only the first three pairs are available with `binary`, `smaller` and
+`larger`. They keep the same prefix throughout the sorted table.
+
+## Sliding references between formulas
+
+Use `-Window` with N readers (`-Readers`, 4–4,096) and an initial width
+M (`-Width`, 1–4,096). These are `rows` and `cols` in the runner output.
+N × M is capped at 4,194,304. See [measurements and commands](WINDOW.md).
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Window -Shapes 'growing,sliding,extent,extent-literals' -Readers '64,256' -Width '64,256' -Runs 3 -Excel
+```
+
+Every workbook has M + N formulas in B and the same number of literal
+row numbers in C. The M seed formulas compute A1 + ROW(). Each reader
+also returns A1 plus its own row. The sliding range covers the M preceding
+B cells. The fixed range covers the first M cells. The growing range
+starts at B1 and ends just before the current row.
+
+| Shape | What the reader does |
+| --- | --- |
+| direct, point | Add one to the preceding result directly or via INDEX of one cell |
+| sliding, growing | Add one to INDEX of the last cell of the indicated range |
+| first, fixed | Select the first cell of the sliding range or last cell of the fixed range and add the row distance |
+| block2, block4, block8, block16, block64, block256 | Keep the start fixed for this many readers. Always select the preceding cell |
+| literals | Select the last cell of the sliding range in C and add one and A1 |
+| extent, extent-fixed, extent-literals | Use only ROWS of the range and subtract its known length |
+| skipped, skipped-fixed, skipped-literals | Place SUM of the range in an unselected IF branch |
+| reverse, reverse-direct, reverse-growing | Put the seeds last and subtract one from the following result using a forward range, one cell or a range ending at the last seed |
+| indirect, relative | Construct the sliding range via INDIRECT in A1 or relative R1C1 notation and select its last cell |
+| indirect-point, indirect-fixed | Use INDIRECT for the preceding cell or the fixed range |
+| offset | Use OFFSET to construct the sliding range and select its last cell |
+| rows-c, index-c, skip-c | Place four identical literal columns in C:F and reference C with ROWS, INDEX or the unselected SUM branch |
+
+For the last group, change the suffix to `-d`, `-e` or `-f` to change
+just the column letter in the reader formulas. B always holds the formulas.
+
+The growth worker's optional `--edit-cycle` is required here. A1 changes
+from 1 to 2, back to 1, then to 2 again without reopening the workbook.
+Both engines check all M + N values after each change. DNA must publish
+M + N results each time and pass both saved-file checks. The three DNA
+`*_dispatch` timings are included in `edit`, `restore` and `reedit`
+respectively. These cases omit navigation.
+
+## Blocked spills and linked arrays
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Wave -Shapes 'error,denied3,denied3-flip' -Depth 1 -Chains '128,512' -Runs 3 -Excel
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Wave -Shapes 'anchor,tail,tail-up,blocked-tail-up' -Depth '8,32,128' -Chains '1,4' -Runs 3 -Excel
+```
+
+Each of the `-Chains` groups occupies `-Depth` rows. Use depth 1 for
+independent rows. Defaults are depths 8, 32 and 64 with 1 and 4 groups.
+Use 1–256 rows per group, 1–4,096 groups, 4–4,096 rows in total and
+depth × total rows ≤ 131,072. The saved rows and cols fields mean depth
+and group count here.
+
+Each row has a formula in C, a potential spill cell in D and a
+literal 99 in E. A1 goes from 1 to 2, back to 1, then to 2 again. The
+first state depends on the shape. In the second state C returns 2,
+optionally spilling another 2 into D. Append `-flip` to swap states.
+
+| Shape | First state | Second state | Signal |
+| --- | --- | --- | --- |
+| scalar, error | 1 or #N/A respectively | Single cell | A1 |
+| denied3, denied4, denied64, denied256 | #SPILL! at the specified request width | Single cell | A1 |
+| one, quarter, half, last, even | First row, first quarter, first half, last half or even rows request three cells. Others return #N/A | Single cell | A1 |
+| independent, anchor, tail, hash | 1 with D blank | Two cells | See below |
+| fixed-anchor, fixed-tail | Two ones | Two cells | See below |
+| blocked-independent, blocked-anchor, blocked-tail | #SPILL! from a three-cell request | Two cells | See below |
+
+For `error`, `one`, `quarter`, `half`, `last` and `even`, the optional
+`plain-` and `marked-` prefixes replace the non-blocked formulas with
+the same scalar expression returning #N/A or 2. Only `marked-` gives
+those formulas dynamic array metadata. These pairs omit `-flip`.
+
+The first formula in each group reads A1. The others read A1
+(`independent`), the preceding C (`anchor`), the preceding D (`tail`)
+or the column count of the preceding C# (`hash`). Append `-up` before
+any `-flip` to run these groups from bottom to top.
+
+Each B formula uses only its own C and D to encode the observed state.
+It checks blank tails, both values of a two-cell result and the expected
+error type as applicable. Both engines must see the row number plus the
+current input in every B cell after every phase. DNA must publish two
+formulas per row each time and pass the saved-file checks. These cases
+use the same edit cycle and timing conventions as the window tests.
+See [the measurements and full commands](WAVE.md).

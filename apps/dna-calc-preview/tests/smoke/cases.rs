@@ -3750,7 +3750,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
-        name: "Classic Paste Special gives the copied cells as they are at the paste, supports its Values mnemonic and cancels cleanly",
+        name: "Classic Paste Special supports its Values mnemonic and cancels cleanly, and typing an entry ends the copy",
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Into("formula-bar", "=2+3"),
@@ -3759,9 +3759,6 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=A1]"),
             Action::Keys("grid", "\u{e009}c\u{e000}"),
             Action::Wait(Check::TextContains("strip", "Copied worksheet cells")),
-            Action::Into("formula-bar", "=3+3"),
-            Action::Keys("formula-bar", "\u{e007}"),
-            Action::Wait(Check::Text("[data-cell=A1]", "6")),
             Action::Click("[data-cell=B2]"),
             Action::Keys("grid", "\u{e009}\u{e00a}v\u{e000}"),
             Action::Wait(Check::Rendered("[data-dialog='paste-special'][data-dialog-ready='true']", true)),
@@ -3775,14 +3772,20 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("Values is checked", "document.querySelector('[data-field=\"paste.part\"] [value=values]')?.checked === true")),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dialog='paste-special']")),
-            // While the copy is marked a paste gives the source as it is now, as Excel does after a macro's change (16.0.20729,
-            // 1 January 2027). Whether typing leaves the copy marked in Excel is not asked.
-            Action::Wait(Check::Text("[data-cell=B2]", "6")),
+            Action::Wait(Check::Text("[data-cell=B2]", "5")),
             Action::Wait(Check::Attr("[data-cell=B2]", "data-provenance", "literal")),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "")),
+            // The copy is still on. Typing ends it, as in Excel (16.0.20729, 1 January 2027), and Ctrl+V pastes nothing.
+            Action::Click("[data-cell=C1]"),
+            Action::Keys("grid", "77\u{e00c}"),
+            Action::Wait(Check::Text("[data-cell=C1]", "")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e009}v\u{e000}"),
+            Action::Wait(Check::TextContains("strip", "Copy worksheet cells before pasting.")),
         ],
         checks: &[
-            Check::Text("[data-cell=A1]", "6"),
+            Check::Text("[data-cell=A1]", "5"),
             Check::Attr("[data-cell=A1]", "data-provenance", "calculated"),
             Check::Text("[data-cell=B2]", ""),
         ],
@@ -18521,7 +18524,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[Check::Text("[data-cell=F1]", "0.625")],
     },
     Case {
-        name: "Classic Paste Special values and number formats use the source value at the paste",
+        name: "Classic Paste Special values and number formats keep the value of a percent formula",
         actions: &[
             Action::Click("[data-cell=B1]"),
             Action::Into("formula-bar", "=A1/8"),
@@ -18530,18 +18533,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=B1]"),
             Action::Keys("grid", "\u{e009}c\u{e000}"),
             Action::Wait(Check::TextContains("strip", "Copied worksheet cells")),
-            Action::Click("[data-cell=A1]"),
-            Action::Into("formula-bar", "8"),
-            Action::Keys("formula-bar", "\u{e007}"),
-            Action::Wait(Check::Text("[data-cell=A1]", "8")),
-            Action::Wait(Check::Text("[data-cell=B1]", "100.0%")),
             Action::Click("[data-cell=E1]"),
             Action::Keys("grid", "\u{e03a}hvs"),
             Action::Wait(Check::Rendered("[data-dialog='paste-special'][data-dialog-ready='true']", true)),
             Action::Click("[data-field='paste.part'] [value='value-formats']"),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dialog='paste-special']")),
-            Action::Wait(Check::Text("[data-cell=E1]", "100.0%")),
+            Action::Wait(Check::Text("[data-cell=E1]", "62.5%")),
             Action::Wait(Check::Attr("[data-cell=E1]", "data-provenance", "literal")),
             Action::Click("[data-cell=E1]"),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
@@ -27191,6 +27189,44 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Value("[data-field='report.note']", "Sorting is odd.")),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dialog='report']")),
+            // What the person did goes only when they add it, as they left it.
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e03a}ft"),
+            Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='report.open']", true)),
+            Action::Click("[data-dnacalc=file-page] [data-command='report.open']"),
+            Action::Wait(Check::Rendered("[data-dialog='report'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("the box adds nothing by itself", "!document.querySelector('[data-dnacalc=report-text]').value.includes('What I was doing')")),
+            Action::Wait(Check::Absent(".dna-steps-sign")),
+            Action::SetChecked("[data-field='report.keep-steps']", true),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("[data-dialog='report']")),
+            Action::Wait(Check::Rendered(".dna-steps-sign .dna-notice-sign", true)),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "private words\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "private words")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "")),
+            Action::Keys("grid", "\u{e03a}ft"),
+            Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='report.open']", true)),
+            Action::Click("[data-dnacalc=file-page] [data-command='report.open']"),
+            Action::Wait(Check::Rendered("[data-dialog='report'][data-dialog-ready='true']", true)),
+            Action::SetChecked("[data-field='report.add-doing']", true),
+            Action::Wait(Check::Js("the box offers the steps without what was typed", r#"(text =>
+                text.includes('What I was doing:\nView: Grid\n1. Entered a value\n2. Undo') && !text.includes('private')
+            )(document.querySelector('[data-dnacalc=report-text]').value)"#)),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("[data-dialog='report']")),
+            // The sign shows them, inside the window, and ends it.
+            Action::Click(".dna-steps-sign .dna-notice-sign"),
+            Action::Wait(Check::Js("the sign lists the steps in the window", r#"(panel => {
+                const box = panel?.getBoundingClientRect();
+                return box && box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight && box.right <= innerWidth
+                    && [...panel.querySelectorAll('li')].map(step => step.textContent).join() === 'Entered a value,Undo';
+            })(document.querySelector('.dna-steps-sign .dna-notice-panel'))"#)),
+            Action::Click(".dna-steps-sign .dna-steps ~ .dna-notice-foot button:nth-of-type(1)"),
+            Action::Wait(Check::Absent(".dna-steps-sign li")),
+            Action::Click(".dna-steps-sign .dna-steps ~ .dna-notice-foot button:nth-of-type(2)"),
+            Action::Wait(Check::Absent(".dna-steps-sign")),
             Action::Wait(Check::Js("the text that was shown went to dnacalc.com, without cookies, and no address was kept", r#"(sent =>
                 sent.length === 2 && sent.every(one => one.url === 'https://dnacalc.com/feedback' && one.body === window.shownReport
                     && one.credentials === 'omit') && localStorage.getItem('dnacalc.report-email') === null
@@ -27521,7 +27557,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("customize-edge", "\u{e014}\u{e014}"),
             Action::Wait(Check::Js("the arrow keys made it narrower", r#"(() => {
                 const edge = Number(document.querySelector('[data-dnacalc=customize-edge]').getAttribute('aria-valuenow'));
-                return Math.abs(document.querySelector('.dna-customize').getBoundingClientRect().width - edge) < 1;
+                const panel = document.querySelector('.dna-customize').getBoundingClientRect();
+                // What is in the panel follows its size a moment later.
+                const close = document.querySelector('[data-dnacalc=customize-close]').getBoundingClientRect();
+                return Math.abs(panel.width - edge) < 1 && close.right <= panel.right;
             })()"#)),
             // The panel has its width at once and its content some 50 ms later: until then the button is past the edge.
             Action::Wait(Check::Js("the content has the panel's width", r#"(() => {
@@ -29274,6 +29313,33 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(shown_chart!("Sales of East", true)),
             Action::Click("[data-dnacalc=run-guarded]"),
             Action::Wait(Check::Absent("[data-dnacalc=macro-bar]")),
+            // The bar went with its button, and the sheet has the keys.
+            Action::Wait(Check::Js("the worksheet has the keyboard", "document.activeElement?.dataset.dnacalc === 'grid'")),
+            Action::KeyChord("\u{e00a}", "\u{e038}"),
+            Action::Wait(Check::Js("Alt+F8 lists the macros", "document.querySelector('[data-dnacalc=macro-list]')?.options.length > 0")),
+            Action::Click("[data-dnacalc=macro-card] header button"),
+            Action::Wait(Check::Absent("[data-dnacalc=macro-card]")),
+            Action::Wait(Check::Js("the worksheet has the keyboard", "document.activeElement?.dataset.dnacalc === 'grid'")),
+            // F6 goes round the window and back.
+            Action::KeyChord("", "\u{e036}"),
+            Action::Wait(Check::Js("a sheet tab has the keyboard", "!!document.activeElement?.closest('.dna-book-sheets')")),
+            Action::KeyChord("\u{e008}", "\u{e036}"),
+            Action::Wait(Check::Js("the worksheet has the keyboard", "document.activeElement?.dataset.dnacalc === 'grid'")),
+            // A press on the ribbon closes the cell's menu, and Escape closes it before the Help panel.
+            Action::ContextClick("[data-cell=A1]", false),
+            Action::Wait(Check::Focused("[data-dnacalc=worksheet-cell-menu] [data-command='classic.cut-cells']")),
+            Action::Click("[role=tab][aria-selected=true]"),
+            Action::Wait(Check::Absent("[data-dnacalc=worksheet-cell-menu]")),
+            Action::Click("[data-cell=A1]"),
+            Action::KeyChord("", "\u{e031}"),
+            Action::Wait(Check::Rendered("[data-command='shell.close-help']", true)),
+            Action::ContextClick("[data-cell=A1]", false),
+            Action::Wait(Check::Focused("[data-dnacalc=worksheet-cell-menu] [data-command='classic.cut-cells']")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dnacalc=worksheet-cell-menu]")),
+            Action::Wait(Check::Rendered("[data-command='shell.close-help']", true)),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-command='shell.close-help']")),
             Action::Wait(shown_chart!("Sales of East", true)),
             Action::Click("[data-worksheet-control]"),
             Action::Wait(shown_chart!("Sales of West", true)),

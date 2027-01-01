@@ -60,13 +60,17 @@ pub(super) fn next_row(session: Session, stamp: Option<Stamp>, at: Key, layout: 
 }
 
 pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Session) -> Vec<ViewCommand> {
-    let edit = |id, label| edits::command(view, session, id, label, &[]);
+    let keyed = |id, label, chords: &[&'static str]| edits::command(view, session, id, label, chords);
+    let edit = |id, label| keyed(id, label, &[]);
     SHIFTS.into_iter().map(|(id, label, shift)| edit(id, label).state(StateBinding::Table(Some(shift))))
         .chain([
             edit("grid.clear-table-rules", "Clear Rules from This Table").state(StateBinding::Table(None)),
             edit("grid.table-name", "Table Name").args(Args::Schema(json!({ "type": "string" }))).state(StateBinding::TableName),
         ])
-        .chain(OPTIONS.into_iter().map(|(id, label, option)| edit(id, label).state(StateBinding::TableOption(option))))
+        .chain(OPTIONS.into_iter().map(|(id, label, option)| {
+            let chords: &[&'static str] = if option == TableOption::TotalRow { &["Ctrl+Shift+T"] } else { &[] };
+            keyed(id, label, chords).state(StateBinding::TableOption(option))
+        }))
         .chain([edit("grid.table-style-clear", "Clear").state(StateBinding::Table(None))])
         .collect()
 }

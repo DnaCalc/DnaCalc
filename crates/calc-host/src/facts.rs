@@ -53,6 +53,8 @@ pub(crate) struct HostFacts {
     pub(crate) formatted_rows: Mutex<BTreeMap<SheetId, Option<u32>>>,
     /// What [`HostState::keep_last_rows`] found.
     pub(crate) last_rows_before: BTreeMap<SheetId, u32>,
+    /// What [`HostState::keep_hidden_rows`] kept.
+    pub(crate) rows_before: Option<Arc<calc_doc_model::Definitions>>,
     pub(crate) last_rows_cleared: BTreeSet<SheetId>,
     /// Each sheet's merged areas, worked out when a spill first asks for them.
     pub(crate) merges: Mutex<BTreeMap<SheetId, Arc<[GridArea]>>>,
@@ -190,7 +192,7 @@ pub(crate) fn still_whole(before: GridArea, moved: GridArea) -> GridArea {
 }
 
 /// The [`FormattedExtent`] of `sheet`, in which the formats of whole columns count only with `whole_columns`, and the
-/// heights and hiding of rows only with `heights`. Without `filtered` a row that a filter hides counts for nothing.
+/// heights and hiding of rows only with `heights`.
 pub(crate) fn extent_of_formats(
     model: &ModelRoot,
     loaded: Option<&LoadedSheet>,
@@ -198,7 +200,6 @@ pub(crate) fn extent_of_formats(
     sheet: SheetId,
     whole_columns: bool,
     heights: bool,
-    filtered: bool,
 ) -> FormattedExtent {
     let definitions = model.definitions();
     let runs = &definitions.styles().runs;
@@ -268,7 +269,7 @@ pub(crate) fn extent_of_formats(
     // A height that the row's letters gave it does not count.
     let grown = |format: &calc_doc_model::AxisFormat| format.best_fit() && !format.hidden() && format.outline_level() == 0 && format.collapsed() == 0;
     extent.equal_rows(definitions.axis_layouts().bands(sheet, calc_doc_model::Axis::Rows).filter(|(_, format)| !grown(format)));
-    extent.equal_rows(definitions.hidden_rows(sheet, 1, MAX_ROWS).filter(|(_, why)| filtered || *why == calc_doc_model::RowHidden::Manual));
+    extent.equal_rows(definitions.hidden_rows(sheet, 1, MAX_ROWS));
     extent
 }
 
@@ -774,9 +775,7 @@ impl WorkbookFacts for HostFacts {
         let mut known = self.formatted_rows.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         *known.entry(sheet).or_insert_with(|| {
             let loaded = self.sheet(sheet);
-            // DCOUNT stops at the last row before those that only a filter hides (Excel 16.0.20729, engine cases
-            // ms-fitpaths-df*).
-            let extent = extent_of_formats(&self.model, loaded, &self.axis_edits, sheet, true, true, false);
+            let extent = extent_of_formats(&self.model, loaded, &self.axis_edits, sheet, true, true);
             let read = loaded.filter(|_| !self.last_rows_cleared.contains(&sheet)).map(LoadedSheet::last_row);
             let read = read.filter(|row| *row > 0).and_then(|last| {
                 let edits = self.axis_edits.iter();
@@ -784,8 +783,14 @@ impl WorkbookFacts for HostFacts {
                 edits.try_fold((1, last), |(first, last), edit| calc_doc_model::moved_run(*edit, first, last))
             });
             let before = self.last_rows_before.get(&sheet).copied();
-            extent.rows.into_iter().chain(read).map(|(_, last)| last).chain(before).max()
+            // Those hidden until now, too.
+            let hidden = self.rows_before.as_ref().and_then(|before| before.hidden_rows(sheet, 1, MAX_ROWS).map(|(row, _)| row).max());
+            extent.rows.into_iter().chain(read).map(|(_, last)| last).chain(before).chain(hidden).max()
         })
+    }
+
+    fn rows_were_hidden(&self, sheet: SheetId, first: u32, last: u32) -> bool {
+        self.rows_before.as_ref().is_some_and(|before| before.hidden_rows(sheet, first, last).next().is_some())
     }
 
     fn calculation_mode(&self) -> Option<CalculationMode> {
@@ -866,6 +871,11 @@ impl HostState {
                 .filter(|(revision, _)| *revision == self.model.revision())
                 .map(|(_, rows)| rows.clone())
                 .unwrap_or_default(),
+            rows_before: self
+                .rows_before
+                .as_ref()
+                .filter(|(revision, _)| *revision == self.model.revision())
+                .map(|(_, definitions)| Arc::clone(definitions)),
             last_rows_cleared: self.last_rows_cleared.clone(),
             merges: Mutex::default(),
         })
@@ -894,6 +904,14 @@ impl HostState {
             }
         }
         self.last_rows_before = (!kept.is_empty()).then(|| (self.model.revision(), kept));
+    }
+
+    /// Keeps which rows were hidden in `before`, where this edit hides, shows or filters rows. The calculation an edit
+    /// starts still counts a row that it shows as used, a later one doesn't: COUNTBLANK over blank rows counts exactly and
+    /// DCOUNT without a field counts down to there (Excel 16.0.20729, engine cases ms-fitpaths-left, -filterspan, -hidevol
+    /// and -drecalc).
+    pub(crate) fn keep_hidden_rows(&mut self, before: &ModelRoot, rows_change: bool) {
+        self.rows_before = rows_change.then(|| (self.model.revision(), Arc::clone(before.definitions())));
     }
 
     /// Share the existing owner snapshot while all of its sources still match.

@@ -442,6 +442,29 @@ fn a_pushed_value_shows_while_a_call_waits_and_does_not_start_it_again() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_pushed_value_during_a_calculation_does_not_call_finished_functions_again() {
+    let cells = [
+        ("A1", "=LIVE(7)"), ("A2", "=NOTE(1)"), ("A3", "=NOTE(2)+1"), ("A4", "=NOTE(A1+10)"), ("A5", "=NOTE(3)"), ("A6", "=A3*2"),
+    ];
+    for steps in 1..=6 {
+        each(&cells, |mut book| {
+            book.session.dispatch(SkinIntent::Recalculate);
+            for _ in 0..steps {
+                book.session.advance_calculation();
+            }
+            book.session.update_rtd(live("7"), RtdLease(1), 2, number(71.0));
+            book.calculate();
+            book.shows(&[("A1", "71"), ("A2", "1"), ("A3", "3"), ("A4", "81"), ("A5", "3"), ("A6", "6")]);
+            let entries = book.entries.borrow();
+            for once in ["NOTE 1", "NOTE 2", "NOTE 3", "NOTE 81"] {
+                assert_eq!(entries.iter().filter(|entry| *entry == once).count(), 1, "{once} after {steps} steps: {entries:?}");
+            }
+        });
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn an_answer_that_arrives_just_before_a_pushed_value_is_used() {
     each(&[("B1", "=SLOW(1)+1"), ("C1", "=B1*2"), ("D1", "=LIVE(7)")], |mut book| {
         book.calculate();

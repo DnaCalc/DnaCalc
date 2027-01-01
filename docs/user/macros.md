@@ -65,7 +65,7 @@ An add-in counts as opened when you load it. DNA Calc does not load an add-in by
 
 ## Run one macro
 
-On the ribbon choose **View**, then **Macros**. Type the macro's name, such as `Module1.Report`, and press **Review**. DNA Calc shows the code and what it may reach, and
+Press **Alt+F8**, or choose **View**, then **Macros** on the ribbon. Choose a macro in the list, or type its name, and press **Review**. DNA Calc shows the code and what it may reach, and
 runs it when you press **Run once**. This needs Guarded or Unguarded.
 
 ### In the browser

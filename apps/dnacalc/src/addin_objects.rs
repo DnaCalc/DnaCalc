@@ -17,6 +17,8 @@ struct EngineHost {
     native: Weak<XllHost>,
     session: Weak<RefCell<HostSession>>,
     events: Rc<Cell<bool>>,
+    /// The model that it belongs to, which knows the macros of the open workbooks.
+    model: RefCell<Weak<WorkbookAutomation>>,
 }
 
 impl ApplicationHost for EngineHost {
@@ -24,7 +26,12 @@ impl ApplicationHost for EngineHost {
         self.application.hwnd()
     }
     fn run(&self, name: &str, args: &[AutoValue]) -> Answer {
-        self.application.run(name, args)
+        // A macro of an open workbook comes before what an add-in registered.
+        let model = self.model.borrow().upgrade();
+        match model.map_or(Ok(None), |model| model.run_workbook_macro(name, args))? {
+            Some(answer) => Ok(answer),
+            None => self.application.run(name, args),
+        }
     }
     fn events_enabled(&self) -> bool {
         self.events.get()
@@ -102,15 +109,15 @@ pub(crate) fn bind(
 ) -> Result<Bound, String> {
     let projection = addins.projection_handle();
     let held = session.borrow();
-    let model = Rc::new(WorkbookAutomation::with_runtime(
-        Rc::new(EngineHost {
-            application: projection.application_host(),
-            native: Rc::downgrade(&addins.native_handle()),
-            session: Rc::downgrade(session),
-            events: held.workbook_events_switch(),
-        }),
-        runtime,
-    ));
+    let host = Rc::new(EngineHost {
+        application: projection.application_host(),
+        native: Rc::downgrade(&addins.native_handle()),
+        session: Rc::downgrade(session),
+        events: held.workbook_events_switch(),
+        model: RefCell::default(),
+    });
+    let model = Rc::new(WorkbookAutomation::with_runtime(host.clone(), runtime));
+    host.model.replace(Rc::downgrade(&model));
     model.context_changed_from_host_in(held.host(), held.file_full_name(), Some(workbook));
     drop(held);
     projection.bind_model(model.clone())?;

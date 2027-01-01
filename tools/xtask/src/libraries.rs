@@ -36,6 +36,16 @@ const WINDOWS: [(&str, &str, &str, &str); 2] = [
 /// Printed between the examples of a page, which run as one program.
 const NEXT: &str = "~~ next example ~~";
 
+/// Fails and names every import of the given .wasm files that library.js does not give.
+const ONLY_OUR_IMPORTS: &str = r#"
+const given = ["dna_clock", "dna_fault", "dna_run"];
+const others = process.argv.slice(1).flatMap(file =>
+    WebAssembly.Module.imports(new WebAssembly.Module(require("fs").readFileSync(file)))
+        .filter(one => one.module !== "dnacalc" || !given.includes(one.name))
+        .map(one => `${file} imports ${one.module}.${one.name}, which library.js does not give`));
+if (others.length) { console.error(others.join("\n")); process.exit(1); }
+"#;
+
 const PYTHON: &str = if cfg!(windows) { "python" } else { "python3" };
 /// Windows finds a program by its bare name only when it ends in .exe.
 const NPM: &str = if cfg!(windows) { "npm.cmd" } else { "npm" };
@@ -90,6 +100,21 @@ impl Outcome {
         println!("LIBRARIES not run: {what}");
         self.not_run.push(what.to_owned());
     }
+}
+
+/// Whether the libraries have no dependency in WebAssembly that wants its imports from wasm-bindgen: library.js doesn't
+/// give them. Takes a second; building the libraries ([`ONLY_OUR_IMPORTS`]) finds whatever else a dependency may want.
+pub fn stays_plain(root: &Path) -> Result<(), String> {
+    let mut tree = Command::new(cargo::cargo_program());
+    tree.current_dir(root).args(["tree", "--locked", "--target", WASM_TARGET, "--edges", "normal"]);
+    for library in CRATES {
+        tree.args(["-p", library]);
+    }
+    let found = run(tree.args(["--invert", "wasm-bindgen"]))?;
+    if found.trim().is_empty() {
+        return Ok(());
+    }
+    Err(format!("the JavaScript library would not load, because a dependency brings wasm-bindgen:\n{found}"))
 }
 
 /// The program's standard output, or everything it said.
@@ -419,6 +444,8 @@ impl Build<'_> {
             let file = format!("{library}.wasm");
             copy(&self.out.join("build").join(WASM_TARGET).join("web").join(&file), &staged.join(&file))?;
         }
+        // A dependency that wants something of a browser would keep the library from loading.
+        run(Command::new("node").arg("-e").arg(ONLY_OUR_IMPORTS).arg("--").args(LIBRARIES.map(|library| staged.join(library).with_extension("wasm"))))?;
         copy(&self.ws.root.join("LICENSE"), &staged.join("LICENSE"))?;
         copy(notices, &staged.join("THIRD-PARTY-NOTICES.txt"))?;
         copy(&self.ws.root.join(GUIDE).join("javascript.md"), &staged.join("README.md"))?;
@@ -437,6 +464,11 @@ impl Build<'_> {
         }
         let differs = run(Command::new("diff").arg("-u").arg(&kept).arg(&got)).err();
         Err(differs.filter(|why| !why.starts_with("cannot start")).unwrap_or_else(|| format!("the output differs:\n{said}")))
+    }
+
+    /// Whether there is such a sample: the source of a published version can be older than it.
+    fn has(&self, sample: &str) -> bool {
+        !self.published || self.home().join(sample).exists()
     }
 
     /// The outcome of a wrapper's own cases. A published package can be older than they are.
@@ -538,8 +570,10 @@ impl Build<'_> {
             let result = self.sample(&format!("{sample}.py"), said);
             self.outcome.note(&format!("Python {sample}"), result);
         }
-        let result = self.cases(python(&self.home().join("tests/cases.py")));
-        self.outcome.note("Python cases", result);
+        if self.has("tests/cases.py") {
+            let result = self.cases(python(&self.home().join("tests/cases.py")));
+            self.outcome.note("Python cases", result);
+        }
         for (page, name) in [("python.md", "Python guide"), (SITE_PAGE, "Python website page")] {
             let result = self.page(page, "python", &format!("print({NEXT:?}, flush=True)"), |program| {
                 let script = folder.join("guide.py");
@@ -589,9 +623,11 @@ impl Build<'_> {
             let result = self.sample(&format!("{}.cs", sample.to_lowercase()), project(sample, &program));
             self.outcome.note(&format!("C# {sample}"), result);
         }
-        let program = read(&self.home().join("dotnet/examples/Cases/Program.cs"))?;
-        let result = self.cases(project("Cases", &format!("#nullable enable\n{program}")));
-        self.outcome.note("C# cases", result);
+        if self.has("dotnet/examples/Cases/Program.cs") {
+            let program = read(&self.home().join("dotnet/examples/Cases/Program.cs"))?;
+            let result = self.cases(project("Cases", &format!("#nullable enable\n{program}")));
+            self.outcome.note("C# cases", result);
+        }
         // A program published for one system has all its files in one folder.
         if !self.quick {
         let published = run(Command::new("dotnet")
@@ -645,10 +681,15 @@ impl Build<'_> {
                 return Ok(());
             }
         }
-        let result = self.sample("places.ps1", pwsh(&format!("& '{}'", self.home().join("examples/places.ps1").display())));
-        self.outcome.note("PowerShell places of a table", result);
+        if self.has("examples/places.ps1") {
+            let result = self.sample("places.ps1", pwsh(&format!("& '{}'", self.home().join("examples/places.ps1").display())));
+            self.outcome.note("PowerShell places of a table", result);
+        }
         let script = |path: &Path| pwsh(&format!("& '{}'", path.display()));
         for sample in ["loan", "tables"] {
+            if !self.has(&format!("examples/{sample}.ps1")) {
+                continue;
+            }
             let result = self.sample(&format!("{sample}.ps1"), script(&self.home().join(format!("examples/{sample}.ps1"))));
             self.outcome.note(&format!("PowerShell {sample}"), result);
         }
@@ -660,8 +701,10 @@ impl Build<'_> {
             });
             self.outcome.note(name, result);
         }
-        let result = self.sample("arguments.ps1", script(&self.home().join("examples/arguments.ps1")));
-        self.outcome.note("PowerShell arguments", result);
+        if self.has("examples/arguments.ps1") {
+            let result = self.sample("arguments.ps1", script(&self.home().join("examples/arguments.ps1")));
+            self.outcome.note("PowerShell arguments", result);
+        }
         Ok(())
     }
 
@@ -676,9 +719,11 @@ impl Build<'_> {
             let result = self.sample(&file, node(&file));
             self.outcome.note(&format!("JavaScript {sample}"), result);
         }
-        copy(&self.home().join("tests/cases.js"), &folder.join("cases.js"))?;
-        let result = self.cases(node("cases.js"));
-        self.outcome.note("JavaScript cases", result);
+        if self.has("tests/cases.js") {
+            copy(&self.home().join("tests/cases.js"), &folder.join("cases.js"))?;
+            let result = self.cases(node("cases.js"));
+            self.outcome.note("JavaScript cases", result);
+        }
         for (page, name) in [("javascript.md", "JavaScript guide"), (SITE_PAGE, "JavaScript website page")] {
             let result = self.page(page, "js", &format!("console.log({NEXT:?});"), |program| {
                 write(&folder.join("guide.js"), program)?;
@@ -1001,6 +1046,11 @@ mod tests {
         let found = examples(page, "js");
         let seen: Vec<_> = found.iter().map(|one| (one.line, one.code.as_str(), one.output.as_deref())).collect();
         assert_eq!(seen, [(1, "one();\n", Some("1\n")), (8, "two();\n", None)]);
+    }
+
+    #[test]
+    fn the_javascript_library_needs_no_wasm_bindgen() {
+        assert_eq!(stays_plain(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")), Ok(()));
     }
 
     #[test]

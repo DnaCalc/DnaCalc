@@ -336,12 +336,17 @@ pub struct HostState {
     pub(crate) transformed_calculation_scope: Option<calc_engine::CalcScope>,
     /// Whether the edits being committed are an undo's or a redo's.
     pub(crate) replaying: bool,
+    /// An undo, and a search that is over, bring numbers back as the cells held them, also more exact ones than displayed precision would enter.
+    pub(crate) numbers_as_they_were: bool,
     pub(crate) requested_calculation: Option<(calc_engine::CalcScope, calc_engine::EvalSelection)>,
     pub(crate) observe_requested_calculation: bool,
     pub(crate) calculation_source: Option<calc_engine::contract::CommandId>,
     pub(crate) calculation_cancelled: bool,
     pub(crate) calc_events: Vec<calc_engine::CalcEvent>,
     pub(crate) called_values: std::cell::RefCell<crate::conditional::CalledValues>,
+    /// What `Worksheet.EnableSelection` keeps a person from selecting while a sheet is protected: locked cells, and
+    /// unlocked ones. No file keeps it. The last says that it was set while the sheet was protected.
+    pub(crate) unselectable: std::cell::RefCell<std::collections::BTreeMap<SheetId, ([bool; 2], bool)>>,
     /// The revision the last published generation calculated; `None` before the first.
     pub(crate) published: Option<AuthoredRevision>,
     /// The last edit changed only looks, so the formulas that call a volatile function wait for the next entry even
@@ -376,6 +381,9 @@ pub struct HostState {
     /// Each sheet's last row with an input before the edit of this revision cleared or deleted it: the calculation the
     /// edit starts still takes it for the sheet's last used row (see [`HostState::keep_last_rows`]).
     pub(crate) last_rows_before: Option<(calc_doc_model::AuthoredRevision, BTreeMap<SheetId, u32>)>,
+    /// The definitions before the edit of this revision, which hid, showed or filtered rows: the calculation the edit
+    /// starts still takes the rows hidden there as used (see [`HostState::keep_hidden_rows`]).
+    pub(crate) rows_before: Option<(calc_doc_model::AuthoredRevision, Arc<calc_doc_model::Definitions>)>,
     /// The sheets whose last rows were cleared or deleted since the file was opened. Empty rows the file held count
     /// for the last used row no more.
     pub(crate) last_rows_cleared: BTreeSet<SheetId>,
@@ -957,6 +965,7 @@ impl HostState {
             full_calculate_requested: false,
             transformed_calculation_scope: None,
             replaying: false,
+            numbers_as_they_were: false,
             calculation_endings: Default::default(),
             requested_calculation: None,
             observe_requested_calculation: false,
@@ -967,6 +976,7 @@ impl HostState {
             resume_requested: false,
             calc_events: Vec::new(),
             called_values: Default::default(),
+            unselectable: Default::default(),
             published: None,
             volatile_rests: false,
             last_failure: None,
@@ -977,6 +987,7 @@ impl HostState {
             clock: None,
             axis_edits: Vec::new(),
             last_rows_before: None,
+            rows_before: None,
             last_rows_cleared: BTreeSet::new(),
             moves: Vec::new(),
             file: None,
@@ -1493,7 +1504,8 @@ impl HostState {
         }
         let definitions = self.model.definitions();
         let full = GridArea::full_sheet(sheet);
-        for array in definitions.arrays_meeting(full) {
+        // A dynamic array's own area is the one its file had; its spill below says what it fills now.
+        for array in definitions.arrays_meeting(full).filter(|array| array.kind() == calc_doc_model::ArrayKind::Legacy) {
             let area = array.area();
             take(
                 area.first().row(),
@@ -1507,8 +1519,7 @@ impl HostState {
         }
         for spill in self
             .engine
-            .spills()
-            .chain(self.engine.cached_arrays())
+            .standing_spills()
             .filter(|spill| spill.anchor().sheet() == sheet)
         {
             let area = spill.area();
@@ -1549,7 +1560,7 @@ impl HostState {
     /// hiding of rows only with `heights`.
     pub(crate) fn extent_used(&self, sheet: SheetId, whole_columns: bool, heights: bool) -> Option<GridArea> {
         let formatted =
-            crate::facts::extent_of_formats(&self.model, self.loaded.sheet(sheet), &self.axis_edits, sheet, whole_columns, heights, true);
+            crate::facts::extent_of_formats(&self.model, self.loaded.sheet(sheet), &self.axis_edits, sheet, whole_columns, heights);
         let held = self.used_area(sheet);
         if held.is_none() && formatted == crate::facts::FormattedExtent::default() {
             return None;
@@ -1587,10 +1598,20 @@ impl HostState {
 
     /// `corner`, back past hidden rows and columns, or on to the first visible one.
     fn back_to_visible(&self, corner: CellKey) -> Option<CellKey> {
+        self.to_visible(corner, true)
+    }
+
+    /// `corner`, on to the first visible row and column. Where all are hidden it stays.
+    pub(crate) fn on_to_visible(&self, corner: CellKey) -> Option<CellKey> {
+        self.to_visible(corner, false)
+    }
+
+    fn to_visible(&self, corner: CellKey, back: bool) -> Option<CellKey> {
         let sheet = corner.sheet();
         let layout = self.sheet_geometry(sheet)?;
         let visible = |at: u32, last: u32, hidden: &dyn Fn(u32) -> bool| {
-            (1..=at).rev().chain(at + 1..=last).find(|index| !hidden(*index)).unwrap_or(at)
+            let before = if back { at } else { 0 };
+            (1..=before).rev().chain(before.max(at - 1) + 1..=last).find(|index| !hidden(*index)).unwrap_or(at)
         };
         let full = GridArea::full_sheet(sheet).last();
         let row = visible(corner.row(), full.row(), &|row| {
@@ -1690,9 +1711,14 @@ impl HostState {
         (areas, false)
     }
 
-    /// Returns the area of the spill published at this anchor.
+    /// Returns the area of the spill at this anchor: the published one or, while the formula keeps the values of its
+    /// file, the one these fill.
     pub fn spill_area(&self, anchor: CellKey) -> Option<GridArea> {
-        self.engine.spill(anchor).map(|spill| spill.area())
+        let of_file = || {
+            let kept = self.engine.cached_array_covering(anchor)?;
+            (kept.anchor() == anchor && !kept.is_fixed() && kept.area().cell_count() > 1).then_some(kept)
+        };
+        self.engine.spill(anchor).or_else(of_file).map(|spill| spill.area())
     }
 
     /// What the formula in the cell `at` reads (dc-gf0, a skin's dependency trace): each placed
@@ -1780,7 +1806,7 @@ impl HostState {
     /// Every formula whose result fills a cell of an area: those in it, and those outside it whose
     /// spill or array formula reaches into it. One can be named twice.
     pub fn dependency_producers(&self, area: GridArea) -> impl Iterator<Item = CellKey> + '_ {
-        let spills = self.engine.spills().filter(move |spill| spill.area().intersection(area).is_some());
+        let spills = self.engine.standing_spills().filter(move |spill| spill.area().intersection(area).is_some());
         let arrays = self.model.definitions().arrays_meeting(area).map(|array| array.area().first());
         self.engine.anchors_in(area).chain(spills.map(|spill| spill.anchor())).chain(arrays)
     }
@@ -1788,7 +1814,7 @@ impl HostState {
     /// The cells of `area` that show a result without an input of their own: those that a spill, a what-if table
     /// or a PivotTable fills. One can be named twice.
     pub(crate) fn filled_cells(&self, area: GridArea) -> Vec<CellKey> {
-        let spills = self.engine.spills().chain(self.engine.cached_arrays()).map(|spill| spill.area());
+        let spills = self.engine.standing_spills().map(|spill| spill.area());
         let tables = self.model.definitions().data_tables().iter().map(|table| table.area());
         let mut cells = Vec::new();
         for part in spills.chain(tables).filter_map(|filled| filled.intersection(area)) {
@@ -1852,7 +1878,8 @@ impl HostState {
                 .filter(|t| t.area.sheet() == sheet)
                 .map(|t| t.area),
         );
-        areas.extend(definitions.arrays_meeting(full).map(|array| array.area()));
+        let legacy = definitions.arrays_meeting(full).filter(|array| array.kind() == calc_doc_model::ArrayKind::Legacy);
+        areas.extend(legacy.map(|array| array.area()));
         areas.extend(
             definitions
                 .data_tables()
@@ -1867,8 +1894,7 @@ impl HostState {
         );
         areas.extend(
             self.engine
-                .spills()
-                .chain(self.engine.cached_arrays())
+                .standing_spills()
                 .filter(|spill| spill.anchor().sheet() == sheet)
                 .map(|spill| spill.area()),
         );

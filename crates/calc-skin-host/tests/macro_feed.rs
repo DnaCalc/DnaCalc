@@ -2314,10 +2314,18 @@ fn dc_20efh__a_page_copy_and_cut_are_what_com_reads() {
     assert!(matches!(mode(), AutoValue::I4(1)));
     assert_eq!(marked(&page), Some(Some((4, 5, false, Some(1)))));
     assert_eq!(marked(&second), Some(Some((4, 5, false, None))), "another connection did not make it");
-    page.run(Operation::ClearCopyMark { workbook }).unwrap();
+    page.run(Operation::ClearCopyMark { workbook, all: false }).unwrap();
     assert!(matches!(mode(), AutoValue::I4(0)));
     assert_eq!((marked(&page), marked(&second)), (Some(None), Some(None)));
     assert!(runtime.page_copy(adopted).is_some(), "the page can paste its copy again");
+
+    // Typing leaves nothing to paste, whether or not the copy was still marked.
+    page.run(Operation::ClearCopyMark { workbook, all: true }).unwrap();
+    assert!(runtime.page_copy(adopted).is_none());
+    page.run(Operation::CopyCells { workbook, copy: 1, from: area }).unwrap();
+    page.run(Operation::ClearCopyMark { workbook, all: true }).unwrap();
+    assert!(matches!(mode(), AutoValue::I4(0)));
+    assert!(runtime.page_copy(adopted).is_none());
 
     page.run(Operation::CutCells { workbook, copy: 2, from: area }).unwrap();
     assert!(matches!(mode(), AutoValue::I4(2)));

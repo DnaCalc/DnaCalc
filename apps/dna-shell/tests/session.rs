@@ -417,6 +417,25 @@ fn macro_security_is_chosen_in_one_dialog_for_this_workbook_and_for_the_others()
     assert_eq!((file(&page).policy.level(), file(&page).enabled), (Unguarded, true));
 }
 
+/// Native-only: the workbook service reads the macros of an authored file.
+#[test]
+fn alt_f8_lists_the_macros_a_person_can_run_and_takes_a_name_without_its_module() {
+    let page = macro_page(concat!(
+        "Sub Fill()\nEnd Sub\nPublic Static Sub Report ( )\nEnd Sub\nsub bare\nEnd Sub\nSub Long_ _\n()\nEnd Sub\n",
+        "Private Sub Hidden()\nEnd Sub\nSub Takes(x)\nEnd Sub\nFunction Area()\nEnd Function\n'Sub Remark()\n",
+    ));
+    assert!(page.press("Alt+F8", Focus::Stage));
+    let review = macro_review(&page);
+    assert_eq!(review.macros, ["Module1.bare", "Module1.Fill", "Module1.Long_", "Module1.Report", "ThisWorkbook.Workbook_Open"]);
+    let named = Rc::new(RefCell::new(None));
+    page.session.review_macro(Some("report".into()), {
+        let named = named.clone();
+        move |answer| *named.borrow_mut() = Some(answer)
+    });
+    page.settle();
+    assert_eq!(named.take().unwrap().unwrap().procedure.as_deref(), Some("Module1.Report"));
+}
+
 /// Native-only: drives the workbook VBA command over the shell's normal packet carrier.
 #[test]
 fn macro_review_is_read_only_and_guarded_approval_is_single_use() {
@@ -660,6 +679,35 @@ fn a_person_moves_types_commits_and_undoes_through_commands() {
     assert_eq!(session.entry(), "");
     assert!(page.press("Ctrl+y", Focus::Stage));
     assert_eq!(page.shown(page.at(2, 2)), "42");
+}
+
+/// Native-only: uses the real shell command table, session and workbook host (dc-z3zg5).
+#[test]
+fn steps_are_kept_only_when_asked_for_and_hold_nothing_of_the_workbook() {
+    use dna_kit::steps;
+    let page = Page::open();
+    let session = page.session;
+    let enter = |text: &str| {
+        session.begin_edit(session.active().unwrap(), Some(text.into()));
+        assert!(page.press("Enter", Focus::Editor));
+        page.settle();
+    };
+    enter("before");
+    assert!(!steps::on(session) && steps::lines(session).is_empty());
+    steps::keep(session, true);
+    assert!(steps::lines(session).is_empty(), "nothing from before is there");
+    enter("Anna's salary");
+    enter("=\"secret\"&1");
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    page.settle();
+    let lines = steps::lines(session);
+    assert_eq!(lines, ["Entered a value", "Entered a formula", "Undo"]);
+    steps::clear(session);
+    assert!(steps::on(session) && steps::lines(session).is_empty());
+    enter("x");
+    steps::keep(session, false);
+    assert!(!steps::on(session) && steps::lines(session).is_empty());
+    assert_eq!(session.view_in_words(), "Grid");
 }
 
 /// Native-only: checks the shell's key routing for worksheet and formula-bar focus.
@@ -2852,6 +2900,32 @@ fn classic_copy_value_above_preserves_number_bits_and_formula_like_text() {
         assert!(page.press("Ctrl+z", Focus::Stage));
         assert!(page.shown(target).is_empty());
     }
+}
+
+/// Native-only: the workbook service has a clock of the test.
+#[test]
+fn todays_date_and_the_time_are_typed_and_read_back() {
+    let options = HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() };
+    let page = Page::from_workbook(HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), options).unwrap());
+    let session = page.session;
+    use calc_skin::{WorkbookPort as _, query::Query as _};
+    page.host.set_wall_clock(|| Some(46_023.0 + (14.0 * 60.0 + 7.0) / 1_440.0));
+    let at = session.active().unwrap();
+    for (keys, typed, held) in [("Ctrl+;", "1/1/2026", 46_023.0), ("Ctrl+Shift+:", "2:07 PM", (14.0 * 60.0 + 7.0) / 1_440.0)] {
+        // Keys right after it go into the same entry.
+        assert!(page.send(keys, Focus::Stage));
+        page.settle();
+        assert_eq!(session.edit().expect("an entry").text, typed);
+        assert!(page.press("Enter", Focus::Editor));
+        let cells = query::Cells { interest: Interest::Area(calc_skin::grid::Area(at, at)) };
+        let got = query::Cells::decode(page.port.ask(cells.request(), page::BUDGET).unwrap()).unwrap().body.cells[0].shown.value.clone();
+        assert!(matches!(got, calc_skin::RawValue::Number { bits } if (f64::from_bits(bits) - held).abs() < 1e-12), "{got:?}");
+        session.select_cell(at);
+        page.settle();
+    }
+    session.begin_edit(at, Some("Made ".into()));
+    assert!(page.press("Ctrl+;", Focus::Editor));
+    assert_eq!(session.edit().unwrap().text, "Made 1/1/2026");
 }
 
 /// Native-only: holds back the workbook's packets while the keys are pressed.
