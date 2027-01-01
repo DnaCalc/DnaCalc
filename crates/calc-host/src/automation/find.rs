@@ -437,7 +437,7 @@ impl WorkbookAutomation {
             for (cell, &k) in projected.cells().iter().zip(&order) {
                 let at = to_cell(k);
                 let text = if state.look_in == XL_FORMULAS {
-                    super::formula::formula_entry_text(cell.input(), &own)
+                    super::formula::sought_by_macros(host, at, cell.input(), &own)
                 } else {
                     Self::text_of_cell(host, cell, at)?
                 };

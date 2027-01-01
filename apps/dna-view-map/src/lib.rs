@@ -278,3 +278,7 @@ fn read_error<T, V: IntoView>(
             .into_any(),
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "../../dna-shell/tests/page/mod.rs"]
+mod page;

@@ -270,13 +270,11 @@ impl WorkbookAutomation {
                             Some(root) if r1c1 => convert_text(root, &shown, at, false)?,
                             _ => shown,
                         }
-                    } else if let (true, Some(root)) = (r1c1, root) {
-                        convert_text(root, &text, at, false)?
                     } else {
-                        let shown = calc_fml::assist::display_formula_functions(&calc_fml::eval::display_legacy_formula(&text));
+                        let shown = legacy_source(&text, root, at);
                         match root {
-                            Some(root) => crate::shown::table_references(root, at, shown),
-                            None => shown,
+                            Some(root) if r1c1 => convert_text(root, &shown, at, false)?,
+                            _ => shown,
                         }
                     };
                     let shown = match root {
@@ -750,6 +748,25 @@ fn texts_while_calculating(context: &mut dyn calc_func::UserFunctionContext, are
     Ok(shared.map_or_else(|| AutoValue::text(""), AutoValue::Text))
 }
 
+/// The text `text` of a cell's formula ([`formula_entry_text`]) as `Range.Formula` gives it: without the prefixes and the
+/// calls that only a file has.
+fn legacy_source(text: &str, root: Option<&calc_doc_model::ModelRoot>, at: CellKey) -> String {
+    let shown = calc_fml::assist::display_formula_functions(&calc_fml::eval::display_legacy_formula(text));
+    match root {
+        Some(root) => crate::shown::table_references(root, at, shown),
+        None => shown,
+    }
+}
+
+/// The text in which `Range.Find` and `Range.Replace` look in the cell `at`: that of `Range.Formula`.
+pub(crate) fn sought_by_macros(host: &crate::HostState, at: CellKey, input: Option<&CellInput>, own: &[String]) -> String {
+    let text = formula_entry_text(input, own);
+    match input {
+        Some(CellInput::Formula(_)) => crate::shown::book_names(host.model(), legacy_source(&text, Some(host.model()), at)),
+        _ => text,
+    }
+}
+
 /// Show the authored formula through Excel's array-evaluation readback.
 fn formula2_source(
     text: &str,
@@ -790,7 +807,7 @@ pub(super) fn constant_entry_text(input: Option<&CellInput>) -> String {
 }
 
 /// The functions add-ins registered, each in the case of its registration.
-pub(super) fn own_function_names(host: &crate::HostState) -> Vec<String> {
+pub(crate) fn own_function_names(host: &crate::HostState) -> Vec<String> {
     host.user_function_descriptors().into_iter().map(|own| own.name).collect()
 }
 

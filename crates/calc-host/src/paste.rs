@@ -317,7 +317,7 @@ impl PastePlan {
                 CellEdit::SetFormat { at, .. } => !blanks.iter().any(|area| area.contains(*at)),
                 _ => true,
             });
-            crate::copy_metadata::keep_rules(host, &blanks, &mut self.edits)
+            crate::copy_metadata::keep_attached(host, self.target, &blanks, &mut self.edits)
                 .map_err(|_| PasteOptionsRefusal::NotModelled("A rule of the skipped cells cannot be kept"))?;
         }
         if let Some(arithmetic) = options.arithmetic {

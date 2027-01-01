@@ -349,8 +349,9 @@ fn placed_validation(rule: &Validation, (areas, texts): Part) -> Validation {
     rule
 }
 
-/// `edits`, a paste that skips the blank cells `skipped` of its source, with the rules of those cells as they are.
-pub(crate) fn keep_rules(host: &HostState, skipped: &[GridArea], edits: &mut Vec<CellEdit>) -> Result<(), CopyRefusal> {
+/// `edits`, a paste on `target` that skips the blank cells `skipped` of its source, with the rules, notes and links of
+/// those cells as they are.
+pub(crate) fn keep_attached(host: &HostState, target: GridArea, skipped: &[GridArea], edits: &mut Vec<CellEdit>) -> Result<(), CopyRefusal> {
     let Some(on) = skipped.first().map(|area| area.sheet()) else { return Ok(()) };
     let skipped = merge(skipped.to_vec());
     let within = |areas: &[GridArea]| -> Vec<GridArea> {
@@ -442,10 +443,27 @@ pub(crate) fn keep_rules(host: &HostState, skipped: &[GridArea], edits: &mut Vec
                 }
                 *rules = next;
             }
+            // Excel 16.0.20729, 1 January 2027.
+            CellEdit::ReviewNotes { sheet, notes } if *sheet == on => {
+                let pasted = |at: CellKey| target.contains(at) && !skipped.iter().any(|area| area.contains(at));
+                let mut next = model.definitions().review_notes(on).to_vec();
+                next.retain(|note| !pasted(note.at));
+                next.extend(notes.drain(..).filter(|note| pasted(note.at)));
+                *notes = next;
+            }
+            CellEdit::ReviewLinks { sheet, links } if *sheet == on => {
+                let pasted = |link: &calc_doc_model::ReviewLink| subtract_all(link.area.intersection(target).into_iter().collect(), &skipped);
+                let mut next = model.definitions().review_links(on).to_vec();
+                next.retain(|link| pasted(link).is_empty());
+                next.extend(links.drain(..).flat_map(|link| pasted(&link).into_iter().map(move |area| calc_doc_model::ReviewLink { area, ..link.clone() })));
+                *links = next;
+            }
             _ => {}
         }
     }
     edits.retain(|edit| match edit {
+        CellEdit::ReviewNotes { sheet, notes } if *sheet == on => notes != model.definitions().review_notes(on),
+        CellEdit::ReviewLinks { sheet, links } if *sheet == on => links != model.definitions().review_links(on),
         CellEdit::ConditionalRules { sheet, rules } if *sheet == on => rules != model.definitions().conditional_rules(on),
         CellEdit::Validations { sheet, rules } if *sheet == on => rules != model.definitions().validations(on),
         _ => true,
