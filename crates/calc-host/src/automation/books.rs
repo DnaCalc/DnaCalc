@@ -1224,7 +1224,8 @@ fn cannot_run(name: &str) -> AutoError {
     )
 }
 
-/// The open workbook that has the macro `name`, its runner and the name without the workbook.
+/// The open workbook that has the macro `name`, its runner and the name without the workbook. A name without one is looked
+/// for in the active workbook and in VBA add-ins (Excel 16.0.20729: 1004 for a macro of a workbook that is open behind).
 fn macro_owner(mut books: Vec<Listed>, active: Option<u64>, name: &str) -> Option<(u64, Rc<dyn BookRunner>, String)> {
     let (qualifier, request) = macro_and_book(name);
     let qualifier = qualifier.map(|book| book.trim().trim_matches('\'').replace("''", "'"));
@@ -1232,7 +1233,7 @@ fn macro_owner(mut books: Vec<Listed>, active: Option<u64>, name: &str) -> Optio
     books
         .into_iter()
         .filter(|book| {
-            qualifier.as_ref().is_none_or(|wanted| {
+            qualifier.as_ref().map_or(Some(book.id) == active || book.is_addin, |wanted| {
                 calc_value::workbook_names_equal(&book.full_name, wanted)
                     || calc_value::workbook_names_equal(book_name(&book.full_name), wanted)
             })

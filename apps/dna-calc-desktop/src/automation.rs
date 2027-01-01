@@ -519,10 +519,11 @@ mod tests {
         let opened = runtime.active_workbook().unwrap();
         assert_ne!(opened, id);
         let name = path.file_name().unwrap().to_str().unwrap().to_owned();
-        for model in [model, bound(opened)] {
+        let second = bound(opened);
+        for model in [&model, &second] {
             let run = |name: &str, args: &[AutoValue]| {
                 let args = [&[AutoValue::text(name)], args].concat();
-                call(&model, &model.application(), "Run", InvokeKind::Method, args)
+                call(model, &model.application(), "Run", InvokeKind::Method, args)
             };
             for macro_name in ["Twice", "Ours.Twice", &format!("'{name}'!Twice")] {
                 let answer = run(macro_name, &[AutoValue::R8(21.0)]);
@@ -531,6 +532,12 @@ mod tests {
             run("Mark", &[]).unwrap();
             let none = run("Nowhere", &[]).unwrap_err();
             assert!(none.description().starts_with("Cannot run the macro 'Nowhere'."), "{none:?}");
+        }
+        // Excel 16.0.20729: a workbook behind the active one has to be named.
+        runtime.activate_workbook(id);
+        for (macro_name, found) in [("Twice", false), ("Ours.Twice", false), (&format!("'{name}'!Twice"), true)] {
+            let answer = call(&model, &model.application(), "Run", InvokeKind::Method, vec![AutoValue::text(macro_name), AutoValue::R8(21.0)]);
+            assert_eq!(matches!(answer, Ok(AutoValue::R8(42.0))), found, "{macro_name}: {answer:?}");
         }
         std::fs::remove_file(&path).unwrap();
     }
