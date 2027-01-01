@@ -1439,3 +1439,26 @@ fn an_offset_in_a_name_takes_all_of_a_named_array() {
     let sum = host.with_session(SelectionCause::Open, |b| calculated(b, CellKey::new(b.host().sheets()[0].id(), 5, 4).unwrap()));
     assert_eq!(sum, 40.);
 }
+
+/// Engine case trialmeet-blocker: Excel saves `B1:B2` as what the array fills after a what-if table tried a blank in B2, and
+/// the 9 there is no entry any more. Our own file keeps it as one.
+#[test]
+fn a_number_in_an_arrays_way_stays_an_entry_beside_a_table_that_tries_a_blank() {
+    let (host, sheet) = blank();
+    let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut edit = edits(&host, &port);
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+    edit(vec![put(2, 2, "9"), put(1, 2, "=SEQUENCE(2)"), put(3, 7, "=B2"), put(5, 6, "5"), put(1, 4, "=IFERROR(B1,40)+B2")]).unwrap();
+    edit(vec![Change::Model(ModelChange::DataTable {
+        area: Area(at(3, 6), at(5, 7)), row_input: None, column_input: Some(at(2, 2)),
+    })]).unwrap();
+    let read = |h: &SkinHost| h.with_session(SelectionCause::Open, |b| {
+        let id = b.host().sheets()[0].id();
+        let entry = b.host().model().cell(CellKey::new(id, 2, 2).unwrap()).cloned();
+        (entry, calculated(b, CellKey::new(id, 1, 4).unwrap()))
+    });
+    let expected = (calc_host::interpret_entry("9").unwrap(), 49.);
+    assert_eq!(read(&host), expected);
+    assert_eq!(read(&reopen_survey(&host)), expected);
+}
