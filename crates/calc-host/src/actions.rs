@@ -2917,6 +2917,22 @@ fn sort_body_again(
         .map(|(edits, rows)| Some((edits, crate::ShownFrom::moved(body, rows))))
 }
 
+/// The rows that Range.Sort on `area` orders where a table has part in it, and whether the first of them is the table's
+/// header: a part of a table sorts the whole of it without its totals, and cells of which only some are a table's can't be
+/// sorted. None without a table.
+pub fn sorted_within_table(host: &HostState, area: GridArea) -> Option<Result<(GridArea, bool), String>> {
+    let table = host.model().definitions().tables().iter().find(|table| table.area.intersection(area).is_some())?;
+    let (first, last) = (table.area.first(), table.area.last());
+    Some(if table.area.intersection(area) != Some(area) {
+        Err("Only some of these cells are a table's".into())
+    } else {
+        CellKey::new(area.sheet(), last.row() - table.totals_rows, last.column())
+            .map_err(|why| why.to_string())
+            .and_then(|last| GridArea::new(first, last).map_err(|why| why.to_string()))
+            .map(|area| (area, table.header_rows > 0))
+    })
+}
+
 /// The part of `area` that a sort can change where it holds whole columns or rows: the rows and columns past the last used
 /// one are empty, and those stay last. `looks` counts formatted cells without content among the used rows, for a sort by
 /// colors. What `keep` names stays inside.
@@ -3208,7 +3224,10 @@ fn sort_rows(
             if host.blocked_spill_area(array.anchor()) != Some(extent) {
                 return Err(unavailable("blocked array formulas without current results"));
             }
-            require_stationary(extent, true)?;
+            // What blocks a spill of one row moves with it (Excel 16.0.20729, engine case ms-sortkeys-block).
+            if extent.row_count() > 1 || !data.contains(extent.first()) || !data.contains(extent.last()) {
+                require_stationary(extent, true)?;
+            }
         }
     }
     for spill in host.engine.spills() {

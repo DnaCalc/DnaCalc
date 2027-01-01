@@ -203,7 +203,9 @@ impl Place {
                     )
                 ) {
                     match self {
-                        Place::Value | Place::Aggregate => Place::Array,
+                        // `=ROWS(VSTACK(IFERROR(SEQUENCE(A1),0)))` counts all rows (Excel 16.0.20729, engine cases
+                        // ms-numtxt-consumers and -select).
+                        Place::Value | Place::Aggregate | Place::Array => Place::Array,
                         _ => Place::Unknown,
                     }
                 } else if matches!(
@@ -258,6 +260,7 @@ pub fn explicit_legacy_intersections(
         name_is_range: name_shows,
         variables: Vec::new(),
         intersections: Vec::new(),
+        visits: 0,
     };
     renderer.visit(tree.expression()?, Place::Value, Admission::IntersectAll, 0)?;
     apply_readback_edits(
@@ -359,6 +362,7 @@ pub(super) fn indirect_spill_anchor(expression: &SyntaxNode) -> Option<bool> {
         name_is_range: |_: &str| None,
         variables: Vec::new(),
         intersections: Vec::new(),
+        visits: 0,
     };
     let shape = reader.visit(expression, Place::Array, Admission::Lift, 0)?;
     Some(shape != Shape::Scalar)
@@ -371,10 +375,46 @@ struct Readback<F> {
     /// or column of INDEX.
     variables: Vec<(String, Shape, bool)>,
     intersections: Vec<usize>,
+    /// How many parts were looked at.
+    visits: usize,
 }
 
 impl<F: Fn(&str) -> Option<bool>> Readback<F> {
+    /// The shape of what `node` gives at its place, with the `@` of the parts below it noted.
+    ///
+    /// A part whose shape isn't known here shows none itself and takes none from the rest of the formula.
     fn visit(
+        &mut self,
+        node: &SyntaxNode,
+        place: Place,
+        admission: Admission,
+        depth: usize,
+    ) -> Option<Shape> {
+        if depth > 128 {
+            return None;
+        }
+        self.visits += 1;
+        let before = self.visits;
+        if let Some(shape) = self.known(node, place, admission, depth) {
+            return Some(shape);
+        }
+        if self.indirect {
+            return None;
+        }
+        // The parts of a call are seen before its own shape is asked; those of any other part aren't yet.
+        if self.visits == before {
+            let parts = match node.children() {
+                [SyntaxChild::Token(_), SyntaxChild::Node(arguments)] if node.kind() == SyntaxKind::CallExpr => arguments,
+                _ => node,
+            };
+            for part in parts.child_nodes() {
+                self.visit(part, place, Admission::Lift, depth + 1)?;
+            }
+        }
+        Some(Shape::Untold)
+    }
+
+    fn known(
         &mut self,
         node: &SyntaxNode,
         place: Place,
@@ -406,6 +446,13 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
                         spelled_reference_is_range(node).or_else(|| (self.name_is_range)(&name))?,
                     )
                 }
+            }
+            // What a function gives as an end, `A1:INDEX(A1:A3,3)`, is a range too.
+            RangeExpr if !self.indirect && spelled_reference_is_range(node).is_none() => {
+                for end in node.child_nodes() {
+                    self.visit(end, place, Admission::Lift, depth + 1)?;
+                }
+                Shape::Range
             }
             RangeExpr | QualifiedReferenceExpr => {
                 Shape::reference(spelled_reference_is_range(node)?)
@@ -447,10 +494,11 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             BinaryExpr | PrefixExpr | PostfixExpr => {
                 let mut shape = Shape::Scalar;
                 for operand in node.child_nodes() {
-                    if self.visit(operand, place.operand(), place.admission(), depth + 1)?
-                        != Shape::Scalar
-                    {
-                        shape = Shape::Array;
+                    match self.visit(operand, place.operand(), place.admission(), depth + 1)? {
+                        Shape::Scalar => {}
+                        Shape::Untold if shape == Shape::Scalar => shape = Shape::Untold,
+                        Shape::Untold => {}
+                        Shape::Range | Shape::Array => shape = Shape::Array,
                     }
                 }
                 shape
@@ -552,6 +600,10 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             };
             let admission = if chosen && matches!(place, Place::Aggregate | Place::Array) {
                 Admission::Lift
+            } else if is_xlookup(argument) && class != Some(ParameterClass::Value) {
+                // `=TYPE(XLOOKUP(A2,A1:A3,B1:C3))` is 64 and `=SUM(TRANSPOSE(XLOOKUP(A2,A1:A3,B1:C3)))` adds both
+                // (Excel 16.0.20729, both without `@`).
+                Admission::Lift
             } else if !lazy && legacy.intersects_reference(place == Place::Array) {
                 Admission::IntersectReferences
             } else if class == Some(ParameterClass::Value) {
@@ -574,6 +626,7 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
                     self.intersections.push(argument.span().start);
                     Shape::Scalar
                 }
+                Shape::Range if is_xlookup(argument) => Shape::Array,
                 shape => shape,
             });
         }
@@ -642,8 +695,9 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             });
             return Some(if array { Shape::Array } else { Shape::Scalar });
         }
-        // IF gives the range of its branch: `=@IF(TRUE,Block)` (Excel 16.0.20625; dc-v3ikr.27).
-        if name == "IF"
+        // IF gives the range of its branch: `=@IF(TRUE,Block)` (Excel 16.0.20625; dc-v3ikr.27), and CHOOSE that of
+        // its choice. What IFS and SWITCH give is taken whole (`gives_a_value` in compile.rs).
+        if matches!(&*name, "IF" | "CHOOSE")
             && shapes.first() == Some(&Shape::Scalar)
             && shapes.contains(&Shape::Range)
             && !shapes.contains(&Shape::Array)
@@ -656,6 +710,13 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
                 return Some(Shape::Scalar);
             }
             return Some(Shape::Array);
+        }
+        // A trimmed range is a range. What TAKE and DROP give is taken whole: `=SUM(TAKE(B2:B4,3)+1)` adds three cells
+        // and shows no `@` (Excel 16.0.20729, engine cases ms-typehash-take and -drop).
+        if name == "TRIMRANGE" && shapes.first() == Some(&Shape::Range)
+            && shapes[1..].iter().all(|shape| *shape == Shape::Scalar)
+        {
+            return Some(Shape::Range);
         }
         let several = file_form.base(args.len())?;
         // OFFSET and INDIRECT give cells: `=TYPE(@OFFSET(A101,0,0,3,1))`,
@@ -685,7 +746,7 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
                 && !(**shape == Shape::Array
                     && LegacyPlace::for_grouped_position(entry.parameters(), entry.groups(), *index).intersects_reference(false)
                     && parameter_lifting(entry, *index, LiftingMode::Dynamic, LiftingOrigin::Array) == Some(Lifting::Whole)
-                    && !may_give_reference(args[*index]))
+                    && (is_xlookup(args[*index]) || !may_give_reference(args[*index])))
         });
         if let Some((index, first)) = lifted.next() {
             // XLOOKUP over a line of keys gives one cell of a line, whichever way the two lie, and a line of a block.
@@ -722,6 +783,13 @@ fn may_give_reference(node: &SyntaxNode) -> bool {
         }
         _ => true,
     }
+}
+
+/// Whether `node` is a call of XLOOKUP. Its range is taken as an array is where another function intersects references.
+fn is_xlookup(node: &SyntaxNode) -> bool {
+    matches!(node.children(), [SyntaxChild::Token(name), SyntaxChild::Node(_)]
+        if node.kind() == SyntaxKind::CallExpr
+            && super::without_prefix(name.text(), calc_catalogue::FUTURE_FUNCTION_PREFIX).unwrap_or(name.text()).eq_ignore_ascii_case("XLOOKUP"))
 }
 
 /// Whether `node` is a call of OFFSET or INDIRECT, whose result is a reference.
@@ -902,12 +970,34 @@ mod tests {
             ("XLOOKUP(A1:A2,A1:A2,B1:C2)", "@XLOOKUP(@A1:A2,A1:A2,B1:C2)"),
             ("XLOOKUP(A1:B1,A1:B1,A2:B3)", "@XLOOKUP(@A1:B1,A1:B1,A2:B3)"),
             ("SUM(XLOOKUP(A2,A1:A2,B1:C2))", "SUM(XLOOKUP(A2,A1:A2,B1:C2))"),
+            ("TYPE(XLOOKUP(A2,A1:A3,B1:C3))", "TYPE(XLOOKUP(A2,A1:A3,B1:C3))"),
+            ("SUM(TRANSPOSE(XLOOKUP(A2,A1:A3,B1:C3)))", "SUM(TRANSPOSE(XLOOKUP(A2,A1:A3,B1:C3)))"),
         ] {
             assert_eq!(shown(text).as_deref(), Some(expected), "{text}");
         }
-        // One key gives the whole of either direction, and a computed range has no direction here.
+        // One key gives the whole of either direction, and a computed range has no direction here: what such a call gives
+        // isn't known, so it is shown as it is written.
         for text in ["XLOOKUP(A2,A1,B1:B2)", "XLOOKUP(A2,A1:A2*1,B1:B2)", "XLOOKUP(A2,A1:B2,C1:D2)"] {
-            assert_eq!(shown(text), None, "{text}");
+            assert_eq!(shown(text).as_deref(), Some(text));
+        }
+    }
+
+    /// A part whose shape isn't known takes no `@` from the rest of the formula.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn an_unknown_part_leaves_the_others_their_at() {
+        let shown = |text: &str| explicit_legacy_intersections(text, |_| None);
+        for (text, expected) in [
+            ("SUM(CHOOSE(1,A1:A3,B1:B3)*2)", "SUM(@CHOOSE(1,A1:A3,B1:B3)*2)"),
+            ("SUM(A1:INDEX(A1:A3,3)*2)", "SUM(@A1:INDEX(A1:A3,3)*2)"),
+            ("SUM(TAKE(A1:A3,2)*2)", "SUM(TAKE(A1:A3,2)*2)"),
+            ("SUM(TRIMRANGE(A1:A3)*2)", "SUM(@TRIMRANGE(A1:A3)*2)"),
+            ("SUM(Unknown*2)+SUM(A1:A3*2)", "SUM(Unknown*2)+SUM(@A1:A3*2)"),
+            ("SUM(A1:A3*2)+SUM(MAP(B1:B3,LAMBDA(x,x+A1:A3)))", "SUM(@A1:A3*2)+SUM(MAP(B1:B3,LAMBDA(x,x+A1:A3)))"),
+            ("SUM(A1:A3*2)+XLOOKUP(1,Keys,Values)", "SUM(@A1:A3*2)+XLOOKUP(1,Keys,Values)"),
+            ("Unknown+1", "Unknown+1"),
+        ] {
+            assert_eq!(shown(text).as_deref(), Some(expected), "{text}");
         }
     }
 

@@ -435,7 +435,7 @@ pub(super) fn apply(
             let from = area_of(session.host(), from)?;
             let to = GridArea::cell(key_of(session.host(), to)?);
             let snapshot =
-                CopySnapshot::capture(session.host(), from).map_err(|error| error.to_string())?;
+                CopySnapshot::capture_copy(session.host(), &[from]).map_err(|error| error.to_string())?;
             let source = PasteSource::Snapshot {
                 snapshot: &snapshot,
                 cut: false,

@@ -572,6 +572,13 @@ fn hides_rows(table: &calc_doc_model::Table) -> bool {
     table.filter.as_ref().is_some_and(|filter| !filter.columns.is_empty() || !filter.filtered_rows.is_empty())
 }
 
+/// Whether a filter of `sheet`, its own or a table's, has chosen rows. One that takes every row counts too.
+pub(crate) fn chooses_rows(host: &HostState, sheet: SheetId) -> bool {
+    let definitions = host.model().definitions();
+    let own = definitions.auto_filters().any(|(of, filter)| of == sheet && (!filter.columns.is_empty() || !filter.filtered_rows.is_empty()));
+    own || definitions.tables().iter().any(|table| table.sheet == sheet && hides_rows(table))
+}
+
 /// A filter that begins over `area`: of a header merged across columns only the first has an arrow, and a merged cell
 /// has its value in its first row alone, the others count as blank.
 fn begin(host: &HostState, area: GridArea) -> AutoFilter {

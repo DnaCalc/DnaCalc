@@ -1801,22 +1801,29 @@ pub(crate) fn apply(
         } => {
             let host = session.host();
             let mut area = area_of(host, range)?;
+            // The key is the range's own column, also where one cell stands for the region around it.
+            let column = area.first().column() + key.saturating_sub(1);
             if area.cell_count() == 1 {
                 area = current_region(host.model(), area.first());
                 if area.cell_count() == 1 {
                     return Err("a sort of one cell with nothing around it".to_owned());
                 }
             }
-            if *key == 0 || *key > area.column_count() {
+            let mut header = *header;
+            if let Some(within) = calc_host::sorted_within_table(host, area) {
+                let (whole, table_header) = within?;
+                (area, header) = (whole, header || table_header);
+            }
+            if *key == 0 || !(area.first().column()..=area.last().column()).contains(&column) {
                 return Err(format!("the range has no column {key} to sort by"));
             }
             let command = WorkbookCommand::SortRowsWithOptions {
                 area,
                 keys: vec![SortKey {
-                    column: area.first().column() + key - 1,
+                    column,
                     descending: *descending,
                 }],
-                header: *header,
+                header,
                 revision: host.revision().get(),
                 options: SortOptions::default(),
             };

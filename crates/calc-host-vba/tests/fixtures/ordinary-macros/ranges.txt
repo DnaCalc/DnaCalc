@@ -186,7 +186,7 @@ Range("A1").Value = "a": Rows(1).Copy: Rows(3).Insert Shift:=xlDown: r = Range("
 Range("A1:B2").ClearNotes: Range("A1").ClearHyperlinks: r = "ok"
 # range_noteText | hi
 Range("A1").NoteText "hi": r = Range("A1").NoteText
-# A table with the name of a parameter keeps its rows when its formula is written back | 39/39/36 39/39/36 | 51/51/48 51/51/48 | 51/51/48 51/51/48
+# A table with the name of a parameter is the parameter once its formula is written back as it shows | 39/39/36 6/6/36 | 6/6/48 6/6/48 | 6/6/48 6/6/48
 Dim s, c, t, f
 Set s = Worksheets("Data"): Set c = Worksheets("Results"): s.Range("A1:A3").Clear
 s.Range("A1").Value2 = "Amount": s.Range("A2").Value2 = 17: s.Range("A3").Value2 = 19
