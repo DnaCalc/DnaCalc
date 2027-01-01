@@ -537,6 +537,10 @@ pub(crate) fn bind_web_entry(
         .arg("--target-dir")
         .arg(&target_dir)
         .arg("--");
+    if profile != "dev" {
+        let flags = std::env::var("RUSTFLAGS").unwrap_or_default();
+        build.env("RUSTFLAGS", cargo::without_builders_folders(&ws.root, &flags)?);
+    }
     for link in links {
         build.args(["-C", &format!("link-arg={link}")]);
     }
