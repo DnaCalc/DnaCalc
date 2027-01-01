@@ -328,9 +328,26 @@ fn prepare_shift(
             }
         }
     }
+    // The looks of parts of a text go with it.
+    let texts: BTreeMap<_, _> = model
+        .definitions()
+        .text_sources()
+        .iter()
+        .filter(|(at, _)| tail.contains(**at) && matches!(model.cell(**at), Some(CellInput::Text(_))))
+        .filter_map(|(at, look)| Some((edit.cell(*at)?, look.clone())))
+        .collect();
+    if !texts.is_empty() {
+        edits.push(CellEdit::TextSources(texts));
+    }
     // A what-if table outside the shifted cells follows its input cell, or loses it.
     for held in model.definitions().data_tables().iter().filter(|held| held.area().sheet() == area.sheet()) {
         edits.extend(held.moved(Some, |at| edit.cell(at)).filter(|moved| moved != held).map(CellEdit::SetDataTable));
+    }
+    // A table's own command keeps its formulas itself.
+    if !of_table {
+        crate::tables::kept_formulas_follow(host, &[], &mut edits, |at, formula| {
+            calc_engine::shift_formula(model, &formula.text().to_string_lossy(), at, area, down, insert, false).map_err(str::to_owned)
+        })?;
     }
     for name in model.definitions().name_table().definitions() {
         let sheet = match name.scope {

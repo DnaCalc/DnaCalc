@@ -219,14 +219,17 @@ fn on_sheet(area: GridArea, sheet: SheetId) -> GridArea {
 }
 
 /// Plan a copy of `source` before the sheet `before`, or at the end. The sheet is one of the workbook `from`, or of the
-/// workbook itself.
+/// workbook itself. The worksheets `with` of `from` come at the same time, and `leave` it.
 pub(crate) fn prepare(
     session: &crate::HostSession,
     from: Option<&crate::HostSession>,
     source: SheetId,
     before: Option<SheetId>,
-    together: &[SheetId],
+    with: &[SheetId],
+    leave: bool,
 ) -> Result<SheetCopy, SheetCopyRefusal> {
+    // After a move everything here reads the sheets here, so nothing has to be kept for it.
+    let together = if leave { &[] } else { with };
     let own = session.host();
     let host = from.map_or(own, |from| from.host());
     let model = host.model();
@@ -338,7 +341,9 @@ pub(crate) fn prepare(
     if !merges.is_empty() {
         edits.push(CellEdit::Merges { sheet: added, areas: merges });
     }
+    let stays_behind = |texts: Vec<&String>| from.is_some() && crate::between_books::rule_stays_behind(model, with, texts.into_iter());
     let mut validations = defs.validations(source).to_vec();
+    validations.retain(|rule| !stays_behind(rule.formula1.iter().chain(&rule.formula2).collect()));
     if !validations.is_empty() {
         for rule in &mut validations {
             if from.is_some() {
@@ -355,6 +360,7 @@ pub(crate) fn prepare(
         edits.push(CellEdit::Validations { sheet: added, rules: validations });
     }
     let mut rules = defs.conditional_rules(source).to_vec();
+    rules.retain(|rule| !stays_behind(rule.formulas.iter().chain(&rule.threshold_formulas).collect()));
     if !rules.is_empty() {
         for rule in &mut rules {
             for area in &mut rule.areas {

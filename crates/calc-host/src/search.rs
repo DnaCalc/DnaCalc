@@ -236,7 +236,7 @@ pub fn edited_text(host: &HostState, at: CellKey, input: Option<&CellInput>) -> 
         calc_func::cell_text(&profile, system, &calc_value::CalcValue::number(number), code).ok()
     };
     let kind = host.number_format(at).map_or(calc_func::EditedNumber::Plain, |code| calc_func::edited_number(code, Some(number)));
-    let text = match kind {
+    let text = |long_time: &str| match kind {
         calc_func::EditedNumber::Plain => None,
         calc_func::EditedNumber::Percent => Some(format!("{}%", digits(number * 100.0))),
         calc_func::EditedNumber::DateTime { .. } if number < 0.0 => None,
@@ -245,7 +245,6 @@ pub fn edited_text(host: &HostState, at: CellKey, input: Option<&CellInput>) -> 
             // To the nearest second, a half second down. Excel keeps the day when the time rounds up to midnight, so 46024.999999 is
             // edited as `2026/01/02  00:00:00`, a day less.
             let seconds = (number.fract() * 86_400.0 - 0.5).ceil() % 86_400.0;
-            let long_time = if host.options().time_leading_zero { "hh:mm:ss" } else { "h:mm:ss AM/PM" };
             let date = || shown(day, &profile.short_date_pattern.to_ascii_lowercase());
             let time = || shown(seconds / 86_400.0, long_time);
             if day == 0.0 && !shows_date {
@@ -259,7 +258,7 @@ pub fn edited_text(host: &HostState, at: CellKey, input: Option<&CellInput>) -> 
     };
     // A region whose dates, percentages or decimals are not read back is edited by the bare number. The day 0 is no
     // date to Excel either, which makes `1900/01/00` a text when it is entered.
-    let day_zero = matches!(kind, calc_func::EditedNumber::DateTime { .. }) && (0.0..1.0).contains(&number);
+    let day_zero = matches!(kind, calc_func::EditedNumber::DateTime { date: true, .. }) && (0.0..1.0).contains(&number);
     let reads_back = |text: &String| {
         let units: Vec<u16> = text.encode_utf16().collect();
         match calc_fml::read_entry_text(&units, &environment) {
@@ -268,7 +267,10 @@ pub fn edited_text(host: &HostState, at: CellKey, input: Option<&CellInput>) -> 
             Err(_) => false,
         }
     };
-    text.filter(reads_back).or_else(|| Some(digits(number)).filter(reads_back)).unwrap_or(plain)
+    // Where the region's own words for AM and PM are not read back, the time has the region's form or 24 hours.
+    let long_time = if host.options().time_leading_zero { "hh:mm:ss" } else { "h:mm:ss AM/PM" };
+    let forms = [Some(long_time), profile.system_time, Some("h:mm:ss")];
+    forms.into_iter().flatten().filter_map(text).find(reads_back).or_else(|| Some(digits(number)).filter(reads_back)).unwrap_or(plain)
 }
 
 /// The text of the cell `at` in which Find and Replace look: [`edited_text`], and a formula as the formula bar shows it, with
@@ -330,7 +332,7 @@ pub fn find_ordered(
     walk: SearchWalk,
     text_for: impl FnMut(&ProjectedCell) -> String,
 ) -> Result<SearchMatches, String> {
-    let (candidates, partial) = candidate_cells(host, options, walk, |sheet| {
+    let (candidates, partial) = candidate_cells(host, options, walk, !options.formulas, |sheet| {
         if options.formulas {
             host.input_cells(sheet)
                 .into_iter()
@@ -356,7 +358,7 @@ pub fn find_notes_ordered(
 ) -> Result<SearchMatches, String> {
     let definitions = host.model().definitions();
     let mut texts = BTreeMap::new();
-    let (candidates, partial) = candidate_cells(host, options, walk, |sheet| {
+    let (candidates, partial) = candidate_cells(host, options, walk, false, |sheet| {
         definitions
             .review_notes(sheet)
             .iter()
@@ -378,10 +380,27 @@ pub fn find_notes_ordered(
     })
 }
 
+/// Whether Find passes a cell of `sheet` by: always in a row that a filter hides, and with `values`, in what the cells show, in
+/// every other hidden row or column too (Excel 16.0.20729, 1 January 2027).
+pub(crate) fn passed_by(host: &HostState, sheet: SheetId, values: bool) -> impl Fn(CellKey) -> bool {
+    use calc_doc_model::value::{MAX_COLUMNS, MAX_ROWS};
+    let definitions = host.model().definitions();
+    let filtered = definitions.hidden_rows_count_as_filtered(sheet);
+    let rows: std::collections::HashSet<u32> =
+        if filtered || values { definitions.hidden_rows(sheet, 1, MAX_ROWS).map(|(row, _)| row).collect() } else { Default::default() };
+    let columns: std::collections::HashSet<u32> = if values {
+        definitions.visible_axis_layouts_for(sheet).bands(sheet, crate::Axis::Columns).filter(|(column, format)| *column <= MAX_COLUMNS && format.hidden()).map(|(column, _)| column).collect()
+    } else {
+        Default::default()
+    };
+    move |at| rows.contains(&at.row()) || columns.contains(&at.column())
+}
+
 fn candidate_cells(
     host: &HostState,
     options: &SearchOptions,
     walk: SearchWalk,
+    values: bool,
     mut areas_for_sheet: impl FnMut(SheetId) -> Vec<GridArea>,
 ) -> Result<(Vec<CellKey>, bool), String> {
     if options.areas.len() > 1024 {
@@ -410,6 +429,7 @@ fn candidate_cells(
             continue;
         }
         let mut cells = BTreeSet::new();
+        let passed = passed_by(host, entry.id(), values);
         let areas = areas_for_sheet(entry.id());
         let areas = areas.into_iter().flat_map(|area| {
             if options.scope != SearchScope::Selection {
@@ -450,6 +470,9 @@ fn candidate_cells(
                         break;
                     }
                     let at = CellKey::new(entry.id(), row, col).unwrap();
+                    if passed(at) {
+                        continue;
+                    }
                     cells.insert(at);
                     if cells.len() + candidates.len() > SEARCH_CELLS {
                         partial = true;

@@ -84,7 +84,7 @@ pub struct Walked {
 }
 
 /// Walks `expression`. `name_formula` gives the text of a defined name (by sheet qualifier and
-/// spelling), and `links` the number and target file name, in upper case, of each of the workbook's
+/// spelling), and `links` the number and target file name, in upper case and after its folder where that is known, of each of the workbook's
 /// links to other workbooks (dc-ylr).
 pub fn walk<'d>(
     expression: &SyntaxNode,
@@ -533,7 +533,16 @@ impl Walk<'_, '_> {
             return;
         }
         let wanted = book.to_uppercase();
-        let Some(&(number, _)) = self.links.iter().find(|(_, name)| *name == wanted) else {
+        // Of several links to files with that name the one to the folder that the formula writes.
+        let places = |text: &str| text.to_uppercase().replace('\\', "/");
+        let folder = places(folder);
+        let named = self.links.iter().filter_map(|(number, path)| {
+            let (place, name) = path.split_at(path.rfind(['/', '\\']).map_or(0, |at| at + 1));
+            (name == wanted).then(|| (*number, places(place)))
+        });
+        let named: Vec<(u32, String)> = named.collect();
+        let there = named.iter().find(|(_, place)| !place.is_empty() && folder.ends_with(place.as_str()));
+        let Some(&(number, _)) = there.or(named.first()) else {
             return;
         };
         // Number 0 is the workbook itself, whose name Excel leaves out.

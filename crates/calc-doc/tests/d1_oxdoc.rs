@@ -86,6 +86,35 @@ fn d1_oxdoc__rich_errors_resolve_through_value_metadata() {
     );
 }
 
+/// The errors that a save with values finds as the file had them keep their reasons: which field, which kind of #CALC!.
+/// One that is another error now has none.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_edit_elsewhere_leaves_the_reasons_of_errors() {
+    let bytes = oxdoc_package("w010-rich-error-cell-edit");
+    let loaded = load(&bytes);
+    let name = String::from_utf16_lossy(loaded.model().sheets()[0].name().text().utf16_code_units());
+    let id = sheet(&loaded, &name);
+    let model = edited(&loaded, vec![WorkbookOp::SetCell { at: at(id, "H10"), input: number(12.0) }]);
+    let mut values: std::collections::BTreeMap<_, _> = [(1, 2), (1, 3), (1, 4), (1, 5)]
+        .map(|(row, column)| (calc_doc::model::value::CellKey::new(id, row, column).unwrap(), loaded.sheet(id).unwrap().formula(row, column).unwrap().cache().unwrap().value().clone()))
+        .into();
+    values.insert(at(id, "E1"), CachedValue::Error(WorksheetErrorCode::Div0));
+    let plan = calc_doc::prepare_save(&loaded.snapshot_with_values(&model, values), &calc_doc::SavePolicy::default()).unwrap();
+    let mut saved = Vec::new();
+    calc_doc::write(plan, &mut saved).unwrap();
+    let source = part_text(&bytes, "xl/worksheets/sheet1.xml");
+    let xml = part_text(&saved, "xl/worksheets/sheet1.xml");
+    let reason = |xml: &str, cell: &str| {
+        let tag = xml.split(&format!("<c r=\"{cell}\"")).nth(1).unwrap().split('>').next().unwrap();
+        tag.split("vm=\"").nth(1).map(|rest| rest.split('"').next().unwrap().to_owned())
+    };
+    for cell in ["B1", "C1", "D1"] {
+        assert!(reason(&source, cell).is_some() && reason(&xml, cell) == reason(&source, cell), "{cell}: {xml}");
+    }
+    assert_eq!(reason(&xml, "E1"), None, "{xml}");
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn d1_oxdoc__styled_cells_and_an_anchor_survive_a_value_edit() {

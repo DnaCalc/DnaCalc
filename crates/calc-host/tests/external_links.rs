@@ -294,7 +294,7 @@ fn dc_ylr__a_typed_formula_names_the_book_by_its_file_name() {
             "SUM([1]Sheet1!A1:A3)",
         ),
         (
-            r"='C:\Data\[ylr-source.xlsx]Sheet1'!A3",
+            r"='C:\Work\DnaCalc\cw-ceng\ylr\[ylr-source.xlsx]Sheet1'!A3",
             "3 (external link)",
             "[1]Sheet1!A3",
         ),
@@ -307,6 +307,12 @@ fn dc_ylr__a_typed_formula_names_the_book_by_its_file_name() {
             "=[other.xlsx]Sheet1!A1",
             "Ref (external link)",
             "[2]Sheet1!A1",
+        ),
+        // A file with that name in another folder is another workbook.
+        (
+            r"='C:\Data\[ylr-source.xlsx]Sheet1'!A3",
+            "Ref (external link)",
+            "[3]Sheet1!A3",
         ),
     ];
     for (row, (text, _, _)) in entries.iter().enumerate() {

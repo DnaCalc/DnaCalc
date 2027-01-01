@@ -41,6 +41,13 @@ impl HostSession {
         let page = crate::project(host, &crate::ProjectionRequest { cells }).map_err(|error| error.to_string())?;
         let mut fields = Vec::new();
         for cell in page.cells() {
+            // Left out, it would leave what stood in the row before as if it were new.
+            if !matches!(cell.value(), crate::ProjectedValue::Empty) && cell.value().shown().is_none() {
+                return Err(format!(
+                    "The cell {}{} has no result: it is still being calculated, or DNA Calc cannot calculate it.",
+                    calc_session_types::address::column_letters(cell.at().column()), cell.at().row(),
+                ));
+            }
             let text = crate::shown_text(host, cell);
             if text.is_empty() {
                 continue;

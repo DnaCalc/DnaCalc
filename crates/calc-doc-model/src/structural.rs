@@ -577,7 +577,8 @@ impl ModelRoot {
                     Some((sheet, row, why))
                 }
             });
-        let mut next = Definitions::new(arrays, names, tables, unloaded)
+        let mut next = Definitions::new(arrays, vec![], tables, unloaded)
+            .with_names_of(definitions, names)
             .with_unmoved(definitions)
             .with_pivots(pivots.unwrap_or_else(|| Arc::clone(definitions.pivots())))
             .with_styles(if definitions.styles().runs.iter().next().is_some() {

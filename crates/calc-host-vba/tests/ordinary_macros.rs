@@ -151,6 +151,11 @@ pub(crate) fn run_at(locale: Option<calc_host::FormatProfile>, parts: &str, body
     run_book(locale, &["Data", "Results", "Spare"], parts, body, backend)
 }
 
+/// The same in a workbook with one sheet.
+pub(crate) fn run_plain(parts: &str, body: &str, backend: calc_vba::Backend) -> String {
+    run_book(None, &["Sheet1"], parts, body, backend)
+}
+
 /// The same in a workbook with these sheets.
 fn run_book(locale: Option<calc_host::FormatProfile>, sheets: &[&str], parts: &str, body: &str, backend: calc_vba::Backend) -> String {
     run_level(locale, sheets, parts, body, backend, calc_macro_security::VbaPolicy::Full, false)

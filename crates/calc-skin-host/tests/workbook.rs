@@ -5553,6 +5553,9 @@ fn a_whole_validation_rule_round_trips_enforces_its_limits_and_clears() {
     let warned = |text: &str| operator.preview(&batch(60, vec![enter(key(2, 2), text)]), PreviewDepth::WritesOnly).unwrap();
     assert!(warned("Blue").refusal.is_none() && warned("Blue").warnings.len() == 1, "{:?}", warned("Blue").warnings);
     assert!(warned("Red").warnings.is_empty());
+    // Also beside another entry, with which it is judged.
+    let both = operator.preview(&batch(61, vec![enter(key(2, 2), "Blue"), enter(key(9, 9), "1")]), PreviewDepth::WritesOnly).unwrap();
+    assert!(both.refusal.is_none() && both.warnings.len() == 1, "{:?}", both.warnings);
     let mut bytes = Vec::new();
     host.with_session(SelectionCause::History, |session| {
         session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();

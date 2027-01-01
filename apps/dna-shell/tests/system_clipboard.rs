@@ -147,6 +147,12 @@ fn hidden_rows_and_columns_stay_out_of_the_text_for_other_programs() {
     paste(&page, &text);
     let pasted = |row, column| page.shown(page.at(row, column));
     assert_eq!([pasted(2, 5), pasted(2, 6), pasted(3, 7)], ["40", "41", "700"], "inside the workbook every cell is pasted");
+    // Hidden rows before the first that shows are one empty line, and cells that are all hidden the text of one empty
+    // cell (Excel 16.0.20729, 1 January 2027).
+    select(&page, (1, 1), (1, 1));
+    press("Ctrl+9");
+    assert_eq!(copy((3, 3)), "\r\n7\t700\r\n");
+    assert_eq!(copy((2, 3)), "\r\n");
 }
 
 /// Native-only: links the workbook service and drives the page core through its packets.

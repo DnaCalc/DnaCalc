@@ -260,26 +260,20 @@ impl WorkbookAutomation {
     fn rules_without(host: &crate::HostState, gone: &[SheetId]) -> Vec<crate::CellEdit> {
         let model = host.model();
         let definitions = model.definitions();
-        let whole = |sheet: SheetId| {
-            let cell = |row, column| CellKey::new(sheet, row, column).expect("a cell of the grid");
-            GridArea::new(cell(1, 1), cell(calc_value::MAX_ROWS, calc_value::MAX_COLUMNS)).expect("the whole worksheet")
-        };
-        let gone_cells: Vec<_> = gone.iter().map(|sheet| whole(*sheet)).collect();
-        let reads = |texts: Vec<&String>, at: CellKey| {
-            texts.iter().any(|text| gone_cells.iter().any(|area| calc_engine::refers_to(model, text, at, *area)))
-        };
+        let kept: Vec<_> = model.sheets().iter().map(|entry| entry.id()).filter(|sheet| !gone.contains(sheet)).collect();
+        let stays_behind = |texts: Vec<&String>| crate::between_books::rule_stays_behind(model, &kept, texts.into_iter());
         let mut edits = Vec::new();
-        for sheet in model.sheets().iter().map(|entry| entry.id()).filter(|sheet| !gone.contains(sheet)) {
+        for sheet in kept.iter().copied() {
             let rules = definitions.conditional_rules(sheet);
             let kept: Vec<_> = rules.iter()
-                .filter(|rule| !rule.origin().is_some_and(|at| reads(rule.formulas.iter().chain(&rule.threshold_formulas).collect(), at)))
+                .filter(|rule| !stays_behind(rule.formulas.iter().chain(&rule.threshold_formulas).collect()))
                 .cloned().collect();
             if kept.len() != rules.len() {
                 edits.push(crate::CellEdit::ConditionalRules { sheet, rules: kept });
             }
             let rules = definitions.validations(sheet);
             let kept: Vec<_> = rules.iter()
-                .filter(|rule| !rule.areas.first().and_then(|area| CellKey::new(sheet, area.0, area.1).ok()).is_some_and(|at| reads(rule.formula1.iter().chain(&rule.formula2).collect(), at)))
+                .filter(|rule| !stays_behind(rule.formula1.iter().chain(&rule.formula2).collect()))
                 .cloned().collect();
             if kept.len() != rules.len() {
                 edits.push(crate::CellEdit::Validations { sheet, rules: kept });
@@ -316,13 +310,13 @@ impl WorkbookAutomation {
     pub(super) fn copy_one(
         &self,
         session: &mut HostSession,
-        from: Option<(&HostSession, &[SheetId])>,
+        from: Option<(&HostSession, &[SheetId], bool)>,
         source: SheetId,
         before: Option<SheetId>,
         after: Option<SheetId>,
         call: &Call<'_>,
     ) -> Result<(SheetId, String), AutoError> {
-        let (from, together) = from.map_or((None, &[][..]), |(from, together)| (Some(from), together));
+        let (from, with, leave) = from.map_or((None, &[][..], false), |(from, with, leave)| (Some(from), with, leave));
         let before = match (before, after) {
             (Some(before), _) => Some(before),
             (_, after) => {
@@ -337,11 +331,11 @@ impl WorkbookAutomation {
             // The copies of running controls are as those are now.
             session.keep_controls();
         }
-        let mut copy = session.prepare_sheet_copy_from(from, source, before, together).map_err(copy_refusal)?;
+        let mut copy = session.prepare_sheet_copy_from(from, source, before, with, leave).map_err(copy_refusal)?;
         if from.is_some() {
             // The links that its formulas make number the sheets of the other workbook too, so they come first.
             session.link_entered(&crate::SkinIntent::Edit { edits: copy.edits().to_vec() });
-            copy = session.prepare_sheet_copy_from(from, source, before, together).map_err(copy_refusal)?;
+            copy = session.prepare_sheet_copy_from(from, source, before, with, leave).map_err(copy_refusal)?;
         }
         let added = copy.sheet();
         let receipt = session.execute(SessionCommand::Edit { edits: copy.edits().to_vec() });

@@ -1159,7 +1159,8 @@ impl WorkbookAutomation {
                 change: TableChange::InsertColumn { part: part.clone(), cells },
             })
         })?;
-        Ok(report(workbook, sheet, "ListColumn", ReportItem::ListColumn(part, index)))
+        let key = self.read_host(target, |session, sheet, _| Ok(Self::table_of(session, sheet, &part)?.column_key(index)))?;
+        Ok(report(workbook, sheet, "ListColumn", ReportItem::ListColumn(part, key)))
     }
     fn columns_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
@@ -1192,15 +1193,13 @@ impl WorkbookAutomation {
                 workbook,
                 sheet,
                 "ListColumn",
-                ReportItem::ListColumn(part.clone(), index as u32),
+                ReportItem::ListColumn(part.clone(), table.column_key(index as u32)),
             ))
         })
     }
     fn column_body(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        let ReportItem::ListColumn(_, index) = Self::report_key(target)?.2 else {
-            return Err(geometry::type_mismatch());
-        };
+        let index = self.column_of(target)?;
         self.table_area_reply(target, |table| {
             let column = table.area.first().column() + index;
             Self::data_body_area(table, column, column)
@@ -1208,9 +1207,8 @@ impl WorkbookAutomation {
     }
     fn column_delete(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        let (_, sheet, ReportItem::ListColumn(part, index)) = Self::report_key(target)? else {
-            return Err(geometry::type_mismatch());
-        };
+        let (_, sheet, _) = Self::report_key(target)?;
+        let (part, index) = (Self::table_part(target)?, self.column_of(target)?);
         self.command(call, |session| {
             let table = Self::table_of(session, sheet, &part)?;
             self.guard_table_features(session, sheet, 1004)?;
@@ -1233,9 +1231,7 @@ impl WorkbookAutomation {
     }
     fn column_name(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        let ReportItem::ListColumn(part, index) = Self::report_key(target)?.2 else {
-            return Err(geometry::type_mismatch());
-        };
+        let (part, index) = (Self::table_part(target)?, self.column_of(target)?);
         self.read_host(target, |s, sheet, _| {
             let table = Self::table_of(s, sheet, &part)?;
             table
@@ -1246,9 +1242,7 @@ impl WorkbookAutomation {
         })
     }
     fn column_put_name(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        let ReportItem::ListColumn(part, index) = Self::report_key(target)?.2 else {
-            return Err(geometry::type_mismatch());
-        };
+        let (part, index) = (Self::table_part(target)?, self.column_of(target)?);
         // A number is stored as its text; an empty name becomes `Column<n>`; a name another column
         // has is silently ignored, the name unchanged (dc-piw0 Q3).
         let name = match call.args.last().ok_or_else(geometry::bad_count)? {
@@ -1316,7 +1310,41 @@ impl WorkbookAutomation {
             if !(1..=i64::from(Self::data_rows(&table))).contains(&requested) {
                 return Err(AutoError::excel(9, "Subscript out of range"));
             }
-            Ok(report(workbook, sheet, "ListRow", ReportItem::ListRow(part.clone(), (requested - 1) as u32)))
+            Ok(())
+        })?;
+        self.row_object(target, part, (requested - 1) as u32)
+    }
+    /// The `ListRow` for a data row, held by its cells.
+    fn row_object(&self, target: &ObjectRef, part: String, index: u32) -> Reply {
+        let (workbook, sheet, _) = Self::report_key(target)?;
+        let cells = self.read_host(target, |session, sheet, _| {
+            Self::table_row_cells(&Self::table_of(session, sheet, &part)?, index).ok_or_else(|| AutoError::excel(9, "Subscript out of range"))
+        })?;
+        self.with_target(target, |access, _| {
+            let held = self.retain_range(access, &ReferenceLike::area(cells))?;
+            Ok(report(workbook, sheet, "ListRow", ReportItem::ListRow(part.clone(), held)))
+        })
+    }
+    /// The place among the table's columns, from zero, of the one that `target` is.
+    pub(super) fn column_of(&self, target: &ObjectRef) -> Result<u32, AutoError> {
+        self.read_host(target, |session, sheet, item| {
+            let ReportItem::ListColumn(part, key) = item else { return Err(geometry::type_mismatch()) };
+            Self::table_of(session, sheet, part)?.column_place(*key).ok_or_else(|| AutoError::excel(424, "Object required"))
+        })
+    }
+    /// The place among the table's data rows, from zero, of the one that `target` is.
+    pub(super) fn row_of(&self, target: &ObjectRef) -> Result<u32, AutoError> {
+        let gone = || AutoError::excel(424, "Object required");
+        let (_, _, ReportItem::ListRow(part, held)) = Self::report_key(target)? else { return Err(geometry::type_mismatch()) };
+        let mut row = None;
+        self.with_target(target, |access, _| {
+            row = Some(self.resolve(access, &held)?.areas()[0].first().row());
+            Ok(AutoValue::Empty)
+        })?;
+        let row = row.ok_or_else(gone)?;
+        self.read_host(target, |session, sheet, _| {
+            let table = Self::table_of(session, sheet, &part)?;
+            row.checked_sub(table.area.first().row() + table.header_rows).filter(|index| *index < Self::data_rows(&table)).ok_or_else(gone)
         })
     }
     fn data_rows(table: &calc_doc_model::Table) -> u32 {
@@ -1331,9 +1359,7 @@ impl WorkbookAutomation {
     }
     fn row_range(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        let ReportItem::ListRow(_, index) = Self::report_key(target)?.2 else {
-            return Err(geometry::type_mismatch());
-        };
+        let index = self.row_of(target)?;
         self.table_area_reply(target, |table| {
             if index >= Self::data_rows(table) {
                 return None;
@@ -1343,9 +1369,8 @@ impl WorkbookAutomation {
     }
     fn row_delete(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        let (_, sheet, ReportItem::ListRow(part, index)) = Self::report_key(target)? else {
-            return Err(geometry::type_mismatch());
-        };
+        let (_, sheet, _) = Self::report_key(target)?;
+        let (part, index) = (Self::table_part(target)?, self.row_of(target)?);
         self.command(call, |session| {
             let table = Self::table_of(session, sheet, &part)?;
             self.guard_table_features(session, sheet, 1004)?;
@@ -1403,7 +1428,7 @@ impl WorkbookAutomation {
             };
             Ok(WorkbookCommand::Table { revision: session.host().revision().get(), change })
         })?;
-        Ok(report(workbook, sheet, "ListRow", ReportItem::ListRow(part, index)))
+        self.row_object(target, part, index)
     }
 }
 
