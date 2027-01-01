@@ -2708,3 +2708,60 @@ fn solver_spill_maximum() {
         assert_eq!(got, expected);
     }
 }
+
+// Paste the format before entering the formula. A1 still holds 12.25 and B1 calculates 49.
+fn four_lengths() -> (SkinHost, Key, Key) {
+    let (host, s) = blank();
+    host.with_session(SelectionCause::Open, |book| {
+        assert!(book.dispatch(calc_host::SkinIntent::SetDisplayedPrecision).accepted());
+    });
+    while host.advance() {}
+    let [a, b] = [1, 2].map(|c| Key(s.0, s.1, 1, c));
+    let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut edit = edits(&host, &port);
+    edit(vec![Change::Model(ModelChange::Enter { at: a, text: "12.25".into(), over: false })]).unwrap();
+    edit(vec![Change::Model(ModelChange::FormatCells {
+        areas: vec![Area(b, b)],
+        format: Box::new(CellFormatting { number_format: Some("0".into()), ..Default::default() }),
+    })]).unwrap();
+    let workbook = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+    port.run(Operation::CopyCells { workbook, copy: 1, from: Area(b, b) }).unwrap();
+    edit(vec![Change::Model(ModelChange::PasteCopied {
+        copy: 1, to: Area(a, a),
+        contents: PasteContents::Special {
+            part: PastePart::Formats, transpose: false, skip_blanks: false, arithmetic: None,
+        },
+    })]).unwrap();
+    edit(vec![Change::Model(ModelChange::Enter { at: b, text: "=A1*4".into(), over: false })]).unwrap();
+    drop(edit);
+    (host, a, b)
+}
+
+fn length_sum(host: &SkinHost) -> f64 {
+    host.with_session(SelectionCause::Open, |book| {
+        let sheet = book.host().sheets()[0].id();
+        assert!(book.host().precision_as_displayed());
+        assert_eq!(book.host().number_format(CellKey::new(sheet, 1, 1).unwrap()), Some("0"));
+        calculated(book, CellKey::new(sheet, 1, 2).unwrap())
+    })
+}
+
+#[test]
+fn seek_length() {
+    let answers = [false, true].map(|seek| {
+        let (host, a, b) = four_lengths();
+        assert_eq!(length_sum(&host), 49.);
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let change = if seek {
+            ModelChange::GoalSeek { target: b, goal: "48".into(), changing: a, found: None }
+        } else {
+            ModelChange::Enter { at: a, text: "12.25".into(), over: false }
+        };
+        edits(&host, &port)(vec![Change::Model(change)]).unwrap();
+        let answer = (length_sum(&host), length_sum(&reopen_survey(&host)));
+        println!("Goal Seek={seek}, B1 after OK and on reopening: {answer:?}");
+        answer
+    });
+    assert_eq!(answers[0], (48., 48.));
+    assert_eq!(answers[1], answers[0]);
+}
