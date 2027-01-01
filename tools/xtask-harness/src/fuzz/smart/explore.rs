@@ -340,6 +340,37 @@ impl<'a> Explorer<'a> {
         new
     }
 
+    /// A missing switch and an empty cell can mean different things. Spend
+    /// two questions on the same inputs only where TRUE and FALSE matter.
+    fn switch_pair(&mut self, case: &Case) -> Option<[Case; 2]> {
+        use crate::fuzz::hints::HintArgKind;
+        let flags: Vec<_> = self.maker.spec.merged.args.iter().take(case.args.len().min(32)).enumerate()
+            .filter(|(_, arg)| arg.kind == HintArgKind::Logical)
+            .map(|(i, _)| i)
+            .collect();
+        if case.args.len() < 2 || flags.is_empty() {
+            return None;
+        }
+        let at = *self.rng.pick(&flags);
+        let answer = |flag: bool| {
+            let mut control = case.clone();
+            control.args[at] = flag.into();
+            control.typed |= 1 << at;
+            self.sound(&control).then(|| look(&control, self.context).answer)
+                .filter(|s| !s.starts_with("fault:") && !s.starts_with("error:") && !too_large(s))
+        };
+        if answer(true)? == answer(false)? {
+            return None;
+        }
+        let mut omitted = case.clone();
+        omitted.args[at] = serde_json::Value::Null;
+        omitted.typed |= 1 << at;
+        let mut blank = omitted.clone();
+        blank.typed &= !(1 << at);
+        let pair = [omitted, blank];
+        pair.iter().all(|c| !self.asked.contains(&c.key()) && self.fits(c)).then_some(pair)
+    }
+
     /// Up to `count` cases to ask: half of them everyday ones, whatever they reach, because a wrong number
     /// can come from code that has been reached a thousand times; the others by what they showed. Where digits
     /// matter, every third everyday case has its numbers where the answer moves with them. What only the traits
@@ -367,6 +398,11 @@ impl<'a> Explorer<'a> {
                 && !self.asked.contains(&case.key())
                 && self.fits(&case)
             {
+                if attempt % 8 == 1 && fresh.len() + 1 < count / 2 && let Some(variants) = self.switch_pair(&case) {
+                    let arm = format!("left-out/switch/{function}");
+                    fresh.extend(variants.map(|case| Candidate { case, arm: arm.clone(), new: 0, marks: 0, seconds: 0.0 }));
+                    continue;
+                }
                 if pair {
                     let mut direct = case.clone();
                     for arg in &mut direct.args {
@@ -424,6 +460,42 @@ impl<'a> Explorer<'a> {
 #[cfg(test)]
 mod tests {
     use super::too_large;
+
+    #[test]
+    fn a_gap_between_labels_makes_both_forms_of_the_switch_worth_asking() {
+        use super::*;
+        use crate::fuzz::domain::DomainSpec;
+        use crate::fuzz::smart::{excel, make::Taught};
+        use serde_json::json;
+
+        let context = excel::invocation(&excel::usual_settings());
+        let spec = DomainSpec::for_function("TEXTJOIN").unwrap();
+        let taught = Taught::new();
+        let maker = Maker { spec: &spec, designed: &[], constants: Vec::new(), taught: &taught };
+        let mut explorer = Explorer::new(maker, &context, 73);
+        let mut case = Case {
+            function: "TEXTJOIN".into(),
+            args: vec![json!("-"), json!(true), json!({"range":[["North"], [null], ["Box"]]})],
+            typed: 1, edge: false,
+        };
+        let [missing, blank] = explorer.switch_pair(&case).unwrap();
+        assert_eq!(missing.alone().unwrap().1, r#"=TEXTJOIN("-",,B1:B3)"#);
+        assert_eq!(blank.alone().unwrap().1, r#"=TEXTJOIN("-",B1,C1:C3)"#);
+        assert_ne!(missing.key(), blank.key());
+        explorer.asked.insert(missing.key());
+        assert!(explorer.switch_pair(&case).is_none());
+        explorer.asked.clear();
+        case.args[2]["range"][1][0] = json!("Red");
+        assert!(explorer.switch_pair(&case).is_none());
+
+        let fresh = explorer.choose(128);
+        assert!(fresh.len() <= 64);
+        assert!(fresh.windows(2).any(|two| {
+            let (a, b) = (&two[0], &two[1]);
+            a.arm == "left-out/switch/TEXTJOIN" && b.arm == a.arm && a.case.args == b.case.args
+                && a.case.args[1].is_null() && a.case.typed == b.case.typed + 2
+        }));
+    }
 
     #[test]
     fn a_spill_that_is_not_read_back_is_not_asked() {

@@ -84,6 +84,13 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    answer is compared with Excel independently. Both count towards `branch`.
    A pair shares input values, but each question occupies its own rows on the sheet.
 
+   One draw in eight also tries a logical argument both ways on our side.
+   If TRUE and FALSE give different values, the fuzzer can spend two places
+   in the everyday sample on that argument. It leaves the argument out in
+   one formula and points to an empty cell in the other. For example, a
+   gap in a list of product codes makes the choice visible in TEXTJOIN.
+   The two questions count towards `left-out`.
+
    Half of every round is everyday cases whatever they reach, because a wrong number can come from code that has
    been reached a thousand times. A sixth is what only the function's traits call new.
 
@@ -203,9 +210,10 @@ the other one, as in `docs/research/locale-regions-2026-12-23`.
 
 ## The continuous run
 
-The background loop runs `cargo xtask fuzz smart run` from the latest published fuzzer. It keeps the
-findings, visits and saved cases across runs. Put function names in `state/FOCUS` to give them every
-second run. With that file empty the queue chooses every time.
+The background loop runs `cargo xtask fuzz smart run` from the latest published fuzzer.
+Each run keeps the findings, visits and saved cases for the next one. With function names
+in `state/FOCUS`, every second run takes only those functions. An empty file leaves every
+run to the queue. A separate job rechecks findings and keeps confirmed cases as tests.
 
 ## Rules
 
