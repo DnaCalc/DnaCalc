@@ -288,7 +288,7 @@ impl Graph<'_> {
                 }
             }
             Node::Area(area) => {
-                for at in self.host.dependency_anchors(area) {
+                for at in self.host.dependency_anchors(area).chain(self.host.spills_outside(area)) {
                     self.connect(
                         id,
                         Node::Area(GridArea::cell(at)),
@@ -315,6 +315,9 @@ impl Graph<'_> {
     fn dependents(&mut self, subject: Node, id: usize, left: u16) -> Result<(), Refusal> {
         match subject {
             Node::Area(area) => {
+                // What reads a cell that a formula fills depends on the formula.
+                let filled = if area.cell_count() == 1 { self.host.spill_area(area.first()) } else { None };
+                let area = filled.unwrap_or(area);
                 for at in self.host.dependency_readers(area) {
                     self.meter.work(0, 0, 0)?;
                     let Some(edge) = self.connect(

@@ -165,6 +165,25 @@ fn dc_y2o__circular_reference_in_a_session_is_the_cell_whose_entry_closed_the_cy
     );
 }
 
+/// Excel 16.0.20729, 1 January 2027: in manual mode an entry names nothing, the next calculation names the last cell of
+/// those entered that is circular; in automatic mode the entry names it at once.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_circular_reference_entered_in_manual_mode_is_named_by_the_next_calculation() {
+    for mode in [CalcMode::Automatic, CalcMode::Manual] {
+        let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(calc_doc::blank_package_named("Off")));
+        let options = HostOptions { calc_mode: Some(mode), ..HostOptions::default() };
+        let mut session = HostSession::open(source, &OpenPolicy::default(), options).expect("it opens");
+        enter(&mut session, "B2", "=C3+1");
+        enter(&mut session, "C3", "=B2+1");
+        enter(&mut session, "E5", "=E5+1");
+        let own = Some(off_cell(session.host(), "E5"));
+        assert_eq!(session.host().circular_reported(), if mode == CalcMode::Manual { None } else { own }, "{mode:?}");
+        assert!(session.dispatch(SkinIntent::Recalculate).accepted());
+        assert_eq!(session.host().circular_reported(), own, "{mode:?}");
+    }
+}
+
 /// Excel's Worksheet.CircularReference for the closing entries in Q19 b3 and Q23 s1–s6.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

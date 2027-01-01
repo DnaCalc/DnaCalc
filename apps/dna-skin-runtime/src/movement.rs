@@ -175,9 +175,44 @@ impl Walk {
         }
     }
 
-    /// Moves the active cell to the next cell inside a selection of several. `false` when the selection is one
-    /// cell or one merge, so that the key moves the selection itself.
-    pub fn in_selection(self, selection: &mut Selection, merges: &[Area]) -> bool {
+    /// Moves the active cell to the next cell inside a selection of several, past hidden rows and columns as in Excel.
+    /// `false` when the selection is one cell or one merge, so that the key moves the selection itself.
+    pub fn in_selection(self, selection: &mut Selection, layout: &GridMetrics, merges: &[Area]) -> bool {
+        // A selection whose every cell is hidden has no place to go.
+        const MOST: usize = 10_000;
+        let began = selection.active;
+        for _ in 0..MOST {
+            if !self.in_cells(selection, merges) {
+                return false;
+            }
+            let (Some(at), SourceRef::Cells { areas, .. }) = (selection.active, &selection.target) else { return true };
+            let Area(from, to) = merge_at(merges, at).unwrap_or(Area(at, at));
+            let row = layout.visible_row(from.2, true, to.2);
+            let column = layout.visible_col(from.3, true, to.3);
+            let (row_hidden, column_hidden) = (layout.height(row) <= 0.0, layout.width(column) <= 0.0);
+            if !row_hidden && !column_hidden {
+                return true;
+            }
+            // On to the last hidden cell of the run, so that the next step leaves it.
+            let Some(Area(first, last)) = areas.iter().copied().find(|area| contains_cell(&[*area], at)) else { continue };
+            let mut skipped = at;
+            match self {
+                Self::Down if column_hidden => skipped.2 = last.2,
+                Self::Up if column_hidden => skipped.2 = first.2,
+                Self::Right if row_hidden => skipped.3 = last.3,
+                Self::Left if row_hidden => skipped.3 = first.3,
+                Self::Down => skipped.2 = layout.visible_row(at.2, true, last.2).saturating_sub(1).max(at.2),
+                Self::Up => skipped.2 = (layout.visible_row(at.2, false, last.2) + 1).clamp(first.2, at.2),
+                Self::Right => skipped.3 = layout.visible_col(at.3, true, last.3).saturating_sub(1).max(at.3),
+                Self::Left => skipped.3 = (layout.visible_col(at.3, false, last.3) + 1).clamp(first.3, at.3),
+            }
+            selection.active = Some(skipped);
+        }
+        selection.active = began;
+        true
+    }
+
+    fn in_cells(self, selection: &mut Selection, merges: &[Area]) -> bool {
         let (Some(from), SourceRef::Cells { areas, .. }) = (selection.active, &selection.target) else {
             return false;
         };

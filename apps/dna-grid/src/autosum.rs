@@ -1,8 +1,8 @@
 //! Alt+= drafts one total or commits totals for a selected line of blank cells.
 
 use calc_skin::grid::Area;
-use calc_skin::{Batch, Budget, Change, Coverage, Interest, query};
-use dna_kit::Session;
+use calc_skin::{Batch, Budget, Change, Coverage, Interest, query, worksheet_metrics};
+use dna_kit::{Live, Session};
 use dna_kit::totals::{Line, Place, before, count, formula};
 
 /// Totals with `function`: SUM for the button itself, AVERAGE and the others from its menu.
@@ -65,7 +65,10 @@ fn total_line(session: Session, line: Line, function: &'static str) -> Result<()
         if answer.coverage != Coverage::Complete {
             return super::refuse_selection(session, "AutoSum over a partly available worksheet window");
         }
-        let changes = match line.totals(function, &answer.body.cells) {
+        let Live::Ready(geometry) = session.worksheet_geometry() else {
+            return super::refuse_selection(session, "AutoSum before the worksheet is shown");
+        };
+        let changes = match line.totals(function, &answer.body.cells, &worksheet_metrics(&geometry.body)) {
             Ok(changes) => changes.into_iter().map(Change::Model).collect(),
             Err(what) => return super::refuse_selection(session, what),
         };

@@ -11937,6 +11937,59 @@ fn dc_t8a64__direct_precedents_follow_the_formula() {
     assert_eq!(find(back.areas, back.active, reads), first);
 }
 
+/// Excel 16.0.20729: Ctrl+] takes what reads any cell of the selection, and through a formula that fills several cells
+/// all of them.
+#[test]
+fn dependents_are_those_of_the_whole_selection_and_pass_through_filled_cells() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let key = |row, column| Key(sheet.0, sheet.1, row, column);
+    let area = |first: (u32, u32), last: (u32, u32)| Area(key(first.0, first.1), key(last.0, last.1));
+    let mut entries: Vec<_> = (2..=4).map(|row| enter(key(row, 1), "2")).collect();
+    entries.push(enter(key(2, 3), "=A2:A4*2"));
+    entries.extend((2..=4).map(|row| enter(key(row, 5), &format!("=C{row}+1"))));
+    entries.push(enter(key(6, 7), "=A3+A4"));
+    operator.commit(batch(1, entries)).unwrap();
+    while host.advance() {}
+    let find = |from: Area, kind| {
+        let request = query::SpecialCellsOf { areas: vec![from], active: from.0, kind };
+        operator.ask(request.request(), BUDGET).map(|answer| query::SpecialCellsOf::decode(answer).unwrap().body.areas).unwrap()
+    };
+    let (direct, all) = (SpecialCells::Dependents { all_levels: false }, SpecialCells::Dependents { all_levels: true });
+    assert_eq!(find(area((2, 1), (4, 1)), direct), [area((2, 3), (4, 3)), area((6, 7), (6, 7))]);
+    assert_eq!(find(area((2, 1), (2, 1)), all), [area((2, 3), (4, 3)), area((2, 5), (4, 5))]);
+    assert_eq!(find(area((3, 5), (3, 5)), SpecialCells::Precedents { all_levels: true }), [area((3, 3), (3, 3)), area((2, 1), (4, 1))]);
+}
+
+/// Excel 16.0.20729: Find passes a row that a filter hides, and among values a row hidden by hand. Replace All leaves the
+/// rows of a filter alone.
+#[test]
+fn find_and_replace_pass_hidden_rows() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    operator.commit(batch(1, vec![enter(at(1), "item"), enter(at(2), "milk"), enter(at(3), "tea")])).unwrap();
+    while host.advance() {}
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let scope = FindScope { sheet, areas: vec![Area(at(1), at(1))] };
+    let options = |look_in| FindOptions {
+        text: "tea".into(), order: FindOrder::ByRows, within: FindWithin::Sheet, look_in, match_case: false, entire_cell: false,
+    };
+    let found = || [FindLookIn::Values, FindLookIn::Formulas].map(|look_in| {
+        ask(&operator, query::FindIn { scope: scope.clone(), options: options(look_in), offset: 0 }).total
+    });
+    assert_eq!(found(), [1, 1]);
+    operator.commit(revised(2, stamp(), ModelChange::SetRowsHidden { sheet, bands: vec![(3, 3)], hidden: true })).unwrap();
+    assert_eq!(found(), [0, 1]);
+    operator.commit(revised(3, stamp(), ModelChange::SetRowsHidden { sheet, bands: vec![(3, 3)], hidden: false })).unwrap();
+    operator.commit(revised(4, stamp(), ModelChange::ToggleAutoFilter { selected: Area(at(1), at(3)) })).unwrap();
+    operator.commit(revised(5, stamp(), ModelChange::FilterByCell { at: at(2), by: calc_skin::CellFilter::Value })).unwrap();
+    assert_eq!(found(), [0, 0]);
+    let replace = ModelChange::Replace { scope: scope.clone(), options: options(FindLookIn::Formulas), replacement: "rice".into(), only: None };
+    let _ = operator.commit(revised(6, stamp(), replace));
+    assert_eq!(ask(&operator, query::Formula { at: at(3) }).input, "tea");
+}
+
 /// Excel 16.0.20625 (dc-g0n31, docs/research/entry-formats-2026-12-22): a typed or pasted sign makes a formula, a pasted
 /// apostrophe stays, and Replace works on `50%` as it is edited.
 #[test]

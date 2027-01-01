@@ -653,7 +653,7 @@ impl Window {
 
     fn walk_on(&self, walk: Walk) {
         let (Some(mut selection), Some(layout)) = (self.selection(), self.layout()) else { return };
-        if walk.in_selection(&mut selection, &layout.merges) {
+        if walk.in_selection(&mut selection, &layout.metrics, &layout.merges) {
             return self.update(|client| client.select(selection));
         }
         if self.limited() {
@@ -795,8 +795,9 @@ impl Window {
             }
             Place::Line(line) => {
                 self.ask(query::Cells { interest: Interest::Area(line.reads()) }, move |window, answer| {
+                    let Some(layout) = window.layout() else { return window.say(LOADING) };
                     let totals = if answer.coverage == Coverage::Complete {
-                        line.totals(function, &answer.body.cells)
+                        line.totals(function, &answer.body.cells, &layout.metrics)
                     } else {
                         Err("AutoSum over so many cells")
                     };

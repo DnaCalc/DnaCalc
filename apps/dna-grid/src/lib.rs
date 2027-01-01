@@ -697,7 +697,7 @@ struct TabRun {
 /// `stamp` is the workbook's newest revision, which the page may not show yet after an entry.
 fn walk_on(direction: Walk, session: Session, stamp: Option<Stamp>, tab_run: StoredValue<Option<TabRun>>, layout: &GridMetrics, merges: &[Area]) {
     if let Some(mut selection) = session.selection() {
-        if direction.in_selection(&mut selection, merges) {
+        if direction.in_selection(&mut selection, layout, merges) {
             tab_run.set_value(None);
             session.select(selection);
         } else if protection::selecting_limited(session) {

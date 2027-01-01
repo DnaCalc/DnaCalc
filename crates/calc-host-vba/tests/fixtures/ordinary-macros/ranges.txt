@@ -566,3 +566,21 @@ s.Range("A3").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlEqual, "
 r = s.Range("A1").Validation.Formula1 & " " & s.Range("A1").Validation.Value
 ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\newer.xlsm": Set s = Workbooks.Open(ThisWorkbook.Path & "\newer.xlsm").Worksheets("Data")
 r = r & "/" & s.Range("A1").Validation.Formula1 & " " & s.Range("A1").Validation.Value & "/" & s.Range("A2").Validation.Formula1 & "/" & s.Range("A3").Validation.Formula1 & " " & s.Range("A3").Validation.Value
+# traced_through_a_filled_area | E2:F4,F6:F7 E2:E4/D3:F4,A2:C4 F3:F4/D3:E3,A2:C4 D3:E3
+Range("A2:D4").Value = 2: Range("E2").Formula2 = "=XLOOKUP(C2:C4,A2:A4,B2:B4)": Range("F2:F4").Formula = "=D2*E2": Range("F6").Formula = "=F2": Range("F7").Formula = "=SUM(F3:F4)"
+r = Range("B2").Dependents.Address(0, 0) & " " & Range("B2").DirectDependents.Address(0, 0)
+r = r & "/" & Range("F7").Precedents.Address(0, 0) & " " & Range("F7").DirectPrecedents.Address(0, 0) & "/" & Range("F3").Precedents.Address(0, 0) & " " & Range("F3").DirectPrecedents.Address(0, 0)
+# dependents_of_several_cells | C2:D4 C2:D4,D6
+Range("B2:B4").Value = 2: Range("C2:C4").Formula = "=B2*2": Range("D2:D4").Formula = "=B2+C2": Range("D6").Formula = "=SUM(D2:D4)"
+r = Range("B2:B4").DirectDependents.Address(0, 0) & " " & Range("B2:B4").Dependents.Address(0, 0)
+# find_among_hidden_rows | $B$3 $B$3 /- $B$3 /- - 
+Range("B1").Value = "Item": Range("B2").Value = "milk": Range("B3").Value = "tea": Range("B4").Value = "jam": Dim n As Long, c As Range, k As Variant
+For n = 1 To 3
+If n = 2 Then Rows(3).Hidden = True
+If n = 3 Then Rows(3).Hidden = False: Range("B1:B4").AutoFilter 1, "<>tea"
+If n > 1 Then r = r & "/"
+For Each k In Array(xlValues, xlFormulas)
+Set c = Cells.Find("tea", LookIn:=k, LookAt:=xlWhole)
+If c Is Nothing Then r = r & "- " Else r = r & c.Address & " "
+Next
+Next

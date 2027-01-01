@@ -323,6 +323,18 @@ pub fn find(
     find_ordered(host, options, SearchWalk::default(), text_for)
 }
 
+/// The cells of `sheet` that Find does not reach (Excel 16.0.20729): never those in a row that a filter hides, and among
+/// `values` none in a row hidden by hand, or in a hidden column, either.
+pub(crate) fn out_of_reach(host: &HostState, sheet: SheetId, values: bool) -> impl Fn(CellKey) -> bool + use<> {
+    let why = |(row, why)| (values || why == crate::RowHidden::Filtered).then_some(row);
+    let rows: BTreeSet<u32> = host.model().definitions().hidden_rows(sheet, 1, calc_value::MAX_ROWS).filter_map(why).collect();
+    let layout = values.then(|| host.sheet_geometry(sheet)).flatten();
+    move |at| {
+        rows.contains(&at.row())
+            || layout.as_ref().is_some_and(|layout| layout.row_hidden(at.row()) || layout.column(at.column()).is_some_and(|span| span.hidden))
+    }
+}
+
 /// Search entries or displayed values in the requested order, with the same limits as [`find`].
 pub fn find_ordered(
     host: &HostState,
@@ -330,7 +342,7 @@ pub fn find_ordered(
     walk: SearchWalk,
     text_for: impl FnMut(&ProjectedCell) -> String,
 ) -> Result<SearchMatches, String> {
-    let (candidates, partial) = candidate_cells(host, options, walk, |sheet| {
+    let (mut candidates, partial) = candidate_cells(host, options, walk, |sheet| {
         if options.formulas {
             host.input_cells(sheet)
                 .into_iter()
@@ -340,6 +352,8 @@ pub fn find_ordered(
             host.occupied_areas(sheet)
         }
     })?;
+    let mut beyond = BTreeMap::new();
+    candidates.retain(|at| !beyond.entry(at.sheet()).or_insert_with(|| out_of_reach(host, at.sheet(), !options.formulas))(*at));
     match_cells(host, options, candidates, partial, walk.mode, text_for)
 }
 
