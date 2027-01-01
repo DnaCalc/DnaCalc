@@ -108,6 +108,13 @@ impl Page {
     }
 
     pub fn on(host: SkinHost, install: impl FnOnce(&mut Registry), startup: dna_kit::arrange::Startup) -> Self {
+        let page = Self::starting(host, install, startup);
+        page.settle();
+        page
+    }
+
+    /// A window that has asked for its workbook and has no answer yet.
+    pub fn starting(host: SkinHost, install: impl FnOnce(&mut Registry), startup: dna_kit::arrange::Startup) -> Self {
         let owner = Owner::new();
         owner.set();
         let sheet = host.with_session(calc_skin::SelectionCause::Open, |session| Sheet::of(session.host().sheets()[0].id()));
@@ -127,7 +134,7 @@ impl Page {
         dna_grid::stage::install_blocks(&mut registry);
         dna_shell::workbook::install_blocks(&mut registry);
         dna_shell::workbook::start(&registry, session, startup);
-        let page = Self {
+        Self {
             host,
             port,
             sent,
@@ -135,9 +142,7 @@ impl Page {
             sheet,
             registry,
             _owner: owner,
-        };
-        page.settle();
-        page
+        }
     }
 
     /// Carries packets both ways until neither side has anything to say.

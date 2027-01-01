@@ -716,9 +716,9 @@ const HEAR: &str = r#"if (!window.__dcEvents) {
 window.__dcEvents = [];
 window.__dcPresses = 0;
 addEventListener("pointerdown", () => { __dcPresses++; }, true);
-for (const type of ["pointerdown", "keydown", "input", "change", "focusin", "paste"]) addEventListener(type, event => {
-  const at = event.target;
-  __dcEvents.push([type, at.dataset?.command || at.dataset?.dnacalc || at.dataset?.cell || at.tagName || "", event.key || at.files?.length || "", String(at.value ?? "").slice(0, 20)].join(" "));
+for (const type of ["pointerdown", "mouseup", "keydown", "input", "change", "focusin", "paste"]) addEventListener(type, event => {
+  const at = event.target, place = event.clientX === undefined ? "" : ` ${Math.round(event.clientX)},${Math.round(event.clientY)}*${event.detail}`;
+  __dcEvents.push([Math.round(performance.now()) + place, type, at.dataset?.command || at.dataset?.dnacalc || at.dataset?.cell || at.tagName || "", event.key || at.files?.length || "", String(at.value ?? "").slice(0, 20)].join(" "));
   __dcEvents.splice(0, __dcEvents.length - 24);
 }, true);
 } return true;"#;
@@ -4311,7 +4311,8 @@ fn run_browser(
                             println!("{} OPEN DIALOGS AT FAILURE: {dialogs}",app.label);
                         }
                     }
-                    if let Ok(state) = session.script("return JSON.stringify({events: window.__dcEvents, status: document.querySelector('[data-dnacalc=status]')?.textContent, seam: window.__dnaProbe?.().seam, stamp: window.__dnaProbe?.().stamp, isolated: window.crossOriginIsolated, bar: document.querySelector('[data-dnacalc=formula-bar]')?.value, title: document.querySelector('.dna-book-title')?.textContent});") {
+                    if let Ok(state) = session.script("return JSON.stringify({events: window.__dcEvents, status: document.querySelector('[data-dnacalc=status]')?.textContent, seam: window.__dnaProbe?.().seam, stamp: window.__dnaProbe?.().stamp, view: window.__dnaProbe?.().view, notice: window.__dnaProbe?.().notice, \
+                        now: Math.round(performance.now()), menu: [...document.querySelectorAll('.dna-form [role=menu]')].map(e => {const r = e.getBoundingClientRect(); return [e.getAttribute('aria-label'), r.x, r.y, r.width, r.height].join(' ')}), isolated: window.crossOriginIsolated, bar: document.querySelector('[data-dnacalc=formula-bar]')?.value, title: document.querySelector('.dna-book-title')?.textContent});") {
                         println!("{} STATE AT FAILURE: {}", app.label, state.as_str().unwrap_or_default());
                     }
                     if case

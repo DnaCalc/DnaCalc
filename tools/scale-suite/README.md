@@ -10,8 +10,10 @@ See the measurements and reproduction commands for
 [shared ranges and changing spills](INTERLEAVE.md),
 [whole-row and whole-column dependencies](SPAN.md),
 [conditional aggregation](CRITERIA.md),
-[GROUPBY and PIVOTBY](GROUPING.md) and
-[repeated use of defined names](NAMES.md).
+[GROUPBY and PIVOTBY](GROUPING.md),
+[repeated use of defined names](NAMES.md),
+[many searches in one spill](GATHER.md) and
+[histograms and bin counts](HISTOGRAM.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -654,3 +656,99 @@ first cell below the spill.
 | vector | Once alongside SEQUENCE |
 | map | Inside the MAP lambda on each element |
 | capture | Once in LET, then the MAP lambda uses the bound value |
+
+## Many searches in one spill
+
+```powershell
+./tools/scale-suite/run.ps1 -Gather -Length '64,256,1024' -Inputs '256,1024,4096' -Shapes 'match-ref,match-array,binary-ref,binary-array' -Excel
+```
+
+N lookups in one B1 spill search a table of M sorted even numbers
+starting at 2 in C1. Use 4–8192 lookups and 4–32768 inputs, with N × M
+at most 8,388,608. The CSV records N as rows and M as cols. See
+[measurements and reproduction commands](GATHER.md).
+
+Choose a method and a source, then optional suffixes. For example,
+`smaller-range-edge-vector` requests an array of XMATCH results near the
+start of a sheet range using exact or next smaller matching.
+
+| Method | Operation |
+| --- | --- |
+| match, exact | MATCH with match type 1 or 0 |
+| lookup, vertical | LOOKUP or approximate VLOOKUP on the one column |
+| binary, floor | XMATCH with binary search and match mode 0 or −1 |
+| forward, reverse | Exact XMATCH from the start or end |
+| smaller, larger, last | XMATCH with match mode −1, 1 or −1 respectively. Only last searches backwards |
+| switch, mode | Forward XMATCH with match mode 1 − A1, switching between exact and exact or next smaller |
+| gap, gapbinary | Ask for one more than the expected even key, using match mode −1 with forward or binary search |
+| toggle | Forward XMATCH with match mode −1. Ask for the expected key at A1 = 1 and one more at A1 = 2 |
+| return, find, prefer | XLOOKUP returning from the same column. Binary exact, forward exact or forward exact or next smaller |
+| index | INDEX using the expected position |
+
+The `range` source is C1 through CM. The other three bind the table
+once with LET. Use `ref` for that same range, `array` for the range plus
+zero or `generated` for twice SEQUENCE(M). All files keep column C.
+
+* For output i counted from 1, take MOD(i − 1, M − 1) plus A1 as the
+  desired position. Append `-edge` to use a period of two instead.
+  Reverse and last count from the end. Mode, gap, gapbinary and toggle
+  use a fixed 1 in place of A1 for the position.
+* MAP issues one query per item of SEQUENCE(N). Append `-vector`
+  last to pass all queries directly as one array instead.
+* Each result adds the value found (twice the position for MATCH
+  and XMATCH) and subtracts the expected even number. The entire spill
+  must equal i + A1 after calculation and each write (1 → 2 → 1 → 2).
+  DNA checks one published anchor and the saved and reopened results.
+  Excel checks the next cell below the spill is empty.
+
+## Histograms and bin counts
+
+```powershell
+./tools/scale-suite/run.ps1 -Histogram -Bins '128,512,2048' -Inputs '128,512,2048' -Shapes 'cycle,count,cycle-k16,count-k16,first,count-first' -Excel
+```
+
+Use N = 3–32,768 bins and M = 1–65,536 observations. The CSV records
+N as rows and M as cols. Limit N × M to 268,435,456 for FREQUENCY,
+4,194,304 for MAP and 16,777,216 for the other counters below.
+See [measurements and commands](HISTOGRAM.md).
+
+One formula in B1 spills N counts and one overflow count. A holds
+the observations, C the boundaries 1 through N and an extra N + 1
+for the alternative counters. A1 changes from 1 to 2, back to 1,
+then to 2 again. D holds the expected initial counts and E their
+expected changes. The generator counts the integer observations and
+assigns them to the first occurrence of the smallest qualifying boundary.
+Each output adds its row and A1 and subtracts the expected count. Both
+engines check all N + 1 exact results after calculation and each edit.
+DNA checks one published formula and the saved and reopened results.
+Excel also checks the first cell beyond the spill.
+
+| FREQUENCY shape | Observations and boundaries |
+| --- | --- |
+| cycle | Repeat 1 through N, truncating the last block |
+| first, last, above | After A1, fill with 1, N or N + 1 respectively |
+| sorted | Start observation i at 1 + floor((i − 1) × N / M) |
+| fixed | Put the cycle in A2 down, outside the edit |
+| generated | Generate both arrays with SEQUENCE. Changing A1 to 2 raises every observation by one |
+| boundary, move | Swap A and C. Change the first boundary, leaving the rest at 3 through N + 1. Cycle observations from 2 through N + 1 or use all twos |
+| compact | For the same data as cycle-one, run FREQUENCY with only the maximum boundary and insert zeros between its two counts |
+
+For cycle, first, last, above and sorted, append `-down` for descending
+boundaries, `-zigzag` for alternating low and high boundaries,
+`-pairs` for 1, 1, 2, 2, … or `-one` for all ones.
+
+The alternative counters use the cycle with ascending boundaries.
+They count occurrences of each integer including N + 1. Append
+`-first`, `-last`, `-sorted` or `-fixed` for the corresponding inputs.
+
+| Counter | Calculation |
+| --- | --- |
+| count, counts | COUNTIF or COUNTIFS with the entire column of criteria |
+| sequence, array | COUNTIF with SEQUENCE or the criteria range plus zero |
+| map | MAP over the criteria, calling COUNTIF once per item |
+| sum | SUMIF divided by each positive criterion |
+
+For cycle and count, append `-k4`, `-k16`, `-k64`, `-k256`, `-k1024`,
+`-k2048` or `-k4096` to shorten the cycle to that number of distinct
+inputs before the edit. The period cannot exceed N. A series shorter
+than the period ends before all those values appear.
