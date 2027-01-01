@@ -85,14 +85,9 @@ fn options(session: Session) -> Vec<(&'static str, &'static str, &'static str)> 
         "Whether tables take in what you type beside them, and fill their columns with formulas",
     ));
     found.push((
-        dna_kit::dialogs::processor::OPEN,
-        "Processor and Excel Version…",
-        "Whose last digits and which version of Excel your workbooks give the results of",
-    ));
-    found.push((
         dna_kit::dialogs::compatibility::OPEN,
         "Compatibility…",
-        "What DNA Calc does where it can't be as Excel, such as a font that this computer doesn't have",
+        "All choices where results or looks depend on the computer: fonts, the processor and the version of Excel",
     ));
     found.push((
         dna_kit::dialogs::add_ins::OPEN,

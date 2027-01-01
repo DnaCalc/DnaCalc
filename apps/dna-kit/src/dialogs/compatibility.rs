@@ -1,12 +1,14 @@
-//! The choices about what DNA Calc does where it cannot be as Excel (docs/design/COMPATIBILITY.md), and the way to get a
-//! hidden sign back.
+//! The one place for every choice about what DNA Calc does where it cannot be as Excel, or where Excel itself differs from
+//! one computer to the next (docs/design/COMPATIBILITY.md), and the way to get a hidden card back. A new lever gets its
+//! field here.
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
-use crate::{Live, fonts, notice};
+use crate::{Live, Session, ViewCommand, dialog, fonts, notice};
+use super::processor;
 
 pub const OPEN: &str = "classic.compatibility";
 const APTOS: FieldId = "compatibility.aptos";
 const NOW: FieldId = "compatibility.now";
-const SIGN: FieldId = "compatibility.font-sign";
+const CARD: FieldId = "compatibility.font-card";
 
 fn now(source: fonts::Source, prefers_own: bool) -> &'static str {
     match source {
@@ -37,28 +39,46 @@ pub static FAMILY: Family = Family {
                     Choice::new("morrow", "Always use &Morrow Sans in its place"),
                 ])),
                 Field::new(NOW, "", Kind::Note),
-                Field::new(SIGN, "&Show an amber (i) at the font box when a font is missing", Kind::Check),
+                Field::new(CARD, "&Show the card at the font box when a font is missing", Kind::Check),
             ],
-        }],
+        }, processor::tab()],
     },
     begin: Family::no_read,
-    poll: |_, _, state| {
+    poll: |session, _, state| {
+        if !processor::poll(session, state) {
+            return Live::Loading;
+        }
         let own = fonts::prefers_own();
         state.set_choice(APTOS, if own { "morrow" } else { "aptos" });
         state.set_text(NOW, now(fonts::source(), own));
-        state.set_flag(SIGN, notice::shown(fonts::NOTICE));
+        state.set_flag(CARD, notice::shown(fonts::NOTICE));
         Live::Ready(())
     },
     end: Family::no_end,
-    enabled: Family::always,
+    enabled: processor::enabled,
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    commit: |state: &State, _| Ok(Commit::Compatibility {
-        own: state.changed(APTOS).then(|| state.choice(APTOS) == Some("morrow")),
-        sign: state.changed(SIGN).then(|| state.flag(SIGN).unwrap_or(true)),
-    }),
+    commit: |state: &State, _| {
+        let (processor, excel) = processor::chosen(state)?;
+        Ok(Commit::Compatibility {
+            own: state.changed(APTOS).then(|| state.choice(APTOS) == Some("morrow")),
+            card: state.changed(CARD).then(|| state.flag(CARD).unwrap_or(true)),
+            processor,
+            excel,
+        })
+    },
     act: Family::no_act,
     done: Family::no_done,
     modal: true,
 };
+
+/// The dialog on its tab for the calculation.
+pub fn command(view: &crate::view::Scope, session: Session) -> ViewCommand {
+    ViewCommand::new(view, processor::OPEN, "Compatibility: Calculation", &[], move |_| {
+        session.command(OPEN).map_err(|error| format!("{error:?}"))?;
+        dialog::show(session, processor::TAB);
+        Ok(())
+    })
+    .when(FAMILY.when)
+}
