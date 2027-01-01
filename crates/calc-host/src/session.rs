@@ -3866,43 +3866,9 @@ impl HostSession {
         }
         let file_form = |formula: &FormulaText, sheet| {
             let lookup = |qualifier: Option<&str>, spelling: &str| {
-                let local = match qualifier {
-                    Some(name) => model
-                        .sheets()
-                        .iter()
-                        .find(|entry| {
-                            entry
-                                .name()
-                                .text()
-                                .to_string_lossy()
-                                .chars()
-                                .flat_map(char::to_uppercase)
-                                .eq(name.chars().flat_map(char::to_uppercase))
-                        })
-                        .map(|entry| entry.id())?,
-                    None => sheet,
-                };
-                for scope in [
-                    Some(calc_doc_model::NameScope::Sheet(local)),
-                    qualifier
-                        .is_none()
-                        .then_some(calc_doc_model::NameScope::Workbook),
-                ]
-                .into_iter()
-                .flatten()
-                {
-                    let key = calc_doc_model::value::NameKey::new(scope, spelling);
-                    match names.get(&key) {
-                        Some(Some(formula)) => return Some(formula.as_str()),
-                        Some(None) => continue,
-                        None => {
-                            if let Some(node) = model.definitions().name_table().lookup_key(&key) {
-                                return Some(node.definition().formula.as_str());
-                            }
-                        }
-                    }
-                }
-                None
+                calc_doc::name_meant(model, Some(sheet), qualifier, spelling, |scope, name| {
+                    names.get(&calc_doc_model::value::NameKey::new(scope, name)).map(Option::as_deref)
+                })
             };
             let mut links = model.definitions().external_file_names();
             if let Some(own) = model.definitions().workbook_name() {
@@ -3966,18 +3932,6 @@ impl HostSession {
                 let written = crate::shown::written_references(model, text).map(|text| format!("{equals}{text}"))
                     .or_else(|| Some(format!("{equals}{}", numbered.as_deref()?)));
                 CellEdit::SetName { name, scope, formula: Some(written.unwrap_or(formula)) }
-            }
-            // A rule holds its formulas as a file does, too: XLOOKUP( by itself names no function.
-            CellEdit::Validations { sheet, mut rules } => {
-                for rule in &mut rules {
-                    for text in [&mut rule.formula1, &mut rule.formula2].into_iter().flatten().filter(|text| text.contains('(')) {
-                        let Ok(formula) = FormulaText::new(ExcelText::from_utf16_code_units(text.encode_utf16().collect())) else { continue };
-                        if let Some((written, _)) = file_form(&formula, sheet) {
-                            *text = written.text().to_string_lossy();
-                        }
-                    }
-                }
-                CellEdit::Validations { sheet, rules }
             }
             edit => edit,
         }

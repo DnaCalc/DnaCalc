@@ -1721,7 +1721,7 @@ pub(crate) fn prepare(
             if revision != host.revision().get() {
                 return Err("The workbook changed; run Find again before replacing".into());
             }
-            let edits = crate::search::replace_edits(host, &options, &replacement, only, false)?;
+            let edits = crate::search::replace_edits(host, &options, &replacement, only, crate::search::ReplacedBy::Person)?;
             if edits.is_empty() {
                 return Err("No entries changed".into());
             }
@@ -3736,7 +3736,7 @@ pub(crate) fn rule_references_supported(
             continue;
         }
         match node.kind() {
-            SyntaxKind::SheetSpan3DReferenceExpr => return false,
+            _ if names_sheet_span(node) => return false,
             // The authored file form of A1# is a call. Its argument still names
             // a spill, even if the spill is currently empty or only one cell wide.
             SyntaxKind::CallExpr
@@ -3802,12 +3802,26 @@ pub(crate) fn rule_references_supported(
     true
 }
 
+/// Whether `node` is a reference over a run of sheets, also one in quotes (`'Results:East End'!B1`), which reads as the
+/// name of one sheet. The path of another workbook may have a colon too.
+fn names_sheet_span(node: &calc_fml::syntax::SyntaxNode) -> bool {
+    use calc_fml::syntax::{SyntaxKind, TokenKind};
+    match node.kind() {
+        SyntaxKind::SheetSpan3DReferenceExpr => true,
+        SyntaxKind::QualifiedReferenceExpr => node.tokens().first().is_some_and(|sheet| {
+            let name = sheet.text().rsplit(']').next().unwrap_or_default();
+            sheet.kind() == TokenKind::QuotedIdentifier && name.contains(':') && !name.contains(['\\', '/'])
+        }),
+        _ => false,
+    }
+}
+
 /// Whether a sort can move `formula`: any that reads as a formula, except one that names a span of sheets.
 pub(crate) fn sort_formula_supported(formula: &crate::FormulaText) -> bool {
     let tree = calc_fml::parse_formula(&format!("={}", formula.text().to_string_lossy()));
     let mut nodes = vec![tree.root()];
     while let Some(node) = nodes.pop() {
-        if node.kind() == calc_fml::syntax::SyntaxKind::SheetSpan3DReferenceExpr {
+        if names_sheet_span(node) {
             return false;
         }
         nodes.extend(node.child_nodes());

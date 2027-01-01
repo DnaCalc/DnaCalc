@@ -696,15 +696,6 @@ fn shifted_charts(host: &HostState, area: GridArea, tail: GridArea, down: bool, 
         let mut changed = false;
         for chart in &mut charts {
             let made = chart.made;
-            // The stored text of a chart from the file still means the cells before the rows or columns moved.
-            let stored = !made && !host.axis_edits.is_empty();
-            if stored {
-                for formula in host.current_chart(on, chart).into_owned().formulas_mut() {
-                    if shifted(formula)?.is_some() {
-                        return refuse("a chart shows them after rows or columns were inserted or deleted; save and reopen first");
-                    }
-                }
-            }
             if on == sheet {
                 let edit_as = chart.edit_as.clone();
                 let anchor = if made {
@@ -718,11 +709,17 @@ fn shifted_charts(host: &HostState, area: GridArea, tail: GridArea, down: bool, 
                     changed = true;
                 }
             }
-            for formula in chart.formulas_mut() {
-                if let Some(text) = if stored { None } else { shifted(formula)? } {
+            let mut now = host.current_chart(on, chart).into_owned();
+            let mut follows = false;
+            for formula in now.formulas_mut() {
+                if let Some(text) = shifted(formula)? {
                     *formula = text;
-                    changed = true;
+                    follows = true;
                 }
+            }
+            if follows {
+                *chart = now;
+                changed = true;
             }
         }
         if changed {

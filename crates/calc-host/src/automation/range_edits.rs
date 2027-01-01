@@ -2,6 +2,7 @@
 //! links (dc-jiaqa). Each prepares the edit the command of the same name prepares for a person.
 use super::range_facts::{RANGES, failed};
 use super::*;
+use crate::search::ReplacedBy;
 use crate::{CellEdit, ClearWhat, FillHandleChoice, OutlineChange, SessionCommand, SpecialKind, WorkbookCommand};
 use calc_doc_model::Axis;
 
@@ -299,7 +300,8 @@ impl WorkbookAutomation {
         Ok(AutoValue::Bool(true))
     }
 
-    /// `Range.Replace(What, Replacement, LookAt, SearchOrder, MatchCase, MatchByte, SearchFormat, ReplaceFormat)`. It
+    /// `Range.Replace(What, Replacement, LookAt, SearchOrder, MatchCase, MatchByte, SearchFormat, ReplaceFormat,
+    /// FormulaVersion)`. It
     /// shares LookAt, SearchOrder and MatchCase with Find, as the dialog does.
     fn range_replace(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.len() > 9 || call.args.len() < 2 {
@@ -322,6 +324,11 @@ impl WorkbookAutomation {
             2 => true,
             _ => return Err(failed("Range", "Replace")),
         };
+        let by = match optional_number(call.arg(8), 0)? {
+            0 => ReplacedBy::Formula,
+            1 => ReplacedBy::Formula2,
+            _ => return Err(failed("Range", "Replace")),
+        };
         settings.match_case = optional_bool(call.arg(4), false)?;
         settings.what = Some(text.clone());
         // On a protected sheet it replaces nothing and says True, in open cells and with UserInterfaceOnly too (Excel
@@ -341,7 +348,7 @@ impl WorkbookAutomation {
             if text.is_empty() && !with_format {
                 return Err(AutoError::not_modelled("Range.Replace of cells with a format by a text", RANGES));
             }
-            let cells = self.sought_cells(target, &settings, with_format)?;
+            let cells = self.sought_cells(target, &settings, by == ReplacedBy::Formula2, with_format)?;
             let areas: Vec<_> = joined(&cells);
             // Without a text every cell with the format is found, and gets the new text whole (Excel 16.0.20729).
             if text.is_empty() && !replacement.is_empty() && !cells.is_empty() {
@@ -364,7 +371,7 @@ impl WorkbookAutomation {
                         formulas: true,
                         scope: crate::search::SearchScope::Selection,
                     };
-                    crate::search::replace_edits(session.host(), &options, &replacement, None, true)
+                    crate::search::replace_edits(session.host(), &options, &replacement, None, by)
                         .map_err(|why| AutoError::not_modelled(format!("Range.Replace: {why}"), RANGES))
                 })?;
             }
@@ -408,7 +415,7 @@ impl WorkbookAutomation {
                 formulas: true,
                 scope: crate::search::SearchScope::Selection,
             };
-            crate::search::replace_edits(host, &options, &replacement, None, true)
+            crate::search::replace_edits(host, &options, &replacement, None, by)
                 .map_err(|why| AutoError::not_modelled(format!("Range.Replace: {why}"), RANGES))
         })?;
         self.runtime().remember_find(settings);

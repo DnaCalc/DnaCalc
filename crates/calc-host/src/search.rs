@@ -542,6 +542,17 @@ fn match_cells(
     })
 }
 
+/// Who replaces, and in which text of a formula.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplacedBy {
+    /// A person, in the text of the formula bar.
+    Person,
+    /// A macro, in the text of `Range.Formula`.
+    Formula,
+    /// A macro with `FormulaVersion:=xlReplaceFormula2`, in the text of `Range.Formula2`.
+    Formula2,
+}
+
 /// Prepare edits for a replacement in authored cell entries.
 ///
 /// Pass `only` to restrict replacement to one matching cell, and `by_program` to write past data validation, which
@@ -558,7 +569,7 @@ pub fn replace_edits(
     options: &SearchOptions,
     replacement: &str,
     only: Option<CellKey>,
-    by_program: bool,
+    by: ReplacedBy,
 ) -> Result<Vec<CellEdit>, String> {
     if !options.formulas {
         return Err("Replace searches formulas and entries".into());
@@ -587,9 +598,10 @@ pub fn replace_edits(
     // A display page is not the scope of a replacement. Finish the same bounded
     // search before preparing any edits, even when only the first page is visible.
     let walk = SearchWalk { by_columns: false, mode: SearchMode::ReplaceAll };
+    let by_program = by != ReplacedBy::Person;
     let own = if by_program { crate::automation::formula::own_function_names(host) } else { Vec::new() };
     let sought = |at, input: Option<&CellInput>| match input {
-        Some(CellInput::Formula(_)) if by_program => crate::automation::formula::sought_by_macros(host, at, input, &own),
+        Some(CellInput::Formula(_)) if by_program => crate::automation::formula::sought_by_macros(host, at, input, &own, by == ReplacedBy::Formula2).0,
         _ => sought_text(host, at, input),
     };
     let found = find_ordered(host, options, walk, |cell| sought(cell.at(), cell.input()))?;
@@ -630,6 +642,9 @@ pub fn replace_edits(
         // `+A1` stays text here, unlike when it is typed, and a Text cell takes numbers.
         let (input, format) = crate::entry::program_entry(&text, &environment).map_err(|e| e.to_string())?;
         let edit = match input {
+            // What replaces the text of `Formula2` is entered as `Formula2`, unless we can't give that text.
+            Some(input) if by == ReplacedBy::Formula2
+                && crate::automation::formula::sought_by_macros(host, at, row.input(), &own, true).1 => CellEdit::Set { at, input },
             Some(input) => CellEdit::Set { at, input: of_the_same_kind(host, at, row.input(), input, by_program) },
             None => CellEdit::Clear {
                 area: GridArea::cell(at),

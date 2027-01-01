@@ -387,6 +387,7 @@ mod-below-the-normal-range	MOD	other	cells	functions/numbers-after-the-update 10
 mod-below-the-normal-range	MOD	other	cells	functions/sweep-MOD-20261223T0551-1 0000	=MOD(POWER(2,-1022)-POWER(2,-1022)*(1+POWER(2,-20)),1E-300)	0x01a56e1fc2f8f3d9	error:Num
 mod-below-the-normal-range	MOD	other	cells	functions/sweep-MOD-20261223T0551-1 0001	=MOD(POWER(2,-1022)-POWER(2,-1022)*(1+POWER(2,-4)),1E-300)	0x01a56e1fc278f359	error:Num
 mod-below-the-normal-range	MOD	other	cells	functions/sweep-MOD-20261223T0551-1 0005	=MOD(POWER(2,-1022)*(1+POWER(2,-4))-POWER(2,-1022),POWER(2,-1022)*(1+POWER(2,-4))-POWER(2,-1022))	0x0000000000000000	error:Num
+new	TEXT	other	cells	functions/text-system-tags 0042	=TEXT(-1,"[$-F800]dddd;0")	text:1	error:Value
 nth-of-the-largest-number	LARGE	other	cells	functions/fuzz-20261223T2342-1 0000	=LARGE(B1:I4,2.0001)	0x7fd5555555555555	error:Num
 nth-of-the-largest-number	PERCENTILE	other	cells	functions/fuzz-20261223T2342-1 0001	=PERCENTILE(B1:F4,0.95)	0x7fefffffffffffff	error:Num
 nth-of-the-largest-number	PERCENTILE.INC	other	cells	functions/fuzz-20261223T2342-3 0000	=PERCENTILE.INC(B1:D3,0.95)	0x7fefffffffffffff	error:Num

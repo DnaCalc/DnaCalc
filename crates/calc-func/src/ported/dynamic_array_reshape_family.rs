@@ -389,7 +389,8 @@ pub fn eval_expand_prepared(args: &[CalcValue]) -> Result<CalcValue, DynamicArra
                 CoercionError::UnsupportedValueKind("scalar_pad"),
             ));
         }
-        scalar_cell(arg)
+        // A comma with nothing after it pads with the omitted argument, as in TEXTSPLIT.
+        if arg.is_missing() { CalcValue::missing() } else { scalar_cell(arg) }
     } else {
         CalcValue::error(WorksheetErrorCode::NA)
     };
@@ -439,12 +440,10 @@ pub fn expand_extent(
 fn should_ignore_cell(cell: &CalcValue, ignore_mode: usize) -> bool {
     match ignore_mode {
         0 => false,
-        1 => matches!(cell.core_ref(), CoreRef::Empty | CoreRef::Missing),
+        // What EXPAND pads with when the comma has nothing after it is no blank cell (engine case ms-delimgrid-grow).
+        1 => matches!(cell.core_ref(), CoreRef::Empty),
         2 => matches!(cell.core_ref(), CoreRef::Error(_)),
-        3 => matches!(
-            cell.core_ref(),
-            CoreRef::Empty | CoreRef::Missing | CoreRef::Error(_)
-        ),
+        3 => matches!(cell.core_ref(), CoreRef::Empty | CoreRef::Error(_)),
         _ => false,
     }
 }

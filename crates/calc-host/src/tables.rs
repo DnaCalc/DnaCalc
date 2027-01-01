@@ -609,7 +609,6 @@ fn reach_in_definitions(host: &HostState, on: crate::value::SheetId, reach: &dyn
             // The stored text of a chart from the file still means the cells before rows or columns of the sheet moved. One
             // that can't be written again stays as it is.
             let mut next = host.current_chart(sheet, chart).into_owned();
-            next.followed_edits = if chart.made { 0 } else { host.axis_edits.len() };
             if follow(origin(sheet), &mut next.formulas_mut())
                 && host.loaded().check_chart_properties(sheet, &next).is_ok()
             {
@@ -1011,13 +1010,16 @@ pub(crate) fn sheet_filter(host: &HostState, area: GridArea, new_header: bool) -
     let Some(filter) = host.model().definitions().auto_filter(area.sheet()).filter(|filter| filter.area.intersection(area).is_some()) else {
         return Ok(SheetFilter::Stays);
     };
-    if !(area.contains(filter.area.first()) && area.contains(filter.area.last())) {
+    // The rows that came in from below the range it was given do not count (calc-host-vba's fixture
+    // ordinary-macros/tables.txt, table_over_more_than_the_filter).
+    let given = filter.given_area();
+    if !(area.contains(given.first()) && area.contains(given.last())) {
         return Err("This will change a filtered range on your worksheet. To complete this task, please remove AutoFilters.".into());
     }
     if filter.unsupported {
         return Err(refusal("The filter of this list has criteria that DNA Calc cannot read. Remove the filter first"));
     }
-    Ok(if filter.area == area && !new_header { SheetFilter::TakenOver } else { SheetFilter::Goes })
+    Ok(if given == area && !new_header { SheetFilter::TakenOver } else { SheetFilter::Goes })
 }
 
 fn bounds(host: &HostState, area: GridArea, part: Option<&str>) -> Result<(), String> {
@@ -1370,7 +1372,11 @@ pub(crate) fn prepare(
             let mut table = created(host, &tables, area, name, columns);
             table.insert_row = header_alone;
             if sheet_filter == SheetFilter::TakenOver {
-                table.filter = host.model().definitions().auto_filter(area.sheet()).cloned();
+                table.filter = host.model().definitions().auto_filter(area.sheet()).cloned().map(|mut filter| {
+                    filter.filtered_rows.retain(|row| *row <= area.last().row());
+                    (filter.area, filter.taken_in) = (area, 0);
+                    filter
+                });
             }
             if sheet_filter != SheetFilter::Stays {
                 edits.push(CellEdit::AutoFilter { sheet: area.sheet(), filter: None });
@@ -2017,15 +2023,8 @@ pub(crate) fn prepare(
                     table.column_formulas[i] = formula.map(|source| {
                         let Ok(formula) = formula_text(&source) else { return source };
                         let stored = crate::shown::stored_references(host.model(), first, &formula).unwrap_or(formula);
-                        let names = host.model().definitions().name_table();
-                        let named = |sheet: Option<&str>, name: &str| {
-                            if sheet.is_some() {
-                                return None;
-                            }
-                            let node = names
-                                .lookup(calc_doc_model::NameScope::Sheet(table.sheet), name)
-                                .or_else(|| names.lookup(calc_doc_model::NameScope::Workbook, name))?;
-                            Some(node.definition().formula.as_str())
+                        let named = |qualifier: Option<&str>, name: &str| {
+                            calc_doc::name_meant(host.model(), Some(table.sheet), qualifier, name, |_, _| None)
                         };
                         match calc_doc::file_form_with_lookup(&stored, &named, &[]) {
                             Ok(form) => {

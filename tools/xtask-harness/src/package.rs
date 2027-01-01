@@ -264,7 +264,7 @@ fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool, tuned: bool, recor
         }
         build
     };
-    let mut flags = "-C target-feature=+crt-static".to_owned();
+    let mut flags = cargo::without_builders_folders(&ws.root, "-C target-feature=+crt-static")?;
     let recorded = if tuned { Some(crate::tuned::record(ws, WINDOWS_TARGET, &flags, &build)?) } else { recording.clone() };
     if let Some(file) = &recorded {
         flags = crate::tuned::flags(&flags, file);
@@ -514,7 +514,7 @@ fn macro_tools(ws: &Workspace) -> Result<Vec<(String, Vec<u8>)>, String> {
         .arg(sources.join("Cargo.toml"))
         .arg("--target-dir")
         .arg(&target)
-        .env("RUSTFLAGS", "-C target-feature=+crt-static");
+        .env("RUSTFLAGS", cargo::without_builders_folders(&ws.root, "-C target-feature=+crt-static")?);
     let built = cargo::output(&mut build)?;
     if !built.status.success() {
         return Err(format!("cargo build of CalcVBA's programs failed:\n{}", cargo::tail(&built.stderr, 40)));

@@ -511,9 +511,9 @@ fn text_delim(
             if a[5].is_missing() {
                 fail(WorksheetErrorCode::NA)
             } else if a[5].callable_value().is_some() {
-                // A LAMBDA comes back as a cell shows one (Excel 16.0.20625, 2026-12-16,
-                // text/r3/gridrows.txt: TEXTBEFORE("a@b","x",1,0,0,LAMBDA(x,x)) is #CALC!).
-                fail(WorksheetErrorCode::Calc)
+                // A LAMBDA comes back as it is, which a cell shows as #CALC! (Excel 16.0.20729, engine cases
+                // ms-delimgrid-call and -result: `=LET(fn,TEXTBEFORE("none",":",1,0,0,LAMBDA(n,n+2)),fn(3))` is 5).
+                Ok(a[5].clone())
             } else {
                 // Excel 16.0.20625 (dc-j9k.807, 36 Touchstone probes): the value comes back as text, a
                 // blank cell as empty text, with one delimiter or several.
@@ -596,19 +596,19 @@ fn textsplit(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
 
 /// TEXTSPLIT's pad_with: one value, as a cell would show it. An array, even of one element, and a
 /// range of several cells are #VALUE! for the call; a single cell pads with its value, a blank one
-/// with 0; a LAMBDA pads with #CALC! and a union with #VALUE!, each only where padding is needed
+/// with a blank; a LAMBDA pads with itself and a union with #VALUE!, each only where padding is needed
 /// (Excel 16.0.20625, 2026-12-16, text/textsplit.txt and text/neon-6ecb4ee1e.txt: pad_with {1,2},
-/// {"p"}, H:L and OFFSET(A1,{0},0) are #VALUE!; LAMBDA(x,x) pads #CALC!, (A1,B1) pads #VALUE!).
+/// {"p"}, H:L and OFFSET(A1,{0},0) are #VALUE!; LAMBDA(x,x) shows #CALC!, (A1,B1) pads #VALUE!; 16.0.20729,
+/// engine cases ms-delimgrid-blank, -padcall and -padgrid: `=COUNT` of it leaves the padding out, and the LAMBDA
+/// taken from the array can be called).
 fn pad_with(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
     let Some(value) = a.get(5) else {
         return Ok(CalcValue::error(WorksheetErrorCode::NA));
     };
-    // A comma with nothing after it gives a blank (Excel 16.0.20625, 2026-12-24: `=TEXTSPLIT(", ",","," ",0,0,)`).
-    if value.is_missing() {
-        return Ok(CalcValue::number(0.0));
-    }
-    if value.callable_value().is_some() {
-        return Ok(CalcValue::error(WorksheetErrorCode::Calc));
+    // A comma with nothing after it pads with the omitted argument (Excel 16.0.20625, 2026-12-24:
+    // `=TEXTSPLIT(", ",","," ",0,0,)`), which SUM gives #N/A for (ms-delimgrid-reduce).
+    if value.is_missing() || value.callable_value().is_some() {
+        return Ok(value.clone());
     }
     if super::kit::is_union(value) {
         return Ok(CalcValue::error(WorksheetErrorCode::Value));
@@ -622,7 +622,7 @@ fn pad_with(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step
             let held = super::kit::held_cells(site, a, 5, sv)?;
             Ok(match held.cells.into_iter().next() {
                 Some((_, cell)) if !matches!(cell.core_ref(), CoreRef::Empty) => cell,
-                _ => CalcValue::number(0.0),
+                _ => CalcValue::empty(),
             })
         }
         _ => Ok(value.clone()),
