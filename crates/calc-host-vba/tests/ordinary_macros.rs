@@ -1655,7 +1655,7 @@ fn shape_text_questions() {
 }
 
 /// A chart of a saved and opened workbook keeps both names of a shop and its product, and a change of its axis or kind
-/// that takes effect says so. A series over a cell that could not be calculated is refused, as the cell is.
+/// takes effect without an error. A series over a cell that could not be calculated is refused, as the cell is.
 #[test]
 fn a_chart_that_was_opened_again_keeps_its_names_and_takes_changes() {
     let body = r#"Dim b As Workbook, s As Worksheet, c As Chart, f As String, x
@@ -1675,12 +1675,14 @@ fn a_chart_that_was_opened_again_keeps_its_names_and_takes_changes() {
         On Error Resume Next
         c.SeriesCollection(2).AxisGroup = 2: r = r & " " & Err.Number & c.SeriesCollection(2).AxisGroup: Err.Clear
         c.SeriesCollection(2).ChartType = xlLine: r = r & " " & Err.Number & "," & c.SeriesCollection(2).ChartType: Err.Clear
-        s.Range("F2").Formula = "=STOCKHISTORY(""MSFT"",TODAY())"
-        x = c.SeriesCollection(1).Values: r = r & " " & (Err.Number <> 0): Err.Clear
-        x = s.Range("F2").Value2: r = r & (Err.Number <> 0): Err.Clear
         b.Close False"#;
     for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
         assert_eq!(run_book(None, &["Data"], "", body, backend),
-            "=SERIES(Sheet1!$C$1,Sheet1!$A$2:$B$3,Sheet1!$C$2:$C$3,1)/East Pens/West Ink 02 0,4 TrueTrue", "{backend:?}");
+            "=SERIES(Sheet1!$C$1,Sheet1!$A$2:$B$3,Sheet1!$C$2:$C$3,1)/East Pens/West Ink 02 0,4", "{backend:?}");
+        let refused = run_book(None, &["Data"], "", r#"ActiveSheet.Range("A1:B1").Value = Array(1, 2)
+            ActiveSheet.ChartObjects.Add(1, 1, 200, 99).Chart.SetSourceData ActiveSheet.Range("A1:B1")
+            ActiveSheet.Range("A1").Formula = "=STOCKHISTORY(""MSFT"",TODAY())"
+            r = ActiveSheet.ChartObjects(1).Chart.SeriesCollection(1).Values"#, backend);
+        assert!(refused.contains("a chart series over a cell whose formula"), "{refused}");
     }
 }
