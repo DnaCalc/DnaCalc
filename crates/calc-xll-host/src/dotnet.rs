@@ -485,6 +485,9 @@ mod tests {
             fn values_of(&mut self, _: &ReferenceLike) -> Result<CalcValue, String> {
                 Err("no references here".into())
             }
+            fn worksheet_function(&mut self, _: &str, _: &[CalcValue]) -> Result<CalcValue, String> {
+                Err("no worksheet functions here".into())
+            }
             fn purpose(&self) -> CallPurpose {
                 self.0
             }
