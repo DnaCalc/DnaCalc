@@ -1,5 +1,7 @@
 # Remove Duplicates clears only half a record
 
+**[Repaired](https://github.com/DnaCalc/DnaCalc/commit/19a9f2394aaf637b15cd93aec986d7f4d7a8116c).** DNA Calc now refuses to split the two records below and leaves both columns unchanged. The [review register](../findings.tsv#L421) reports the same refusal in Excel 16.0.20729. I checked DNA Calc on `30626b03a`. The results below describe the earlier builds.
+
 **A site disappears but its 38 birds stay in the total.** Remove Duplicates accepts the edit and reports one record left. The count still totals 67 instead of 29, even after saving and reopening. Undo restores the site. Redo removes it again.
 
 ## Two records are enough

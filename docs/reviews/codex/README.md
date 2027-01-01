@@ -223,9 +223,8 @@ The named OFFSET and linked table recordings answer part of each question. Of th
 
 - [Can a sheet command displace a workbook calculation?](excel-questions/calculate-both-copies.md#can-a-sheet-command-displace-a-workbook-calculation)
 - [Do two open copies advance equally on consecutive F9 presses?](excel-questions/calculate-both-copies.md)
-- [What does TRIMRANGE show for two trim choices?](excel-questions/trimrange-spill.md)
 - [Does a sheet-local name in OFFSET behave like a workbook name after Cut and reopening?](excel-questions/cut-named-offset.md#does-a-sheet-local-name-behave-the-same-way)
-- [When does the second what-if table update after editing a name, Undo or reopening?](excel-questions/linked-trial.md)
+- [When does the second what-if table update after Undo or reopening?](excel-questions/linked-trial.md#does-an-undone-change-affect-the-next-calculation)
 - [Does Skip Blanks keep the invoice note and internal link?](excel-questions/skip-note.md)
 - [Does a blank source cell let someone type zero into a list?](excel-questions/list-blank.md)
 - [Removing subtotals when an original sale has a formula beginning with SUBTOTAL](excel-questions/remove-subtotal.md)
@@ -234,6 +233,8 @@ The named OFFSET and linked table recordings answer part of each question. Of th
 
 ## Answered by Excel
 
+- [TRIMRANGE with two trim choices](excel-questions/trimrange-spill.md) gives two errors on the sheet. The same expression inside SUM gives 11, as in DNA Calc.
+- [After a name edit, H2 updates at the first F9](excel-questions/linked-trial.md#what-if-the-direct-change-is-to-a-name). The neighboring G2 can wait until the second F9 in Excel. DNA Calc deliberately updates both columns together in these cases.
 - [A named range in OFFSET supplies the offset in the caller's row](excel-questions/cut-named-offset.md). Cutting to the same row on another sheet keeps the sum. An array constant gives a different result.
 - [The second what-if table updates on the first F9](excel-questions/linked-trial.md) when the direct input changes, even after changing and restoring another input by hand.
 - [A hidden Total Row follows a moved input](excel-questions/hidden-total.md). [Repaired](https://github.com/DnaCalc/DnaCalc/commit/10a924901537fce8fc1e642bd7615022b340f7ee) and checked again on January 1.

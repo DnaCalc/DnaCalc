@@ -4,9 +4,16 @@
 
 ## What if the direct change is to a name?
 
-Use the two [one-row tables](../linked-trial.md#the-trial-uses-the-same-11-as-the-formula). Define `Birds` as `=19` at workbook scope and put `=A2+Birds` in H1 instead of `=A2+A4`. In Manual change A3 to 29 and then change `Birds` to `=47` in Name Manager. Record H1 and H2 after each of two presses of F9. Repeat with the edits reversed and with only the name changed. Please include the Excel build and whether editing the name itself calculated either cell.
+**Changing the name alone did not update the displayed values in Manual. The first F9 updated both H1 and H2.** Windows Excel 16.0.20729.20116 recorded these results with the two [one-row tables](../linked-trial.md#the-trial-uses-the-same-11-as-the-formula). H1 reads `=A2+Birds`. The name changes from `=19` to `=47` and A3 from 17 to 29. Before F9, G2 showed 33 and H1 and H2 both showed 30 in every case.
 
-I expect H2 to match H1 because F2 and A2 are both 11 and neither H formula uses A3. On DNA Calc `0e06372fd` the first F9 gives [58 and 30](../linked-trial.md#changing-a-name-still-saves-30) in both orders, but 58 and 58 when changing only the name. The second F9 always gives 58 and 58.
+| Edits in order | H1 and H2 at first F9 | G2 at first F9 | G2 at second F9 |
+|---|---:|---:|---:|
+| [Birds only](../../../../crates/calc-host/tests/fixtures/engine/cw-triallink-pending-name-only/excel.json) | 58 | 33 | 33 |
+| [Birds, A3](../../../../crates/calc-host/tests/fixtures/engine/cw-triallink-pending-name-name-then-through/excel.json) | 58 | 45 | 45 |
+| [A3, Birds](../../../../crates/calc-host/tests/fixtures/engine/cw-triallink-pending-name-through-then-name/excel.json) | 58 | 33 | 45 |
+| [A3, Birds, A4](../../../../crates/calc-host/tests/fixtures/engine/cw-triallink-pending-name-name-then-cell/excel.json), adding A4 to H1 and changing it from 0 to 13 | 71 | 33 | 45 |
+
+This separates [the repaired H2 error](../linked-trial.md#changing-a-name-still-saves-30) from [an intentional difference in G2](../../../user/steady-answers.md#a-what-if-table-that-reads-another-one). Excel left G2 at 33 when A3 changed first, even though G1 already showed 45. DNA Calc gives 45 at once in both orders.
 
 ## Does an undone change affect the next calculation?
 

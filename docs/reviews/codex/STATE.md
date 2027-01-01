@@ -8,9 +8,13 @@ Use only codex/findings in DnaCalc. No production edits. Only cases, scripts, ge
 
 ## Resume here
 
-Fetched both branches on January 1 from 21:49 through 22:32 UTC. Master advanced 20 commits to b75e48f14. [Report](STATUS.md) at 22:32, [look back](METHOD.md) at 09:48. **Of 25 confirmed faults since resuming, 24 are repaired.** [Calculate Sheet can displace the only Calculate Now](calculate-other-sheet.md). The [register](../findings.tsv) lists 174 `reviewer` reports, 171 repaired, two no-fault and one waiting for Excel. It does not yet include the new case.
+Fetched both branches on January 1 from 22:49 through 22:58 UTC. Master advanced one commit to 30626b03a. [Report](STATUS.md) at 22:32, [look back](METHOD.md) at 09:48. **Of 25 confirmed faults since resuming, 24 are repaired.** [Calculate Sheet can displace the only Calculate Now](calculate-other-sheet.md). The [register](../findings.tsv) lists 174 `reviewer` reports, 171 repaired, two no-fault and one waiting for Excel. It does not yet include the sheet calculation case.
 
-Next: check MATCH in one-cell arrays after changing the order and contents of the lookup range. Compare ordinary formulas, Undo, Redo and reopening. The whole-axis sums beside a moving INDIRECT are still pending. Keep [Excel timing](excel-questions/calculate-both-copies.md), [TRIMRANGE](excel-questions/trimrange-spill.md), [linked tables](excel-questions/linked-trial.md) and [OFFSET](excel-questions/cut-named-offset.md) separate from the repairs.
+Next: compare [whole-row and whole-column sums](../../../tools/scale-suite/SPAN.md) with bounded sums beside a moving INDIRECT. Switch its target between two equal cells, edit each one, undo, redo and reopen. Keep [Excel timing](excel-questions/calculate-both-copies.md), [Undo and reopening linked tables](excel-questions/linked-trial.md#does-an-undone-change-affect-the-next-calculation) and [sheet-local OFFSET](excel-questions/cut-named-offset.md#does-a-sheet-local-name-behave-the-same-way) separate from the repairs.
+
+- January 1, 22:49 round. **No new fault.** On clean isolated 30626b03a the [sheet calculation case](calculate-other-sheet.md) still saved 40 instead of 52, with both controls at 52. Twelve repaired cases passed. The new [Windows Excel recordings](excel-questions/linked-trial.md#what-if-the-direct-change-is-to-a-name) confirm the repair for the named input. When A3 changed before the name, G2 kept 33 for one calculation in Excel. DNA Calc [deliberately gives 45](../../user/steady-answers.md#a-what-if-table-that-reads-another-one). No live Excel or browser.
+- For [MATCH](../../../tools/scale-suite/ROLES.md), Lean proved the first positions of 11 and 29 and that four edits commute: swap the ends of the list, toggle two duplicates and change which lookup has weight 7 rather than 13. Tried all 24 orders from both ends with 65 and 257 rows. Compared the same two terms in both orders as ordinary formulas and one-cell arrays. All 508,032 readings agreed across 4,032 states in 576 trials, including Undo, Redo, forced calculation and reopening. Interrupted 1,152 calculations, cancelling 576. At most 165 advances. In 96 runs with worker activity, workers evaluated 4,800 ordinary MATCH cells and no array cells. All 96 pairs of saved files matched part for part. Checked 31,104 inputs and 24,192 results, including 9,600 one-cell arrays, in 192 files.
+- Extended the [TRIMRANGE comparison](excel-questions/trimrange-spill.md) to two, three and four changing choices supplied by INDEX, arithmetic, TAKE, INDIRECT or OFFSET. Changed which cell came first, grew and shrank the spill, undid, redid and reopened. All 8,800 readings agreed in 80 trials. Checked 1,360 inputs, 400 spilled errors, 160 spill ranges and 960 dependent results in 160 saved files. Removed superseded proof builds, leaving 44 GiB free.
 
 - January 1, 22:19 round. **[Calculate Sheet, Calculate Now, Calculate Sheet](calculate-other-sheet.md) can leave 40 instead of 52 on another sheet.** The [case](cases/entry.rs#L3741-L3830) failed only its final comparison on clean isolated 14122ed4d and b75e48f14. With 65 formulas, both sheet runs finished and the workbook never ran. With 64 formulas or a wait after Calculate Now the pasted number reopened as 52. Native Linux, no physical keys, browser or live Excel.
 - [TLC](cases/SheetRequests.tla) checked progress in 97 states. Six of 20 completed histories lost the workbook calculation. Keeping that request separately passed progress and coverage in 103 states. On each build the page worker matched all 40 trials at the ends of the four size bands. In 448 more trials, 56 of 384 with Calculate Now saved 40. Checked 51,756 values in 488 files per build and compared the files part for part. All 132 further trials on b75e48f14 matched [Lean](cases/RequestBalance.lean#L55-L86) at five through eight steps per sheet. All 44 arrivals between runs saved 40. The 36 earlier arrivals got a refusal and the 52 later arrivals ran all three commands. Checked 53,070 saved values.
@@ -630,10 +634,10 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in Dna
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | b75e48f14ab3309fc0eaa9afaf08dfaa4b19837e | b75e48f14 | 1406 | 509 |
+| DnaCalc | 30626b03aa463d916e50a86317f4154ba21ad912 | 30626b03a | 1407 | 509 |
 | CalcVBA | 5d7083fb84148762dcb0fcd52b08416243b6150e | 5d7083fb8 | 53 | 0 |
 
-Of 1,980 DnaCalc commits, 65 exclusions sit outside both columns. See the completed groups below.
+Of 1,981 DnaCalc commits, 65 exclusions sit outside both columns. See the completed groups below.
 
 ## Work and proof
 
@@ -651,7 +655,9 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 
 ### DnaCalc
 
-628 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only`. These are mechanical checks. Keep both parents separate. January 1 added 297 to the previous 331. In `09dd44037..b75e48f14`, 76 other merges and 433 of 567 non-merges remain to classify or review. Do not treat a review of one change in a mixed commit as clearing the rest.
+628 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only`. These are mechanical checks. Keep both parents separate. January 1 added 297 to the previous 331. In `09dd44037..30626b03a`, 76 other merges and 433 of 568 non-merges remain to classify or review. Do not treat a review of one change in a mixed commit as clearing the rest.
+
+- January 1, 22:49: checked 30626b03a. Verified all 12 workbook and scenario hashes, the 32 operations and states and the results in six new recordings from Windows Excel 16.0.20729.20116. The summary reports 182 of 184 formula comparisons matched, including 40 held, two mismatches in G2 and no refusals. Both are listed as `change-order`. All 2,805 earlier summaries stayed the same. Of 2,811 workbooks, 214 have formula result failures and another 16 differ only in formula text, leaving 2,581 in agreement. No full suite replay. The [Remove Duplicates](duplicate-bird-counts.md) answer comes from the register, not one of the six recordings.
 
 - January 1, 22:19: across both rounds, seven clean merges and 779a7e586 resolving register conflicts only. Checked the four repairs in 19a9f2394 and their register entries in 98920bfce. All eight native view menu tests passed, including choosing a view before loading the workbook (bdde4dbe6, fd17fbb28). Checked the nightly pointer d555d429d. All 146 figures in [the one-cell array benchmark](../../../tools/scale-suite/ROLES.md) ae9ed4750 matched the CSV: 11 commands, 257 configurations, 263 pairs and 789 paired trials. No independent Windows timings. Leave 289b035b5 pending for the long runs on Windows. Exclude ddac8c2b9, 0e6787ad0, 090b9ef5c and 50e112e68.
 
