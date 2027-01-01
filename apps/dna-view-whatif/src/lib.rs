@@ -194,8 +194,7 @@ fn view(part: PartContext, own: Option<Part>) -> impl IntoView {
 
 /// What a person must know before trusting the numbers: they wait for F9, or a case would write over a formula.
 fn notes(session: Session, reading: reading::Reading) -> impl IntoView {
-    let status = session.following::<calc_skin::query::CalcState>();
-    let waits = Memo::new(move |_| matches!(status.at(Some(calc_skin::query::CalcState)), dna_kit::Live::Ready(answer) if answer.body.word() == "Calculate"));
+    let waits = session.waits_for_f9();
     let over = Memo::new(move |_| {
         let formulas = reading.formulas.get();
         reading.cases.with(|cases| cases.iter().filter_map(|case| {

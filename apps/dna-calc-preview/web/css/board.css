@@ -23,7 +23,7 @@
 .dna-board-gap { flex: 1; }
 .dna-board-more { color: var(--dna-ink-2); font-variant-numeric: tabular-nums; }
 .dna-workbook .dna-board .dna-board-chip { border-radius: 1rem; border-color: var(--dna-accent-ink); }
-.dna-board-note { margin: 0; padding: 0.6rem 0.8rem; color: var(--dna-ink-2); }
+.dna-board-note, .dna-board-waits { margin: 0; padding: 0.6rem 0.8rem; color: var(--dna-ink-2); }
 .dna-board-card-menu { position: relative; }
 .dna-board-card-menu > summary {
     padding: 0.25rem 0.6rem;

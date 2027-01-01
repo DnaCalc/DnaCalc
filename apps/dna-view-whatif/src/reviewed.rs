@@ -103,3 +103,23 @@ fn an_error_in_the_first_label_leaves_the_other_ranges() {
     let found = ranges.get_untracked().unwrap();
     assert!(found.sound().any(|row| row.at == at(2, 8) && [row.low, row.likely, row.high] == [16., 18., 23.]), "{found:?}");
 }
+
+/// An input of a case became a formula since: entering the case would lose the calculation.
+#[test]
+fn a_case_never_takes_the_place_of_a_formula() {
+    let _ = Executor::init_futures_executor();
+    let page = Page::open();
+    let session = page.session;
+    let (rate, total) = (page.at(1, 1), page.at(1, 2));
+    fill(&page, &[(rate, "2"), (page.at(5, 5), "3"), (total, "=A1*10")]);
+    let state = State::default();
+    let view = reading::follow(session, state);
+    read(&page, view);
+    edits::keep(session, state, "Busy", &vec![(rate, number(10.))], &[]).unwrap();
+    fill(&page, &[(rate, "=E5+1")]);
+    read(&page, view);
+    let case = view.cases.get_untracked()[0].clone();
+    assert!(edits::enter_case(session, state, view, &case.name, &case.values).is_err());
+    page.settle();
+    assert_eq!([page.shown(rate), page.shown(total)], ["4", "40"]);
+}

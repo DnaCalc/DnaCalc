@@ -101,7 +101,7 @@ pub(crate) struct State {
     pub unset: RwSignal<bool>,
     pub boards: RwSignal<BTreeMap<String, Setting>>,
     /// The workbook whose settings these are. The window can go to another workbook while the Board isn't shown.
-    of: RwSignal<Option<WorkbookId>>,
+    pub of: RwSignal<Option<WorkbookId>>,
     /// The table or the first cell of each list of the workbook.
     pub places: RwSignal<BTreeMap<String, SourceRef>>,
     pub only: RwSignal<Only>,
@@ -136,6 +136,7 @@ impl Default for State {
             list: RwSignal::new(None),
             unset: RwSignal::new(false),
             boards: RwSignal::new(BTreeMap::new()),
+            of: RwSignal::new(None),
             places: RwSignal::new(BTreeMap::new()),
             only: RwSignal::new(Only::default()),
             overview: RwSignal::new(false),

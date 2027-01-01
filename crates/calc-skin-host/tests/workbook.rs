@@ -15518,14 +15518,56 @@ fn undo_of_a_change_on_a_hidden_worksheet_stays_on_the_one_in_view() {
     operator.commit(revised(1, stamp(), ModelChange::CopySheet { sheet, before: None })).unwrap();
     let hidden = host.with_session(SelectionCause::Open, |session| Sheet::of(session.host().sheets()[1].id()));
     operator.commit(revised(2, stamp(), ModelChange::SetSheetHidden { sheet: hidden, hidden: true })).unwrap();
-    let select = |sheet: Sheet| {
+    let select = |sheet: Sheet, number| {
         let at = Key(sheet.0, sheet.1, 2, 2);
-        operator.select(Selection { seq: 100, target: target(at), active: Some(at), grouped: vec![], item: None }).unwrap();
+        operator.select(Selection { seq: 100, target: target(at), active: Some(at), grouped: vec![], item: None }, number).unwrap();
     };
-    select(hidden);
+    select(hidden, 1);
     operator.commit(batch(3, vec![enter(Key(hidden.0, hidden.1, 1, 1), "40")])).unwrap();
-    select(sheet);
+    select(sheet, 2);
     operator.run(Operation::Undo).unwrap();
     let active = host.with_session(SelectionCause::Open, |session| session.selection().active.map(|at| Sheet::of(at.sheet())));
     assert_eq!(active, Some(sheet));
+}
+
+/// A Notebook or App that shows a chart loses it when the chart is deleted, and the next chart doesn't
+/// come in its place. Undo of the deletion gives it back.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn what_stands_on_a_deleted_chart_never_takes_the_next_one() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let revise = |number, change| {
+        let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        operator.commit(revised(number, stamp, change)).unwrap();
+        while host.advance() {}
+    };
+    let chart = || ModelChange::InsertChart {
+        selected: Area(at(1, 1), at(3, 1)), chart: ChartChoice::Column, shown: Area(at(5, 1), at(25, 10)), by_rows: None,
+    };
+    operator.commit(batch(1, vec![enter(at(1, 1), "4"), enter(at(2, 1), "6"), enter(at(3, 1), "9")])).unwrap();
+    while host.advance() {}
+    revise(2, chart());
+    let id = calc_doc_model::AnchorId(std::num::NonZeroU128::new(12).unwrap());
+    let name = || host.with_session(SelectionCause::Open, |session| {
+        session.host().model().definitions().charts(sheet.id())[0].name.clone()
+    });
+    let stands = || host.with_session(SelectionCause::Open, |session| {
+        session.host().model().view_part().anchor(id).unwrap().object_target().map(|(_, name)| name.to_owned())
+    });
+    let first = name();
+    host.with_session(SelectionCause::Open, |session| {
+        let anchor = calc_doc_model::ViewAnchor::object(id, session.host().model().sheets()[0].key(), first.clone());
+        let part = calc_doc_model::ViewPart::default().with_anchor(anchor);
+        assert!(session.dispatch(calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::View(part.into())] }).accepted());
+    });
+    assert_eq!(stands(), Some(first.clone()));
+    revise(3, ModelChange::DeleteObjects { sheet, names: vec![first.clone()] });
+    assert_eq!(stands(), None);
+    host.with_session(SelectionCause::Open, |session| assert!(session.dispatch(calc_host::SkinIntent::Undo).accepted()));
+    assert_eq!(stands(), Some(first.clone()));
+    revise(4, ModelChange::DeleteObjects { sheet, names: vec![first.clone()] });
+    revise(5, chart());
+    assert_eq!(stands(), None);
 }

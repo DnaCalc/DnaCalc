@@ -4978,7 +4978,7 @@ impl HostSession {
             let steps = self.history.undo_depth();
             self.owed.retain(|_, made| *made < steps);
         }
-        self.show_quietly(shown, receipt);
+        self.show_again(shown, receipt);
         self.after_commit(receipt, None);
         self.show_zeros(self.data_tables_without_values(), receipt);
         Ok(())
@@ -5115,7 +5115,7 @@ impl HostSession {
         step.taken = taken;
         let shown = step.after.clone();
         self.history.redone(step);
-        self.show_quietly(shown, receipt);
+        self.show_again(shown, receipt);
         self.after_commit(receipt, None);
         self.show_zeros(self.data_tables_without_values(), receipt);
         Ok(())
@@ -5277,7 +5277,8 @@ impl HostSession {
         self.show_quietly(selection.into(), receipt);
     }
 
-    fn show_quietly(&mut self, shown: Shown, receipt: &mut IntentReceipt) {
+    /// After Undo or Redo.
+    fn show_again(&mut self, shown: Shown, receipt: &mut IntentReceipt) {
         // A change on a hidden sheet, as the Notebook's own, is taken back where it stands: the person stays on the
         // sheet they look at, and the next entry goes there.
         let model = self.host.model.clone();
@@ -5288,6 +5289,10 @@ impl HostSession {
         if on(shown.chart, shown.selection.active).is_some_and(hidden) && now.is_some_and(|sheet| model.sheet_by_id(sheet).is_some() && !hidden(sheet)) {
             return;
         }
+        self.show_quietly(shown, receipt);
+    }
+
+    fn show_quietly(&mut self, shown: Shown, receipt: &mut IntentReceipt) {
         receipt.deltas += self.set_view_selection(shown.selection, shown.chart);
     }
 
