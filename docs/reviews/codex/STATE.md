@@ -8,7 +8,10 @@ Use only codex/findings in DnaCalc. No production edits. Only cases, scripts, ge
 
 ## Resume here
 
-Fetched both branches on January 1 at 09:49 and 09:54 UTC. Neither moved. Master 95af0946d. [Report](STATUS.md) and [look back](METHOD.md) January 1 at 09:48. One new fault at 09:54, outside the [register](../findings.tsv). It still lists 148 `reviewer` reports, 146 repaired, one no-fault and one waiting for Excel. This includes follow-ups and questions. Keep these separate from December's historical counts. **Ten repairs checked independently on resumption.**
+Fetched both branches on January 1 at 10:19 and 10:25 UTC. Master 935730e3e. [Report](STATUS.md) and [look back](METHOD.md) January 1 at 09:48. Two new faults since then, latest 10:25, outside the [register](../findings.tsv). It still lists 148 `reviewer` reports, 146 repaired, one no-fault and one waiting for Excel. This includes follow-ups and questions. Keep these separate from December's historical counts. **Ten repairs checked independently on resumption.**
+
+- January 1, 10:19 round. [Reapply moves a newly appended subtotal](appended-subtotal.md). On clean isolated 935730e3e, [the case](cases/entry.rs#L2378-L2440) moved 40 to the top and saved 0. Choosing Hill again first kept 40. Of 128 further trials, all 16 totals brought in during Reapply moved and gave zero. Reapplying again after reopening hid them. All 48 totals already in range and 64 ordinary observations behaved as expected. Checked 192 files. The earlier repair in 4ca9bc209 protects totals inside the old range. No browser or live Excel run.
+- On the same build, 240 fixed-range trials and 2,400 states agreed. Compared final observations with bare, parenthesized and plus-zero SUBTOTALs, both sort directions, with and without a filter criterion and zero, one or three unused rows. Changed the first count and a hidden site, reapplied, checked Undo and Redo, and verified row IDs, visibility, formulas, counts and sort references in 600 files. [Reopen-first trial](METHOD.md) 2 of 3: 120 extra runs took 7.77 seconds versus 6.43 seconds for the original 120, excluding common setup. No additional difference.
 
 - January 1, 09:49 round. [Reapply reverses a custom sort after reopening](saved-site-order.md). Clean isolated 95af0946d. In the [two-row case](cases/entry.rs#L2328-L2376), the first count changed from 29 to 11 for both a table and a filtered range. Two different lists produced identical XLSX bytes in each pair. Repeated with and without an explicit rebuild. No live Excel or browser. This checks the Reapply part of 997c7de66, not the rest of that commit.
 - Two sort keys, six sightings and four site spellings. Checked row IDs and first-ID formulas across 256 trials, 1,344 states and 384 XLSX files. Varied column insertion, tie changes and the second direction. Undo and Redo repeated each changed order. [Reopen-first trial](METHOD.md) 1 of 3: the 128 extra runs took 4.59 seconds, versus 2.83 seconds for the original 128, excluding common setup. All 64 wrong orders needed reopening before Reapply. Reopening only at the end missed every one.
@@ -508,11 +511,11 @@ Fetched both branches on January 1 at 09:49 and 09:54 UTC. Neither moved. Master
 
 ### Next work
 
-1. Check the last row of totals under a worksheet filter (4ca9bc209). Compare a final SUBTOTAL with a normal last observation, then sort or reapply after changing a key. Compare fresh and reopened sheets, record the extra time for trial 2, and inspect the last row's saved formula and sort area. The `ms-spillturn-path` checker disagreement under 09ef96409 remains unresolved; the recorded steps alone did not show a wrong result. An IFERROR argument referring to B1 with `=IF(TRUE,#NAME?,0)` once left a browser waiting for preview. No cause or saved change established.
+1. Follow the range a filter takes in from below through row insertion and deletion (4ac6a7e6b), then create a table across it. Compare fresh and reopened sheets and time trial 3. Check the actual saved filter range, table and visible IDs. The `ms-spillturn-path` checker disagreement under 09ef96409 remains unresolved; the recorded steps alone did not show a wrong result. An IFERROR argument referring to B1 with `=IF(TRUE,#NAME?,0)` once left a browser waiting for preview. No cause or saved change established.
 2. The first 171 scenarios included 60 rejected data table edits. Reran those with the correct D1:E4 rectangle, plus patterns for sorting, displayed precision and names. All 114 corrected inputs ran. Another 36 name changes isolated differences on saving and reentering the @ prefix, overlapping open dc-v3ikr.68 and dc-hkebk. Do not count them as new faults. Trials with 480 results agreed with entry and forced calculation. Sixteen shared range scenarios gave 51,172 comparisons without a discrepancy.
 3. Verified 83 compressed and raw answer files from CalcFunc-Evidence against manifest.tsv. Applied 521,741 distinct numeric argument and answer tuples from 13 functions to the library, excluding errors, unsupported rows and non-normal inputs other than zero. At least one of the Intel or AMD models matched each numeric result. Every direct answer obtained matched the general route for its own mode. This does not select a CPU for a recording of unknown provenance. Check recorded errors next and separate processor-specific cases. That checkout is absent on this orb.
 
-On this Linux orb use `. "$HOME/.cargo/env"` for Rust 1.94.1. The clean DnaCalc worktree is `.amp/in/orb-backup/isolated`. From there run the absolute path to the review branch's `cases/entry.sh` with the test name and the absolute build directory `target/proof-95af0946d` under the review root. Use `CARGO_NET_GIT_FETCH_WITH_CLI=true CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3 RUST_MIN_STACK=16777216`. Only run named, in-scope cases. The old scenario executable from 416aede20 predates the repairs. Rebuild before using it. Nothing in scratch is required for the published cases.
+On this Linux orb use `. "$HOME/.cargo/env"` for Rust 1.94.1. The clean DnaCalc worktree is `.amp/in/orb-backup/isolated`. From there run the absolute path to the review branch's `cases/entry.sh` with the test name and the absolute build directory `target/proof-935730e3e` under the review root. Use `CARGO_NET_GIT_FETCH_WITH_CLI=true CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3 RUST_MIN_STACK=16777216`. Only run named, in-scope cases. The old scenario executable from 416aede20 predates the repairs. Rebuild before using it. Nothing in scratch is required for the published cases.
 
 Earlier environment notes, including checks in the other repository, are in the [18:04 checkpoint](https://github.com/DnaCalc/DnaCalc/blob/a224b7b40748ef7ee1139554e34298d501a6f633/docs/reviews/codex/STATE.md#next-work).
 
@@ -522,8 +525,10 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in Dna
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | 95af0946d6cd38b942712fd7f4b0cf29349aa7aa | 95af0946d | 1240 | 469 |
+| DnaCalc | 935730e3e3d86f613a41786a778c5cf58b57b936 | 935730e3e | 1242 | 469 |
 | CalcVBA | 5d7083fb84148762dcb0fcd52b08416243b6150e | 5d7083fb8 | 53 | 0 |
+
+Of 1,714 DnaCalc commits, three new exclusions sit outside both columns. See the completed groups below.
 
 ## Work and proof
 
@@ -541,7 +546,9 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 
 ### DnaCalc
 
-523 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only`. These are mechanical checks. Keep both parents separate. January 1 added 192 to the previous 331. In `09dd44037..95af0946d`, 72 other merges and 397 of 414 non-merges remain to classify or review. Do not treat a review of one change in a mixed commit as clearing the rest.
+525 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only`. These are mechanical checks. Keep both parents separate. January 1 added 194 to the previous 331. In `09dd44037..935730e3e`, 72 other merges and 397 of 417 non-merges remain to classify or review. Do not treat a review of one change in a mixed commit as clearing the rest.
+
+- January 1, 10:19: 73070b643 and 89d75e48b are the two new clean merges. Excluded 5f29d77ed and 4b554f435 (forms and macro integration) and 935730e3e (workflow triggers and maintenance notes). No new worksheet change. Rebuilt the workbook port on the new dependencies.
 
 - January 1: checked 17 non-merges against the cases above. Copies: 5913867ee. Charts: ae6fbf027, f61941248. Sparklines: 003b74319, 48724ffac, 06c9b8f02, 110ecf212. Filter choices: 84d8b254b, 3ad8af2c0, 4539dcacd, 5bfe83ff4. Spill exchange: 3660cc50f, 63caa390f. Fixed arrays: 98a1fc2c3, f5f6a7c09. SCAN: a84a1a66a, 4f282f849. Read the corresponding regression coverage and ran the independent cases, not the product suites.
 

@@ -2374,3 +2374,67 @@ fn saved_site_order() {
     }
     assert!(differences.is_empty(), "Reapply changed the order: {differences:?}");
 }
+
+// Reapply grows the range. Its filter and its sort must agree on where the total is.
+#[test]
+fn appended_subtotal() {
+    use calc_skin::query::Query;
+    let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut totals = Vec::new();
+    for extend_first in [true, false] {
+        let (host, sheet) = blank();
+        let port = connect(&host);
+        let mut commit = edits(&host, &port);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        commit(vec![
+            put(5, 1, "Site"), put(5, 2, "Birds"), put(6, 1, "Hill"), put(6, 2, "11"),
+            put(7, 1, "Hill"), put(7, 2, "29"), put(8, 1, "Pine"), put(8, 2, "13"),
+        ]).unwrap();
+        let selected = Area(at(5, 1), at(8, 2));
+        commit(vec![Change::Model(ModelChange::ToggleAutoFilter { selected })]).unwrap();
+        let hill = || Change::Model(ModelChange::SetColumnFilter {
+            at: at(5, 1), values: vec!["Hill".into()], blank: false, clear: false,
+        });
+        commit(vec![hill()]).unwrap();
+        commit(vec![Change::Model(ModelChange::SortRows {
+            selected, keys: vec![RowSort { column: 1, descending: true }], header: true,
+            case_sensitive: false, orders: vec![],
+        })]).unwrap();
+        commit(vec![put(9, 1, "Total")]).unwrap();
+        commit(vec![put(9, 2, "=SUBTOTAL(9,B6:B8)")]).unwrap();
+        if extend_first { commit(vec![hill()]).unwrap(); }
+        let read = |h: &SkinHost| {
+            let q = query::Cells { interest: Interest::Area(Area(at(6, 1), at(9, 1))) };
+            let cells = query::Cells::decode(connect(h).ask(q.request(), BUDGET).unwrap()).unwrap().body.cells;
+            let row = cells.iter().find(|c| c.input == "Total").unwrap().at.2;
+            h.with_session(SelectionCause::Open, |b| {
+                let id = b.host().sheets()[0].id();
+                let filter = b.host().model().definitions().auto_filter(id).unwrap();
+                assert_eq!(filter.filtered_rows.iter().copied().collect::<Vec<_>>(), [8]);
+                let key = CellKey::new(id, row, 2).unwrap();
+                (filter.area.last().row(), row, b.host().shown_formula(key).unwrap(), calculated(b, key))
+            })
+        };
+        let back = reopen_survey(&host);
+        for (reopened, h) in [(false, &host), (true, &back)] {
+            let p = connect(h);
+            let before = read(h);
+            assert_eq!(before, (if extend_first { 9 } else { 8 }, 9, "=SUBTOTAL(9,B6:B8)".into(), 40.));
+            edits(h, &p)(vec![Change::Model(ModelChange::ReapplyFilter { at: at(5, 1) })]).unwrap();
+            let after = read(h);
+            println!("extend_first={extend_first} reopened={reopened} {before:?} -> {after:?}");
+            assert_eq!(read(&reopen_survey(h)), after);
+            if after != before {
+                p.run(Operation::Undo).unwrap();
+                while h.advance() {}
+                assert_eq!(read(h), before);
+                p.run(Operation::Redo).unwrap();
+                while h.advance() {}
+                assert_eq!(read(h), after);
+            }
+            totals.push(after);
+        }
+    }
+    assert_eq!(totals, vec![(9, 9, "=SUBTOTAL(9,B6:B8)".into(), 40.); 4]);
+}
