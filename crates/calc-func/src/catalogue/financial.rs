@@ -250,7 +250,7 @@ pub(super) fn date_1900(
 
 /// AMORLINC and AMORDEGRC share the measured scalar and date admission order. A cost, salvage,
 /// period or rate past the double range lies past every number, with its sign, in the comparisons
-/// here, and is #NUM! once the basis has been read, so an error there comes first (Excel
+/// here, after which the basis is read, so an error there comes first ([`past_range_amor`]; Excel
 /// 16.0.20625, cfr2 S08, E1 = ROUND(8E+307*2,-308): `=AMORDEGRC(E1,40000,40180,0,1,0.15,A9)` with A9
 /// #N/A is #N/A; dc-6tn5f: `=AMORLINC(1000,45000,45100,E1,1,0.15,A9)`, a salvage above the cost,
 /// #NUM!, and `=AMORLINC(E1,45000,45100,E1,1,0.15,A9)` #N/A).
@@ -271,10 +271,28 @@ fn amor_arguments(site: &Site<'_>, a: &[CalcValue], sv: &EvalServices<'_>) -> St
         return fail(W::Num);
     }
     let basis = if given(a, 6) { super::kit::num_without_logical(site, a, 6)? } else { 0.0 };
-    if ![cost, salvage, period, rate].into_iter().all(f64::is_finite) {
+    if !salvage.is_finite() {
         return fail(W::Num);
     }
     Ok([cost, purchased, first, salvage, period, rate, basis])
+}
+
+/// The charge of AMORLINC or AMORDEGRC for a `[cost, period, rate]`: one of them past the double range
+/// passes every check as a very large number does, and its charge, no number, is stored as 0
+/// (Excel 16.0.20729, engine cases ms-dep-dated, -period and -rate, B1 = ROUND(8E+307*2,-308):
+/// AMORLINC(B1,45000,45200,1,0,0.2,0), AMORLINC(100,45000,45200,1,B1,0.2,0) and
+/// AMORLINC(100,45000,45200,1,0,B1,0) are 0, and alike AMORDEGRC but for the rate, whose life is too
+/// short: #NUM!).
+fn past_range_amor(
+    site: &Site<'_>,
+    numbers: [f64; 3],
+    charge: impl FnOnce([f64; 3]) -> Result<f64, amor::AmorDepreciationEvalError>,
+) -> Step<CalcValue> {
+    if numbers.iter().all(|n| n.is_finite()) {
+        return amor_out(site, charge(numbers));
+    }
+    let large = numbers.map(|n| if n.is_finite() { n } else { f64::MAX });
+    amor_out(site, charge(large).map(|_| 0.0))
 }
 
 fn amor_out(
@@ -756,6 +774,24 @@ ported_shared_family! {
         // absent trailing factor takes the default of two.
         let (numbers, factor) = (read(s, a)?, read_opt(s, a, 5, [2.0])?);
         let no_switch = opt_flag(s, a, 6, false)?;
+        // A life past the double range (ROUND(8E+307*2,-308) is B1) makes the rate no number. The
+        // first year's charge is then #NUM!, with a switch every other interval #DIV/0!, and without
+        // one a later year's charge 0 (Excel 16.0.20729, engine case ms-dep-life: VDB(100,1,B1,0,0) is
+        // #NUM! and over 0 to 1, 1 to 1 and 1 to 2 #DIV/0!; with TRUE #NUM!, #NUM!, 0 and 0).
+        let [cost, salvage, life, start, end] = numbers.stored();
+        if life.is_nan() && life.is_sign_positive() {
+            super::kit::within_range(&[cost, salvage, start, end], W::Num)?;
+            let [factor] = factor.judged()?;
+            return if cost < 0.0 || salvage < 0.0 || factor < 0.0 || start < 0.0 || end < start {
+                fail(W::Num)
+            } else if no_switch && start >= 1.0 {
+                Ok(CalcValue::number(0.0))
+            } else if no_switch || end == 0.0 {
+                fail(W::Num)
+            } else {
+                fail(W::Div0)
+            };
+        }
         let ([cost, salvage, life, start, end], [factor]) = (numbers.judged()?, factor.judged()?);
         match dep::vdb_kernel(cost, salvage, life, start, end, factor, no_switch) {
             // A walk Excel does not finish either (dc-y4ahp).
@@ -769,14 +805,18 @@ ported_shared_family! {
         // Counted a day later in a workbook with 1904 dates (super::bonds::day_later), as AMORDEGRC.
         let later = super::bonds::day_later(sv);
         let (purchased, first) = (purchased + later, first + later);
-        amor_out(s, amor::amorlinc_kernel(cost, purchased, first, salvage, period, rate, Some(basis)))
+        past_range_amor(s, [cost, period, rate], |[cost, period, rate]| {
+            amor::amorlinc_kernel(cost, purchased, first, salvage, period, rate, Some(basis))
+        })
     }
     27 amordegrc_fn |s, a, sv| {
         let [cost, purchased, first, salvage, period, rate, basis] = amor_arguments(s, a, sv)?;
         // Counted a day later in a workbook with 1904 dates (super::bonds::day_later).
         let later = super::bonds::day_later(sv);
         let (purchased, first) = (purchased + later, first + later);
-        amor_out(s, amor::amordegrc_kernel(cost, purchased, first, salvage, period, rate, Some(basis)))
+        past_range_amor(s, [cost, period, rate], |[cost, period, rate]| {
+            amor::amordegrc_kernel(cost, purchased, first, salvage, period, rate, Some(basis))
+        })
     }
     28 dollarde_fn |s, a, sv| {
         let [price, fraction] = required(s, a)?.judged()?;

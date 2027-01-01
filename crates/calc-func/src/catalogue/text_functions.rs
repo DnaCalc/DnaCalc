@@ -450,7 +450,9 @@ fn textjoin(
     sv: &mut crate::call::EvalServices<'_>,
 ) -> Step<CalcValue> {
     super::kit::scalar_error(&a[0])?;
-    let ignore_empty = super::kit::flag(site, a, 1)?;
+    // Nothing between the commas is TRUE, its default (Excel 16.0.20729: `=TEXTJOIN(",",,A1:C1)` leaves a blank
+    // B1 out); a blank cell is FALSE.
+    let ignore_empty = a[1].is_missing() || super::kit::flag(site, a, 1)?;
     argument_errors(&a[2..])?;
     let delimiters = delimiters(site, a, sv)?;
     let mut joined: Vec<u16> = Vec::new();

@@ -586,6 +586,10 @@ const CRITERION_CHECKS: &[&str] = &[
 // NEGBINOM.DIST, NEGBINOMDIST, POISSON and POISSON.DIST pass it over: with f a valid call of each the
 // formula is 1, and with an argument that makes it #NUM! 11 (dc-51lkt, two calls each).
 // RATE, VDB and XIRR pass it over too, whether they return a number or a domain error (dc-51lkt).
+// MULTINOMIAL is not checked: with B1 = ROUND(8E+307*2,-308), `=MULTINOMIAL(2,-B1)` is 0 (Excel
+// 16.0.20729, engine case ms-countgrid-sign). That cannot tell passing over from clearing, and it
+// stands with POWER and MOD. NA() is #N/A, whatever it does: `=AMORLINC(-B1,45000,45200,1,0,0.2,NA())`
+// (ms-dep-basis); it stands with TRUE, FALSE and PI.
 const FORMULA_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI", "BESSELJ",
     "BESSELK", "BESSELY", "BETA.DIST", "BETA.INV", "BETADIST", "BETAINV", "BINOM.DIST", "BINOM.DIST.RANGE",
@@ -601,7 +605,7 @@ const FORMULA_PASSES: &[&str] = &[
     "HYPERLINK", "HYPGEOM.DIST", "IF", "IFERROR", "IFNA", "IFS", "IMPRODUCT", "IMSUM", "INDEX", "INDIRECT", "INFO",
     "INTRATE", "IPMT", "ISEVEN", "ISFORMULA", "ISODD", "ISOWEEKNUM", "ISPMT", "KURT", "LENB", "LINEST", "LOGEST",
     "LOGINV", "LOGNORM.DIST", "LOGNORM.INV", "LOGNORMDIST", "LOOKUP", "LOWER", "MATCH", "MDURATION", "MIDB", "MIRR",
-    "MOD", "N", "NEGBINOM.DIST", "NEGBINOMDIST", "NOMINAL", "NORM.DIST", "NORM.INV", "NORM.S.DIST", "NORM.S.INV",
+    "MOD", "MULTINOMIAL", "N", "NEGBINOM.DIST", "NEGBINOMDIST", "NOMINAL", "NORM.DIST", "NORM.INV", "NORM.S.DIST", "NORM.S.INV",
     "NORMDIST", "NORMINV", "NORMSDIST", "NORMSINV", "NPV", "NUMBERVALUE", "OFFSET", "PDURATION", "PERCENTRANK",
     "PERCENTRANK.EXC", "PERCENTRANK.INC", "PHI", "PHONETIC", "PMT", "POISSON", "POISSON.DIST", "POWER", "PPMT",
     "PRICE", "PRICEDISC", "PRICEMAT", "PROPER", "PV", "QUOTIENT", "RADIANS", "RANK", "RANK.AVG", "RANK.EQ", "RATE",
@@ -624,7 +628,7 @@ const FORMULA_CLEARS: &[&str] = &[
     "GROUPBY", "IMABS", "IMAGINARY", "IMCONJUGATE", "IMEXP", "IMREAL", "IMSUB", "INTERCEPT", "ISBLANK",
     "ISERR", "ISERROR", "ISLOGICAL", "ISNA", "ISNONTEXT", "ISNUMBER", "ISOMITTED", "ISREF",
     "ISTEXT", "LARGE", "LCM", "LEFT", "LEFTB", "LEN", "MAP", "MAX", "MAXA", "MAXIFS", "MEDIAN",
-    "MID", "MIN", "MINA", "MINIFS", "MODE", "MODE.MULT", "MODE.SNGL", "MUNIT", "NOT", "OR", "PEARSON",
+    "MID", "MIN", "MINA", "MINIFS", "MODE", "MODE.MULT", "MODE.SNGL", "MUNIT", "NA", "NOT", "OR", "PEARSON",
     "PERCENTILE", "PERCENTILE.EXC", "PERCENTILE.INC", "PI", "PIVOTBY", "PROB", "PRODUCT", "QUARTILE",
     "QUARTILE.EXC", "QUARTILE.INC", "RAND", "REDUCE", "REPT", "RIGHT", "RIGHTB", "ROMAN", "ROW",
     "ROWS", "RSQ", "SCAN", "SEC", "SECH", "SHEET", "SHEETS", "SLOPE", "SMALL", "STDEV", "STDEV.P",
