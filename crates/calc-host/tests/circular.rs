@@ -275,6 +275,39 @@ fn dc_y2o__iteration_is_switched_undone_and_saved() {
     assert!(part.contains(r#"iterateDelta="0.5""#), "{part}");
 }
 
+/// A counter that a program enters without a calculation starts at zero, also after a row was inserted and taken back
+/// before the first calculation (docs/reviews/codex/undo-iteration.md on branch codex/findings).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_counter_not_calculated_yet_starts_at_zero_after_undo() {
+    use calc_host::{Axis, AxisChange, AxisEdit};
+    for before in ["", "=23+50"] {
+        for steps in [0, 1, 2] {
+            let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(calc_host::blank_package()));
+            let options = HostOptions { calc_mode: Some(CalcMode::Manual), ..HostOptions::default() };
+            let mut session = HostSession::open(source, &OpenPolicy::default(), options).unwrap();
+            let sheet = session.host().sheets()[0].id();
+            let at = CellKey::new(sheet, 1, 1).unwrap();
+            set_iteration(&mut session, IterationSettings::new(true, 1, 0.001));
+            if !before.is_empty() {
+                assert!(session.dispatch(SkinIntent::EnterCell { at, text: before.into() }).accepted());
+            }
+            let edits = session.prepare_cell_entry(at, "=IFERROR(A1+7,100)").unwrap();
+            assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
+            let row = AxisEdit::new(sheet, Axis::Rows, AxisChange::Insert, 10, 1).unwrap();
+            for step in [SkinIntent::EditAxis(row), SkinIntent::Undo].into_iter().take(steps) {
+                assert!(session.dispatch(step).accepted());
+            }
+            for expected in [7.0, 14.0] {
+                assert!(session.dispatch(SkinIntent::Recalculate).accepted());
+                let page = project(session.host(), &ProjectionRequest { cells: vec![at] }).unwrap();
+                let shown = page.cells()[0].value().shown().and_then(|value| value.as_number());
+                assert_eq!(shown, Some(expected), "{before:?} before, {steps} steps");
+            }
+        }
+    }
+}
+
 fn session_without_recalc(bytes: &[u8]) -> HostSession {
     let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes.to_vec()));
     HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).expect("it opens")

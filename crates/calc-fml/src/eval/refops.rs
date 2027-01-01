@@ -28,6 +28,9 @@ use calc_func::value::{CalcValue, CellKey, CoreRef, GridArea, ReferenceLike, Wor
 fn reference(operand: &CalcValue) -> Result<&ReferenceLike, CalcValue> {
     match operand.core_ref() {
         CoreRef::Reference(reference) => Ok(reference),
+        // The errors that came with spills are values an array gave, no failed reference (Excel 16.0.20729, engine cases
+        // ms-lastrows-*: `=SUM(B1:TAKE(B1:B2,0))` is #VALUE!, a name for `=1/0` before the colon gives #DIV/0!).
+        CoreRef::Error(WorksheetErrorCode::Calc | WorksheetErrorCode::Spill) => Err(CalcValue::error(WorksheetErrorCode::Value)),
         CoreRef::Error(_) if operand.callable_value().is_none() => Err(operand.clone()),
         _ => Err(CalcValue::error(WorksheetErrorCode::Value)),
     }
