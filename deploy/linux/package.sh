@@ -23,6 +23,8 @@ commit=$(git rev-parse --short=12 HEAD)
 excel_dna=$(excel_dna_files)
 
 mkdir -p "$out"
+mkdir -p target/pkg
+shorten_paths "$(realpath target/pkg)"
 block=$(page_block "$out")
 DNACALC_CALC_PAGE=$block \
   cargo zigbuild --locked --release -p dnacalc --target "$target.2.31" --target-dir target/pkg

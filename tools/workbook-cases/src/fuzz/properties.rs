@@ -937,6 +937,9 @@ impl Checker<'_> {
     }
 
     fn explained(&mut self, states: &[State]) -> Result<(), Failure> {
+        if self.redefines() {
+            return Ok(());
+        }
         for (k, state) in states.iter().enumerate() {
             if !settled(state) {
                 continue;
