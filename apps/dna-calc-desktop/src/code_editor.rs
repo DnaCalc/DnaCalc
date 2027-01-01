@@ -7,16 +7,15 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-/// The folder beside this program in which its installer puts DNA Kode.
-pub const DNA_KODE: &str = "DnaKode";
-/// DNA Kode's own program, and the small one that starts it: that one finds .NET, offers it where there is none, and needs
-/// none itself. Older DNA Kodes come without it.
-const PROGRAM: &str = "DnaKode.IDE.exe";
-const LOADER: &str = "DnaKode.Loader.exe";
-/// In the settings folder: DNA Kode's entry in the Start menu was there once.
-#[cfg_attr(not(windows), allow(dead_code))]
-const IN_START_MENU: &str = "dna-kode-in-start-menu";
-/// CalcVBA's programs beside this one, and how editors are told where they are. An editor has to use the same ones: they
+/// The folders beside this program in which its installer puts DNA Calc IDE. The second is of before 2027, when the IDE was
+/// called DnaKode.
+const FOLDERS: [&str; 2] = ["IDE", "DnaKode"];
+/// DNA Calc IDE's own program, and the small one that starts it: that one finds .NET, offers it where there is none, and
+/// needs none itself. Older ones come without it. The new names go first: an update deletes no files, so both can be there.
+const NAMES: [(&str, &str); 2] = [("CalcIDE.exe", "CalcIDE.Loader.exe"), ("DnaKode.IDE.exe", "DnaKode.Loader.exe")];
+/// The folder beside this program that has CalcVBA's programs. A build of a developer has them beside itself.
+const CALCVBA: &str = "CalcVBA";
+/// CalcVBA's programs, and how editors are told where they are. An editor has to use the same ones: they
 /// share the text as it is typed, and a debugger of another version may not find a running macro.
 const TOOLS: [(&str, &str); 2] = [("CALCVBA_SERVICE", "calcvba-service.exe"), ("CALCVBA_CLI", "calcvba-cli.exe")];
 
@@ -28,8 +27,8 @@ pub struct Editor {
     terminal: Option<(PathBuf, &'static [&'static str])>,
 }
 
-/// DNA Kode as it was installed with this program, beside it, or on the PATH.
-pub fn dna_kode() -> Option<PathBuf> {
+/// DNA Calc IDE as it was installed with this program, beside it, or on the PATH.
+pub fn calc_ide() -> Option<PathBuf> {
     if !cfg!(windows) {
         return None;
     }
@@ -37,10 +36,29 @@ pub fn dna_kode() -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     beside
         .into_iter()
-        .flat_map(|folder| [folder.join(DNA_KODE), folder])
+        .flat_map(|folder| FOLDERS.map(|name| folder.join(name)).into_iter().chain([folder]))
         .chain(std::env::split_paths(&path))
-        .map(|folder| folder.join(PROGRAM))
-        .find(|program| program.is_file())
+        .find_map(|folder| ide_in(&folder))
+}
+
+/// DNA Calc IDE in this folder, by its new or its old name.
+pub fn ide_in(folder: &Path) -> Option<PathBuf> {
+    NAMES.map(|(program, _)| folder.join(program)).into_iter().find(|program| program.is_file())
+}
+
+fn loader_in(folder: &Path) -> Option<PathBuf> {
+    NAMES.map(|(_, loader)| folder.join(loader)).into_iter().find(|loader| loader.is_file())
+}
+
+/// Whether a program is DNA Calc IDE or its loader, by its name.
+pub fn is_ide(program: &Path) -> bool {
+    let name = program.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
+    name == "calcide" || name == "calcide.loader" || name.starts_with("dnakode")
+}
+
+/// What a person calls a folder of this installation.
+pub fn called(folder: &str) -> &str {
+    if FOLDERS.contains(&folder) { "DNA Calc IDE" } else { folder }
 }
 
 impl Editor {
@@ -60,19 +78,15 @@ impl Editor {
         &self.program
     }
 
-    fn is_dna_kode(&self) -> bool {
-        self.program.file_stem().is_some_and(|name| name.to_string_lossy().to_lowercase().starts_with("dnakode"))
-    }
-
-    /// DNA Kode's loader, where this is a DNA Kode that has one.
+    /// DNA Calc IDE's loader, where this is a DNA Calc IDE that has one.
     fn loader(&self) -> Option<PathBuf> {
-        self.is_dna_kode().then(|| self.program.with_file_name(LOADER)).filter(|loader| loader.is_file())
+        is_ide(&self.program).then(|| loader_in(self.program.parent()?)).flatten()
     }
 
-    /// Starts the editor on the macros in the folder of `project`: DNA Kode opens the project file, others the folder.
-    /// DNA Kode's loader is given back, because the person may have to answer it first ([`Loader::wait`]).
+    /// Starts the editor on the macros in the folder of `project`: DNA Calc IDE opens the project file, others the folder.
+    /// DNA Calc IDE's loader is given back, because the person may have to answer it first ([`Loader::wait`]).
     pub fn open(&self, project: &Path) -> Result<Option<Loader>, String> {
-        self.start(if self.is_dna_kode() { project } else { project.parent().unwrap_or(project) })
+        self.start(if is_ide(&self.program) { project } else { project.parent().unwrap_or(project) })
     }
 
     /// Starts the editor on a file or folder.
@@ -111,7 +125,7 @@ impl Editor {
     }
 }
 
-/// DNA Kode's loader at work. It may ask about .NET, and install it, for some minutes.
+/// DNA Calc IDE's loader at work. It may ask about .NET, and install it, for some minutes.
 #[derive(Debug)]
 pub struct Loader(Child);
 
@@ -132,7 +146,7 @@ impl Loader {
     pub fn wait(mut self) -> Answer {
         let (line, said) = std::sync::mpsc::channel();
         if let Some(out) = self.0.stdout.take() {
-            // DNA Kode may keep the loader's output open for as long as it runs, so its end is not waited for.
+            // DNA Calc IDE may keep the loader's output open for as long as it runs, so its end is not waited for.
             std::thread::spawn(move || {
                 let mut text = Vec::new();
                 let _ = BufReader::new(out.take(4096)).read_until(b'\n', &mut text);
@@ -151,53 +165,21 @@ impl Loader {
     }
 }
 
-/// Gives DNA Kode its entry in the Start menu where an update brought it: the installer makes one, but an update only
-/// changes files. Once, so that an entry the person removes stays away.
-#[cfg(windows)]
-pub fn enter_start_menu(settings: &Path) -> Result<(), String> {
-    use calc_platform_desktop::start_menu;
-    let (Some(own), Some(menu)) = (std::env::current_exe().ok(), start_menu::folder()) else { return Ok(()) };
-    let own = own.parent().unwrap_or(&own);
-    let Some(entry) = missing_entry(own, &menu, settings) else { return Ok(()) };
-    start_menu::write(&entry, &own.join(DNA_KODE).join(LOADER), own)?;
-    keep_entry(settings);
-    Ok(())
+/// `calcvba-service` of a DNA Calc in `folder`.
+pub fn service(folder: &Path) -> Option<PathBuf> {
+    let program = format!("calcvba-service{}", std::env::consts::EXE_SUFFIX);
+    [folder.join(CALCVBA).join(&program), folder.join(program)].into_iter().find(|program| program.is_file())
 }
 
-/// The entry that DNA Kode in `own` lacks in the Start menu `menu`. A DNA Calc without an entry of its own was not
-/// installed, or its person wants none.
-#[cfg_attr(not(windows), allow(dead_code))]
-fn missing_entry(own: &Path, menu: &Path, settings: &Path) -> Option<PathBuf> {
-    if !own.join(DNA_KODE).join(LOADER).is_file() || settings.join(IN_START_MENU).exists() || !menu.join(format!("{}.lnk", calc_identity::THIS.name)).is_file() {
-        return None;
-    }
-    let entry = menu.join("DNA Kode.lnk");
-    if entry.exists() {
-        keep_entry(settings);
-        return None;
-    }
-    Some(entry)
-}
-
-#[cfg_attr(not(windows), allow(dead_code))]
-fn keep_entry(settings: &Path) {
-    let kept = std::fs::create_dir_all(settings).and_then(|()| std::fs::write(settings.join(IN_START_MENU), ""));
-    if let Err(why) = kept {
-        eprintln!("dna-calc-desktop: DNA Kode's entry in the Start menu is not remembered: {why}");
-    }
-}
-
-/// What an editor is told of CalcVBA's programs in `folder`: both, or neither where the person named one of them, so that
+/// What an editor is told of CalcVBA's programs, for a DNA Calc in `folder`: both, or neither where the person named one of them, so that
 /// the two are never of different versions by our doing. `CALCVBA_SERVICE=off` stands, and names no program.
 fn tools(folder: &Path, named: impl Fn(&str) -> Option<PathBuf>) -> Vec<(&'static str, PathBuf)> {
     let named = TOOLS.map(|(variable, _)| named(variable).filter(|named| !named.as_os_str().is_empty()));
     if named[1].is_some() || named[0].as_deref().is_some_and(Path::is_file) {
         return Vec::new();
     }
-    let ours = TOOLS.map(|(variable, program)| (variable, folder.join(program)));
-    if !ours.iter().all(|(_, program)| program.is_file()) {
-        return Vec::new();
-    }
+    let places = [folder.join(CALCVBA), folder.to_owned()].map(|place| TOOLS.map(|(variable, program)| (variable, place.join(program))));
+    let Some(ours) = places.into_iter().find(|ours| ours.iter().all(|(_, program)| program.is_file())) else { return Vec::new() };
     ours.into_iter().zip(named).filter(|(_, named)| named.is_none()).map(|(ours, _)| ours).collect()
 }
 
@@ -222,48 +204,59 @@ mod tests {
         let off = |name: &str| (name == "CALCVBA_SERVICE").then(|| PathBuf::from("off"));
         assert_eq!(tools(&folder, off), [("CALCVBA_CLI", cli)]);
         assert_eq!(tools(&folder, |name| (name == "CALCVBA_CLI").then(|| PathBuf::from("gone"))), []);
+        // As it is installed: in a folder of their own, and both from there.
+        let own = folder.join(CALCVBA);
+        std::fs::create_dir_all(&own).unwrap();
+        let installed = TOOLS.map(|(variable, program)| (variable, own.join(program)));
+        std::fs::write(&installed[0].1, "").unwrap();
+        assert_eq!(tools(&folder, |_| None), both, "one of the two is missing there");
+        std::fs::write(&installed[1].1, "").unwrap();
+        assert_eq!(tools(&folder, |_| None), installed);
+        let named = format!("calcvba-service{}", std::env::consts::EXE_SUFFIX);
+        std::fs::write(folder.join(&named), "").unwrap();
+        assert_eq!(super::service(&folder).is_some_and(|program| program.starts_with(&own)), cfg!(windows));
+        std::fs::write(own.join(&named), "").unwrap();
+        assert_eq!(super::service(&folder), Some(own.join(&named)));
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
+    /// Native-only: looks for files.
     #[test]
-    fn dna_kode_is_entered_in_the_start_menu_once() {
-        let folder = std::env::temp_dir().join(format!("dnacalc-start-menu-{}", std::process::id()));
-        let (own, menu, settings) = (folder.join("own"), folder.join("menu"), folder.join("settings"));
-        std::fs::create_dir_all(own.join(DNA_KODE)).unwrap();
-        std::fs::create_dir_all(&menu).unwrap();
-        std::fs::write(menu.join(format!("{}.lnk", calc_identity::THIS.name)), "").unwrap();
-        assert_eq!(missing_entry(&own, &menu, &settings), None, "this DNA Kode has no loader");
-        std::fs::write(own.join(DNA_KODE).join(LOADER), "").unwrap();
-        let entry = menu.join("DNA Kode.lnk");
-        assert_eq!(missing_entry(&own, &menu, &settings), Some(entry.clone()));
-        std::fs::write(&entry, "").unwrap();
-        assert_eq!(missing_entry(&own, &menu, &settings), None, "the installer made it");
-        std::fs::remove_file(&entry).unwrap();
-        assert_eq!(missing_entry(&own, &menu, &settings), None, "the person removed it");
-        std::fs::remove_file(settings.join(IN_START_MENU)).unwrap();
-        std::fs::remove_file(menu.join(format!("{}.lnk", calc_identity::THIS.name))).unwrap();
-        assert_eq!(missing_entry(&own, &menu, &settings), None, "DNA Calc was not installed");
+    fn the_ide_is_found_by_its_new_name_and_its_old_one() {
+        let folder = std::env::temp_dir().join(format!("dnacalc-ide-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let editor = |program: &str| Editor::new("IDE".into(), folder.join(program));
+        assert_eq!(ide_in(&folder), None);
+        for (program, loader) in [NAMES[1], NAMES[0]] {
+            std::fs::write(folder.join(program), "").unwrap();
+            assert_eq!(ide_in(&folder), Some(folder.join(program)), "the new one wins where both are");
+            std::fs::write(folder.join(loader), "").unwrap();
+            assert_eq!(editor(program).loader(), Some(folder.join(loader)));
+        }
+        assert_eq!(editor("code.exe").loader(), None);
+        assert!(["CalcIDE.exe", "calcide.loader.exe", "DnaKode.IDE.exe"].iter().all(|name| is_ide(Path::new(name))));
+        assert!(!["dnacalc.exe", "calcvba-cli.exe", "CalcIDEA.exe"].iter().any(|name| is_ide(Path::new(name))));
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
-    /// Native-only: a loader that leaves DNA Kode running with its output, and one for each exit code.
+    /// Native-only: a loader that leaves DNA Calc IDE running with its output, and one for each exit code.
     #[cfg(unix)]
     #[test]
-    fn dna_kode_starts_through_its_loader_and_the_loaders_answer_comes_back() {
+    fn calc_ide_starts_through_its_loader_and_the_loaders_answer_comes_back() {
         use std::os::unix::fs::PermissionsExt;
         let folder = std::env::temp_dir().join(format!("dnacalc loader-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        let (program, loader) = (folder.join(PROGRAM), folder.join(LOADER));
+        let (program, loader) = (folder.join(NAMES[0].0), folder.join(NAMES[0].1));
         let project = folder.join("Book.basproj");
         let script = |text: &str| {
             std::fs::write(&loader, format!("#!/bin/sh\n{text}\n")).unwrap();
             std::fs::set_permissions(&loader, std::fs::Permissions::from_mode(0o700)).unwrap();
         };
-        let answer = || Editor::new("DNA Kode".into(), program.clone()).open(&project).unwrap().unwrap().wait();
+        let answer = || Editor::new("DNA Calc IDE".into(), program.clone()).open(&project).unwrap().unwrap().wait();
         script("printf '%s\\n' \"$1\"; sleep 30 & exit 0");
         let began = std::time::Instant::now();
         assert_eq!(answer(), Answer::Started(Some(project.to_str().unwrap().into())));
-        assert!(began.elapsed() < Duration::from_secs(20), "DNA Kode is not waited for");
+        assert!(began.elapsed() < Duration::from_secs(20), "DNA Calc IDE is not waited for");
         script("exit 0");
         assert_eq!(answer(), Answer::Started(None));
         script("printf 'No .NET. \\303\\251\\nmore'; exit 1");
