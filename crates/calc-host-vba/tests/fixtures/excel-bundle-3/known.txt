@@ -1,12 +1,9 @@
-FilteredPasteFormulas filtered-paste-formulas
-InsertCopiedFiltered insert-copied-filtered
 SheetActivateOtherBook sheet-activate-other-book
 TextUnderConditionalFormat conditional-format-text
 AutoFillNumberThenEmpty fill-number-and-blank
 FormulaInMerged merged-formula
 ChartTwoColumns chart-two-columns
 GoToLockedCell goto-locked
-TotalsRowFormats totals-row-formats
 ActiveListName activex-list-name
 TwoThirds formula-number-bits
 FixedText fixed-text-by-variant
