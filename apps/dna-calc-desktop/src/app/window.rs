@@ -54,6 +54,12 @@ impl Window {
             if let Some(port) = options.debug_port {
                 browser_args.push_str(&format!(" --remote-debugging-port={port} --remote-allow-origins=http://127.0.0.1:{port},http://localhost:{port}"));
             }
+            // A trial of the updates presses buttons in the page. With a debug port DNA Calc looks for no updates, and the
+            // program that the update starts would not have it, so a trial's build takes what its surroundings say.
+            if option_env!("DNACALC_TRIAL_UPDATE_KEY").is_some() && let Ok(more) = std::env::var("DNACALC_TRIAL_WEBVIEW_ARGS") {
+                browser_args.push(' ');
+                browser_args.push_str(&more);
+            }
             let options = WebViewOptions { user_data: &user_data, browser_args, look: start_look(), host: HOST };
             WebView::begin(shell.workbook_hwnd(), &options)
         })
