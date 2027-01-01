@@ -342,6 +342,9 @@ pub struct HostState {
     pub(crate) calculation_cancelled: bool,
     pub(crate) calc_events: Vec<calc_engine::CalcEvent>,
     pub(crate) called_values: std::cell::RefCell<crate::conditional::CalledValues>,
+    /// What `Worksheet.EnableSelection` keeps a person from selecting while a sheet is protected: locked cells, and
+    /// unlocked ones. No file keeps it. The last says that it was set while the sheet was protected.
+    pub(crate) unselectable: std::cell::RefCell<std::collections::BTreeMap<SheetId, ([bool; 2], bool)>>,
     /// The revision the last published generation calculated; `None` before the first.
     pub(crate) published: Option<AuthoredRevision>,
     /// The last edit changed only looks, so the formulas that call a volatile function wait for the next entry even
@@ -967,6 +970,7 @@ impl HostState {
             resume_requested: false,
             calc_events: Vec::new(),
             called_values: Default::default(),
+            unselectable: Default::default(),
             published: None,
             volatile_rests: false,
             last_failure: None,
@@ -1587,10 +1591,20 @@ impl HostState {
 
     /// `corner`, back past hidden rows and columns, or on to the first visible one.
     fn back_to_visible(&self, corner: CellKey) -> Option<CellKey> {
+        self.to_visible(corner, true)
+    }
+
+    /// `corner`, on to the first visible row and column. Where all are hidden it stays.
+    pub(crate) fn on_to_visible(&self, corner: CellKey) -> Option<CellKey> {
+        self.to_visible(corner, false)
+    }
+
+    fn to_visible(&self, corner: CellKey, back: bool) -> Option<CellKey> {
         let sheet = corner.sheet();
         let layout = self.sheet_geometry(sheet)?;
         let visible = |at: u32, last: u32, hidden: &dyn Fn(u32) -> bool| {
-            (1..=at).rev().chain(at + 1..=last).find(|index| !hidden(*index)).unwrap_or(at)
+            let before = if back { at } else { 0 };
+            (1..=before).rev().chain(before.max(at - 1) + 1..=last).find(|index| !hidden(*index)).unwrap_or(at)
         };
         let full = GridArea::full_sheet(sheet).last();
         let row = visible(corner.row(), full.row(), &|row| {

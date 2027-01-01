@@ -181,7 +181,7 @@ pub enum SkinIntent {
     /// of them are one transaction and one undo step.
     EnterEntries {
         /// Areas and their entries, each interpreted at its own starting cell.
-        entries: Vec<(GridArea, String)>,
+        entries: Vec<(GridArea, ProgramEntry)>,
         /// The dialect selected by the formula property that supplied the entries.
         form: FormulaForm,
         /// Whether texts read under the user's region (Range.Formula2Local), not as US English.
@@ -680,13 +680,29 @@ impl fmt::Debug for HostSession {
     }
 }
 
+/// What a program puts into a cell through a formula property.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProgramEntry {
+    /// The entry as it would be typed.
+    pub text: String,
+    /// The number, where the program gave one and no text: the cell holds every bit of it, more than the 15 digits that
+    /// are read of a text (Excel 16.0.20729).
+    pub number: Option<calc_doc_model::FiniteNumber>,
+}
+
+impl<T: Into<String>> From<T> for ProgramEntry {
+    fn from(text: T) -> Self {
+        Self { text: text.into(), number: None }
+    }
+}
+
 enum CellEntry<'a> {
     /// What a person typed.
     Typed(&'a str),
     /// A field of plain text from the clipboard.
     Pasted(&'a str),
     /// What a program put through a formula property, read as US English unless `regional`.
-    Program { text: &'a str, form: FormulaForm, regional: bool },
+    Program { text: &'a str, number: Option<calc_doc_model::FiniteNumber>, form: FormulaForm, regional: bool },
     Literal(CellInput),
 }
 
@@ -2706,11 +2722,11 @@ impl HostSession {
             SkinIntent::EnterEntries { entries, form, regional } => {
                 let mut typed = Vec::new();
                 let mut refused = None;
-                for (area, text) in &entries {
+                for (area, ProgramEntry { text, number }) in &entries {
                     match self.prepare_entries_from(
                         area.first(),
                         &[*area],
-                        CellEntry::Program { text, form, regional },
+                        CellEntry::Program { text, number: *number, form, regional },
                     ) {
                         Ok(entry) => typed.push(entry),
                         Err(error) => {
@@ -2723,6 +2739,9 @@ impl HostSession {
                     Some(error) => Err(error),
                     None => {
                         let entered = crate::tables::entered_area(entries.iter().map(|(area, _)| *area));
+                        // All of it was for cells under a merged one.
+                        let nothing = typed.iter().all(|entry| entry.edits.is_empty());
+                        let entered = entered.filter(|_| !nothing);
                         let done = self.prepare_entry_formats(&typed).and_then(|formats| {
                             let mut edits = typed.into_iter().flat_map(|entry| entry.edits).chain(formats).collect();
                             if self.table_typing().fill {
@@ -3606,7 +3625,7 @@ impl HostSession {
     pub(crate) fn prepare_program_entries(&self, areas: &[GridArea], text: &str) -> Result<Vec<CellEdit>, IntentError> {
         let mut edits = Vec::new();
         for area in areas {
-            let entry = CellEntry::Program { text, form: FormulaForm::Dynamic, regional: false };
+            let entry = CellEntry::Program { text, number: None, form: FormulaForm::Dynamic, regional: false };
             let typed = self.prepare_entries_from(area.first(), &[*area], entry)?;
             let formats = self.prepare_entry_formats(std::slice::from_ref(&typed))?;
             edits.extend(typed.edits.into_iter().chain(formats));
@@ -3681,9 +3700,9 @@ impl HostSession {
         let mut seen = BTreeSet::new();
         // Ctrl+Enter targets each merged cell once. Exclude covered addresses
         // before relocating formulas or validating inputs, or Unmerge would
-        // expose entries the user never saw. Keep explicit automation writes
-        // (EnterEntries supplies the formula form) on their own target list.
-        if count > 1 && !matches!(entry, CellEntry::Program { .. }) {
+        // expose entries the user never saw. What a macro puts into a covered
+        // cell is dropped without an error (Excel 16.0.20729).
+        if count > 1 || program {
             let merges = self.host.merged_areas(origin.sheet());
             for area in areas {
                 for merged in &merges {
@@ -3712,6 +3731,9 @@ impl HostSession {
             }
             CellEntry::Typed(text) | CellEntry::Pasted(text) => {
                 (crate::entry::person_entry_at(text, &environment, &self.host.model, origin), Some(*text))
+            }
+            CellEntry::Program { text, number: Some(number), .. } => {
+                (Ok((Some(CellInput::Number(*number)), calc_fml::EntryFormat::General)), Some(*text))
             }
             CellEntry::Program { text, .. } => {
                 let read = match read_entry_at(text, &environment, &self.host.model, origin) {

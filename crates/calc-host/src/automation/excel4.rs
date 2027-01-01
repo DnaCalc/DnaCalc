@@ -118,7 +118,11 @@ impl WorkbookAutomation {
                 AutoValue::Object(cells) if !places.contains(&place) => self.invoke_named(&cells, "Value", Get, &[]),
                 value => Ok(value),
             }).collect::<Result<Vec<_>, _>>()?;
-            return execute(self, command.ordinal, &operands).map_err(|why| match why {
+            return execute(self, command.ordinal, &operands).or_else(|why| match why {
+                // Where a macro may not go it stays, without an error (Excel 16.0.20729).
+                XlcError::Model(AutoError::Excel { .. }) if name == "FORMULA.GOTO" => Ok(AutoValue::Bool(false)),
+                why => Err(why),
+            }).map_err(|why| match why {
                 XlcError::Model(why) => why,
                 XlcError::NotModelled { what, owner } => AutoError::not_modelled(format!("{name}: {what}"), owner),
                 XlcError::Operand(_) | XlcError::NotServed(_) => failed(),

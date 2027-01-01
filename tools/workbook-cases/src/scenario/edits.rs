@@ -479,7 +479,7 @@ pub(super) fn apply(
             received(session, receipt, drive)
         }
         Edit::Enter { range, text } => {
-            let entries = vec![(area_of(session.host(), range)?, text.clone())];
+            let entries = vec![(area_of(session.host(), range)?, text.as_str().into())];
             let (form, regional) = (FormulaForm::Dynamic, true);
             send(
                 session,

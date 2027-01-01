@@ -348,7 +348,7 @@ impl HostSession {
             }
             SkinIntent::Command(crate::WorkbookCommand::Paste(plan)) => read(plan.edits()),
             SkinIntent::EnterCell { text: entry, .. } | SkinIntent::EnterCellAndLayout { text: entry, .. } => text(entry),
-            SkinIntent::EnterEntries { entries, .. } => entries.iter().for_each(|(_, entry)| text(entry)),
+            SkinIntent::EnterEntries { entries, .. } => entries.iter().for_each(|(_, entry)| text(&entry.text)),
             _ => {}
         }
         named.sort();
