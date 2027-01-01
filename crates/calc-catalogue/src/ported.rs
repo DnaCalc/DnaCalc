@@ -241,7 +241,7 @@ pub mod math {
     49 "MDETERM" (1, 1) [R "array" ~ ArrayAtRoot] traits value_error_references; three_d (None, None, Some(&[])); context [NumericMode, Cells]; ;
     50 "MINVERSE" (1, 1) [R "array" ~ ArrayAlways] traits value_error_references; three_d (None, None, Some(&[])); context [NumericMode, Cells]; ;
     51 "MMULT" (2, 2) [R "array1" ~ ArrayAtRoot, R "array2" ~ ArrayAtRoot] traits value_error_references, reads_in_turn; three_d (None, None, Some(&[])); context [NumericMode, Cells]; ;
-    52 "MUNIT" (1, 1) [V "dimension"] three_d (None, None, Some(&[])); context [NumericMode, Environment, NumberSeparators]; ;
+    52 "MUNIT" (1, 1) [V "dimension" ~ SingleValue] three_d (None, None, Some(&[])); context [NumericMode, Environment, NumberSeparators]; ;
     }
 }
 
@@ -600,7 +600,7 @@ pub mod arrays {
     pub const UNIQUE: FunctionId = FunctionId::new(CODE, 5);
     data_family! {
         code: CODE;
-    1 "SEQUENCE" (1, 4) [V "rows", V "columns", V "start", V "step"] three_d (None, None, Some(&[])); context [NumericMode, Environment, NumberSeparators]; ;
+    1 "SEQUENCE" (1, 4) [V "rows" ~ SingleValue, V "columns" ~ SingleValue, V "start" ~ SingleValue, V "step" ~ SingleValue] three_d (None, None, Some(&[])); context [NumericMode, Environment, NumberSeparators]; ;
     2 "FILTER" (2, 3) [R "array" ~ ArrayAtRoot + kept_references, R "include" ~ ArrayAtRoot, R "if_empty" ~ AggregateAtRoot] traits value_error_references; three_d (None, Some(&[0, 1]), Some(&[2])); context [NumericMode, Cells]; ;
     3 "SORT" (1, 4) [R "array" ~ ArrayAtRoot + kept_references, R "sort_index" ~ ArrayAtRoot, R "sort_order", V "by_col"] traits value_error_references; three_d (None, None, Some(&[])); context [NumericMode, Cells, Environment, NumberSeparators]; ;
     4 "SORTBY" (2, 255) [R "array" ~ ArrayAtRoot + kept_references, R "by_array1" ~ ArrayAtRoot + kept_references, V "sort_order1" ~ AggregateAtRoot] groups (1, 2, 0); traits value_error_references; three_d (None, None, Some(&[])); context [NumericMode, Cells, Environment, NumberSeparators]; ;
@@ -656,11 +656,11 @@ pub mod text_format {
     10 "DBCS" (1, 1) [V "text"] three_d (None, None, Some(&[])); context [NumericMode, Environment, NumberSeparators]; ;
     100 "JIS" (1, 1) [V "text"] availability AbsentOnWindows; context []; ;
     12 "PHONETIC" (1, 1) [F "reference" @Reference] traits lift_dynamic_references; three_d (None, Some(&[]), None); context [NumericMode, Environment]; ;
-    13 "TEXTBEFORE" (2, 6) [V "text", R "delimiter" ~ AggregateAtRoot, V "instance_num", V "match_mode", V "match_end", V "if_not_found"] traits value_error_references; three_d (None, None, Some(&[])); context [NumericMode, Cells, Environment, NumberSeparators]; ;
-    14 "TEXTAFTER" (2, 6) [V "text", R "delimiter" ~ AggregateAtRoot, V "instance_num", V "match_mode", V "match_end", V "if_not_found"] traits value_error_references; three_d (None, None, Some(&[])); context [NumericMode, Cells, Environment, NumberSeparators]; ;
-    15 "TEXTSPLIT" (2, 6) [V "text", R "col_delimiter" ~ AggregateAtRoot, R "row_delimiter" ~ AggregateAtRoot, V "ignore_empty", V "match_mode", R "pad_with" ~ AggregateAtRoot] traits value_error_references; three_d (None, None, Some(&[])); context [NumericMode, Cells, Environment, NumberSeparators]; ;
+    13 "TEXTBEFORE" (2, 6) [V "text", R "delimiter" ~ AggregateIntersectReference, V "instance_num", V "match_mode", V "match_end", V "if_not_found"] traits value_error_references; three_d (None, None, Some(&[])); context [NumericMode, Cells, Environment, NumberSeparators]; ;
+    14 "TEXTAFTER" (2, 6) [V "text", R "delimiter" ~ AggregateIntersectReference, V "instance_num", V "match_mode", V "match_end", V "if_not_found"] traits value_error_references; three_d (None, None, Some(&[])); context [NumericMode, Cells, Environment, NumberSeparators]; ;
+    15 "TEXTSPLIT" (2, 6) [V "text" ~ SingleValue, R "col_delimiter" ~ AggregateIntersectReference, R "row_delimiter" ~ AggregateIntersectReference, V "ignore_empty" ~ SingleValue, V "match_mode" ~ SingleValue, R "pad_with" ~ AggregateIntersectReference] traits value_error_references; three_d (None, None, Some(&[])); context [NumericMode, Cells, Environment, NumberSeparators]; ;
     16 "REGEXTEST" (2, 3) [V "text", V "pattern", V "case_sensitivity"] three_d (None, None, Some(&[])); context [NumericMode, Environment, NumberSeparators]; ;
-    17 "REGEXEXTRACT" (2, 4) [V "text", V "pattern", V "return_mode", V "case_sensitivity"] three_d (None, None, Some(&[])); context [NumericMode, Environment, NumberSeparators]; ;
+    17 "REGEXEXTRACT" (2, 4) [V "text" ~ SingleValue, V "pattern" ~ SingleValue, V "return_mode" ~ SingleValue, V "case_sensitivity" ~ SingleValue] three_d (None, None, Some(&[])); context [NumericMode, Environment, NumberSeparators]; ;
     18 "REGEXREPLACE" (3, 5) [V "text", V "pattern", V "replacement", V "occurrence", V "case_sensitivity"] three_d (None, None, Some(&[])); context [NumericMode, Environment, NumberSeparators]; ;
     19 "ENCODEURL" (1, 1) [V "text"] three_d (None, None, Some(&[])); context [NumericMode, NumberSeparators]; ;
     20 "FILTERXML" (2, 2) [V "xml", V "xpath"] traits intersect_legacy_result; three_d (None, None, Some(&[])); context [NumericMode, Environment, NumberSeparators]; ;
@@ -720,7 +720,7 @@ pub mod random {
         code: CODE;
     1 "RAND" (0, 0) [] volatile true; context [NumericMode, Random]; ;
     2 "RANDBETWEEN" (2, 2) [V "bottom", V "top"] volatile true; three_d (None, Some(&[]), None); context [NumericMode, Random, Environment, NumberSeparators]; ;
-    3 "RANDARRAY" (0, 5) [V "rows", V "columns", V "min", V "max", V "whole_number"] volatile true; context [NumericMode, Random, Environment, NumberSeparators]; ;
+    3 "RANDARRAY" (0, 5) [V "rows" ~ SingleValue, V "columns" ~ SingleValue, V "min" ~ SingleValue, V "max" ~ SingleValue, V "whole_number" ~ SingleValue] volatile true; context [NumericMode, Random, Environment, NumberSeparators]; ;
     }
 }
 

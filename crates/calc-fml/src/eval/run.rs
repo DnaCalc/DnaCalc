@@ -859,6 +859,7 @@ fn evaluate_slice(
                 }
                 zero_array_blanks(reader.values_filling(reference, fills)?)
             }
+            (FormulaForm::Dynamic, CoreRef::Array(_)) => zero_array_blanks(value),
             _ => value,
         };
         // So does a LAMBDA's parameter left out: `=LAMBDA([x],x)()` is 0 (Excel 16.0.20625).
@@ -984,18 +985,7 @@ fn lifted_size(rows: usize, cols: usize) -> Result<usize, EvalFault> {
         .ok_or_else(|| not_modelled_by("an array too large for memory", "dc-v3ikr.1"))
 }
 
-// Run after lazy argument evaluation. Keep array-conversion temporaries out of the
-// recursive scalar IF frame, including in unoptimised one-megabyte-stack builds.
-#[inline(never)]
-fn zero_if_array_blanks(target: Target, value: CalcValue) -> CalcValue {
-    if target.0.traits().zero_array_blanks {
-        zero_array_blanks(value)
-    } else {
-        value
-    }
-}
-
-/// Blank positions in an array used as a displayed reference result or IF's computed array.
+/// Blank positions in an array or a reference that is a formula's result.
 /// This does not materialize references supplied to expression consumers.
 fn zero_array_blanks(value: CalcValue) -> CalcValue {
     if value.callable_value().is_none()
@@ -1593,7 +1583,23 @@ impl Run<'_, '_> {
                         if let (Some(area), None) = (own, &cursor.pending) {
                             self.stack.push(CalcValue::reference(ReferenceLike::area(area)));
                         }
-                        self.keeps_references = self.fixed.is_some()
+                        // A list that fills from a cell of its own later key waits for itself, whether a comparison
+                        // comes to that cell or not (Excel 16.0.20729, engine case ms-rankties-spread).
+                        if cursor.pending.is_none()
+                            && cursor.placed_result
+                            && at == block.len()
+                            && self.fixed.is_none()
+                            && target.0.id() == calc_catalogue::ported::arrays::SORTBY
+                        {
+                            let own = ReferenceLike::cell(instance.anchor.cell());
+                            let keys = &self.stack[self.stack.len() - argc..];
+                            if keys.iter().skip(3).step_by(2).any(|key| {
+                                key.as_reference().is_some_and(|key| matches!(key.areas(), [area] if area.contains(instance.anchor.cell())))
+                            }) {
+                                self.reader.value_of(&own)?;
+                            }
+                        }
+                        self.keeps_references = (self.fixed.is_some() || !self.name_blocks.is_empty())
                             && at.checked_sub(2).is_some_and(|before| matches!(block[before], Instruction::KeepReferences));
                         match self.call_slice(
                             *target,
@@ -2011,6 +2017,18 @@ impl Run<'_, '_> {
         // The arguments are read where they lie and admitted into the call's own argument list;
         // the stack loses them only when the call completes (see [`ResumePoint`]).
         let start = self.stack.len() - argc;
+        if let Some(blank) = self.stack[start..].iter().position(|value| matches!(value.core_ref(), CoreRef::Empty))
+            && !self.stack[start..start + blank].iter().any(|value| value.as_error().is_some())
+            && (blank..argc).any(|index| {
+                matches!(self.stack[start + index].core_ref(), CoreRef::Empty)
+                    && calc_catalogue::arguments::refuses_a_blank_value(target.0.spelling(), index, argc)
+            })
+        {
+            self.show_call(target, synthetic);
+            let arguments = if retain { self.stack[start..].to_vec() } else { Vec::new() };
+            self.complete_call(start, retain, &arguments, CalcValue::error(WorksheetErrorCode::Value));
+            return Ok(true);
+        }
         let mut arguments = std::mem::take(&mut *self.arguments);
         arguments.clear();
         let admitted = self.admit_arguments(target, start, argc, admission, &mut arguments);
@@ -3583,7 +3601,14 @@ impl Run<'_, '_> {
         // `=COUNT(IFNA(A1,B1:B2))` is 1 and its COUNTA 2 (Excel 16.0.20729, engine cases
         // ms-emptybranch-count, -stats, -shapes and -matrix). Beside an array of values each is a 0
         // (-array: two input rows). A reference that a LAMBDA gives stays one.
-        if call.range_fallback && !is_lifted(target, form, 0, first) {
+        // An array that takes its place keeps them too: `=ARRAYTOTEXT(IFERROR(NA(),VSTACK(A1:A2)),1)` is {;7} with A1
+        // blank (engine case ms-numtxt-arrayblank).
+        let array_fallback = fallback
+            && call.values.get(1).and_then(Option::as_ref).is_some_and(|value| {
+                value.callable_value().is_none()
+                    && value.as_array().is_some_and(|array| !array.is_boxed() && !array.is_over_box() && !array.is_value_boxed())
+            });
+        if (call.range_fallback || array_fallback) && !is_lifted(target, form, 0, first) {
             let value = call.values[1].take().expect("evaluated argument");
             self.show_call(target, false);
             self.stack.push(value.worked_out());
@@ -3659,10 +3684,9 @@ impl Run<'_, '_> {
         }
         self.show_call(target, false);
         let value = result.map_err(|fault| self.function_fault(fault))?;
-        // w111typed-00016: a scalar IF selector can return a whole computed array.
-        // Its blank cells become zero, just as the lifted IF positions do below.
-        // Scalar blanks and reference results retain their existing policies.
-        let value = zero_if_array_blanks(target, value);
+        // A whole array that IF gives keeps its blank cells, which a cell shows as 0 (w111typed-00016):
+        // `=ISBLANK(IF(TRUE,VSTACK(A1),0))` is TRUE and `=COUNT(..)` of it 0 (Excel 16.0.20729, engine cases
+        // ms-rollgrid-ifalone, -iflarge and -reduceif).
         let value = if fallback { fallback_handed_on(value) } else { handed_on(value) };
         // IF's, CHOOSE's and IFERROR's answer is worked out ([`CalcValue::worked_out`]; sweep280
         // lookup r14 H-one: OFFSET's height `IF(TRUE,1)`, `CHOOSE(1,1)`, `IFERROR(1,0)` is no 1 written).

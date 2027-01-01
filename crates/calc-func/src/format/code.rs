@@ -461,7 +461,9 @@ fn compile_anew(code: &str, decimal: char, group: Option<char>) -> Result<Code, 
         section.numbering = first.numbering;
         // The first section alone decides about the system's date or time (docs/reviews/smart-fuzzer/
         // system-sections.md: TEXT(45000,"[<1]h:mm;[$-F800]yyyy-mm-dd") is 2023-03-15).
-        section.system = first.system;
+        // A later section with digits writes its number all the same (functions/text-system-tags 0042:
+        // TEXT(-1,"[$-F800]dddd;0") is 1).
+        section.system = first.system.filter(|_| section.kind != Some(Kind::Number));
     }
     Ok(Code { sections })
 }

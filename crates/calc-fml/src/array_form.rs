@@ -185,6 +185,8 @@ struct Shape {
     position: Option<f64>,
     /// It is a call of MATCH that gives one position.
     matched: bool,
+    /// It is a call of IF or CHOOSE.
+    chosen: bool,
 }
 
 impl Shape {
@@ -1129,7 +1131,8 @@ impl Walk<'_, '_> {
                 && shape.may_be_reference();
             // VLOOKUP's column number is one value though a reference reaches it.
             let one_value = reads_whole && !draws_one && lifts_range && !base;
-            if crosses && !runs && !shape.may_be_reference() || draws_one && !cell_by_cell {
+            let one_choice = shape.chosen && calc_catalogue::arguments::takes_one_choice(d.spelling(), position);
+            if crosses && !runs && !shape.may_be_reference() && !one_choice || draws_one && !cell_by_cell {
                 continue;
             }
             multi = true;
@@ -1223,6 +1226,7 @@ impl Walk<'_, '_> {
             returned: !gives_value,
             matched: rule == FileShapeRule::GivesPosition && !multi,
             worked_below: worked_below && !others,
+            chosen: declaration.is_some_and(|d| d.result() == calc_catalogue::ResultForm::Chosen),
             ..Shape::default()
         })
     }

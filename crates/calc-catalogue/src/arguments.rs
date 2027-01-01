@@ -105,6 +105,35 @@ pub fn takes_value_as_is(spelling: &str, index: usize) -> bool {
         )
 }
 
+/// Whether argument `index` of `spelling` takes, in an ordinary formula, one value of what IF or CHOOSE gives there, as
+/// it takes one cell of a range: a delimiter and what TEXTSPLIT fills with. `=TEXTBEFORE(A1,@IF(A2,{"-",":"},":"))` and
+/// `=TEXTAFTER(A1,@CHOOSE({1,2},"-",":"))` use the first delimiter, `=TEXTBEFORE(A1,{"-",":"})` both (Excel
+/// 16.0.20729, engine cases ms-delimgrid-*).
+pub fn takes_one_choice(spelling: &str, index: usize) -> bool {
+    matches!((spelling, index), ("TEXTBEFORE" | "TEXTAFTER", 1) | ("TEXTSPLIT", 1 | 2 | 5))
+}
+
+/// Whether argument `index` of the `count` arguments of a call of `spelling` is a list or block that a blank value
+/// can't be: the call is #VALUE! then. Such a value is what IFERROR, IFNA or a plus sign gives for a blank cell, no
+/// reference to it: `=FREQUENCY({0;2},IFERROR(B1,0))`, `=VSTACK(+A1,3)` and `=MAP(IFNA(B1,0),LAMBDA(x,1))` are #VALUE!
+/// while B1 and A1 are blank, `=VSTACK(B1,3)` and `=VSTACK(B1+0,3)` are not. An error in an argument before it comes
+/// first. SORT, UNIQUE, TRANSPOSE and EXPAND take the blank as 0 (Excel 16.0.20729, engine cases ms-histedit-* and
+/// ms-countgrid-*).
+pub fn refuses_a_blank_value(spelling: &str, index: usize, count: usize) -> bool {
+    match spelling {
+        "VSTACK" | "HSTACK" => true,
+        "MAP" => index + 1 < count,
+        "TOROW" | "TOCOL" | "CHOOSECOLS" | "CHOOSEROWS" | "TAKE" | "DROP" | "FILTER" | "WRAPROWS" | "WRAPCOLS" | "BYROW"
+        | "BYCOL" => index == 0,
+        "REDUCE" | "SCAN" => index == 1,
+        "FREQUENCY" | "PROB" | "CORREL" | "PEARSON" | "COVAR" | "COVARIANCE.P" | "COVARIANCE.S" | "SLOPE" | "INTERCEPT"
+        | "RSQ" | "STEYX" | "SUMX2MY2" | "SUMX2PY2" | "SUMXMY2" | "TTEST" | "T.TEST" | "FTEST" | "F.TEST" | "CHITEST"
+        | "CHISQ.TEST" => index < 2,
+        "FORECAST" | "FORECAST.LINEAR" => index == 1 || index == 2,
+        _ => false,
+    }
+}
+
 /// Whether `spelling` returns an array: such a call reads what an operator worked out over an array
 /// taken out of a group's cell as the whole array, where any other that aggregates reads its first
 /// element (calc-value `CalcArray::value_boxed`; Excel 16.0.20625, sweep280 whole r14 op1, op2, B

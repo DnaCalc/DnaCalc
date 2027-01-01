@@ -665,18 +665,37 @@ fn order(site: &Site<'_>, x: &CalcValue, y: &CalcValue) -> Step<Ordering> {
     }
 }
 
+/// A key to sort by: its cells, those of a range `None` until a comparison comes to them.
+struct Key {
+    cells: Vec<Option<CalcValue>>,
+    /// The argument whose range the cells not read yet are in.
+    argument: usize,
+    descending: bool,
+}
+
+impl Key {
+    fn read(cells: Vec<CalcValue>, argument: usize, descending: bool) -> Self {
+        Self { cells: cells.into_iter().map(Some).collect(), argument, descending }
+    }
+}
+
 /// Excel 20527 starts with ascending runs and merges adjacent pairs from
 /// left to right on each pass. When the two current keys compare equal, take
 /// the left row. The comparison order matters when collation has a cycle.
 fn sorted_indices(
     site: &Site<'_>,
     len: usize,
-    keys: &[(Vec<CalcValue>, bool)],
+    keys: &mut [Key],
+    read: &mut dyn FnMut(usize, usize) -> Step<CalcValue>,
 ) -> Step<Vec<usize>> {
-    let compare = |i: usize, j: usize| {
-        for (key, descending) in keys {
-            let left = &key[i];
-            let right = &key[j];
+    let mut compare = |i: usize, j: usize| {
+        for Key { cells, argument, descending } in keys.iter_mut() {
+            for at in [i.min(j), i.max(j)] {
+                if cells[at].is_none() {
+                    cells[at] = Some(read(*argument, at)?);
+                }
+            }
+            let (Some(left), Some(right)) = (&cells[i], &cells[j]) else { unreachable!("both were read") };
             // A key element not read yet is read when a comparison reaches it, the earlier line's
             // first (dc-n15y2): a later key only where the earlier ones tie.
             let (first, second) = if i < j { (left, right) } else { (right, left) };
@@ -837,9 +856,9 @@ fn sort(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
                 array.get(r, c).cloned().unwrap_or_else(CalcValue::empty)
             })
             .collect();
-        keys.push((key, down));
+        keys.push(Key::read(key, 0, down));
     }
-    let order = sorted_indices(site, len, &keys)?;
+    let order = sorted_indices(site, len, &mut keys, &mut |_, _| Err(site.not_modelled(Some(0))))?;
     reordered(&array, &order, by_col)
 }
 
@@ -849,45 +868,50 @@ fn sortby(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<C
     // An argument that is one error value is the result (Excel 16.0.20430, 2026-10-25, dc-6au:
     // `=SORTBY(1,#REF!)` #REF!, `=SORTBY(1,#DIV/0!)` #DIV/0!, `=SORTBY({3;1;2},{3;1;2},#REF!)`
     // and `=SORTBY(1,1,#REF!)` #REF!).
-    let args = read_in_order(site, a, sv)?;
+    // A range that is a later key is read where the earlier keys tie and nowhere else: a formula stands in its own
+    // second key without a circle as long as its row ties with no other, `=INDEX(SORTBY(B1:B2,A1:A2,1,D1:D2,1),1)` in
+    // D1 (Excel 16.0.20729, engine cases ms-rankties-*).
+    let later = |index: usize| {
+        let area = (index > 1 && index % 2 == 1).then(|| a[index].as_reference()).flatten()?.areas();
+        let [area] = area else { return None };
+        let shape = ArrayShape { rows: area.row_count() as usize, cols: area.column_count() as usize };
+        (shape.rows * shape.cols > 1).then_some(shape)
+    };
+    let args = (0..a.len())
+        .map(|index| if later(index).is_some() { Ok(a[index].clone()) } else { read_one(site, a, index, sv) })
+        .collect::<Step<Vec<_>>>()?;
     let array = as_array(&args[0]);
     let ArrayShape { rows, cols } = array.shape();
-    let mut keys: Vec<(Vec<CalcValue>, bool)> = Vec::new();
+    let mut keys: Vec<Key> = Vec::new();
     let mut by_col = None;
     for (pair, at) in args[1..].chunks(2).zip((2..).step_by(2)) {
-        let key = as_array(&pair[0]);
+        let unread = later(at - 1);
         let order = pair.get(1);
         // A blank order cell supplies zero. Only a missing argument defaults to ascending.
         if order.is_some_and(CalcValue::is_empty) {
             return fail(WorksheetErrorCode::Value);
         }
         let down = descending(site, at, order)?;
-        let shape = key.shape();
-        let (values, columns) = if shape.cols == 1 && shape.rows == rows {
-            (
-                (0..rows)
-                    .map(|r| key.get(r, 0).cloned().unwrap_or_else(CalcValue::empty))
-                    .collect(),
-                false,
-            )
+        let key = unread.is_none().then(|| as_array(&pair[0]));
+        let shape = key.as_ref().map_or_else(|| unread.expect("a range not read"), |key| key.shape());
+        let columns = if shape.cols == 1 && shape.rows == rows {
+            false
         } else if shape.rows == 1 && shape.cols == cols {
-            (
-                (0..cols)
-                    .map(|c| key.get(0, c).cloned().unwrap_or_else(CalcValue::empty))
-                    .collect(),
-                true,
-            )
+            true
         } else {
             return fail(WorksheetErrorCode::Value);
         };
         if *by_col.get_or_insert(columns) != columns {
             return fail(WorksheetErrorCode::Value);
         }
-        keys.push((values, down));
+        keys.push(match key {
+            Some(key) => Key::read(key.iter_row_major().cloned().collect(), at - 1, down),
+            None => Key { cells: vec![None; shape.rows * shape.cols], argument: at - 1, descending: down },
+        });
     }
     let by_col = by_col.unwrap_or(false);
     let len = if by_col { cols } else { rows };
-    let order = sorted_indices(site, len, &keys)?;
+    let order = sorted_indices(site, len, &mut keys, &mut |index, at| kit::cell_at(site, a, index, sv, at as u64))?;
     // A blank source cell stays blank, as in SORT (Excel 16.0.20625, 2026-12-16:
     // `=COUNT(SORTBY(A1:A4,E1:E4))` over 3, 1, blank, 2 is 3 and `&""` gives empty text).
     reordered(&array, &order, by_col)
