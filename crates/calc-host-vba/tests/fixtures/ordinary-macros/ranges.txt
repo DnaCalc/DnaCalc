@@ -168,6 +168,10 @@ s.Range("A1:B2").Copy: s.Range("A1").Value = 31: s.Range("A1").Interior.Color = 
 If i = 3 Then d.Range("C4").PasteSpecial xlPasteValues Else d.Paste Destination:=d.Range("C4")
 r = r & IIf(i > 1, "/", "") & d.Range("C4").Text & " " & d.Range("C5").Text & " " & d.Range("D4").Text & " " & d.Range("D4").Formula & " " & d.Range("C4").Interior.Color
 Next
+# an_operation_with_a_spilled_source_gives_ordinary_formulas | 61 81 =60+(@SEQUENCE(2)) =80+(@SEQUENCE(2)) False False False 1 2
+Range("A1").Formula2 = "=SEQUENCE(2)": Range("C1").Value = 60: Range("C2").Value = 80: Range("A1:A2").Copy
+Range("C1").PasteSpecial xlPasteAll, xlPasteSpecialOperationAdd: Application.CutCopyMode = False
+r = Range("C1").Text & " " & Range("C2").Text & " " & Range("C1").Formula2 & " " & Range("C2").Formula2 & " " & Range("C1").HasArray & " " & Range("C1").HasSpill & " " & Range("C2").HasSpill & " " & Range("A1").Value2 & " " & Range("A2").Value2
 # range_paste_formats | True
 Range("A1").Font.Bold = True: Range("A1").Copy: Range("B1").PasteSpecial xlPasteFormats: r = Range("B1").Font.Bold
 # range_paste_widths | 20

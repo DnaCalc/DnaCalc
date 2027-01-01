@@ -15017,14 +15017,24 @@ fn an_operation_combines_an_amount_with_a_copied_array_formula_or_leaves_it() {
                     fill(&host, (1, 3), &old.each_ref().map(std::slice::from_ref));
                     let before = held();
                     call(from, "Copy", vec![]).unwrap();
-                    let several = from.ends_with("B4");
                     let told = call("C1", "PasteSpecial", vec![AutoValue::I4(part), AutoValue::I4(operation)]);
-                    if old[0] == "40" && !several {
+                    if old[0] == "40" {
                         // Excel 16.0.20729, 1 January 2027.
                         told.unwrap();
                         let sign = ["+", "-", "*", "/"][operation as usize - 2];
-                        let second = if from == "B2" { "42".to_owned() } else { format!("=42{sign}(5+2)") };
-                        assert_eq!(held(), [format!("=40{sign}(5+2)"), second, "60".into(), "80".into(), String::new()]);
+                        let amounts = ["40", "42", "60", "80"];
+                        let parts = match from {
+                            "B2" => vec!["5+2"],
+                            "B1:B2" => vec!["5+2"; 2],
+                            "B3:B4" => vec!["$A$1:$A$2"; 2],
+                            _ => vec!["5+2", "5+2", "$A$1:$A$2", "$A$1:$A$2"],
+                        };
+                        let mut wanted = amounts.map(str::to_owned).to_vec();
+                        for (cell, part) in wanted.iter_mut().zip(parts) {
+                            *cell = format!("={cell}{sign}({part})");
+                        }
+                        wanted.push(String::new());
+                        assert_eq!(held().to_vec(), wanted);
                         continue;
                     }
                     assert!(matches!(told, Err(AutoError::NotModelled { .. })), "{from} {part} {operation} {old:?}: {told:?}");
@@ -15046,6 +15056,13 @@ fn an_operation_combines_an_amount_with_a_copied_array_formula_or_leaves_it() {
     call("E3:E4", "Copy", vec![]).unwrap();
     call("F1", "PasteSpecial", vec![AutoValue::I4(all), AutoValue::I4(2)]).unwrap();
     assert_eq!(["F1", "F2"].map(|address| text(&model, &range(&model, address), "Formula")), ["=60+(5+2)", "=80+(5+2)"]);
+    // Relative references go along from cell to cell (Excel 16.0.20729, 1 January 2027).
+    invoke_kind(&model, &range(&model, "M1:M2"), "FormulaArray", InvokeKind::Put, vec![AutoValue::text("=Q1:Q2*2")]).unwrap();
+    fill(&host, (1, 15), &[&["60"], &["80"]]);
+    call("M1:M2", "Copy", vec![]).unwrap();
+    call("O1", "PasteSpecial", vec![AutoValue::I4(all), AutoValue::I4(2)]).unwrap();
+    assert_eq!(["O1", "O2"].map(|address| text(&model, &range(&model, address), "Formula")), ["=60+(S1:S2*2)", "=80+(S2:S3*2)"]);
+    assert_eq!(["O1", "O2"].map(|address| text(&model, &range(&model, address), "Text")), ["60", "80"]);
 }
 
 /// dc-jtl4m: Worksheets.Add Count, worksheet-scoped Names.Add and a Sort of one cell (its current region).

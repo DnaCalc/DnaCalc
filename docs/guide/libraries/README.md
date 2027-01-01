@@ -74,6 +74,14 @@ JavaScript has all three, and a program loads the one it imports.
   be an error: test for a number before you compare.
 - **An empty cell becomes 0 on its way.** `=B2` and `XLOOKUP` give 0 for an empty cell, as in Excel, and so does a function of
   your own that answers nothing. To tell "no price yet" from "free", test the cell itself.
+- **A formula that reads another workbook needs that workbook open.** The library opens no file that your program did not name.
+  So `='/data/[prices.xlsx]Sheet1'!A1` gives `#REF!` while `prices.xlsx` is not open, except for cells whose values the workbook
+  already keeps from before. Open the other workbook in the same engine, from the path in the formula, with the call that opens
+  any workbook (`open_workbook` in Python, `openWorkbook` in JavaScript, `dna_workbook_open` in C). The formula then shows its
+  value, and follows each change there. It keeps the last value when you close the other one.
+- **Links that came with a file keep their saved values.** In a workbook that you opened, they take new values from another open
+  workbook only in an engine that allows *unguarded* macros, because such a link reaches outside the file. A link that the file
+  saved as `#REF!` stays so until then.
 - **The object model has one active workbook.** Asking a workbook for its `application` makes it active, and `Activate` changes
   that. Keep the `application` in a variable while you switch.
 - **Saving under a name is Save As.** The workbook is that file from then on.
