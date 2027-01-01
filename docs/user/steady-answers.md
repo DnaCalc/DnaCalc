@@ -83,8 +83,8 @@ column input cell, and leave its first value blank. With the blank, the array ha
 - **Excel:** afterwards B1 shows 1, the value from the trial, and no `#SPILL!`, although the 9 is back in B2.
 - **DNA Calc:** B1 shows `#SPILL!`, because the 9 is in the way.
 
-Saved by Excel, the file says that the 9 is a result of the array. DNA Calc then calculates it when it opens the file, and B2 shows 2. Save
-such a workbook without the blank trial value.
+If Excel saved the workbook, its file says that the 9 is a result of the array. DNA Calc calculates the array when it opens that file, so B2 then
+shows 2. Type the 9 again to get it back.
 
 ## AGGREGATE and MATCH in an array formula
 
