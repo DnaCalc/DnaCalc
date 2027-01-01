@@ -192,7 +192,7 @@ pub(super) fn supported_extensions(root: &Node) -> bool {
                                 v.element.name.is(visibility, "visibility")
                                     && v.children.is_empty()
                                     && v.element.attributes.iter().all(|a| {
-                                        matches!(a.name.local.as_str(), "manual" | "filtered")
+                                        matches!(a.name.local.as_str(), "manual" | "filtered" | "taken")
                                     })
                             })))
             }) {

@@ -80,6 +80,8 @@ fn copy_puts_shown_text_on_the_system_clipboard_and_its_paste_keeps_the_formulas
     enter(&page, 5, 4, "10");
     assert_eq!(page.shown(page.at(6, 4)), "20");
     // Line ends may come back from the clipboard otherwise; still the workbook's own text.
+    select(&page, (2, 2), (3, 2));
+    assert!(page.press("Ctrl+C", Focus::Stage));
     select(&page, (5, 6), (5, 6));
     paste(&page, "1234.5\n2469");
     enter(&page, 5, 6, "3");
@@ -534,12 +536,12 @@ fn the_current_table_reuses_its_formula_and_a_cut_can_only_move_once() {
     };
     enter(&page, 1, 1, "7");
     enter(&page, 1, 2, "=A1*2");
+    enter(&page, 2, 1, "11");
     select(&page, (1, 2), (1, 2));
     assert!(page.press("Ctrl+C", Focus::Stage));
     let copy = held.take().unwrap();
     assert_eq!(copy.text, "14\r\n");
     assert_eq!(copy.rows, vec![vec!["14"]]);
-    enter(&page, 2, 1, "11");
     select(&page, (2, 2), (2, 2));
     send(copy.rows.clone(), Some(copy.id));
     assert_eq!(page.shown(page.at(2, 2)), "22", "the formula rebased");
@@ -934,6 +936,81 @@ fn check_ungrouped_paste(shortcut: &str) {
     assert_eq!(page.shown(page.at(3, 3)), "");
 }
 
+/// Typing an entry ends a copy and a cut, also with Esc, in another cell or the copied one, and nothing is left to paste
+/// (Excel 16.0.20729, 1 January 2027). Opening an entry without typing leaves it. Native-only, as above.
+#[test]
+fn typing_an_entry_ends_a_copy_or_cut() {
+    for (chord, mark) in [("Ctrl+C", false), ("Ctrl+X", false), ("Ctrl+C", true), ("Ctrl+X", true)] {
+        for (typed_in, kept) in [((4, 1), true), ((4, 1), false), ((1, 1), true), ((1, 1), false)] {
+            let case = format!("{chord}, by a macro {mark}, typed in {typed_in:?}, entered {kept}");
+            let page = Page::open();
+            let held = clipboard(&page);
+            enter(&page, 1, 1, "17");
+            let source = Area(page.at(1, 1), page.at(1, 1));
+            if mark {
+                mark_elsewhere(&page, source, chord == "Ctrl+X");
+                page.settle();
+            } else {
+                select(&page, (1, 1), (1, 1));
+                assert!(page.press(chord, Focus::Stage));
+                page.settle();
+            }
+            assert_eq!(outline(&page), Some(vec![source]), "{case}");
+            let text = held.borrow().clone().unwrap();
+            let at = page.at(typed_in.0, typed_in.1);
+            page.session.select_cell(at);
+            page.settle();
+            page.session.begin_edit(at, None);
+            page.settle();
+            page.session.cancel();
+            page.settle();
+            assert_eq!(outline(&page), Some(vec![source]), "{case}: nothing was typed");
+            page.session.begin_edit(at, Some("7".into()));
+            page.session.edit_text("77".into());
+            if kept { page.session.commit_edit() } else { page.session.cancel() }
+            page.settle();
+            assert_eq!((outline(&page), page.session.copy_mark()), (None, None), "{case}");
+            assert!(page.host.runtime().marked_copy().is_none(), "{case}");
+            assert!(!dna_kit::paste_special::can_paste(page.session, false), "{case}");
+            select(&page, (6, 2), (6, 2));
+            paste(&page, &text);
+            assert_eq!(page.shown(page.at(6, 2)), "", "{case}");
+            assert_eq!(page.shown(page.at(1, 1)), if kept && typed_in == (1, 1) { "77" } else { "17" }, "{case}");
+            // Another program's text is pasted, and a new copy works.
+            paste(&page, "other");
+            assert_eq!(page.shown(page.at(6, 2)), "other", "{case}");
+            select(&page, (1, 1), (1, 1));
+            assert!(page.press("Ctrl+C", Focus::Stage));
+            let text = held.borrow().clone().unwrap();
+            select(&page, (7, 2), (7, 2));
+            paste(&page, &text);
+            assert_eq!(page.shown(page.at(7, 2)), page.shown(page.at(1, 1)), "{case}");
+        }
+    }
+}
+
+/// Native-only: what one window copied is over in every window once somebody types in any of them.
+#[test]
+fn typing_in_one_window_ends_the_copy_of_another() {
+    for chord in ["Ctrl+C", "Ctrl+X"] {
+        for as_table in [true, false] {
+            for own in [true, false] {
+                let case = format!("{chord}, table {as_table}, typed where it was copied {own}");
+                let [first, second, third] = price_windows();
+                let output = take_prices(&first, 1, chord, &[&second, &third]);
+                enter(if own { &first } else { &second }, 9, 5, "1");
+                for (name, page) in [("first", &first), ("second", &second), ("third", &third)] {
+                    page.settle();
+                    assert_eq!(page.session.copy_mark(), None, "{case}, {name}");
+                    let before = prices(page);
+                    paste_at_b(page, 2, read_back(&output, as_table), false);
+                    assert_eq!(prices(page), before, "{case}, {name}");
+                }
+            }
+        }
+    }
+}
+
 /// What a macro or a COM client of the page's application marks, in the page's workbook.
 fn mark_elsewhere(page: &Page, area: Area, cut: bool) {
     use calc_host::automation::{Actor, AppCommand, MarkedCopy, PageCopy};
@@ -1041,7 +1118,13 @@ fn dc_rp33q_the_page_pastes_what_a_macro_marked() {
     // It pastes the marked cells as they are then (Excel 16.0.20729), and Paste Special takes them too.
     mark_elsewhere(&page, theirs, false);
     page.settle();
-    enter(&page, 2, 2, "7");
+    page.host.with_session(calc_skin::SelectionCause::Open, |session| {
+        let at = page.at(2, 2).cell().unwrap();
+        let input = calc_host::CellInput::Number(calc_host::FiniteNumber::new(7.0).unwrap());
+        let edits = vec![calc_host::CellEdit::Set { at, input }];
+        session.dispatch_from(calc_host::CommandIngress::Automation, calc_host::SkinIntent::Edit { edits });
+    });
+    page.settle();
     select(&page, (7, 2), (7, 2));
     page.session.command("classic.paste-values").unwrap();
     page.settle();

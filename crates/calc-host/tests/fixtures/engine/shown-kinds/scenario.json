@@ -1,0 +1,85 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "shown-kinds",
+ "shape": [
+  "reentry"
+ ],
+ "source": {
+  "author": "DNA Calc",
+  "section": "Entering the shown text again",
+  "statement": "Ordinary formulas whose shown text may be another kind of formula"
+ },
+ "description": "Ordinary formulas whose shown text may be another kind of formula",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": 1,
+     "A2": 3,
+     "A3": 4,
+     "A4": 5,
+     "A5": 6,
+     "C1": "a-b:c",
+     "D1": 1,
+     "D2": 3,
+     "D3": 4,
+     "D4": 7,
+     "E1": "x",
+     "E2": "y",
+     "K2": "=FORMULATEXT(H2)",
+     "K3": "=FORMULATEXT(H3)",
+     "K4": "=FORMULATEXT(H4)",
+     "K5": "=FORMULATEXT(H5)",
+     "K6": "=FORMULATEXT(H6)",
+     "K7": "=FORMULATEXT(H7)"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "type",
+   "Grid!H2",
+   "=TEXTSPLIT(C1,IF(A1,{\"-\",\":\"},\":\"))"
+  ],
+  [
+   "type",
+   "Grid!H3",
+   "=SUM(COUNTIFS(A1:A4,D1:D3,C1:C4,E1:E3))"
+  ],
+  [
+   "type",
+   "Grid!H4",
+   "=CUMPRINC(0.01,6,6000,1,A2:A5,0)"
+  ],
+  [
+   "type",
+   "Grid!H5",
+   "=CUMIPMT(0.01,6,6000,1,A2:A5,0)"
+  ],
+  [
+   "type",
+   "Grid!H6",
+   "=XLOOKUP(A1,A1:A4,D1:D4,E1:E4)"
+  ],
+  [
+   "type",
+   "Grid!H7",
+   "=SUM(XLOOKUP(A1,A1:A4,D1:D4,E1:E4))"
+  ],
+  [
+   "set",
+   "Grid!A1",
+   3
+  ],
+  [
+   "set",
+   "Grid!A1",
+   1
+  ],
+  [
+   "calculate-full"
+  ]
+ ]
+}

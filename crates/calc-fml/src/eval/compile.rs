@@ -525,6 +525,7 @@ fn compile_analyzed_as(
         in_name: false,
         name_ranges: Vec::new(),
         gives_references: Vec::new(),
+        called: Vec::new(),
         scope: Vec::new(),
         floor: 0,
         names: HashMap::new(),
@@ -640,6 +641,8 @@ struct Lowering<'c> {
     name_ranges: Vec<(usize, usize)>,
     /// The calls in a dynamic form that stand where a function takes a reference ([`Instruction::KeepReferences`]).
     gives_references: Vec<TextSpan>,
+    /// The LAMBDAs called where they are written.
+    called: Vec<TextSpan>,
     /// The LET names and LAMBDA parameters in scope, innermost last, each with its local slot.
     scope: Vec<(String, u32)>,
     /// The first entry of `scope` the tree being lowered sees: a defined name's formula sees none
@@ -1283,11 +1286,13 @@ impl<'c> Lowering<'c> {
                         block,
                         instruction: Instruction::Implicit,
                     });
+                    // What the sign stands before is read at its own place: `=SUM(@CHOOSE({1},A1,A1+1))` is A1 (Excel
+                    // 16.0.20729, engine case ms-matchgrid-choice).
                     tasks.push(Task::Lower {
                         node: operand,
                         tail: false,
                         block,
-                        place: Place::Unknown,
+                        place,
                     });
                     return Ok(());
                 }
@@ -1366,11 +1371,16 @@ impl<'c> Lowering<'c> {
                 for argument in arguments.into_iter().rev() {
                     self.lower_given_value(argument, block, Place::Unknown, tasks);
                 }
+                // An ordinary formula reads the body of a LAMBDA called where it is written as its own part:
+                // `=@LAMBDA(x,SUM(@x+1))(B2:B4)` (see `Readback::invoked`).
+                if self.form == FormulaForm::Legacy && !matches!(place, Place::Unknown | Place::Lambda) {
+                    self.called.push(callee.span());
+                }
                 tasks.push(Task::Lower {
                     node: callee,
                     tail: false,
                     block,
-                    place: Place::Unknown,
+                    place,
                 });
             }
             // The parser gives each of these a diagnostic, refused above, or never places them
@@ -1432,7 +1442,7 @@ impl<'c> Lowering<'c> {
                 node: operand,
                 tail: false,
                 block,
-                place: Place::Unknown,
+                place: if operator.notation() == Notation::Prefix { place } else { Place::Unknown },
             });
             return Ok(());
         }
@@ -1654,11 +1664,14 @@ impl<'c> Lowering<'c> {
                 // SWITCH's and TAKE's answers are values there: `=TYPE(SWITCH(1,1,A1:A2))` and
                 // `=TYPE(TAKE(A1:A3,2))` are 64, stored as ordinary formulas (Excel 16.0.20625, dc-i2k9s).
                 if place != Place::Lambda
-                    && !gives_a_value(argument)
-                    && target
-                        .0
-                        .legacy_place(index)
-                        .is_some_and(|legacy| legacy.intersects_reference(place == Place::Array))
+                    && target.0.legacy_place(index).is_some_and(|legacy| {
+                        legacy.intersects_reference(place == Place::Array)
+                            // `=COUNTIF(B2#,@B2#)` takes one value of it, `=TYPE(B2#)` all.
+                            && (!gives_a_value(argument)
+                                || self.form == FormulaForm::Legacy
+                                    && legacy == calc_func::LegacyPlace::IntersectReference
+                                    && super::legacy::fills_from_cell(argument))
+                    })
                 {
                     let one = self.form == FormulaForm::Legacy
                         && calc_catalogue::arguments::takes_one_choice(spelled, index)
@@ -1669,7 +1682,11 @@ impl<'c> Lowering<'c> {
                     });
                 }
                 let class = target.0.parameter_class(index);
-                let under = place.argument(spelled, index, class, false);
+                let mut under = place.argument(spelled, index, class, false);
+                if self.form == FormulaForm::Legacy && index + 1 == argc && super::legacy::reads_body(spelled) {
+                    self.called.push(argument.span());
+                    under = Place::Value;
+                }
                 if class == Some(ParameterClass::Value) {
                     self.take_operand(argument, under, block, tasks);
                 } else if self.form == FormulaForm::Dynamic
@@ -1696,7 +1713,9 @@ impl<'c> Lowering<'c> {
                 first_block,
                 argc,
                 admission,
-                lifted_admission: self.admission(place),
+                // At the root as below an aggregate: a range that goes along with an array is taken whole, and one value
+                // of the result is shown.
+                lifted_admission: self.admission(if place == Place::Value { Place::Aggregate } else { place }),
                 fallback_reference: tail
                     && (place == Place::Lambda || self.in_name)
                     && demand == calc_func::ArgumentDemand::FallbackOnError,
@@ -2107,12 +2126,13 @@ impl<'c> Lowering<'c> {
         if argc < 3 || argc.is_multiple_of(2) {
             return Err(grammar(span, GrammarRule::BindingArguments));
         }
-        // Where a legacy formula's LET intersects is not measured: refused there. In a formula stored
+        // In a legacy formula the calculation stands where the LET does: `=LET(x,B2#,@x+1)`,
+        // `=LET(x,B2#,SUM(@x+1))` (Excel 16.0.20729, engine cases shown-spill and ms-typehash-let-ref). In a formula stored
         // as a dynamic array LET's calculation is at a place of its own, as the formula's root is, also
         // below a place that takes an array (Excel 16.0.20625, eval1 q15, q16, B the array {3;9;4} a
         // group's cell holds: `=LET(b,B,SUMPRODUCT(TYPE(b)))` 64, `=SUMPRODUCT(LET(b,B,TYPE(b)))` 1).
         let place = match (self.form, place) {
-            (FormulaForm::Legacy, _) => Place::Unknown,
+            (FormulaForm::Legacy, place) => place,
             (FormulaForm::Dynamic, Place::Lambda) => Place::Lambda,
             (FormulaForm::Dynamic, _) => Place::Value,
         };
@@ -2177,8 +2197,8 @@ impl<'c> Lowering<'c> {
             }
             names.push(name);
         }
-        let _ = place;
-        // The body is no legacy place, whatever place the LAMBDA has ([`Place::Lambda`]).
+        // The body is no legacy place, whatever place the LAMBDA has ([`Place::Lambda`]), unless it is called here.
+        let place = if self.called.contains(&span) { place } else { Place::Lambda };
         let body_block = self.blocks.len();
         self.blocks.push(Vec::new());
         let captured = self.depth();
@@ -2197,7 +2217,7 @@ impl<'c> Lowering<'c> {
             node: body,
             tail: true,
             block: body_block,
-            place: Place::Lambda,
+            place,
         });
         for name in names.into_iter().rev() {
             tasks.push(Task::Bind { name });

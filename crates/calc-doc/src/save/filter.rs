@@ -266,7 +266,9 @@ pub(crate) fn render(prefix: &str, filter: &AutoFilter, definitions: &Definition
         .map(u32::to_string)
         .collect::<Vec<_>>()
         .join(" ");
-    out.extend(format!("<{prefix}extLst><{prefix}ext uri=\"{VISIBILITY}\"><dc:visibility xmlns:dc=\"{VISIBILITY}\" manual=\"{manual}\" filtered=\"{filtered}\"/></{prefix}ext></{prefix}extLst></{prefix}autoFilter>").bytes());
+    // How many of its last rows came in from below the range it was given, which a table made over it asks.
+    let taken = if filter.taken_in > 0 { format!(" taken=\"{}\"", filter.taken_in) } else { String::new() };
+    out.extend(format!("<{prefix}extLst><{prefix}ext uri=\"{VISIBILITY}\"><dc:visibility xmlns:dc=\"{VISIBILITY}\" manual=\"{manual}\" filtered=\"{filtered}\"{taken}/></{prefix}ext></{prefix}extLst></{prefix}autoFilter>").bytes());
     out
 }
 /// The attribute of a `sortState` whose keys look at upper case.

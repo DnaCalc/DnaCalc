@@ -685,7 +685,7 @@ pub(crate) fn as_displayed(host: &HostState, before: &[CellEdit], edits: &mut [C
     use calc_doc_model::SheetEdit::{Insert, InsertChartSheet};
     // The cells of a copied sheet hold what their source displayed already.
     let copies = |edit: &CellEdit| matches!(edit, CellEdit::Sheet(Insert { .. } | InsertChartSheet { .. }));
-    if !host.precision_as_displayed() || before.iter().chain(&*edits).any(copies) {
+    if !host.precision_as_displayed() || host.numbers_as_they_were || before.iter().chain(&*edits).any(copies) {
         return;
     }
     let all: Vec<CellEdit> = before.iter().chain(&*edits).cloned().collect();
@@ -851,7 +851,7 @@ fn stage_slice<T>(
         }
     }
     // The cells of a copied sheet hold what their source displayed already.
-    if host.precision_as_displayed() && filled.is_none() {
+    if host.precision_as_displayed() && filled.is_none() && !host.numbers_as_they_were {
         let formats = FormatsAfter::new(host, edits);
         for operation in &mut batch.operations {
             if let WorkbookOp::SetCell {
