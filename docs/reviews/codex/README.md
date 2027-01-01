@@ -81,6 +81,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Solver calls zero the maximum when the sheet already shows four](solver-spill-maximum.md). A sum over cells a spill can reach later also makes a reachable target look impossible | DNA Calc 4505ac9e8 |
 | Open | [Goal Seek accepts 48 while the sheet still calculates 49](seek-length.md) after a format or worksheet copy. The file keeps 49 | DNA Calc 073e73bef |
 | Open | [A what-if table keeps 30 when its formula gives 58](linked-trial.md) after an edit and Undo in Manual. Paste Values keeps 30 after reopening | DNA Calc 4b7a232a7 |
+| Open | [Identical columns give different averages in the Total Row](matching-averages.md). With displayed precision on, the menu gives 12.5 and 13 and the sheet still says FALSE after reopening | DNA Calc 33be52944 |
 | Open | [Reapply moves an appended subtotal above the observations](appended-subtotal.md), saving 0 instead of 40. Reapplying again hides it | DNA Calc 935730e3e |
 | Open | [Reopening before making a table keeps a sighting hidden](saved-filter-range.md), giving 11 instead of 40. Saving loses the original filter range | DNA Calc 935730e3e |
 | Open | [Reapply reverses a custom sort after reopening](saved-site-order.md) when a site name contains a comma, changing the first count from 29 to 11 | DNA Calc 95af0946d |

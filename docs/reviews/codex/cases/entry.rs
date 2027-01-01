@@ -1329,7 +1329,7 @@ fn replace_price() {
     let mut book = open(blank_package());
     let sheet = book.host().sheets()[0].id();
     let entries = [(2, 1, "7"), (3, 1, "19"), (4, 1, "29"), (3, 3, "=SUM(A2:A4*2)+N(\"Old\")")]
-        .map(|(r, c, t)| (GridArea::cell(CellKey::new(sheet, r, c).unwrap()), t.to_owned()));
+        .map(|(r, c, t)| (GridArea::cell(CellKey::new(sheet, r, c).unwrap()), t.into()));
     assert!(book.dispatch(SkinIntent::EnterEntries {
         entries: entries.to_vec(), form: FormulaForm::Legacy, regional: false,
     }).accepted());
@@ -2894,4 +2894,56 @@ fn linked_trial_after_undo() {
     });
     assert_eq!(results[0], ([22., 33., 58., 58.], calc_host::interpret_entry("58").unwrap()));
     assert_eq!(results[1], results[0]);
+}
+
+// Choose Average from the Total Row list for two identical columns, as Classic does.
+#[test]
+fn matching_averages() {
+    use calc_skin::query::Query;
+    let (host, sheet) = blank();
+    host.with_session(SelectionCause::Open, |book| {
+        assert!(book.dispatch(calc_host::SkinIntent::SetDisplayedPrecision).accepted());
+    });
+    while host.advance() {}
+    let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut edit = edits(&host, &port);
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+    edit(vec![
+        put(1, 1, "North"), put(1, 2, "South"), put(2, 1, "11"), put(2, 2, "11"), put(3, 1, "14"), put(3, 2, "14"),
+    ]).unwrap();
+    edit(vec![Change::Model(ModelChange::CreateTable {
+        selected: Area(at(1, 1), at(3, 2)), headers: true, style: None, name: Some("Birds".into()),
+    })]).unwrap();
+    edit(vec![Change::Model(ModelChange::FormatCells {
+        areas: vec![Area(at(2, 1), at(3, 2))],
+        format: Box::new(CellFormatting { number_format: Some("0".into()), ..Default::default() }),
+    })]).unwrap();
+    edit(vec![Change::Model(ModelChange::ChangeTable {
+        at: at(2, 1), change: TableEdit::Set { option: TableOption::TotalRow, on: true },
+    })]).unwrap();
+    for c in [1, 2] {
+        let q = query::ColumnEntries { at: at(4, c), use_validation: true };
+        let choices = || query::ColumnEntries::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap().body.totals.unwrap();
+        let menu = choices();
+        let i = menu.functions.iter().position(|(name, _)| name == "Average").unwrap();
+        edit(vec![put(4, c, &menu.functions[i].1)]).unwrap();
+        assert_eq!(choices().chosen, Some(i as u32));
+    }
+    edit(vec![put(1, 4, "=A4=B4")]).unwrap();
+    let read = |h: &SkinHost| h.with_session(SelectionCause::Open, |book| {
+        assert!(book.host().precision_as_displayed());
+        let key = |r, c| CellKey::new(book.host().sheets()[0].id(), r, c).unwrap();
+        let formats = [1, 2].map(|c| book.host().number_format(key(4, c)).unwrap_or("General").to_owned());
+        let averages = [1, 2].map(|c| calculated(book, key(4, c)));
+        let page = calc_host::project(book.host(), &calc_host::ProjectionRequest { cells: vec![key(1, 4)] }).unwrap();
+        let equal = page.cells()[0].value();
+        assert!(matches!(equal, calc_host::ProjectedValue::Calculated { .. }));
+        (formats, averages, equal.shown().unwrap().as_logical().unwrap())
+    });
+    let live = read(&host);
+    let back = read(&reopen_survey(&host));
+    println!("A4 and B4 formats, averages and equality: live {live:?}, reopened {back:?}");
+    assert_eq!(back, live);
+    assert_eq!(live, (["0".to_owned(), "0".to_owned()], [13., 13.], true));
 }

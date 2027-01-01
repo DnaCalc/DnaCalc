@@ -8,7 +8,11 @@ Use only codex/findings in DnaCalc. No production edits. Only cases, scripts, ge
 
 ## Resume here
 
-Fetched both branches on January 1 at 13:19, 13:26 and 13:29 UTC. Master 4b7a232a7. [Report](STATUS.md) and [look back](METHOD.md) January 1 at 09:48. Ten new faults since then, latest confirmed at 13:26, plus one saved spill follow-up and one [question for Excel](excel-questions/linked-trial.md), outside the [register](../findings.tsv). It still lists 148 `reviewer` reports, 146 repaired, one no-fault and one waiting for Excel. This includes follow-ups and questions. Keep these separate from December's historical counts. **Ten repairs checked independently on resumption.**
+Fetched both branches on January 1 at 13:49, 13:56 and 13:59 UTC. Master 33be52944. [Report](STATUS.md) at 14:01, [look back](METHOD.md) at 09:48. Eleven new faults since resuming, latest confirmed at 13:59, plus one saved spill follow-up and one [question for Excel](excel-questions/linked-trial.md), outside the [register](../findings.tsv). It still lists 148 `reviewer` reports, 146 repaired, one no-fault and one waiting for Excel. This includes follow-ups and questions. Keep these separate from December's historical counts. **Ten repairs checked independently on resumption.** Next: AutoFill with one number and blank cells in 79ea7617f.
+
+- January 1, 13:49 round. [The Total Row gave 12.5 and 13 for identical columns](matching-averages.md) with displayed precision on. The [case](cases/entry.rs#L2899-L2949) passed on 4b7a232a7 and failed on clean isolated 009d0fbfd and 33be52944. In 256 trials per build, the first build kept every format. On each newer build 72 of 128 menu choices lost the format and 12 changed the number. All 128 direct commands worked. Hiding and showing the row restored every format. Checked formulas, inputs, results and formats in 1,536 XLSX files. The file uses `Birds[North]` where the sheet shows `[North]`. No browser or live Excel.
+- The filtered-copy repair in 5a0618f67 reduced 480 wrong readings to zero. Each build ran 160 trials, 5,600 checks in 1,120 states, no refusals. Tested tables and filtered ranges, four visibility patterns, five paste choices, Automatic and Manual after Calculate, Undo, Redo, changing both a relative and an absolute input, and reopening. All except borders kept the formulas in all 24 copies with gaps and left the thick destination border in place. Checked 320 files per build. All 832 files from 33be52944 across both experiments matched 009d0fbfd part for part.
+- The review harness now converts text to the workbook's new entry type. The ten earlier January faults and the saved spill follow-up reproduced on 33be52944. The duplicate 7 filter, spill exchange, fixed array convergence and SCAN copy controls passed.
 
 - January 1, 13:19 round. [A what-if table kept 30 for 11 plus 47](linked-trial.md) after an edit and Undo in Manual. The [case](cases/entry.rs#L2845-L2897) passed on e1bc5019f and failed on clean isolated 6ed568973 and 4b7a232a7. On each newer build 20 of 128 workbooks kept 30 in a values-only copy and 108 gave 58. In all 20 affected pairs only that copy differed anywhere in the unpacked files. Calculating twice before copying gave 58 in all 128 on both builds. Checked 5,504 values and 512 table definitions across the first 256 files. All 128 files from 4b7a232a7 matched 6ed568973 part for part. All nine earlier January faults and the saved spill follow-up reproduced on both. The duplicate 7 filter, spill exchange, fixed array convergence and SCAN copy controls passed. No browser or live Excel.
 - On 4b7a232a7 repeated 136 table heading, sort and resize trials after f17743e85. All 28,288 readings agreed across 1,632 states, including Undo, Redo and growth after reopening. Checked 544 names, 1,224 pairs of sites and marks and 2,448 reader formulas and results in 272 files.
@@ -549,10 +553,10 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in Dna
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | 4b7a232a756313d9a385518804771ca6dc0dbabb | 4b7a232a7 | 1290 | 482 |
+| DnaCalc | 33be529449944f3c24bd33bb1cffe8d92d48d369 | 33be52944 | 1296 | 484 |
 | CalcVBA | 5d7083fb84148762dcb0fcd52b08416243b6150e | 5d7083fb8 | 53 | 0 |
 
-Of 1,791 DnaCalc commits, 19 exclusions sit outside both columns. See the completed groups below.
+Of 1,799 DnaCalc commits, 19 exclusions sit outside both columns. See the completed groups below.
 
 ## Work and proof
 
@@ -570,7 +574,9 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 
 ### DnaCalc
 
-555 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only`. These are mechanical checks. Keep both parents separate. January 1 added 224 to the previous 331. In `09dd44037..4b7a232a7`, 73 other merges and 409 of 462 non-merges remain to classify or review. Do not treat a review of one change in a mixed commit as clearing the rest.
+557 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only`. These are mechanical checks. Keep both parents separate. January 1 added 226 to the previous 331. In `09dd44037..33be52944`, 73 other merges and 411 of 467 non-merges remain to classify or review. Do not treat a review of one change in a mixed commit as clearing the rest.
+
+- January 1, 13:49: two clean merges, register changes dc9b18462 and a1b035a37 and their merge a0cda6161. The register kept the three and ten repair entries and the separate open entry. Compared the browser selection and repetition options in 009d0fbfd with the documented example, without dispatching a workflow. Tested the worksheet copy and Total Row changes in 5a0618f67. Both it and 79ea7617f remain in the queue.
 
 - January 1, 13:19: two clean merges, results 306ab970e and their merge 4743a453b. The merge kept all 49 changed summaries and eight register entries from the first parent and all other records from the second. All 2,773 scenario and workbook hashes stayed the same. Of 341 workbooks with formula failures, 43 now have none and 298 still have some. This compares published results, not a replay. Excluded 6ed568973 (desktop window build only). Checked linked what-if tables in 50c689af1. Both that mixed commit and f17743e85 remain in the queue.
 
