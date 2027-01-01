@@ -1,0 +1,337 @@
+[
+ {
+  "case": "replace",
+  "setup": {
+   "invocation": "Application.Run SolverReset; SolverOk($B$1,1,missing,$A$1,2); SolverAdd($A$1,1,5)",
+   "reset_result": 0,
+   "ok_result": 0,
+   "add_result": 0
+  },
+  "save_call": {
+   "function": "SolverSave",
+   "arguments": [
+    { "value": "$D$1", "type": "System.String" }
+   ],
+   "result": 0
+  },
+  "model_change": { "invocation": "SolverChange($A$1,1,9)", "result": 0 },
+  "load_call": {
+   "function": "SolverLoad",
+   "arguments": [
+    { "value": "$D$1:$D$4", "type": "System.String" },
+    { "value": false, "type": "System.Boolean" }
+   ],
+   "result": 0
+  },
+  "before_save": {
+   "names": {
+    "solver_adj": "=Capture!$A$1",
+    "solver_eng": "=2",
+    "solver_lhs1": "=Capture!$A$1",
+    "solver_neg": "=1",
+    "solver_num": "=1",
+    "solver_opt": "=Capture!$B$1",
+    "solver_rel1": "=1",
+    "solver_rhs1": "=5",
+    "solver_typ": "=1",
+    "solver_val": "=0",
+    "solver_ver": "=3"
+   },
+   "cells": { "E1": "unrelated sentinel" }
+  },
+  "after_save": {
+   "names": { "_xlfn.SINGLE": "=#NAME?" },
+   "cells": {
+    "D1": "11  =MAX($B$1)",
+    "D2": "1  =COUNT($A$1)",
+    "D3": "True  =$A$1<=5",
+    "D4": "32767  ={32767,32767,0.000001,0.01,TRUE,FALSE,FALSE,1,2,1,0.0001,TRUE}",
+    "D5": "0  ={0,0,2,100,0,FALSE,FALSE,0.075,0,0,FALSE,30}"
+   }
+  },
+  "after_save_reopen": { "names": "same", "cells": "same" },
+  "before_load": {
+   "names": { "solver_rhs1": "=9" },
+   "cells": "same"
+  },
+  "after_load": {
+   "names": {
+    "solver_cvg": "=0.0001",
+    "solver_drv": "=2",
+    "solver_est": "=1",
+    "solver_itr": "=32767",
+    "solver_lin": "=2",
+    "solver_nwt": "=1",
+    "solver_pre": "=0.000001",
+    "solver_rhs1": "=5",
+    "solver_scl": "=0",
+    "solver_sho": "=2",
+    "solver_tim": "=32767",
+    "solver_tol": "=0.01"
+   },
+   "cells": "same"
+  },
+  "after_load_reopen": { "names": "same", "cells": "same" }
+ },
+ {
+  "case": "merge",
+  "setup": {
+   "invocation": "Application.Run SolverReset; SolverOk($B$1,1,missing,$A$1,2); SolverAdd($A$1,1,5)",
+   "reset_result": 0,
+   "ok_result": 0,
+   "add_result": 0
+  },
+  "save_call": {
+   "function": "SolverSave",
+   "arguments": [
+    { "value": "$D$1", "type": "System.String" }
+   ],
+   "result": 0
+  },
+  "model_change": { "invocation": "SolverChange($A$1,1,9)", "result": 0 },
+  "load_call": {
+   "function": "SolverLoad",
+   "arguments": [
+    { "value": "$D$1:$D$4", "type": "System.String" },
+    { "value": true, "type": "System.Boolean" }
+   ],
+   "result": 0
+  },
+  "before_save": {
+   "names": {
+    "solver_adj": "=Capture!$A$1",
+    "solver_eng": "=2",
+    "solver_lhs1": "=Capture!$A$1",
+    "solver_neg": "=1",
+    "solver_num": "=1",
+    "solver_opt": "=Capture!$B$1",
+    "solver_rel1": "=1",
+    "solver_rhs1": "=5",
+    "solver_typ": "=1",
+    "solver_val": "=0",
+    "solver_ver": "=3"
+   },
+   "cells": { "E1": "unrelated sentinel" }
+  },
+  "after_save": {
+   "names": { "_xlfn.SINGLE": "=#NAME?" },
+   "cells": {
+    "D1": "11  =MAX($B$1)",
+    "D2": "1  =COUNT($A$1)",
+    "D3": "True  =$A$1<=5",
+    "D4": "32767  ={32767,32767,0.000001,0.01,TRUE,FALSE,FALSE,1,2,1,0.0001,TRUE}",
+    "D5": "0  ={0,0,2,100,0,FALSE,FALSE,0.075,0,0,FALSE,30}"
+   }
+  },
+  "after_save_reopen": { "names": "same", "cells": "same" },
+  "before_load": {
+   "names": { "solver_rhs1": "=9" },
+   "cells": "same"
+  },
+  "after_load": {
+   "names": {
+    "solver_cvg": "=0.0001",
+    "solver_drv": "=2",
+    "solver_est": "=1",
+    "solver_itr": "=32767",
+    "solver_lhs2": "=Capture!$A$1",
+    "solver_lin": "=2",
+    "solver_num": "=2",
+    "solver_nwt": "=1",
+    "solver_pre": "=0.000001",
+    "solver_rel2": "=1",
+    "solver_rhs2": "=5",
+    "solver_scl": "=0",
+    "solver_sho": "=2",
+    "solver_tim": "=32767",
+    "solver_tol": "=0.01"
+   },
+   "cells": "same"
+  },
+  "after_load_reopen": { "names": "same", "cells": "same" }
+ },
+ {
+  "case": "truncated",
+  "setup": {
+   "invocation": "Application.Run SolverReset; SolverOk($B$1,1,missing,$A$1,2); SolverAdd($A$1,1,5)",
+   "reset_result": 0,
+   "ok_result": 0,
+   "add_result": 0
+  },
+  "save_call": {
+   "function": "SolverSave",
+   "arguments": [
+    { "value": "$D$1:$D$2", "type": "System.String" }
+   ],
+   "result": 2
+  },
+  "model_change": { "invocation": "SolverChange($A$1,1,9)", "result": 0 },
+  "load_call": {
+   "function": "SolverLoad",
+   "arguments": [
+    { "value": "$D$1:$D$2", "type": "System.String" },
+    { "value": false, "type": "System.Boolean" }
+   ],
+   "result": 0
+  },
+  "before_save": {
+   "names": {
+    "solver_adj": "=Capture!$A$1",
+    "solver_eng": "=2",
+    "solver_lhs1": "=Capture!$A$1",
+    "solver_neg": "=1",
+    "solver_num": "=1",
+    "solver_opt": "=Capture!$B$1",
+    "solver_rel1": "=1",
+    "solver_rhs1": "=5",
+    "solver_typ": "=1",
+    "solver_val": "=0",
+    "solver_ver": "=3"
+   },
+   "cells": { "E1": "unrelated sentinel" }
+  },
+  "after_save": { "names": "same", "cells": "same" },
+  "after_save_reopen": { "names": "same", "cells": "same" },
+  "before_load": {
+   "names": { "solver_rhs1": "=9" },
+   "cells": "same"
+  },
+  "after_load": {
+   "names": {
+    "solver_num": "=0",
+    "gone": [ "solver_adj", "solver_opt" ]
+   },
+   "cells": "same"
+  },
+  "after_load_reopen": { "names": "same", "cells": "same" }
+ },
+ {
+  "case": "malformed",
+  "setup": {
+   "invocation": "Application.Run SolverReset; SolverOk($B$1,1,missing,$A$1,2); SolverAdd($A$1,1,5)",
+   "reset_result": 0,
+   "ok_result": 0,
+   "add_result": 0
+  },
+  "save_call": {
+   "function": "SolverSave",
+   "arguments": [
+    { "value": "$D$1", "type": "System.String" }
+   ],
+   "result": 0
+  },
+  "model_change": { "invocation": "SolverChange($A$1,1,9)", "result": 0 },
+  "authored_range_edit": "D1.Value2 = invalid authored model",
+  "load_call": {
+   "function": "SolverLoad",
+   "arguments": [
+    { "value": "$D$1:$D$4", "type": "System.String" },
+    { "value": false, "type": "System.Boolean" }
+   ],
+   "result": 0
+  },
+  "before_save": {
+   "names": {
+    "solver_adj": "=Capture!$A$1",
+    "solver_eng": "=2",
+    "solver_lhs1": "=Capture!$A$1",
+    "solver_neg": "=1",
+    "solver_num": "=1",
+    "solver_opt": "=Capture!$B$1",
+    "solver_rel1": "=1",
+    "solver_rhs1": "=5",
+    "solver_typ": "=1",
+    "solver_val": "=0",
+    "solver_ver": "=3"
+   },
+   "cells": { "E1": "unrelated sentinel" }
+  },
+  "after_save": {
+   "names": { "_xlfn.SINGLE": "=#NAME?" },
+   "cells": {
+    "D1": "11  =MAX($B$1)",
+    "D2": "1  =COUNT($A$1)",
+    "D3": "True  =$A$1<=5",
+    "D4": "32767  ={32767,32767,0.000001,0.01,TRUE,FALSE,FALSE,1,2,1,0.0001,TRUE}",
+    "D5": "0  ={0,0,2,100,0,FALSE,FALSE,0.075,0,0,FALSE,30}"
+   }
+  },
+  "after_save_reopen": { "names": "same", "cells": "same" },
+  "before_load": {
+   "names": { "solver_rhs1": "=9" },
+   "cells": { "D1": "invalid authored model" }
+  },
+  "after_load": {
+   "names": {
+    "solver_num": "=0",
+    "gone": [ "solver_adj", "solver_opt" ]
+   },
+   "cells": "same"
+  },
+  "after_load_reopen": { "names": "same", "cells": "same" }
+ },
+ {
+  "case": "empty",
+  "setup": {
+   "invocation": "Application.Run SolverReset; SolverOk($B$1,1,missing,$A$1,2); SolverAdd($A$1,1,5)",
+   "reset_result": 0,
+   "ok_result": 0,
+   "add_result": 0
+  },
+  "save_call": {
+   "function": "SolverSave",
+   "arguments": [
+    { "value": "$D$1", "type": "System.String" }
+   ],
+   "result": 0
+  },
+  "model_change": { "invocation": "SolverChange($A$1,1,9)", "result": 0 },
+  "load_call": {
+   "function": "SolverLoad",
+   "arguments": [
+    { "value": "$F$1:$F$8", "type": "System.String" },
+    { "value": false, "type": "System.Boolean" }
+   ],
+   "result": 0
+  },
+  "before_save": {
+   "names": {
+    "solver_adj": "=Capture!$A$1",
+    "solver_eng": "=2",
+    "solver_lhs1": "=Capture!$A$1",
+    "solver_neg": "=1",
+    "solver_num": "=1",
+    "solver_opt": "=Capture!$B$1",
+    "solver_rel1": "=1",
+    "solver_rhs1": "=5",
+    "solver_typ": "=1",
+    "solver_val": "=0",
+    "solver_ver": "=3"
+   },
+   "cells": { "E1": "unrelated sentinel" }
+  },
+  "after_save": {
+   "names": { "_xlfn.SINGLE": "=#NAME?" },
+   "cells": {
+    "D1": "11  =MAX($B$1)",
+    "D2": "1  =COUNT($A$1)",
+    "D3": "True  =$A$1<=5",
+    "D4": "32767  ={32767,32767,0.000001,0.01,TRUE,FALSE,FALSE,1,2,1,0.0001,TRUE}",
+    "D5": "0  ={0,0,2,100,0,FALSE,FALSE,0.075,0,0,FALSE,30}"
+   }
+  },
+  "after_save_reopen": { "names": "same", "cells": "same" },
+  "before_load": {
+   "names": { "solver_rhs1": "=9" },
+   "cells": "same"
+  },
+  "after_load": {
+   "names": {
+    "solver_num": "=0",
+    "gone": [ "solver_adj", "solver_opt" ]
+   },
+   "cells": "same"
+  },
+  "after_load_reopen": { "names": "same", "cells": "same" }
+ }
+]

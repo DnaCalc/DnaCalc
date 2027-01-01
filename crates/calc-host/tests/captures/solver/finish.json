@@ -1,0 +1,150 @@
+{
+ "failed_attempts": [
+  {
+   "case": "zero without undo, repeat",
+   "attempts": 2,
+   "stage": "creating Excel.Application",
+   "hresult": "0x80080005",
+   "message": "Server execution failed",
+   "cause": "unknown"
+  }
+ ],
+ "runs": [
+  {
+   "case": "keep",
+   "undo_requested": false,
+   "setup_calls": [
+    { "call": "SolverReset()", "result": 0 },
+    { "call": "SolverOk(\"$B$1\", 1, , \"$A$1\", 2)", "result": 0 },
+    { "call": "SolverAdd(\"$A$1\", 1, 5)", "result": 0 }
+   ],
+   "solve_call": { "call": "SolverSolve(True)", "result": 0 },
+   "finish_call": { "call": "SolverFinish(1)", "result": 0 },
+   "before_solve": {
+    "cells": { "A1": 1, "B1": "3  =2*A1+1" },
+    "names": {
+     "solver_adj": "=Capture!$A$1",
+     "solver_eng": "=2",
+     "solver_lhs1": "=Capture!$A$1",
+     "solver_neg": "=1",
+     "solver_num": "=1",
+     "solver_opt": "=Capture!$B$1",
+     "solver_rel1": "=1",
+     "solver_rhs1": "=5",
+     "solver_typ": "=1",
+     "solver_val": "=0",
+     "solver_ver": "=3"
+    }
+   },
+   "after_solve": {
+    "cells": { "A1": 5, "B1": "11  =2*A1+1" },
+    "names": "same"
+   },
+   "after_finish": { "cells": "same", "names": "same" },
+   "after_save_reopen": { "cells": "same", "names": "same" }
+  },
+  {
+   "case": "zero",
+   "undo_requested": false,
+   "setup_calls": [
+    { "call": "SolverReset()", "result": 0 },
+    { "call": "SolverOk(\"$B$1\", 1, , \"$A$1\", 2)", "result": 0 },
+    { "call": "SolverAdd(\"$A$1\", 1, 5)", "result": 0 }
+   ],
+   "solve_call": { "call": "SolverSolve(True)", "result": 0 },
+   "finish_call": { "call": "SolverFinish(0)", "result": 1 },
+   "before_solve": {
+    "cells": { "A1": 1, "B1": "3  =2*A1+1" },
+    "names": {
+     "solver_adj": "=Capture!$A$1",
+     "solver_eng": "=2",
+     "solver_lhs1": "=Capture!$A$1",
+     "solver_neg": "=1",
+     "solver_num": "=1",
+     "solver_opt": "=Capture!$B$1",
+     "solver_rel1": "=1",
+     "solver_rhs1": "=5",
+     "solver_typ": "=1",
+     "solver_val": "=0",
+     "solver_ver": "=3"
+    }
+   },
+   "after_solve": {
+    "cells": { "A1": 5, "B1": "11  =2*A1+1" },
+    "names": "same"
+   },
+   "after_finish": { "cells": "same", "names": "same" },
+   "after_save_reopen": { "cells": "same", "names": "same" }
+  },
+  {
+   "case": "keep",
+   "undo_requested": true,
+   "setup_calls": [
+    { "call": "SolverReset()", "result": 0 },
+    { "call": "SolverOk(\"$B$1\", 1, , \"$A$1\", 2)", "result": 0 },
+    { "call": "SolverAdd(\"$A$1\", 1, 5)", "result": 0 }
+   ],
+   "solve_call": { "call": "SolverSolve(True)", "result": 0 },
+   "finish_call": { "call": "SolverFinish(1)", "result": 0 },
+   "before_solve": {
+    "cells": { "A1": 1, "B1": "3  =2*A1+1" },
+    "names": {
+     "solver_adj": "=Capture!$A$1",
+     "solver_eng": "=2",
+     "solver_lhs1": "=Capture!$A$1",
+     "solver_neg": "=1",
+     "solver_num": "=1",
+     "solver_opt": "=Capture!$B$1",
+     "solver_rel1": "=1",
+     "solver_rhs1": "=5",
+     "solver_typ": "=1",
+     "solver_val": "=0",
+     "solver_ver": "=3"
+    }
+   },
+   "after_solve": {
+    "cells": { "A1": 5, "B1": "11  =2*A1+1" },
+    "names": "same"
+   },
+   "after_finish": { "cells": "same", "names": "same" },
+   "undo_call": { "succeeded": false, "error_number": 1004, "error_description": "Method 'Undo' of object '_Application' failed" },
+   "after_undo": { "cells": "same", "names": "same" },
+   "after_save_reopen": { "cells": "same", "names": "same" }
+  },
+  {
+   "case": "zero",
+   "undo_requested": true,
+   "setup_calls": [
+    { "call": "SolverReset()", "result": 0 },
+    { "call": "SolverOk(\"$B$1\", 1, , \"$A$1\", 2)", "result": 0 },
+    { "call": "SolverAdd(\"$A$1\", 1, 5)", "result": 0 }
+   ],
+   "solve_call": { "call": "SolverSolve(True)", "result": 0 },
+   "finish_call": { "call": "SolverFinish(0)", "result": 1 },
+   "before_solve": {
+    "cells": { "A1": 1, "B1": "3  =2*A1+1" },
+    "names": {
+     "solver_adj": "=Capture!$A$1",
+     "solver_eng": "=2",
+     "solver_lhs1": "=Capture!$A$1",
+     "solver_neg": "=1",
+     "solver_num": "=1",
+     "solver_opt": "=Capture!$B$1",
+     "solver_rel1": "=1",
+     "solver_rhs1": "=5",
+     "solver_typ": "=1",
+     "solver_val": "=0",
+     "solver_ver": "=3"
+    }
+   },
+   "after_solve": {
+    "cells": { "A1": 5, "B1": "11  =2*A1+1" },
+    "names": "same"
+   },
+   "after_finish": { "cells": "same", "names": "same" },
+   "undo_call": { "succeeded": false, "error_number": 1004, "error_description": "Method 'Undo' of object '_Application' failed" },
+   "after_undo": { "cells": "same", "names": "same" },
+   "after_save_reopen": { "cells": "same", "names": "same" }
+  }
+ ]
+}

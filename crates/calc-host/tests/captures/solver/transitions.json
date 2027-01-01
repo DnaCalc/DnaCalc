@@ -1,0 +1,88 @@
+{
+ "setup": {
+  "invocation": "Application.Run SolverReset; SolverOk SetCell=$B$1 MaxMinVal=1 ValueOf omitted ByChange=$A$1:$A$2 Engine=2; SolverAdd($A$1,1,5); SolverAdd($A$2,3,1)",
+  "reset_result": 0,
+  "ok_result": 0,
+  "add_first_result": 0,
+  "add_second_result": 0,
+  "authored_names": [ "Capture!solver_future = \"retained\" (hidden)", "Capture!user_note = \"untouched\" (hidden)" ]
+ },
+ "steps": [
+  {
+   "call": { "label": "delete_second_active", "function": "SolverDelete", "cell_ref": "$A$2", "relation": 3, "formula_text": 1 },
+   "result": 0,
+   "names_before": {
+    "solver_adj": "=Capture!$A$1:$A$2",
+    "solver_eng": "=2",
+    "solver_future": "=\"retained\"",
+    "solver_lhs1": "=Capture!$A$1",
+    "solver_lhs2": "=Capture!$A$2",
+    "solver_neg": "=1",
+    "solver_num": "=2",
+    "solver_opt": "=Capture!$B$1",
+    "solver_rel1": "=1",
+    "solver_rel2": "=3",
+    "solver_rhs1": "=5",
+    "solver_rhs2": "=1",
+    "solver_typ": "=1",
+    "solver_val": "=0",
+    "solver_ver": "=3",
+    "user_note": "=\"untouched\""
+   },
+   "names_after": { "solver_num": "=1" },
+   "names_after_save_reopen": "same"
+  },
+  {
+   "call": { "label": "change_stale_second", "function": "SolverChange", "cell_ref": "$A$2", "relation": 3, "formula_text": 7 },
+   "result": 4,
+   "names_before": "same",
+   "names_after": "same",
+   "names_after_save_reopen": "same"
+  },
+  {
+   "call": { "label": "delete_stale_second", "function": "SolverDelete", "cell_ref": "$A$2", "relation": 3, "formula_text": 1 },
+   "result": 4,
+   "names_before": "same",
+   "names_after": "same",
+   "names_after_save_reopen": "same"
+  },
+  {
+   "call": { "label": "change_first_active", "function": "SolverChange", "cell_ref": "$A$1", "relation": 1, "formula_text": 9 },
+   "result": 0,
+   "names_before": "same",
+   "names_after": { "solver_rhs1": "=9" },
+   "names_after_save_reopen": "same"
+  },
+  {
+   "call": { "label": "delete_first_active", "function": "SolverDelete", "cell_ref": "$A$1", "relation": 1, "formula_text": 9 },
+   "result": 0,
+   "names_before": "same",
+   "names_after": { "solver_num": "=0" },
+   "names_after_save_reopen": "same"
+  },
+  {
+   "call": { "label": "add_first_again", "function": "SolverAdd", "cell_ref": "$A$1", "relation": 1, "formula_text": 9 },
+   "result": 0,
+   "names_before": "same",
+   "names_after": { "solver_num": "=1" },
+   "names_after_save_reopen": "same"
+  },
+  {
+   "call": { "label": "reset_populated", "function": "SolverReset" },
+   "result": 0,
+   "names_before": "same",
+   "names_after": {
+    "solver_num": "=0",
+    "gone": [ "solver_adj", "solver_opt" ]
+   },
+   "names_after_save_reopen": "same"
+  },
+  {
+   "call": { "label": "reset_empty", "function": "SolverReset" },
+   "result": 0,
+   "names_before": "same",
+   "names_after": "same",
+   "names_after_save_reopen": "same"
+  }
+ ]
+}
