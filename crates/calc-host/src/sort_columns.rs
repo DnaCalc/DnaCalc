@@ -68,7 +68,7 @@ fn keeps_nothing_else(host: &HostState, data: GridArea) -> Result<(), String> {
     if definitions.tables().iter().any(|table| meets(&table.area)) {
         return Err(unavailable("a table"));
     }
-    if definitions.arrays_meeting(data).next().is_some() || host.engine.standing_spills().any(|spill| meets(&spill.area())) {
+    if definitions.arrays_meeting(data).any(|array| meets(&host.array_extent(array))) || host.engine.standing_spills().any(|spill| meets(&spill.area())) {
         return Err(unavailable("array formulas"));
     }
     if definitions.unloaded_in(data).next().is_some() {

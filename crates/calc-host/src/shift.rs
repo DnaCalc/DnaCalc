@@ -102,7 +102,8 @@ fn prepare_shift(
     let objects = shifted_objects(host, area, tail, down, insert, pivots_checked)?;
     let edit = calc_fml::reference::StructuralEdit::ShiftCells { area, down, insert };
     // An array formula goes with its cells when they all move or all go (Excel 16.0.20729, engine case
-    // creator-shift-anchor): `None` when only part of them does, and an area of its own when they stay together.
+    // creator-shift-anchor): `None` when only part of them does, and an area of its own when they stay together. A dynamic
+    // one goes with its first cell, and what was entered where it reached in the file goes as any other entry.
     let moved_whole = |array: GridArea| -> Option<Option<GridArea>> {
         if !tail.contains(array.first()) || !tail.contains(array.last()) {
             return None;
@@ -123,7 +124,8 @@ fn prepare_shift(
             .tables()
             .iter()
             .any(|t| table.is_none_or(|selected| selected.part != t.part) && intersects(t.area, tail) && !follows(t.area))
-        || model.definitions().arrays_meeting(tail).any(|array| moved_whole(array.area()).is_none())
+        || (model.definitions().arrays_meeting(tail))
+            .any(|array| array.kind() == calc_doc_model::ArrayKind::Legacy && moved_whole(array.area()).is_none())
         || host.engine.standing_spills().any(|s| intersects(s.area(), tail) && !tail.contains(s.anchor()))
         || model.definitions().unloaded_in(tail).next().is_some()
         // The table command maintains its own filtered rows through a horizontal shift.
@@ -301,7 +303,10 @@ fn prepare_shift(
             let rewritten = calc_engine::shift_formula(model, &text, at, area, down, insert, false)
                 .map_err(str::to_owned)?;
             if let Some(array) = model.definitions().array(at) {
-                let moved = moved_whole(array.area()).flatten();
+                let moved = match array.kind() {
+                    calc_doc_model::ArrayKind::Legacy => moved_whole(array.area()).flatten(),
+                    _ => tail.contains(at).then(|| moved_whole(host.array_extent(array)).flatten().unwrap_or(GridArea::cell(to))),
+                };
                 if moved.is_none() && rewritten.is_none() {
                     continue;
                 }

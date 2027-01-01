@@ -1748,6 +1748,12 @@ impl Run<'_, '_> {
                         });
                         Ok(())
                     }
+                    Instruction::ImplicitOffset => {
+                        let value = self.stack.pop().expect("an operand");
+                        let range = matches!(value.core_ref(), CoreRef::Reference(_));
+                        self.stack.push(if range { refops::implicit(&value, instance.anchor.cell()) } else { value });
+                        Ok(())
+                    }
                     Instruction::ImplicitResult => {
                         let value = self.stack.pop().expect("an operand");
                         let one_error = lifted_array(&value).is_some_and(|array| {

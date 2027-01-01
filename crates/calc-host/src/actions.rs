@@ -2793,7 +2793,7 @@ pub fn prepare_sort_on_top(
         // The arrow offers the colors of the rows right below the filter too, and they come in as with a condition.
         (list, true)
     } else {
-        let region = crate::filter::current_region(host.model(), at);
+        let region = crate::filter::current_region(host, at);
         (region, has_header(host, region))
     };
     let first = area.first().row() + u32::from(header);
@@ -3232,8 +3232,9 @@ fn sort_rows(
         Ok(())
     };
     for array in host.model().definitions().arrays_meeting(data) {
-        if array.area().row_count() > 1 {
-            require_stationary(array.area(), false)?;
+        let area = host.array_extent(array);
+        if area.row_count() > 1 && area.intersection(data).is_some() {
+            require_stationary(area, false)?;
         }
         // Even a single-row blocked spill needs its entire intended range
         // (including the blocker) to stay put. Reject stale engine bounds.

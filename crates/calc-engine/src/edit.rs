@@ -176,7 +176,7 @@ impl std::error::Error for PrepareError {}
 pub struct PreparedEngineChange<'s, 'r> {
     /// The cells of what-if tables whose own formulas, or row or column values, change.
     tables_touched: Vec<NodeId>,
-    tables_behind: Vec<NodeId>,
+    tables_behind: crate::table_waits::Reached,
     state: &'s mut EngineState,
     invalidated: Vec<NodeId>,
     /// Those of the reached formulas that the edit reaches only through others; `invalidated` has the rest.
@@ -344,7 +344,7 @@ pub fn prepare_edit_showing<'s, 'r>(
         let pivot_results = moved_pivot_results(&state.pivot_results, change);
         return Ok(PreparedEngineChange {
             tables_touched: Vec::new(),
-            tables_behind: Vec::new(),
+            tables_behind: Default::default(),
             invalidated,
             downstream: Vec::new(),
             reached,
@@ -957,7 +957,7 @@ pub fn prepare_edit_showing<'s, 'r>(
     };
     let members = members.members().to_vec();
     let reached = if everything { reached } else { members.clone() };
-    let tables_behind = areas.as_deref().filter(|_| !everything).map_or_else(Vec::new, |areas| {
+    let tables_behind = areas.as_deref().filter(|_| !everything).map_or_else(Default::default, |areas| {
         crate::table_waits::behind_another(state, inputs, areas, &roots, &reached)
     });
     let (mut invalidated, downstream): (Vec<_>, Vec<_>) =
