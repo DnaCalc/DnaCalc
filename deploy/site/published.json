@@ -10,13 +10,13 @@
       "tar_sha256": "2dea0bad53a628dd3ca576eb746dbe462a9c43980e929b4134690eb6f8668a99"
     },
     "content": {
-      "build_json_sha256": "a98d3ad08dfd71b48dc0a403f0524c0da221c7056c7a2d5a5135866ba4dcd11c",
-      "commit": "1b5a23c5039761938d6bf8644e9de615e8980c90",
+      "build_json_sha256": "40bf49c54609b35ee85dcc1624eec4673e0b1fbab69fe4050ceeedb8a4d08f1d",
+      "commit": "95af0946d6cd38b942712fd7f4b0cf29349aa7aa",
       "host": "dnacalc.com",
-      "published_utc": "2026-12-31T22:37:39Z",
-      "release": "20261231T212033Z-1b5a23c50397",
+      "published_utc": "2027-01-01T14:32:12Z",
+      "release": "20270101T131219Z-95af0946d6cd",
       "smoke": "quick smoke passed (nightly build)",
-      "tar_sha256": "b87a821ea90531120f7ad967529330f8450a1143f985ce977ed6e6bb7b5a1b93"
+      "tar_sha256": "8772802939e4a41bc8c82e7784bfb7225acd3e755efa1957e6ed8f660eb57c07"
     },
     "onecalc": {
       "build_json_sha256": "0a9c8c0bddf6721401fa78a81aeb2b54116c66716cc8f881868986c2f4b27859",
