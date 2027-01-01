@@ -54,6 +54,14 @@ pub enum SessionCommand {
         /// Authored model edits in application order.
         edits: Vec<CellEdit>,
     },
+    /// [`Self::Edit`] with formulas that come from the cells of `sources`: under Manual calculation they show the values
+    /// of those cells.
+    EditFrom {
+        /// Authored model edits in application order.
+        edits: Vec<CellEdit>,
+        /// Where their formulas come from.
+        sources: Vec<crate::ShownFrom>,
+    },
     /// Inserts or deletes rows or columns of a sheet.
     EditAxis(AxisEdit),
     /// Copies (or, with `cut`, moves) the cells of `from` into `to`.
@@ -121,6 +129,7 @@ impl From<SessionCommand> for SkinIntent {
             }
             SessionCommand::EnterValues { edits, entered } => SkinIntent::EnterValues { edits, entered },
             SessionCommand::Edit { edits } => SkinIntent::Edit { edits },
+            SessionCommand::EditFrom { edits, sources } => SkinIntent::EditFrom { edits, sources },
             SessionCommand::EditAxis(edit) => SkinIntent::EditAxis(edit),
             SessionCommand::Copy { from, to, cut } => SkinIntent::Copy { from, to, cut },
             SessionCommand::Undo => SkinIntent::Undo,
@@ -159,6 +168,7 @@ impl SkinIntent {
             }
             SkinIntent::EnterValues { edits, entered } => SessionCommand::EnterValues { edits, entered },
             SkinIntent::Edit { edits } => SessionCommand::Edit { edits },
+            SkinIntent::EditFrom { edits, sources } => SessionCommand::EditFrom { edits, sources },
             SkinIntent::EditAxis(edit) => SessionCommand::EditAxis(edit),
             SkinIntent::Copy { from, to, cut } => SessionCommand::Copy { from, to, cut },
             SkinIntent::Undo => SessionCommand::Undo,

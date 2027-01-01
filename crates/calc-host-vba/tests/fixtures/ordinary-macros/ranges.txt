@@ -283,6 +283,27 @@ Range("J1,J3").Insert xlShiftDown
 For i = 1 To 6: r = r & IIf(i > 1, ",", "") & Range("J" & i).Value: Next
 Range("J1,J4").Delete xlShiftUp
 r = r & "/" & Range("J1").Value & "," & Range("J2").Value & "," & Range("J3").Value & "," & Range("J4").Value
+# a sort from left to right takes its results along under manual calculation | 1 10 2 20 3 30/3 30 2 20 1 10
+Dim c
+Range("K1").Value = 3: Range("L1").Value = 1: Range("M1").Value = 2: Range("K2:M2").Formula = "=K1*10"
+Application.Calculation = xlCalculationManual
+Range("K1:M2").Sort Key1:=Range("K1"), Order1:=xlAscending, Header:=xlNo, Orientation:=xlLeftToRight
+For Each c In Array("K1", "K2", "L1", "L2", "M1", "M2"): r = r & Range(c).Value & " ": Next
+With ActiveSheet.Sort
+.SortFields.Clear: .SortFields.Add Key:=Range("K1:M1"), Order:=xlDescending
+.SetRange Range("K1:M2"): .Header = xlNo: .Orientation = xlLeftToRight: .Apply
+End With
+r = Trim(r) & "/"
+For Each c In Array("K1", "K2", "L1", "L2", "M1", "M2"): r = r & Range(c).Value & " ": Next
+Application.Calculation = xlCalculationAutomatic: r = Trim(r)
+# Fill Down under a filter leaves the rules and notes of hidden rows | 5 1 5/0 1/0 1/True False
+Range("K1:L5").Value = 1: Range("K3").Value = 2: Range("L2").Value = 5: Range("L2").AddComment "Checked"
+Range("L2").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlBetween, "1", "9": Range("L2").FormatConditions.Add xlCellValue, xlGreater, "3"
+Range("K1:L5").AutoFilter 1, "1"
+Range("L2:L5").FillDown
+r = Range("L2").Value & " " & Range("L3").Value & " " & Range("L4").Value & "/"
+Dim n: On Error Resume Next: n = 0: n = Range("L3").Validation.Type: r = r & n & " ": n = 0: n = Range("L4").Validation.Type: r = r & n: On Error GoTo 0
+r = r & "/" & Range("L3").FormatConditions.Count & " " & Range("L4").FormatConditions.Count & "/" & (Range("L3").Comment Is Nothing) & " " & (Range("L4").Comment Is Nothing)
 # a sort from left to right | 123/321
 Range("K1").Value = 3: Range("L1").Value = 1: Range("M1").Value = 2
 Range("K1:M1").Sort Key1:=Range("K1"), Order1:=xlAscending, Header:=xlNo, Orientation:=xlLeftToRight

@@ -335,35 +335,47 @@ fn criterion_text(host: &HostState, at: CellKey, value: &crate::value::CalcValue
     })
 }
 
-/// Prepares Reapply for the table that holds `at`, or else for the worksheet's AutoFilter. A table sorts the rows that
-/// stay visible once more, as it was sorted last.
+/// Prepares Reapply for the table that holds `at`, or else for the worksheet's AutoFilter. The rows that stay visible
+/// are sorted once more, as the list was sorted last.
 pub fn prepare_filter_reapply(host: &HostState, at: CellKey) -> Result<Vec<CellEdit>, String> {
     prepare_filter_reapply_from(host, at).map(|(edits, _)| edits)
 }
 
+/// The filter's half of [`prepare_filter_reapply`]: the rows keep their order.
+pub(crate) fn prepare_filter_only(host: &HostState, at: CellKey) -> Result<Vec<CellEdit>, String> {
+    prepare_filter_at(host, at, FilterChange::Reapply, "reapply")
+}
+
 /// [`prepare_filter_reapply`], and where the formulas of the rows it sorts come from.
 pub fn prepare_filter_reapply_from(host: &HostState, at: CellKey) -> Result<(Vec<CellEdit>, Option<crate::ShownFrom>), String> {
-    let mut edits = prepare_filter_at(host, at, FilterChange::Reapply, "reapply")?;
-    let tables = host.model().definitions().tables();
-    let Some((table, filter)) = tables
-        .iter()
-        .filter(|table| table.area.contains(at))
-        .find_map(|table| Some((table, table.filter.as_ref()?)))
-    else {
-        return Ok((edits, None));
+    let mut edits = prepare_filter_only(host, at)?;
+    let definitions = host.model().definitions();
+    let table = definitions.tables().iter().find(|table| table.filter.is_some() && table.area.contains(at));
+    let sorted = match table {
+        Some(table) => {
+            let after = edits.iter().find_map(|edit| match edit {
+                CellEdit::Tables(tables) => tables.iter().find(|own| own.part == table.part)?.filter.as_ref(),
+                _ => None,
+            });
+            match after.or(table.filter.as_ref()) {
+                Some(filter) => crate::actions::prepare_sort_again(host, table, &filter.filtered_rows)?,
+                None => None,
+            }
+        }
+        None => {
+            let after = edits.iter().find_map(|edit| match edit {
+                CellEdit::AutoFilter { filter, .. } => filter.as_ref(),
+                _ => None,
+            });
+            match after.or(definitions.auto_filter(at.sheet())) {
+                Some(filter) => crate::actions::prepare_list_sort_again(host, filter)?,
+                None => None,
+            }
+        }
     };
-    let filtered = edits
-        .iter()
-        .find_map(|edit| match edit {
-            CellEdit::Tables(tables) => tables.iter().find(|own| own.part == table.part)?.filter.as_ref(),
-            _ => None,
-        })
-        .unwrap_or(filter)
-        .filtered_rows
-        .clone();
-    let Some((mut sorted, from)) = crate::actions::prepare_sort_again(host, table, &filtered)? else { return Ok((edits, None)) };
-    // The sort leaves the tables' definitions as they are, but for a sort it remembers, which stays the same here.
-    sorted.retain(|edit| !matches!(edit, CellEdit::Tables(_)));
+    let Some((mut sorted, from)) = sorted else { return Ok((edits, None)) };
+    // The sort leaves the definitions as they are, but for a sort they remember, which stays the same here.
+    sorted.retain(|edit| !matches!(edit, CellEdit::Tables(_) | CellEdit::AutoFilter { .. }));
     edits.extend(sorted);
     Ok((edits, Some(from)))
 }

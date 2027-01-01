@@ -9350,26 +9350,26 @@ fn a_sort_that_moves_no_row_is_remembered() {
             let model = book.host().model();
             let definitions = model.definitions();
             if table {
-                definitions.tables()[0].sorted.clone()
+                definitions.tables()[0].sorted.iter().map(|key| (key.column, key.descending, key.mark.clone())).collect::<Vec<_>>()
             } else {
                 // The sheet's filter counts its columns from A as 1.
                 let filter = definitions.auto_filter(book.host().sheets()[0].id()).unwrap();
-                filter.sorted.iter().map(|(column, descending)| (column - 1, *descending)).collect()
+                filter.sorted.iter().map(|key| (key.column - 1, key.descending, key.mark.clone())).collect()
             }
         }).unwrap();
         sort(&[(0, false)]);
-        assert_eq!(remembered(), [(0, false)], "table: {table}");
+        assert_eq!(remembered(), [(0, false, None)], "table: {table}");
         for keys in [&[(1, false)][..], &[(1, false), (0, true)], &[(0, false)]] {
             sort(keys);
-            assert_eq!(remembered(), keys, "table: {table}");
+            assert_eq!(remembered(), keys.iter().map(|&(column, descending)| (column, descending, None)).collect::<Vec<_>>(), "table: {table}");
         }
         operator.run(Operation::Undo).unwrap();
-        assert_eq!(remembered(), [(1, false), (0, true)], "table: {table}");
+        assert_eq!(remembered(), [(1, false, None), (0, true, None)], "table: {table}");
         operator.run(Operation::Redo).unwrap();
-        assert_eq!(remembered(), [(0, false)], "table: {table}");
-        // A sort by color is none that Reapply repeats.
+        assert_eq!(remembered(), [(0, false, None)], "table: {table}");
+        // A sort by color is remembered with the color: here none.
         commit(vec![Change::Model(ModelChange::SortOnTop { selected: Area(at(2, 1), at(3, 2)), at: at(2, 1), by: CellFilter::Fill })]);
-        assert_eq!(remembered(), [], "table: {table}");
+        assert_eq!(remembered(), [(0, false, Some(calc_host::SortMark::Fill(None)))], "table: {table}");
     }
 }
 
@@ -9417,10 +9417,15 @@ fn reapply_filter_hides_and_shows_rows_by_the_current_values_in_one_edit() {
     assert_eq!(hidden(), vec![3, 4]);
 }
 
-/// Reapply repeats a table's sort, also when the filter has nothing to do.
+/// Reapply repeats the sort of a table and of a sheet's filter, also when the filter has nothing to do.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn reapply_sorts_a_table_again() {
+    reapplied(true);
+    reapplied(false);
+}
+
+fn reapplied(table: bool) {
     let (host, sheet) = workbook();
     let operator = port(&host);
     let at = |row, column| Key(sheet.0, sheet.1, row, column);
@@ -9442,7 +9447,11 @@ fn reapply_sorts_a_table_again() {
     let reapply = || ModelChange::ReapplyFilter { at: at(1, 2) };
     commit([(1, "Part", "Sold"), (2, "Bolt", "20"), (3, "Axle", "10"), (4, "Cap", "40"), (5, "Dowel", "20")].into_iter()
         .flat_map(|(row, part, sold)| [enter(at(row, 1), part), enter(at(row, 2), sold)]).collect());
-    commit(vec![Change::Model(ModelChange::CreateTable { selected: Area(at(1, 1), at(5, 2)), headers: true, style: None, name: None })]);
+    let selected = Area(at(1, 1), at(5, 2));
+    commit(vec![Change::Model(match table {
+        true => ModelChange::CreateTable { selected, headers: true, style: None, name: None },
+        false => ModelChange::ToggleAutoFilter { selected },
+    })]);
     let key = |column, descending| calc_skin::RowSort { column, descending };
     commit(vec![Change::Model(ModelChange::SortRows {
         selected: Area(at(2, 1), at(5, 2)), keys: vec![key(1, false), key(0, true)], header: false, case_sensitive: false, orders: Vec::new(),
