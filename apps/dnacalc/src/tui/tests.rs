@@ -221,6 +221,28 @@ fn cells_are_copied_cut_and_pasted() {
     assert_eq!((row(&window, 1), row(&window, 2)), (vec!["7".into(), "14".into()], vec!["nine".into(), "3/4/2027".into()]));
 }
 
+/// Excel 16.0.20729, 1 January 2027.
+#[test]
+fn typing_an_entry_ends_a_copy() {
+    for keys in ["Enter", "Escape"] {
+        for copy in ["Ctrl+C", "Ctrl+X"] {
+            let window = window();
+            enter(&window, &["4"]);
+            press(&window, &format!("Ctrl+Home {copy}"));
+            let text = window.copied_text().expect("the text of A1");
+            press(&window, "ArrowRight F2 Escape ArrowDown ArrowDown");
+            window.type_keys("77");
+            press(&window, &format!("{keys} Ctrl+Home ArrowRight Ctrl+V"));
+            assert_eq!(row(&window, 1), vec!["4"], "{copy}, {keys}");
+            window.paste(&text);
+            settle(&window);
+            assert_eq!(row(&window, 1), vec!["4"], "{copy}, {keys}: as text");
+            press(&window, "Ctrl+Home Ctrl+C ArrowRight Ctrl+V");
+            assert_eq!(row(&window, 1), vec!["4", "4"], "{copy}, {keys}: copied again");
+        }
+    }
+}
+
 #[test]
 fn sheets_are_added_renamed_changed_and_deleted() {
     let window = window();

@@ -2369,13 +2369,14 @@ impl WorkbookPort for Connection {
                 state.runtime.wrote_copy(calc_host::automation::WrittenCopy { id: written.copy, text: written.text, cut: written.cut });
                 return Ok(before);
             }
-            Operation::ClearCopyMark { workbook } => {
+            Operation::ClearCopyMark { workbook, all } => {
                 if workbook != before.workbook {
                     return Err(Refusal::StaleSelection);
                 }
+                let end = if all { calc_host::automation::AppCommand::ClearMark } else { calc_host::automation::AppCommand::Unmark };
                 state
                     .runtime
-                    .execute_app(calc_host::automation::Actor::User, calc_host::automation::AppCommand::Unmark)
+                    .execute_app(calc_host::automation::Actor::User, end)
                     .map_err(|error| Refusal::Excel { reason: format!("{error:?}") })?;
                 return Ok(before);
             }
