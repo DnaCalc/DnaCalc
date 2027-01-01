@@ -4012,7 +4012,7 @@ fn undo_brings_back_what_a_formula_on_a_circle_held() {
     enter(&mut session, "K1", "2");
     let held = |session: &HostSession| {
         let at = CellKey::new(off_sheet(session.host()), 1, 12).unwrap();
-        project(session.host(), &ProjectionRequest { cells: vec![at] }).unwrap().cells()[0].value().shown().unwrap().clone()
+        project(session.host(), &ProjectionRequest { cells: vec![at] }).unwrap().cells()[0].value().shown().unwrap().into_owned()
     };
     assert_eq!(held(&session), CalcValue::number(7.0));
     for replaced in ["99", "=K1*3"] {
