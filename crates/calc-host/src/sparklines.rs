@@ -594,7 +594,14 @@ impl HostState {
             let there = self.model().definitions().external_sheet(at.sheet())?;
             Some((at, there.cells.get(&(at.row(), at.column()))?.to_value()))
         }));
-        controls.into_iter().map(|(control, link, list)| FormControlView {
+        // A list whose entries stand in a workbook that isn't open is empty and has no choice (Excel 16.0.20729, 1 January 2027).
+        let closed = |area: &GridArea| {
+            let mut books = self.model().definitions().external_books();
+            books.any(|(_, book)| book.folder.is_some() && book.sheets.iter().any(|sheet| sheet.id == Some(area.sheet())))
+        };
+        controls.into_iter().map(|(control, link, list)| if matches!(control.kind.as_str(), "List" | "Drop") && list.as_ref().is_some_and(closed) {
+            FormControlView { control: FormControl { selected: None, ..control.clone() }, link, linked: None, items: Vec::new() }
+        } else { FormControlView {
             control: control.clone(),
             link,
             linked: link.and_then(|at| values.get(&at).cloned()),
@@ -602,7 +609,7 @@ impl HostState {
                 || control.list.items.clone(),
                 |area| cells_of(area).map(|at| values.get(&at).map(crate::chart::text_of).unwrap_or_default()).collect(),
             ),
-        }).collect()
+        } }).collect()
     }
 }
 
@@ -1501,19 +1508,21 @@ fn apply(
 }
 
 /// The sparkline groups of the sheet that `to` is on with those of the copied cells, whose data moves along as the cells of a
-/// formula do. Each group gives one of its own for the copies. `None` when no copied cell has a sparkline.
+/// formula do. Each group gives one of its own for the copies. A cell without a sparkline takes away the one under it (Excel
+/// 16.0.20729, 1 January 2027). `None` when nothing changes.
 ///
 /// Only inside one workbook. A copy in rows or columns that were inserted since the file was opened stays without one, as
 /// the file's places can't say where it is.
 pub(crate) fn with_copies(
     host: &HostState,
-    from: SheetId,
-    to: SheetId,
+    from: Option<SheetId>,
+    target: GridArea,
     places: &dyn Fn(CellKey) -> Result<Vec<GridArea>, crate::CopyRefusal>,
 ) -> Result<Option<Vec<SparklineGroup>>, crate::CopyRefusal> {
     let definitions = host.model().definitions();
+    let to = target.sheet();
     let mut copies = Vec::new();
-    for group in definitions.sparklines(from) {
+    for (from, group) in from.into_iter().flat_map(|from| definitions.sparklines(from).iter().map(move |group| (from, group))) {
         let mut lines = Vec::new();
         for line in &group.sparklines {
             let Some(at) = cell_of(host, from, line) else { continue };
@@ -1536,13 +1545,13 @@ pub(crate) fn with_copies(
             copies.push((lines, group));
         }
     }
-    if copies.is_empty() {
+    let under = |line: &calc_doc_model::Sparkline| cell_of(host, to, line).is_some_and(|at| target.contains(at));
+    if copies.is_empty() && !definitions.sparklines(to).iter().flat_map(|group| &group.sparklines).any(under) {
         return Ok(None);
     }
-    let covered: std::collections::BTreeSet<CellKey> = copies.iter().flat_map(|(lines, _)| lines.iter().map(|(at, _)| *at)).collect();
     let mut groups = definitions.sparklines(to).to_vec();
     for group in &mut groups {
-        group.sparklines.retain(|line| cell_of(host, to, line).is_none_or(|at| !covered.contains(&at)));
+        group.sparklines.retain(|line| !under(line));
     }
     groups.retain(|group| !group.sparklines.is_empty());
     groups.extend(copies.into_iter().map(|(lines, group)| SparklineGroup { sparklines: lines.into_iter().map(|(_, line)| line).collect(), ..group.clone() }));

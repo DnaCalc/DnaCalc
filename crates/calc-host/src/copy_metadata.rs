@@ -837,9 +837,10 @@ pub(crate) fn append(
     }
     if mode == PasteMode::All {
         append_links(host, source, shape, to, cut, transpose, edits)?;
-        if !cut && source.same_lineage(host.model()) {
+        if !cut {
+            let own = source.same_lineage(host.model()).then_some(shape.bounds.sheet());
             let places = |at| copied_areas(&[GridArea::cell(at)], shape, to, transpose);
-            if let Some(groups) = crate::sparklines::with_copies(host, shape.bounds.sheet(), to.sheet(), &places)? {
+            if let Some(groups) = crate::sparklines::with_copies(host, own, to, &places)? {
                 edits.push(CellEdit::Sparklines { sheet: to.sheet(), groups });
             }
         }

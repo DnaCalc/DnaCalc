@@ -108,7 +108,8 @@ pub(crate) fn full_path(target: &str, own: &str) -> Option<String> {
     if drive(&path) || path.starts_with(r"\\") {
         return Some(path.replace('/', "\\"));
     }
-    let windows = !own.starts_with('/');
+    // A workbook that was never saved has no folder to tell by.
+    let windows = !own.starts_with('/') && (!split(own).0.is_empty() || !(url || path.starts_with('/')));
     if url || path.starts_with(['/', '\\']) {
         let rest = path.trim_start_matches(['/', '\\']);
         return Some(match own.get(..2).filter(|_| drive(own)) {
@@ -890,6 +891,8 @@ mod tests {
             ("Prices.xlsx", "/home/me/y.xlsx", Some("/home/me/Prices.xlsx")),
             ("file:///home/me/p.xlsx", "/home/me/y.xlsx", Some("/home/me/p.xlsx")),
             ("Prices.xlsx", "Book1", None),
+            ("/home/me/p.xlsx", "Book1", Some("/home/me/p.xlsx")),
+            ("file:///home/me/p.xlsx", "Book1", Some("/home/me/p.xlsx")),
             ("https://example.com/p.xlsx", "D:\\x\\y.xlsx", None),
         ] {
             assert_eq!(full_path(target, own).as_deref(), path, "{target} in {own}");

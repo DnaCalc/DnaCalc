@@ -325,7 +325,7 @@ impl PastePlan {
         if let Some(arithmetic) = options.arithmetic {
             // Its formulas are others than those copied.
             self.copied = None;
-            spills_apart(host, &mut self.edits, &std::mem::take(&mut self.spilled))?;
+            arrays_apart(host, &mut self.edits, &std::mem::take(&mut self.spilled))?;
             apply_paste_arithmetic(host, &mut self.edits, arithmetic)?;
         }
         Ok(self)
@@ -512,34 +512,47 @@ impl HostSession {
     }
 }
 
-/// An operation leaves no spill: each of the cells `spilled` gets the formula as an ordinary one, `=60+(SEQUENCE(2))` and
-/// `=80+(SEQUENCE(2))` (Excel 16.0.20729, 1 January 2027). Excel shows 0 in both until they are entered again; here they give
-/// what the same formulas give in a file, the first value.
-fn spills_apart(host: &HostState, edits: &mut Vec<CellEdit>, spilled: &[Vec<CellKey>]) -> Result<(), PasteOptionsRefusal> {
+/// The formula at `anchor` as an ordinary one in each of `cells`, with its relative references moved along.
+fn in_each(host: &HostState, formula: &calc_doc_model::FormulaText, anchor: CellKey, cells: impl IntoIterator<Item = CellKey>) -> Result<Vec<CellEdit>, PasteOptionsRefusal> {
+    let refused = || PasteOptionsRefusal::NotModelled("with a formula that cannot be copied from cell to cell");
+    let each = |at: CellKey| {
+        let moved = if at == anchor { formula.clone() } else { calc_engine::relocate_formula(host.model(), formula, anchor, at).ok_or_else(refused)? };
+        let ordinary = calc_doc_model::FormulaText::with_form(moved.text().clone(), calc_doc_model::FormulaForm::Legacy).map_err(|_| refused())?;
+        Ok(CellEdit::Set { at, input: CellInput::Formula(ordinary) })
+    };
+    cells.into_iter().map(each).collect()
+}
+
+/// An operation leaves no array and no spill, but an ordinary formula in each cell: `=60+(SEQUENCE(2))` and
+/// `=80+(SEQUENCE(2))`, `=60+(G1:G2*2)` and `=80+(G2:G3*2)` (Excel 16.0.20729, 1 January 2027). Excel shows 0 for the
+/// spilled ones until they are entered again; here they give what such formulas give in a file, the first value.
+fn arrays_apart(host: &HostState, edits: &mut Vec<CellEdit>, spilled: &[Vec<CellKey>]) -> Result<(), PasteOptionsRefusal> {
+    let mut apart = Vec::with_capacity(edits.len());
+    for edit in edits.drain(..) {
+        let CellEdit::SetArray { array, formula } = edit else {
+            apart.push(edit);
+            continue;
+        };
+        let area = array.area();
+        let cells = (area.first().row()..=area.last().row()).flat_map(|row| (area.first().column()..=area.last().column()).map(move |column| (row, column)));
+        let cells = cells.map(|(row, column)| CellKey::new(area.sheet(), row, column).expect("a cell of the array"));
+        apart.extend(in_each(host, &formula, array.anchor(), cells)?);
+    }
+    *edits = apart;
     for cells in spilled {
         let Some(anchor) = cells.first().copied() else { continue };
-        let formula = edits.iter().find_map(|edit| match edit {
+        let Some(formula) = edits.iter().find_map(|edit| match edit {
             CellEdit::Set { at, input: CellInput::Formula(formula) } if *at == anchor => Some(formula.clone()),
             _ => None,
-        });
-        let Some(formula) = formula.filter(|formula| formula.form() == calc_doc_model::FormulaForm::Dynamic) else { continue };
-        let refuse = PasteOptionsRefusal::NotModelled;
-        if formula.text().utf16_code_units().iter().any(|unit| [b':', b'{'].map(u16::from).contains(unit)) {
-            return Err(refuse("with a formula that fills several cells from a range or a list"));
-        }
-        let ordinary = calc_doc_model::FormulaText::with_form(formula.text().clone(), calc_doc_model::FormulaForm::Legacy)
-            .map_err(|_| refuse("with an empty formula"))?;
+        }) else {
+            continue;
+        };
         edits.retain(|edit| match edit {
             CellEdit::Set { at, .. } => !cells.contains(at),
             CellEdit::Clear { area } => !cells.contains(&area.first()),
             _ => true,
         });
-        for at in cells.iter().copied() {
-            if at != anchor && calc_engine::relocate_formula(host.model(), &formula, anchor, at).is_none_or(|moved| moved.text() != formula.text()) {
-                return Err(refuse("with a formula that fills several cells and has relative references"));
-            }
-            edits.push(CellEdit::Set { at, input: CellInput::Formula(ordinary.clone()) });
-        }
+        edits.extend(in_each(host, &formula, anchor, cells.iter().copied())?);
     }
     Ok(())
 }
@@ -550,27 +563,6 @@ fn apply_paste_arithmetic(
     operation: PasteArithmetic,
 ) -> Result<(), PasteOptionsRefusal> {
     let refuse = PasteOptionsRefusal::NotModelled;
-    // Each cell of an array formula gets an ordinary one, `=60+(5+2)` and `=80+(5+2)` (Excel 16.0.20729, 1 January 2027).
-    // What becomes of references that differ from cell to cell, or of a list for the cells, is not recorded.
-    let mut apart = Vec::with_capacity(edits.len());
-    for edit in edits.drain(..) {
-        let CellEdit::SetArray { array, formula } = edit else {
-            apart.push(edit);
-            continue;
-        };
-        let (anchor, area) = (array.anchor(), array.area());
-        if area.cell_count() > 1 && formula.text().utf16_code_units().iter().any(|unit| [b':', b'{'].map(u16::from).contains(unit)) {
-            return Err(refuse("with an array formula that gives several cells their own values"));
-        }
-        for (row, column) in (area.first().row()..=area.last().row()).flat_map(|row| (area.first().column()..=area.last().column()).map(move |column| (row, column))) {
-            let at = CellKey::new(area.sheet(), row, column).expect("a cell of the array");
-            if at != anchor && calc_engine::relocate_formula(host.model(), &formula, anchor, at).is_none_or(|moved| moved.text() != formula.text()) {
-                return Err(refuse("with an array formula over several cells that has relative references"));
-            }
-            apart.push(CellEdit::Set { at, input: CellInput::Formula(formula.clone()) });
-        }
-    }
-    *edits = apart;
     let cells = edits
         .iter()
         .filter_map(|edit| match edit {
