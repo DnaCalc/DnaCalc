@@ -146,6 +146,62 @@ fn a_formula_in_a_new_row_meets_its_rule() {
     assert_eq!(compare("=6+1"), [false, false]);
 }
 
+/// A stock of 30 in A1 limits the order in B1 to ten times as much. What `entries` come to in one batch: the two cells.
+fn ordered(entries: &[(u32, &str)], pasted: bool) -> Result<[String; 2], ()> {
+    let (host, sheet) = blank();
+    let port = host.connect(Origin::User { view: ViewId("app".into()) }, WritePolicy::Commit);
+    let at = |column| Key(sheet.0, sheet.1, 1, column);
+    let enter = |&(column, text): &(u32, &str)| {
+        Change::Model(match pasted {
+            true => ModelChange::PasteText { at: at(column), text: text.into() },
+            false => ModelChange::Enter { at: at(column), text: text.into(), over: true },
+        })
+    };
+    let mut commit = edits(&host, &port);
+    commit(vec![enter(&(1, "30")), enter(&(2, "200"))]).unwrap();
+    commit(vec![Change::Model(ModelChange::SetValidationRule {
+        selected: Area(at(2), at(2)),
+        rule: Box::new(ValidationRule { allow: ValidationAllow::WholeNumber, first: "1".into(), second: "=$A$1*10".into(), ..Default::default() }),
+    })])
+    .unwrap();
+    let result = commit(entries.iter().map(enter).collect());
+    let cells = host.read_session(|book| {
+        let model = book.host().model();
+        [1, 2].map(|column| match model.cell(CellKey::new(book.host().sheets()[0].id(), 1, column).unwrap()) {
+            Some(calc_host::CellInput::Number(number)) => number.get().to_string(),
+            other => format!("{other:?}"),
+        })
+    }).unwrap();
+    match result {
+        Ok(()) => Ok(cells),
+        Err(Refusal::Validation { .. }) => {
+            assert_eq!(cells, ["30", "200"], "a refused batch enters nothing");
+            Err(())
+        }
+        other => panic!("unexpected result: {other:?}"),
+    }
+}
+
+/// Native-only: it runs whole sessions through the port.
+#[test]
+fn entries_of_one_batch_are_judged_together() {
+    let two = |a, b| Ok([a, b].map(str::to_owned));
+    for turned in [false, true] {
+        let both = |stock, order| {
+            let mut entries = [(1, stock), (2, order)];
+            if turned {
+                entries.reverse();
+            }
+            ordered(&entries, false)
+        };
+        assert_eq!(both("20", "275"), Err(()), "within the old limit, over the new one");
+        assert_eq!(both("40", "350"), two("40", "350"), "over the old limit, within the new one");
+    }
+    assert_eq!(ordered(&[(2, "350")], false), Err(()));
+    // No paste is judged, one of plain text either.
+    assert_eq!(ordered(&[(2, "350")], true), two("30", "350"));
+}
+
 /// The old formula has the old heading as a word of its own, or reads the column by it. A formula elsewhere that reads
 /// the column only follows, and keeps the value it had.
 /// Native-only: it runs whole sessions through the port.

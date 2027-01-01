@@ -64,6 +64,7 @@ fn shown(session: &mut HostSession, sheet: &str, column: u32) -> Option<Shown> {
     .ok()?;
     let mut drive = Drive::default();
     let rule = ConditionalRuleSource {
+        serial: Default::default(),
         source: BAR.as_bytes().into(),
         areas: vec![area],
         priority: 1,

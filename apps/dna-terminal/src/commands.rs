@@ -790,13 +790,15 @@ impl Window {
                 }
                 self.ask(query::Cells { interest: Interest::Areas(areas) }, move |window, answer| {
                     let count = |vertical| totals::count(at, vertical, &answer.body.cells);
-                    window.begin(Some(totals::formula(function, at, count(true), count(false))));
+                    let above = count(true);
+                    let function = if above > 0 { totals::below_filter(function, at, window.geometry().as_ref()) } else { function };
+                    window.begin(Some(totals::formula(function, at, above, count(false))));
                 });
             }
             Place::Line(line) => {
                 self.ask(query::Cells { interest: Interest::Area(line.reads()) }, move |window, answer| {
                     let totals = if answer.coverage == Coverage::Complete {
-                        line.totals(function, &answer.body.cells)
+                        line.totals(function, window.geometry().as_ref(), &answer.body.cells)
                     } else {
                         Err("AutoSum over so many cells")
                     };
@@ -827,8 +829,20 @@ impl Window {
         let ask = move |window: &Self, selected: Area| {
             window.ask_choice("Does the first row hold headings?", &["Yes", "No"], 0, move |window, chosen| by(window, selected, chosen == 0));
         };
+        if areas.len() > 1 {
+            return Err("A sort takes one range. Select it as one block.".into());
+        }
+        // One cell of a list with a filter: the filter's range, and no row under or beside it.
+        let listed = self.geometry().and_then(|shown| {
+            shown.auto_filter_areas.into_iter().find(|Area(first, last)| {
+                (first.2..=last.2).contains(&active.2) && (first.3..=last.3).contains(&active.3)
+            })
+        });
         if let [selected] = areas[..] && selected.0 != selected.1 {
             ask(self, selected);
+        } else if let Some(selected) = listed {
+            self.select(active, vec![selected]);
+            by(self, selected, true)?;
         } else {
             self.ask(query::SpecialCellsOf { areas, active, kind: SpecialCells::CurrentRegion }, move |window, found| {
                 if let [selected] = found.body.areas[..] {

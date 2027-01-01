@@ -47,13 +47,9 @@ pub(crate) fn stats(state: &State, areas: &[GridArea], meter: &mut QueryWork) ->
     let (mut min, mut max) = (None::<f64>, None::<f64>);
     for item in page.cells() {
         meter.work(0, 0, 0)?;
-        let cached;
+        // What a file holds and nothing has worked out here is no current total, like a value that waits for a calculation.
         let value = match item.value() {
             ProjectedValue::Literal(value) | ProjectedValue::Calculated { value, .. } => value,
-            ProjectedValue::FileCached(file) => {
-                cached = file.value().to_value();
-                &cached
-            }
             _ => continue,
         };
         let value: &CalcValue = match value.core_ref() {

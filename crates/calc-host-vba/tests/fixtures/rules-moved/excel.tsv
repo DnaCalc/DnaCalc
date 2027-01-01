@@ -1,0 +1,57 @@
+build | 16.0.20729 country 27
+1 | after Rules | cell =[Sheet1]Limits!$D$5 shows 50
+1 | after Rules | validation A1 none Value True
+1 | after Rules | validation A2 none Value True
+1 | after Rules | conditions in A1: 0, in B1: 0
+1 | after Rules | condition none
+1 | after Rules | color scale none
+1 | after Rules | text box [Sheet1]Limits!$D$5  shows 50
+1 | end, limit 15 | cell =Limits!$D$5 shows 15
+1 | end, limit 15 | validation A1 none Value True
+1 | end, limit 15 | validation A2 none Value True
+1 | end, limit 15 | conditions in A1: 0, in B1: 0
+1 | end, limit 15 | condition none
+1 | end, limit 15 | color scale none
+1 | end, limit 15 | text box Limits!$D$5  shows 15
+2 | after Limits | cell =[Sheet4]Limits!$D$5 shows 50
+2 | after Limits | validation A1 1 / =[Sheet4]Limits!#REF! Value False
+2 | after Limits | validation A2 =[Sheet4]Limits!#REF! /  Value False
+2 | after Limits | conditions in A1: 1, in B1: 1
+2 | after Limits | condition =A1<=[Sheet4]Limits!#REF!
+2 | after Limits | color scale =[Sheet4]Limits!#REF!
+2 | after Limits | text box [Sheet4]Limits!$D$5  shows 50
+2 | end, limit 15 | cell =Limits!$D$5 shows 15
+2 | end, limit 15 | validation A1 none Value True
+2 | end, limit 15 | validation A2 none Value True
+2 | end, limit 15 | conditions in A1: 0, in B1: 0
+2 | end, limit 15 | condition none
+2 | end, limit 15 | color scale none
+2 | end, limit 15 | text box Limits!$D$5  shows 15
+3 | end, limit 15 | cell =Limits!$D$5 shows 15
+3 | end, limit 15 | validation A1 1 / =Limits!$D$5 Value False
+3 | end, limit 15 | validation A2 =Limits!$D$5:$D$6 /  Value True
+3 | end, limit 15 | conditions in A1: 1, in B1: 1
+3 | end, limit 15 | condition =A1<=Limits!$D$5
+3 | end, limit 15 | color scale =Limits!$D$5
+3 | end, limit 15 | text box Limits!$D$5  shows 15
+4 | end, limit 15 | cell =Limits!$D$5 shows 15
+4 | end, limit 15 | validation A1 1 / =Limits!$D$5 Value False
+4 | end, limit 15 | validation A2 =Limits!$D$5:$D$6 /  Value True
+4 | end, limit 15 | conditions in A1: 1, in B1: 1
+4 | end, limit 15 | condition =A1<=Limits!$D$5
+4 | end, limit 15 | color scale =Limits!$D$5
+4 | end, limit 15 | text box Limits!$D$5  shows 15
+5 | after Rules | cell =[Sheet9]Limits!$D$5 shows 50
+5 | after Rules | validation A1 none Value True
+5 | after Rules | validation A2 none Value True
+5 | after Rules | conditions in A1: 0, in B1: 0
+5 | after Rules | condition none
+5 | after Rules | color scale none
+5 | after Rules | text box [Sheet9]Limits!$D$5  shows 50
+5 | end, limit 15 | cell =[Sheet9]Limits!$D$5 shows 50
+5 | end, limit 15 | validation A1 none Value True
+5 | end, limit 15 | validation A2 none Value True
+5 | end, limit 15 | conditions in A1: 0, in B1: 0
+5 | end, limit 15 | condition none
+5 | end, limit 15 | color scale none
+5 | end, limit 15 | text box [Sheet9]Limits!$D$5  shows 50
