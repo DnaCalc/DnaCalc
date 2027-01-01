@@ -49,7 +49,9 @@ impl RegistrationInfo {
     /// gave, with the add-in it came from. An argument the add-in did not name is `arg1`, `arg2`...
     pub fn descriptor(&self) -> calc_fml::CallableDescriptor {
         let file = self.origin.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
-        self.docs.descriptor(&self.name, format!("xll {file}"), &self.signature)
+        let described = self.docs.descriptor(&self.name, format!("xll {file}"), &self.signature);
+        // `xlfRegister`'s macro type 0 is a hidden function.
+        calc_fml::CallableDescriptor { hidden: self.macro_type == 0, ..described }
     }
 }
 pub(crate) struct Registration {

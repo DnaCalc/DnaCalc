@@ -1984,6 +1984,8 @@ mod tests {
             (bare.description.as_str(), bare.category.as_str()),
             ("", "")
         );
+        let hidden = RegistrationInfo { macro_type: 0, ..info(registration_docs(&values[..4])) };
+        assert!(hidden.descriptor().hidden && !bare.hidden, "macro type 0 is a hidden function");
         let partial = info(registration_docs(&values[..5])).descriptor();
         assert_eq!(partial.signature(), "MyAdd(first, second)");
         // A category given as a number is kept as written.
