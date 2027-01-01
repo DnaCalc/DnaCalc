@@ -138,6 +138,7 @@ pub(crate) fn sources(
                     XmlLimits::default(),
                 ))?,
                 authored: false,
+                serial: Default::default(),
             })
         })
         .chain(only_there.iter().map(|rule| extension_source(rule, written.get(rule.ordinal), sheet)))
@@ -187,6 +188,7 @@ fn extension_source(
         stop: rule.stop_if_true,
         formulas: rule.formulas.clone(),
         authored: false,
+        serial: Default::default(),
     })
 }
 
@@ -576,6 +578,7 @@ fn visual_source(areas: Vec<GridArea>, kind: &str, body: &str, list: &str) -> Re
         formulas: Vec::new(),
         threshold_formulas,
         authored: true,
+        serial: Default::default(),
     })
 }
 
@@ -691,6 +694,7 @@ pub fn new_condition_rule(
         formulas,
         threshold_formulas: Vec::new(),
         authored: true,
+        serial: Default::default(),
     })
 }
 
@@ -877,7 +881,7 @@ fn threshold_formulas(xml: &XmlPart) -> Result<Vec<String>, SaveRefusal> {
 pub fn copied_conditional_source(
     rule: &ConditionalRuleSource,
 ) -> Result<ConditionalRuleSource, String> {
-    let mut rule = rule.clone();
+    let mut rule = ConditionalRuleSource { serial: Default::default(), ..rule.clone() };
     let xml = XmlPart::new(
         "conditional-copy.xml".into(),
         rule.source.to_vec(),

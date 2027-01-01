@@ -322,8 +322,7 @@ impl WorkbookAutomation {
                     Some(host) => candidates.extend(host.occupied_areas(sheet)),
                 }
             }
-            let beyond = host.filter(|_| !any && !blank && comments.is_none())
-                .map(|host| crate::search::out_of_reach(host, sheet, state.look_in == XL_VALUES));
+            let passed = host.map(|host| crate::search::passed_by(host, sheet, state.look_in == XL_VALUES));
             let mut count = 0u64;
             for (number, part) in areas.iter().enumerate().flat_map(|(number, area)| {
                 candidates.iter().filter_map(move |occupied| Some((number, occupied.intersection(*area)?)))
@@ -336,7 +335,7 @@ impl WorkbookAutomation {
                         }
                         // A cell of two areas is found in the first of them.
                         let at = CellKey::new(sheet, row, column).expect("cell in valid area");
-                        if areas[..number].iter().any(|area| area.contains(at)) || beyond.as_ref().is_some_and(|beyond| beyond(at)) {
+                        if areas[..number].iter().any(|area| area.contains(at)) || passed.as_ref().is_some_and(|passed| passed(at)) {
                             continue;
                         }
                         cells.insert(key(number, at));

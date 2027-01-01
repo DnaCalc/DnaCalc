@@ -541,7 +541,7 @@ impl Clipboard {
         let own = self.0.with_untracked(|state| state.system.as_ref().map(|system| system.id));
         let spent = written.as_ref().filter(|written| written.cut && active.is_none() && own != Some(written.copy));
         if let Some(table) = args.get(TABLE_ARG) {
-            use crate::system_clipboard::{COPY_ARG, STYLES_ARG, copy_text};
+            use crate::system_clipboard::{COPY_ARG, STYLES_ARG, is_text_of};
             let rows: Vec<Vec<String>> = serde_json::from_value(table.clone()).map_err(|_| "Invalid clipboard table.")?;
             calc_skin::clipboard::matrix_shape(&rows)?;
             // A different program can copy the same visible numbers. Use the
@@ -566,7 +566,7 @@ impl Clipboard {
                     system.id == id && (active == Some(id) || state.last_cut == id)
                         // Both sides use our encoder. A trailing empty row
                         // here is a cell, unlike the platform's TSV terminator.
-                        && system.text.as_ref().is_none_or(|written| *written == copy_text(&rows))
+                        && system.text.as_ref().is_none_or(|written| is_text_of(written, &rows))
                 });
                 if ours {
                     return self.paste_all(session);

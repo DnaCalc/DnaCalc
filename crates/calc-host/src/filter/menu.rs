@@ -153,8 +153,11 @@ pub(super) fn date_parts(host: &HostState, serial: f64) -> Option<[u16; 6]> {
     if !(0.0..2_958_466.0).contains(&serial) {
         return None;
     }
-    let (year, month, day) = calc_func::locale::ymd_from_excel_serial(system, serial)?;
-    let seconds = (serial.fract() * 86_400.0).round() as i64 % 86_400;
+    // A time within half a second of midnight is the next day, as for HOUR and DAY: 46022.999997 is 1 January at 0 hours
+    // (Excel 16.0.20729, 1 January 2027).
+    let seconds = (serial.fract() * 86_400.0).round() as i64;
+    let (year, month, day) = calc_func::locale::ymd_from_excel_serial(system, serial.floor() + (seconds / 86_400) as f64)?;
+    let seconds = seconds % 86_400;
     let parts = [year, month, day, seconds / 3600, seconds / 60 % 60, seconds % 60];
     // A time without a date is day 0, which is no date.
     (day > 0).then(|| parts.map(|part| part as u16))

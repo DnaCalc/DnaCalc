@@ -2675,7 +2675,8 @@ impl ObjectModel for WorkbookAutomation {
         | ObjectKey::Characters { reference, .. }
         | ObjectKey::RangeEdge { reference, .. }
         | ObjectKey::RangeView { reference, .. }
-        | ObjectKey::Areas(reference) = &target.key
+        | ObjectKey::Areas(reference)
+        | ObjectKey::Report { item: calc_object_model::ReportItem::ListRow(_, reference), .. } = &target.key
         {
             self.release_stored(reference);
         }

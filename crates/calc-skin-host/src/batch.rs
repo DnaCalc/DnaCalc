@@ -123,20 +123,27 @@ impl RowAbove {
         let like = CellKey::new(at.sheet(), self.0.first().row(), at.column()).ok()?;
         (at.row() > like.row() && self.0.contains(like)).then_some(like)
     }
+}
 
-    /// Whether the table's rules let the entries in. They are judged where they go, in the workbook with the new row, and
-    /// together, as the row they make: a limit `=C2` of the row above is `=C3` for them.
-    fn check(&self, host: &calc_host::HostState, after: &Arc<calc_doc_model::ModelRoot>, edits: &[CellEdit]) -> Result<(), Refusal> {
-        let entries: BTreeMap<_, _> = edits.iter().filter_map(|edit| match edit {
-            CellEdit::Set { at, input } => self.like(*at).map(|_| (*at, Some(input))),
-            _ => None,
-        }).collect();
-        let entries: Vec<_> = entries.into_iter().collect();
-        let refused = host.check_entries_in(after, &entries).into_iter().find(|(_, failure)| failure.style == calc_host::ErrorStyle::Stop);
-        match refused {
-            Some((at, failure)) => Err(Refusal::Validation { target: source_area(GridArea::cell(at)), reason: failure.to_string() }),
-            None => Ok(()),
+/// Whether the rules of data validation let in what the batch entered in `cells`. The entries are judged where they go, in
+/// the workbook as they make it: a limit in one field counts for the amount in another, and `=C2` of the row above is
+/// `=C3` in a table's new row.
+fn judge(host: &calc_host::HostState, after: &Arc<calc_doc_model::ModelRoot>, cells: &BTreeSet<CellKey>, warnings: &mut Vec<String>) -> Result<(), Refusal> {
+    let entries: Vec<_> = cells.iter().map(|&at| (at, after.cell(at))).collect();
+    for (at, failure) in host.check_entries_in(after, &entries) {
+        if failure.style == calc_host::ErrorStyle::Stop {
+            return Err(Refusal::Validation { target: source_area(GridArea::cell(at)), reason: failure.to_string() });
         }
+        warn(warnings, &failure);
+    }
+    Ok(())
+}
+
+/// A rule that warns or informs lets the entry in once the person has read what it says.
+fn warn(warnings: &mut Vec<String>, alert: &calc_host::ValidationFailure) {
+    let alert = alert.to_string();
+    if !warnings.contains(&alert) {
+        warnings.push(alert);
     }
 }
 
@@ -962,6 +969,10 @@ fn prepare_one(
     } else {
         None
     };
+    // Several entries of one batch are judged together, once the workbook with all of them stands.
+    let together = row_above.is_some() || request.changes.iter().filter(|change| matches!(change, Change::Model(
+        ModelChange::Enter { .. } | ModelChange::EnterLiteral { .. } | ModelChange::EnterBound { .. } | ModelChange::ShowScenario { .. }))).count() > 1;
+    let mut judged = BTreeSet::new();
     let mut styled = BTreeMap::new();
     let removes_anchor = request.changes.iter().any(|change| {
         matches!(change, Change::Presentation(PresentationChange::RemoveAnchor { .. }))
@@ -1323,22 +1334,25 @@ fn prepare_one(
                         ModelChange::Enter { .. } if like.is_some_and(|like| state.session().host().number_format(like) == Some("@"))
                             && !text.is_empty() && !text.starts_with('\'') =>
                         {
-                            prepare_typed(&state.session(), at, &format!("'{text}"))?
+                            prepare_typed(&state.session(), at, &format!("'{text}"), together)?
                         }
                         ModelChange::EnterStyled { style, .. }
                             if style.number_format.as_deref() == Some("@") && !text.is_empty() =>
                         {
-                            TypedEntry { route: EntryRoute::Pasted, ..prepare_typed(&state.session(), at, &format!("'{text}"))? }
+                            TypedEntry { route: EntryRoute::Pasted, ..prepare_typed(&state.session(), at, &format!("'{text}"), true)? }
                         }
                         ModelChange::EnterStyled { .. } | ModelChange::PasteText { .. } => {
                             state.session().prepare_pasted(at, text).map_err(|error| entry_refusal(at, error))?
                         }
                         ModelChange::Enter { over: true, .. } => {
                             let session = state.session();
-                            prepare_typed(&session, at, &session.typed_over(like.unwrap_or(at), text))?
+                            prepare_typed(&session, at, &session.typed_over(like.unwrap_or(at), text), together)?
                         }
-                        _ => prepare_typed(&state.session(), at, text)?,
+                        _ => prepare_typed(&state.session(), at, text, together)?,
                     };
+                    if together && matches!(change, ModelChange::Enter { .. }) {
+                        judged.insert(at);
+                    }
                     if let ModelChange::EnterStyled { style, .. } = change {
                         require_current_model(request, base.model)?;
                         if state.session().host().sheet_contents_protected(at.sheet()) {
@@ -1375,6 +1389,10 @@ fn prepare_one(
                                 typed.push(entry.clone());
                                 entry.edits
                             })
+                        }
+                        ModelChange::EnterLiteral { value, .. } if together && targets == [GridArea::cell(at)] => {
+                            judged.insert(at);
+                            state.session().prepare_literal_together(at, literal_input(value)?)
                         }
                         ModelChange::EnterLiteral { value, .. } => {
                             state.session().prepare_literal_entries(at, literal_input(value)?, &targets)
@@ -1424,13 +1442,14 @@ fn prepare_one(
                             require_current_model(request, base.model)?;
                             let held = state.session();
                             let written = crate::names::facts(held.host(), &scope, &name)?.definition.formula;
+                            let formula = crate::names::entered_formula(held.host(), &written, text);
                             drop(held);
                             // A page input changes a value somebody typed, never a formula.
                             if crate::names::constant_entry(&written).is_none() {
                                 return Err(Refusal::Protected(SourceRef::Name { scope, name }));
                             }
                             let change = NameChange::SetFormula {
-                                name, formula: crate::names::constant_formula(text)?, comment: None,
+                                name, formula: formula?, comment: None,
                             };
                             let (plan, prepared, _) = crate::names::prepare(state, scope, &change, &request.changes)?;
                             edits.extend(prepared);
@@ -1439,7 +1458,10 @@ fn prepare_one(
                         }
                     };
                     // The apostrophe of a list's choice keeps it a text; it is not the person's.
-                    let mut entry = prepare_literal(&state.session(), at, text)?;
+                    let mut entry = prepare_literal(&state.session(), at, text, together)?;
+                    if together {
+                        judged.insert(at);
+                    }
                     if text.starts_with('\'') {
                         entry.route = EntryRoute::Pasted;
                     }
@@ -1473,7 +1495,7 @@ fn prepare_one(
                         return Err(invalid("The control needs an incrementable nonnegative integer"));
                     }
                     let next = (count as u64 + 1).to_string();
-                    edits.extend(prepare_literal(&state.session(), at, &next)?.edits);
+                    edits.extend(prepare_literal(&state.session(), at, &next, false)?.edits);
                     areas.push(GridArea::cell(at));
                 }
                 ModelChange::ShowScenario { scenario } => {
@@ -1486,7 +1508,8 @@ fn prepare_one(
                     for input in &scenario.inputs {
                         let text = String::from_utf16(input.value.utf16_code_units())
                             .map_err(|_| unavailable("dc-zh096", "This scenario’s input text"))?;
-                        edits.extend(prepare_literal(&state.session(), input.at, &text)?.edits);
+                        edits.extend(prepare_literal(&state.session(), input.at, &text, true)?.edits);
+                        judged.insert(input.at);
                         areas.push(GridArea::cell(input.at));
                     }
                 }
@@ -2243,7 +2266,7 @@ fn prepare_one(
                         let entry = if as_text {
                             let style = calc_skin::clipboard::CellStyle { number_format: Some("@".into()), ..Default::default() };
                             styled.insert(at, style);
-                            TypedEntry { route: EntryRoute::Pasted, ..prepare_typed(&session, at, &format!("'{text}"))? }
+                            TypedEntry { route: EntryRoute::Pasted, ..prepare_typed(&session, at, &format!("'{text}"), true)? }
                         } else {
                             session.prepare_pasted(at, &text).map_err(|error| entry_refusal(at, error))?
                         };
@@ -3415,12 +3438,8 @@ fn prepare_one(
     )) {
         return Err(invalid("Paste the table as one workbook change"));
     }
-    // A rule that warns or informs lets the entry in once the person has read what it says.
     for alert in typed.iter().filter(|entry| entry.route == EntryRoute::Entered).filter_map(|entry| entry.alert.as_ref()) {
-        let alert = alert.to_string();
-        if !warnings.contains(&alert) {
-            warnings.push(alert);
-        }
+        warn(&mut warnings, alert);
     }
     // A batch that formats cells itself (an entry with a line break wraps its cell) keeps its own
     // formats: its style table is the one committed.
@@ -3481,8 +3500,8 @@ fn prepare_one(
             Some((paste, ..)) => state.session_mut().preview_skin_paste(paste),
             None => state.session_mut().preview_edits(&edits),
         }.map_err(refusal)?;
-        if let Some(row) = &row_above {
-            row.check(state.session().host(), &after, &edits)?;
+        if !judged.is_empty() {
+            judge(state.session().host(), &after, &judged, &mut warnings)?;
         }
         if !ranges_with_metadata.is_empty() {
             properties.extend(range_properties(&before, &after, &ranges_with_metadata, &edits));
@@ -3649,11 +3668,13 @@ fn prepare_one(
 }
 
 fn prepare_entry(session: &HostSession, at: CellKey, text: &str) -> Result<Vec<CellEdit>, Refusal> {
-    Ok(prepare_typed(session, at, text)?.edits)
+    Ok(prepare_typed(session, at, text, false)?.edits)
 }
 
-fn prepare_typed(session: &HostSession, at: CellKey, text: &str) -> Result<TypedEntry, Refusal> {
-    session.prepare_typed(at, text, &[GridArea::cell(at)]).map_err(|error| entry_refusal(at, error))
+/// `together`: with other entries of the batch, which [`judge`] asks the rules of data validation about.
+fn prepare_typed(session: &HostSession, at: CellKey, text: &str, together: bool) -> Result<TypedEntry, Refusal> {
+    let entry = if together { session.prepare_typed_together(at, text) } else { session.prepare_typed(at, text, &[GridArea::cell(at)]) };
+    entry.map_err(|error| entry_refusal(at, error))
 }
 
 fn entry_refusal(at: CellKey, error: IntentError) -> Refusal {
@@ -3677,9 +3698,9 @@ fn literal_input(value: &RawValue) -> Result<CellInput, Refusal> {
     }.ok_or_else(|| unavailable("dc-s2xup", "Copying this worksheet value into a draft"))
 }
 
-fn prepare_literal(session: &HostSession, at: CellKey, text: &str) -> Result<TypedEntry, Refusal> {
+fn prepare_literal(session: &HostSession, at: CellKey, text: &str, together: bool) -> Result<TypedEntry, Refusal> {
     literal_target(session, at)?;
-    let entry = prepare_typed(session, at, text)?;
+    let entry = prepare_typed(session, at, text, together)?;
     if entry.edits.iter().any(|edit| match edit {
         CellEdit::Clear { .. } => false,
         CellEdit::Set { input, .. } => matches!(input, CellInput::Formula(_)),
@@ -3822,6 +3843,7 @@ fn save_scenario(
         // Prevent changes is on for a new scenario (Scenarios.Add: Locked is True when omitted).
         locked: true,
         inputs: changing,
+        serial: Default::default(),
     });
     edits.push(CellEdit::Scenarios { sheet: id, records: Some(records) });
     Ok(ModelPropertyDiff::AddedScenario { scenario: scenario.clone(), values })
@@ -3851,7 +3873,7 @@ fn scenario_inputs(
             }
             _ => display.clone(),
         };
-        let replay = prepare_literal(&state.session(), at, &text)?;
+        let replay = prepare_literal(&state.session(), at, &text, false)?;
         let same = match replay.edits.as_slice() {
             [CellEdit::Set { input, .. }] => Some(input) == wanted,
             [CellEdit::Clear { .. }] => wanted.is_none(),
@@ -3882,7 +3904,7 @@ fn given_values(values: &[(Key, RawValue)]) -> Result<BTreeMap<CellKey, Option<C
 
 /// The value that a scenario's text gives its changing cell.
 pub(crate) fn scenario_value(session: &HostSession, at: CellKey, text: &str) -> Option<RawValue> {
-    match prepare_typed(session, at, text).ok()?.edits.as_slice() {
+    match prepare_typed(session, at, text, false).ok()?.edits.as_slice() {
         [CellEdit::Set { input, .. }] => Some(match input {
             CellInput::Number(number) => RawValue::Number { bits: number.get().to_bits() },
             CellInput::Text(text) => RawValue::Text(text.text().utf16_code_units().to_vec()),
