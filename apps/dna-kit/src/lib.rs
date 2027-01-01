@@ -32,6 +32,7 @@ pub mod fonts;
 pub mod notice;
 pub mod processor;
 pub mod report;
+pub mod steps;
 pub mod table_typing;
 pub mod unsent;
 pub mod workbook_open;

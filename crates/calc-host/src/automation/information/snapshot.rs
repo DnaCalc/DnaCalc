@@ -52,7 +52,7 @@ impl Snapshot {
             return None;
         }
         let program = ProgramView::of(host);
-        let spills: Vec<_> = host.engine.spills().chain(host.engine.cached_arrays()).map(|spill| spill.area()).collect();
+        let spills: Vec<_> = host.engine.standing_spills().map(|spill| spill.area()).collect();
         let views = host.overrides();
         let views = views.borrow();
         if let Some(last) = last

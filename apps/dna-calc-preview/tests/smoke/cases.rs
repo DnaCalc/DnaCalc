@@ -27191,6 +27191,44 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Value("[data-field='report.note']", "Sorting is odd.")),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dialog='report']")),
+            // What the person did goes only when they add it, as they left it.
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e03a}ft"),
+            Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='report.open']", true)),
+            Action::Click("[data-dnacalc=file-page] [data-command='report.open']"),
+            Action::Wait(Check::Rendered("[data-dialog='report'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("the box adds nothing by itself", "!document.querySelector('[data-dnacalc=report-text]').value.includes('What I was doing')")),
+            Action::Wait(Check::Absent(".dna-steps-sign")),
+            Action::SetChecked("[data-field='report.keep-steps']", true),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("[data-dialog='report']")),
+            Action::Wait(Check::Rendered(".dna-steps-sign .dna-notice-sign", true)),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "private words\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "private words")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "")),
+            Action::Keys("grid", "\u{e03a}ft"),
+            Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='report.open']", true)),
+            Action::Click("[data-dnacalc=file-page] [data-command='report.open']"),
+            Action::Wait(Check::Rendered("[data-dialog='report'][data-dialog-ready='true']", true)),
+            Action::SetChecked("[data-field='report.add-doing']", true),
+            Action::Wait(Check::Js("the box offers the steps without what was typed", r#"(text =>
+                text.includes('What I was doing:\nView: Grid\n1. Entered a value\n2. Undo') && !text.includes('private')
+            )(document.querySelector('[data-dnacalc=report-text]').value)"#)),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("[data-dialog='report']")),
+            // The sign shows them, inside the window, and ends it.
+            Action::Click(".dna-steps-sign .dna-notice-sign"),
+            Action::Wait(Check::Js("the sign lists the steps in the window", r#"(panel => {
+                const box = panel?.getBoundingClientRect();
+                return box && box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight && box.right <= innerWidth
+                    && [...panel.querySelectorAll('li')].map(step => step.textContent).join() === 'Entered a value,Undo';
+            })(document.querySelector('.dna-steps-sign .dna-notice-panel'))"#)),
+            Action::Click(".dna-steps-sign .dna-steps ~ .dna-notice-foot button:nth-of-type(1)"),
+            Action::Wait(Check::Absent(".dna-steps-sign li")),
+            Action::Click(".dna-steps-sign .dna-steps ~ .dna-notice-foot button:nth-of-type(2)"),
+            Action::Wait(Check::Absent(".dna-steps-sign")),
             Action::Wait(Check::Js("the text that was shown went to dnacalc.com, without cookies, and no address was kept", r#"(sent =>
                 sent.length === 2 && sent.every(one => one.url === 'https://dnacalc.com/feedback' && one.body === window.shownReport
                     && one.credentials === 'omit') && localStorage.getItem('dnacalc.report-email') === null
@@ -27521,7 +27559,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("customize-edge", "\u{e014}\u{e014}"),
             Action::Wait(Check::Js("the arrow keys made it narrower", r#"(() => {
                 const edge = Number(document.querySelector('[data-dnacalc=customize-edge]').getAttribute('aria-valuenow'));
-                return Math.abs(document.querySelector('.dna-customize').getBoundingClientRect().width - edge) < 1;
+                const panel = document.querySelector('.dna-customize').getBoundingClientRect();
+                // What is in the panel follows its size a moment later.
+                const close = document.querySelector('[data-dnacalc=customize-close]').getBoundingClientRect();
+                return Math.abs(panel.width - edge) < 1 && close.right <= panel.right;
             })()"#)),
             // The panel has its width at once and its content some 50 ms later: until then the button is past the edge.
             Action::Wait(Check::Js("the content has the panel's width", r#"(() => {
