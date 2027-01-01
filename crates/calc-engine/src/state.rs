@@ -1675,6 +1675,12 @@ impl EngineState {
         self.crowded_spills.iter()
     }
 
+    /// The spills that are on the sheet now: the published ones and, of the array formulas not calculated since the
+    /// workbook was opened, those the file held.
+    pub fn standing_spills(&self) -> impl Iterator<Item = &Spill> {
+        self.spills.iter().chain(self.cached_arrays.iter())
+    }
+
     /// Every array formula's values the file held, as [`Self::cached_array`].
     pub fn cached_arrays(&self) -> impl Iterator<Item = &Spill> {
         self.cached_arrays.iter()

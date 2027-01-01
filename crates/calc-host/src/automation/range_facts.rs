@@ -446,7 +446,7 @@ fn array_cells(host: &HostState, area: GridArea) -> u64 {
 }
 
 fn spill_cells(host: &HostState, area: GridArea) -> u64 {
-    host.engine.spills().map(|spill| shared(area, spill.area())).sum()
+    host.engine.standing_spills().map(|spill| shared(area, spill.area())).sum()
 }
 
 /// The size in points of a run of rows or columns, visiting only those that have a format of their own.

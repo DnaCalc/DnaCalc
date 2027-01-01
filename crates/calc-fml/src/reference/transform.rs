@@ -1459,10 +1459,10 @@ fn move_site(
     }
     // A range stays as it is under cells from another workbook (Excel 16.0.20729, 26 December 2026), under cells of
     // its own, and where the paste begins with it (engine cases ms-shiftends-onto and -widen: `=SUM(Data!A2:A4)`
-    // stays when A3 is cut to A4 and when B2 is cut to A2).
+    // stays when A3 is cut to A4 and when B2 is cut to A2; also under cells of another sheet, ms-recalcmap-across).
     let stays = |target: Rect| {
         band && !cross && (sheet == mv.source_sheet && rect.meets(mv.source) || target.within(rect))
-            || !cross && rect.without(target).is_some_and(|left| {
+            || rect.without(target).is_some_and(|left| {
                 left.top > rect.top && target.top == rect.top || left.left > rect.left && target.left == rect.left
             })
     };
