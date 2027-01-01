@@ -296,7 +296,10 @@
 .dna-selection-shade { background: var(--dna-selection-shade, color-mix(in srgb, var(--dna-ink) 22%, transparent)); }
 .dna-selection-box { border: 0 solid var(--dna-accent-ink); }
 .dna-selection-inside { border: 0 solid var(--dna-paper); }
-.dna-selection-handle { background: var(--dna-accent-ink); box-shadow: -1px -1px var(--dna-paper); }
+.dna-sheet .dna-selection-handle {
+    min-inline-size: 0; min-block-size: 0; padding: 0; border: 0; border-radius: 0; background: var(--dna-accent-ink); box-shadow: -1px -1px var(--dna-paper);
+    cursor: crosshair; pointer-events: auto; touch-action: none;
+}
 /* Pinned drawings stay above their own pane's sticky cells. */
 :is(.dna-sheet-objects, .dna-sheet-selection, .dna-pivot-frames, .dna-chart-ranges):is([data-object-pane="corner"], [data-object-pane="top"], [data-object-pane="left"]) {
     z-index: 7;
@@ -918,25 +921,12 @@
   background-size: 2px 100%; background-repeat: no-repeat; background-position: left;
 }
 .dna-sheet .dna-sheet-paned .dna-frozen-row-edge, .dna-sheet .dna-sheet-paned tbody th.dna-frozen-row-edge::after { border-block-end-color: var(--dna-ink-2); }
-.dna-sheet td:has(> .dna-fill-handle):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
-.dna-sheet .dna-fill-handle {
-    position: absolute;
-    inset-inline-end: 0;
-    inset-block-end: 0;
-    inline-size: 7px;
-    block-size: 7px;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: none;
-    cursor: crosshair;
-    touch-action: none;
-}
 /* The arrow of a list of entries stands outside the active cell, after its end and at its foot. */
 .dna-sheet td:has(> .dna-entry-arrow) { overflow: visible; }
-.dna-sheet td:has(> .dna-entry-arrow):not(.dna-frozen-row, .dna-frozen-column) { position: relative; z-index: 3; }
+.dna-sheet td:has(> .dna-entry-arrow):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
 .dna-sheet .dna-entry-arrow {
     position: absolute;
+    z-index: 3;
     inset-inline-start: calc(100% + 1px);
     inset-block-end: 0;
     box-sizing: border-box;
@@ -952,11 +942,6 @@
     cursor: default;
 }
 .dna-sheet .dna-entry-arrow::before { content: "▾"; }
-/* A filter arrow keeps its whole button on the active cell too. */
-.dna-sheet td:is([data-filter-header="true"], [data-filter-header="pivot"]) > .dna-fill-handle {
-    inline-size: 2px;
-    block-size: 2px;
-}
 .dna-sheet td:has(> :is(.dna-fill-preview, .dna-fill-clear-preview)):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
 .dna-fill-preview, .dna-fill-clear-preview { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
 .dna-fill-preview { background: color-mix(in srgb, var(--dna-accent-ink) 16%, transparent); }

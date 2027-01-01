@@ -3400,7 +3400,6 @@ fn worksheet(
                             areas.iter().copied().for_each(&mut touch);
                         });
                         point_marks.with(|marks| marks.iter().for_each(|mark| touch(mark.area())));
-                        fill_corner.get().into_iter().for_each(|corner| touch(Area(corner, corner)));
                         listed.get().into_iter().for_each(|at| touch(Area(at, at)));
                         fill_preview.get().into_iter().for_each(|target| touch(target.area()));
                         move_preview.get().into_iter().for_each(|preview| touch(preview.target));
@@ -3426,8 +3425,6 @@ fn worksheet(
                                 })
                             })}
                         {move || point_marks.with(|marks| point_marks::cell_marks(key, marks))}
-                        {move || fill_corner.get().is_some_and(|corner| merged::overlaps(Area(corner, corner), drawn))
-                            .then(|| fill_handle::handle(session))}
                         {move || listed.get().is_some_and(|at| merged::overlaps(Area(at, at), drawn))
                             .then(|| column_entries::entry_arrow(session))}
                         {move || fill_preview.get().filter(|target| merged::overlaps(target.area(), drawn)).map(|target| {
@@ -3806,7 +3803,7 @@ fn worksheet(
                 let range = on_sheet.then(|| paging::range(session));
                 let space = on_sheet.then(|| paging::space(session));
                 let selection_layout = layout.clone();
-                let selection = move || selection_layer::layer(
+                let selection = move || selection_layer::layer(session,
                     selection_layer::Selected { areas: selected, active, corner: fill_corner },
                     all_merges.clone(),
                     objects::Viewport { page: layer_page.get(), layout: &selection_layout, column_scale, frozen_rows, frozen_columns,
