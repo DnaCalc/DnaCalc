@@ -2028,6 +2028,31 @@ fn a_legacy_caption_keeps_its_nonbreaking_spaces() {
     assert_eq!(loaded.sheets()[0].shapes().controls[0].caption.as_deref(), Some("Make\u{a0}the report"));
 }
 
+/// Excel's own markup of the captions " a  b   c" and "x  y " (16.0.20729.20116, 1 January 2027), its line ends included:
+/// it is read as the captions, and written with the same nonbreaking and plain spaces.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_legacy_caption_has_the_spaces_that_excel_writes() {
+    let button = "<span style='mso-spacerun:yes'>\u{a0}</span>a<span\r\n   style='mso-spacerun:yes'>\u{a0} </span>b<span style='mso-spacerun:yes'>\u{a0}\u{a0}\r\n   </span>c";
+    let check = "x<span\r\n   style='mso-spacerun:yes'>\u{a0} </span>y ";
+    let drawing = LEGACY_2007.replacen("Make the\n  report", button, 1).replacen("Tick", check, 1);
+    let loaded = load(&with_part(LEGACY_CONTROLS, "xl/drawings/vmlDrawing1.vml", drawing.as_bytes()));
+    let sheet = first_sheet(&loaded);
+    let mut controls = loaded.model().definitions().controls(sheet).to_vec();
+    assert_eq!(controls[0].caption.as_deref(), Some(" a  b   c"));
+    assert_eq!(controls[1].caption.as_deref(), Some("x  y "));
+
+    controls[0].caption = Some("  a  b   c".into());
+    controls[1].caption = Some(" x  y ".into());
+    let (saved, _) = save_model(&loaded, &edited(&loaded, vec![WorkbookOp::SetControls { sheet, controls: controls.clone() }]));
+    let stored = stored_text(&saved, "xl/drawings/vmlDrawing1.vml");
+    let run = |spaces: &str| format!("<span style=\"mso-spacerun:yes\">{spaces}</span>");
+    let (one, two, three) = (run("\u{a0}"), run("\u{a0} "), run("\u{a0}\u{a0} "));
+    assert!(stored.contains(&format!("{two}a{two}b{three}c<")), "{stored}");
+    assert!(stored.contains(&format!("{one}x{two}y <")), "{stored}");
+    assert_eq!(load(&saved).sheets()[0].shapes().controls, controls);
+}
+
 /// dc-wgh7b: the first change of such a sheet states all its controls in the worksheet too, as Excel does, and removing
 /// them leaves the other shapes of the legacy drawing.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -1517,6 +1517,7 @@ pub(crate) fn with_copies(
     host: &HostState,
     from: Option<SheetId>,
     target: GridArea,
+    hidden: &std::collections::HashSet<u32>,
     places: &dyn Fn(CellKey) -> Result<Vec<GridArea>, crate::CopyRefusal>,
 ) -> Result<Option<Vec<SparklineGroup>>, crate::CopyRefusal> {
     let definitions = host.model().definitions();
@@ -1529,6 +1530,9 @@ pub(crate) fn with_copies(
             let data = host.sparkline_formula(from, &line.cell, &line.data);
             for area in places(at)? {
                 for (row, column) in (area.first().row()..=area.last().row()).flat_map(|row| (area.first().column()..=area.last().column()).map(move |column| (row, column))) {
+                    if hidden.contains(&row) {
+                        continue;
+                    }
                     let copy = CellKey::new(to, row, column).expect("a cell of the destination");
                     let moved = crate::copy_metadata::relocate(host.model(), &data, at, copy).ok()
                         .and_then(|text| match host.resolve_reference_text(copy, &text) {
@@ -1545,7 +1549,7 @@ pub(crate) fn with_copies(
             copies.push((lines, group));
         }
     }
-    let under = |line: &calc_doc_model::Sparkline| cell_of(host, to, line).is_some_and(|at| target.contains(at));
+    let under = |line: &calc_doc_model::Sparkline| cell_of(host, to, line).is_some_and(|at| target.contains(at) && !hidden.contains(&at.row()));
     if copies.is_empty() && !definitions.sparklines(to).iter().flat_map(|group| &group.sparklines).any(under) {
         return Ok(None);
     }

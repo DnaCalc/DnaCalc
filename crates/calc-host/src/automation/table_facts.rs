@@ -100,7 +100,7 @@ impl WorkbookAutomation {
 
         handlers.on("ListColumn", "Range", Get, |m, t, c| {
             no_args(c)?;
-            let index = Self::column_of(t)?;
+            let index = m.column_of(t)?;
             m.table_area_reply(t, |table| {
                 let column = columns(table).0 + index;
                 cells(table, (table.area.first().row(), table.area.last().row()), (column, column))
@@ -108,29 +108,29 @@ impl WorkbookAutomation {
         });
         handlers.on("ListColumn", "Total", Get, |m, t, c| {
             no_args(c)?;
-            let index = Self::column_of(t)?;
+            let index = m.column_of(t)?;
             m.table_area_reply(t, |table| {
                 let column = columns(table).0 + index;
                 totals_row(table).and_then(|row| cells(table, (row, row), (column, column)))
             })
         });
-        handlers.on("ListColumn", "Index", Get, |_, t, c| {
+        handlers.on("ListColumn", "Index", Get, |m, t, c| {
             no_args(c)?;
-            Ok(AutoValue::I4(Self::column_of(t)? as i32 + 1))
+            Ok(AutoValue::I4(m.column_of(t)? as i32 + 1))
         });
         handlers.on("ListColumn", "_Default", Get, |m, t, c| {
-            let index = Self::column_of(t)? as usize;
+            let index = m.column_of(t)? as usize;
             m.table(t, c, |table| AutoValue::text(table.columns.get(index).map_or("", String::as_str)))
         });
         handlers.on("ListColumn", "TotalsCalculation", Get, |m, t, c| {
-            let index = Self::column_of(t)? as usize;
+            let index = m.column_of(t)? as usize;
             m.table(t, c, |table| {
                 let held = table.totals_functions.get(index).and_then(Option::as_deref);
                 AutoValue::I4(held.and_then(|held| TOTALS.iter().position(|name| *name == held)).map_or(0, |at| at as i32 + 1))
             })
         });
         handlers.on("ListColumn", "TotalsCalculation", Put, |m, t, c| {
-            let index = Self::column_of(t)?;
+            let index = m.column_of(t)?;
             let wrong = || AutoError::excel(1004, "Unable to set the TotalsCalculation property of the ListColumn class");
             let function = match geometry::integer(c.arg(0))? {
                 0 => "",
@@ -147,10 +147,9 @@ impl WorkbookAutomation {
                 })
             })
         });
-        handlers.on("ListRow", "Index", Get, |_, t, c| {
+        handlers.on("ListRow", "Index", Get, |m, t, c| {
             no_args(c)?;
-            let ReportItem::ListRow(_, index) = Self::report_key(t)?.2 else { return Err(geometry::type_mismatch()) };
-            Ok(AutoValue::I4(index as i32 + 1))
+            Ok(AutoValue::I4(m.row_of(t)? as i32 + 1))
         });
 
         handlers.on("ListObject", "AutoFilter", Get, |m, t, c| {
@@ -270,13 +269,6 @@ impl WorkbookAutomation {
                 criteria.get(1).map(|text| AutoValue::text(text)).ok_or_else(no_criterion)
             })
         });
-    }
-
-    fn column_of(target: &ObjectRef) -> Result<u32, AutoError> {
-        match Self::report_key(target)?.2 {
-            ReportItem::ListColumn(_, index) => Ok(index),
-            _ => Err(geometry::type_mismatch()),
-        }
     }
 
     fn table(&self, target: &ObjectRef, call: &Call<'_>, read: impl Fn(&Table) -> AutoValue) -> Reply {

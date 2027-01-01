@@ -699,7 +699,14 @@ fn prepare_paste_links(
         return Err("The paste area must be a whole multiple of the source size".into());
     }
     let own = snapshot.is_of(host);
-    if own && shape.project(target).is_some() {
+    // The links follow what moved between the copy and now, like any other reference to those cells.
+    let stands_at = own.then(|| snapshot.stands_at(host));
+    let now = |at: CellKey| match &stands_at {
+        Some(stands_at) => stands_at(at).ok_or("The copied cells were deleted. Copy the cells again."),
+        None => Ok(at),
+    };
+    let all = (0..rows).flat_map(|row| (0..columns).map(move |column| (row, column)));
+    if own && all.into_iter().any(|(row, column)| now(shape.source(row, column)).is_ok_and(|at| target.contains(at))) {
         return Err("Paste Link over its source cells is unavailable (dc-s2xup)".into());
     }
     crate::check_destination(host, target, PasteMode::Formulas)
@@ -710,10 +717,10 @@ fn prepare_paste_links(
     let mut edits = Vec::with_capacity(target.cell_count() as usize);
     for row in target.first().row()..=target.last().row() {
         for column in target.first().column()..=target.last().column() {
-            let source = shape.source(
+            let source = now(shape.source(
                 (row - target.first().row()) % rows,
                 (column - target.first().column()) % columns,
-            );
+            ))?;
             let source_row = source.row();
             let letters = column_letters(source.column());
             let formula = format!("={qualifier}{fixed}{letters}{fixed}{source_row}");
@@ -760,14 +767,10 @@ pub fn prepare_fill(host: &HostState, selected: GridArea, down: bool, back: bool
     let mut rows = (selected.first().row(), selected.last().row());
     let columns = (selected.first().column(), selected.last().column());
     let definitions = host.model().definitions();
-    let mut hidden: HashSet<u32> = HashSet::new();
-    if definitions.hidden_rows_count_as_filtered(sheet) {
-        hidden.extend(definitions.hidden_rows(sheet, rows.0, rows.1).map(|(row, _)| row));
-        let shows = |row: &u32| !hidden.contains(row);
-        match ((rows.0..=rows.1).find(shows), (rows.0..=rows.1).rev().find(shows)) {
-            (Some(first), Some(last)) => rows = (first, last),
-            _ => hidden.clear(),
-        }
+    let hidden = rows_left_out(host, selected);
+    let shows = |row: &u32| !hidden.contains(row);
+    if let (Some(first), Some(last)) = ((rows.0..=rows.1).find(shows), (rows.0..=rows.1).rev().find(shows)) {
+        rows = (first, last);
     }
     let (first, last) = if down { rows } else { columns };
     let (from, to) = match (first == last, back) {
@@ -786,11 +789,7 @@ pub fn prepare_fill(host: &HostState, selected: GridArea, down: bool, back: bool
         }
         plan => plan,
     }?;
-    plan.edits.retain(|edit| match edit {
-        CellEdit::Set { at, .. } | CellEdit::SetFormat { at, .. } => !hidden.contains(&at.row()),
-        CellEdit::Clear { area } => area.row_count() > 1 || !hidden.contains(&area.first().row()),
-        _ => true,
-    });
+    leave_rows(&mut plan.edits, &hidden);
     // The rules, notes and links of hidden cells stay too.
     let mut runs: Vec<(u32, u32)> = Vec::new();
     for row in (to.first().row()..=to.last().row()).filter(|row| hidden.contains(row)) {
@@ -802,6 +801,43 @@ pub fn prepare_fill(host: &HostState, selected: GridArea, down: bool, back: bool
     let skipped: Vec<GridArea> = runs.into_iter().filter_map(|rows| area(rows, (to.first().column(), to.last().column()))).collect();
     crate::copy_metadata::keep_attached(host, to, &skipped, &mut plan.edits).map_err(|why| why.to_string())?;
     Ok(Some(plan))
+}
+
+/// The rows of `area` that a filter hides: one entry, copied cell or fill over them goes into those that show. None when all
+/// are hidden, and then all are written.
+pub(crate) fn rows_left_out(host: &HostState, area: GridArea) -> HashSet<u32> {
+    let (sheet, rows) = (area.sheet(), (area.first().row(), area.last().row()));
+    let definitions = host.model().definitions();
+    if rows.0 == rows.1 || !definitions.hidden_rows_count_as_filtered(sheet) {
+        return HashSet::new();
+    }
+    let hidden: HashSet<u32> = definitions.hidden_rows(sheet, rows.0, rows.1).map(|(row, _)| row).collect();
+    if (rows.0..=rows.1).all(|row| hidden.contains(&row)) { HashSet::new() } else { hidden }
+}
+
+/// Whether a filter hides some of the rows of `area`.
+pub(crate) fn hides_rows(host: &HostState, area: GridArea) -> bool {
+    !rows_left_out(host, area).is_empty()
+}
+
+/// Takes what goes into the `hidden` rows out of the edits.
+fn leave_rows(edits: &mut Vec<CellEdit>, hidden: &HashSet<u32>) {
+    if hidden.is_empty() {
+        return;
+    }
+    let shown = |area: GridArea| {
+        let line = move |row| {
+            let at = |column| CellKey::new(area.sheet(), row, column).expect("inside the area");
+            GridArea::new(at(area.first().column()), at(area.last().column())).expect("one row")
+        };
+        (area.first().row()..=area.last().row()).filter(|row| !hidden.contains(row)).map(line).collect::<Vec<_>>()
+    };
+    let all = std::mem::take(edits);
+    edits.extend(all.into_iter().flat_map(|edit| match edit {
+        CellEdit::Set { at, .. } | CellEdit::SetFormat { at, .. } if hidden.contains(&at.row()) => Vec::new(),
+        CellEdit::Clear { area } => shown(area).into_iter().map(|area| CellEdit::Clear { area }).collect(),
+        edit => vec![edit],
+    }));
 }
 
 /// Prepare a Fill Handle drag, with the default copy or series behavior inverted by Control.
@@ -922,12 +958,19 @@ fn prepare_paste_plan(
         PasteSource::Fill { from, .. } => Some((*from, Some(from.first()))),
         _ => None,
     };
+    // Over a filtered list a fill, and one row that is copied to several, go into the rows that show.
+    let spreads = match &source {
+        PasteSource::Fill { .. } => true,
+        PasteSource::Snapshot { snapshot, cut } => !cut && !transpose && snapshot.named_area().row_count() == 1,
+        PasteSource::External(rows) => !transpose && rows.len() == 1,
+        PasteSource::Link(_) | PasteSource::FlashFill => false,
+    };
     let from = from.filter(|_| matches!(mode.base(), PasteMode::All | PasteMode::Formulas));
     let spilling = match &source {
         PasteSource::Snapshot { snapshot, cut: false } if !transpose && matches!(mode.base(), PasteMode::All | PasteMode::Formulas) => Some(*snapshot),
         _ => None,
     };
-    let (edits, target) = match source {
+    let (mut edits, target) = match source {
         PasteSource::Snapshot { snapshot, cut } => {
             if cut && mode.base() != PasteMode::All {
                 return Err(
@@ -1032,6 +1075,9 @@ fn prepare_paste_plan(
             .any(|t| t.area.intersection(target).is_some())
     {
         return Err(crate::CopyRefusal::TransposeTable.to_string());
+    }
+    if spreads {
+        leave_rows(&mut edits, &rows_left_out(host, target));
     }
     let replaces = if flash || !mode.writes_contents() {
         0

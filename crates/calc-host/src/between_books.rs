@@ -281,6 +281,24 @@ pub(crate) fn cut_leaves(host: &HostState, area: GridArea, target: &ModelRoot, f
     Ok(edits)
 }
 
+/// Whether one of the formulas `texts` of a validation or a conditional format names a worksheet that is not among `sheets`,
+/// which go to another workbook together. Excel leaves such a rule behind, whether they are copied or moved and also where
+/// it lost its cells before (16.0.20729, 28 December 2026 and 1 January 2027).
+pub(crate) fn rule_stays_behind<'t>(model: &ModelRoot, sheets: &[SheetId], mut texts: impl Iterator<Item = &'t String>) -> bool {
+    let found = std::cell::Cell::new(false);
+    let qualify = |written: &WrittenQualifier| {
+        let goes = written.book.is_none() && written.last.is_none()
+            && sheets.iter().any(|sheet| workbook_names_equal(&written.sheet, &sheet_name(model, *sheet)));
+        found.set(found.get() || !goes);
+        written.written(None)
+    };
+    texts.any(|text| {
+        let text = text.strip_prefix('=').unwrap_or(text);
+        let _ = calc_engine::name_for_workbook(model, text, NameScope::Workbook, None, &qualify);
+        found.get()
+    })
+}
+
 /// The worksheets `gone` are in the workbook at `full` now, each under the name given with it: what reads them reads them
 /// there. Only a validation or a conditional format loses the cells: `=Limits!$D$5` becomes `=[Book3]Limits!#REF!` (Excel
 /// 16.0.20729, 1 January 2027).

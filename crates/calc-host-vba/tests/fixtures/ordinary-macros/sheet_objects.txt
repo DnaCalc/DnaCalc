@@ -280,3 +280,8 @@ s.Range("A2").SparklineGroups.Add 1, "H2:I2": s.Range("A2:A4").FillDown: r = s.R
 s.Range("C1").Copy: s.Paste s.Range("A4"): r = r & " " & s.Range("A4").SparklineGroups.Count
 s.Range("C1").Copy: s.Range("A3").PasteSpecial xlPasteValues: r = r & " " & s.Range("A3").SparklineGroups.Count
 s.Range("C1").Copy: s.Range("A3").PasteSpecial xlPasteFormulas: r = r & " " & s.Range("A3").SparklineGroups.Count
+
+# a_sparkline_in_a_filtered_row_stays | 1 0 1 0
+Dim s, i: Set s = Worksheets("Data"): s.Cells.Clear: s.Range("A1").Value = "Kind": For i = 2 To 5: s.Cells(i, 1).Value = IIf(i Mod 2 = 0, "x", "y"): s.Cells(i, 8).Value = i: s.Cells(i, 9).Value = 9 - i: Next
+s.Range("C2:C5").SparklineGroups.Add 1, "H2:I5": s.Range("A1:C5").AutoFilter 1, "y": s.Range("E1").Copy: s.Paste s.Range("C2:C5"): s.AutoFilterMode = False
+For i = 2 To 5: r = Trim(r & " " & s.Cells(i, 3).SparklineGroups.Count): Next
