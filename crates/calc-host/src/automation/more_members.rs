@@ -77,7 +77,7 @@ impl WorkbookAutomation {
                 let host = Self::session_of(access, c)?.host();
                 let area = range.areas()[0];
                 // One cell stands for the list around it.
-                let list = if area.cell_count() == 1 { crate::filter::current_region_of(host, area.first()) } else { area };
+                let list = if area.cell_count() == 1 { crate::filter::current_region(host, area.first()) } else { area };
                 Ok(AutoValue::I4(i32::from(list.row_count() > 1 && crate::actions::has_header(host, list))))
             })
         });

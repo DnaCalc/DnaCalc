@@ -337,7 +337,7 @@ impl WorkbookAutomation {
             if let Some(table) = table {
                 area = crate::filter::table_filter_area(table).ok_or_else(error_1004)?;
             } else if area.cell_count() == 1 && existing.is_none() {
-                area = crate::filter::current_region(session.host().model(), area.first());
+                area = crate::filter::current_region(session.host(), area.first());
             }
             // Cells of which only some are a table's have no filter (Excel 16.0.20729).
             if table.is_none() && definitions.tables().iter().any(|table| table.area.intersection(area).is_some()) {

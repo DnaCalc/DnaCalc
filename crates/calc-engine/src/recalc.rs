@@ -9976,7 +9976,9 @@ fn same_value_since(
         | (CoreRef::Error(_), CoreRef::Error(_)) => true,
         _ => false,
     };
-    if !same || before != value || before.is_written() != value.is_written() {
+    if !same || before != value || before.is_written() != value.is_written()
+        || before.is_error_with_reason() != value.is_error_with_reason()
+    {
         return None;
     }
     let (_, _, stamp) = earlier_result(state, shared, node)?;

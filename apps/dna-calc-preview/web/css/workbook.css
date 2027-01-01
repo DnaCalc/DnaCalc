@@ -1206,7 +1206,7 @@
 .dna-book-search { grid-row: 5; }
 .dna-book-stage { grid-row: 6; }
 .dna-book-sheets { grid-row: 7; }
-.dna-workbook > :is(.dna-book-strip, .dna-steps-sign) { grid-row: 8; grid-column: 1; }
+.dna-workbook > :is(.dna-book-strip, .dna-steps-card) { grid-row: 8; grid-column: 1; }
 /* A refusal no strip on the page shows. */
 .dna-refusal-overlay {
     position: fixed;
@@ -1799,9 +1799,9 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
 .dna-ribbon-anchor > * { pointer-events: auto; }
 /* The choices of a box, unseen over the arrow that the form draws. */
 .dna-workbook .dna-ribbon-choices { position: absolute; box-sizing: border-box; inline-size: 16px; min-block-size: 0; margin: 0; padding: 0; border: 0; opacity: 0; }
-/* The sign for a gap between DNA Calc and Excel, on the corner of the control it concerns (dna-kit's notice.rs). */
+/* The card for a gap between DNA Calc and Excel, and its mark on the corner of the control it concerns (dna-kit's notice.rs). */
 .dna-notice { position: absolute; z-index: 31; }
-.dna-workbook .dna-notice .dna-notice-sign:is(*, :hover, :focus-visible, :active) {
+.dna-workbook .dna-notice .dna-notice-mark:is(*, :hover, :focus-visible, :active) {
     display: grid;
     place-items: center;
     box-sizing: border-box;
@@ -1817,7 +1817,7 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
     font: 700 10px/1 "Segoe UI", sans-serif;
     cursor: help;
 }
-.dna-notice-panel {
+.dna-notice-card {
     position: absolute;
     inset-block-start: calc(100% + 2px);
     inset-inline-start: 0;
@@ -1833,15 +1833,15 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
     box-shadow: 0 4px 12px rgb(0 0 0 / 0.2);
     font: 9pt/1.4 "Segoe UI", Tahoma, sans-serif;
 }
-.dna-notice-panel p { margin: 0; }
-.dna-notice-panel a { color: var(--dna-accent-ink, var(--dna-accent)); }
-.dna-notice-panel small { color: var(--dna-ink-2); font-size: inherit; }
-.dna-notice-panel label { display: flex; align-items: baseline; gap: 6px; }
-.dna-notice-panel label input { margin: 0; flex: none; }
+.dna-notice-card p { margin: 0; }
+.dna-notice-card a { color: var(--dna-accent-ink, var(--dna-accent)); }
+.dna-notice-card small { color: var(--dna-ink-2); font-size: inherit; }
+.dna-notice-card label { display: flex; align-items: baseline; gap: 6px; }
+.dna-notice-card label input { margin: 0; flex: none; }
 .dna-notice-hide { padding-block-start: 8px; border-block-start: 1px solid var(--dna-line); }
-/* At the end of the status bar, so its panel opens upwards. */
-.dna-steps-sign { position: relative; place-self: center end; inline-size: 14px; block-size: 14px; margin: 6px; }
-.dna-steps-sign .dna-notice-panel { inset-block: auto calc(100% + 2px); inset-inline: auto 0; max-inline-size: calc(100vw - 12px); }
+/* At the end of the status bar, so its card opens upwards. */
+.dna-steps-card { position: relative; place-self: center end; inline-size: 14px; block-size: 14px; margin: 6px; }
+.dna-steps-card .dna-notice-card { inset-block: auto calc(100% + 2px); inset-inline: auto 0; max-inline-size: calc(100vw - 12px); }
 .dna-steps { margin: 0; padding-inline-start: 24px; max-block-size: 40vh; overflow-y: auto; }
 .dna-steps:empty { display: none; }
 .dna-notice-foot { display: flex; align-items: center; justify-content: space-between; }
