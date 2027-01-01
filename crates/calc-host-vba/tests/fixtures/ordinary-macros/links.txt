@@ -328,18 +328,18 @@ Dim s, k, p, t: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
 Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.Worksheets(1).Range("A2").Value2 = 29: s.Worksheets(1).Range("A3").Value2 = 43: s.SaveAs p & "first.xlsx"
 Set k = Workbooks.Add(xlWBATWorksheet): Set t = k.Worksheets(1): t.Range("A1").Formula = "=[first.xlsx]Sheet1!A1*2": k.SaveAs p & "k.xlsx": s.Close False
 t.Range("A1").AutoFill t.Range("A1:A3"): r = t.Range("A1").Value2 & " " & t.Range("A2").Value2 & " " & t.Range("A3").Value2
-# manual_save_keeps_unread_cells_out | 34 0 34
+# manual_save_keeps_unread_cells_out | 34 #REF! 34
 Dim s, k, p, t: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
 Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.Worksheets(1).Range("D9").Value2 = "unread": s.SaveAs p & "sales.xlsx"
 Set k = Workbooks.Add(xlWBATWorksheet): Set t = k.Worksheets(1): t.Range("A1").Formula = "=[sales.xlsx]Sheet1!A1*2": r = t.Range("A1").Value2
 Application.Calculation = xlCalculationManual: Application.CalculateBeforeSave = False: s.Worksheets(1).Rows(1).Insert: k.SaveAs p & "k.xlsx": k.Close False: s.Close False: Kill p & "sales.xlsx"
-Application.Calculation = xlCalculationAutomatic: Set k = Workbooks.Open(p & "k.xlsx", 0): Set t = k.Worksheets(1): t.Range("B1").Formula = "='" & p & "[sales.xlsx]Sheet1'!D10": r = r & " " & CStr(t.Range("B1").Value2) & " " & t.Range("A1").Value2
-# only_what_is_read_of_a_sheet_linked_later_is_saved | 34 58/34 58 0 0
+Application.Calculation = xlCalculationAutomatic: Set k = Workbooks.Open(p & "k.xlsx", 0): Set t = k.Worksheets(1): t.Range("B1").Formula = "='" & p & "[sales.xlsx]Sheet1'!D10": r = r & " " & t.Range("B1").Text & " " & t.Range("A1").Value2
+# only_what_is_read_of_a_sheet_linked_later_is_saved | 34 58/34 58 #REF! #REF!
 Dim s, k, p, t: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
 Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.Worksheets(1).Range("D9").Value2 = "unread": s.Worksheets.Add(After:=s.Worksheets(1)).Name = "More": s.Worksheets("More").Range("A2").Value2 = 29: s.Worksheets("More").Range("D9").Value2 = "unread": s.SaveAs p & "sales.xlsx"
 Set k = Workbooks.Add(xlWBATWorksheet): k.Worksheets(1).Range("A1").Formula = "=[sales.xlsx]Sheet1!A1*2": k.SaveAs p & "k.xlsx": k.Close False
 Set k = Workbooks.Open(p & "k.xlsx", 0): Set t = k.Worksheets(1): t.Range("B1").Formula = "=[sales.xlsx]More!A2*2": r = t.Range("A1").Value2 & " " & t.Range("B1").Value2: k.Save: k.Close False: s.Close False: Kill p & "sales.xlsx"
-Set k = Workbooks.Open(p & "k.xlsx", 0): Set t = k.Worksheets(1): r = r & "/" & t.Range("A1").Value2 & " " & t.Range("B1").Value2: t.Range("C1").Formula = "='" & p & "[sales.xlsx]Sheet1'!D9": t.Range("C2").Formula = "='" & p & "[sales.xlsx]More'!D9": r = r & " " & t.Range("C1").Value2 & " " & t.Range("C2").Value2
+Set k = Workbooks.Open(p & "k.xlsx", 0): Set t = k.Worksheets(1): r = r & "/" & t.Range("A1").Value2 & " " & t.Range("B1").Value2: t.Range("C1").Formula = "='" & p & "[sales.xlsx]Sheet1'!D9": t.Range("C2").Formula = "='" & p & "[sales.xlsx]More'!D9": r = r & " " & t.Range("C1").Text & " " & t.Range("C2").Text
 
 
 # copied_chart_follows | =[first.xlsx]Sheet1!A1 =SERIES(,,[first.xlsx]Sheet1!$A$1:$A$2,1) / =[first.xlsx]Prices!A2 =SERIES(,,[first.xlsx]Prices!$A$2:$A$3,1)

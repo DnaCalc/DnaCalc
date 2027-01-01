@@ -2168,17 +2168,17 @@ impl Client {
             }
             (Pending::Preview, result) => self.previewed(result),
             (Pending::Commit { edit }, Ok(reply @ (WorkbookReply::Stamp(_) | WorkbookReply::Receipt(_)))) => {
-                let (stamp, selected) = match reply {
-                    WorkbookReply::Receipt(EditReceipt { stamp, selection, .. }) => {
-                        (stamp, self.store.adopt(stamp.workbook, selection))
+                let (stamp, selected, notice) = match reply {
+                    WorkbookReply::Receipt(EditReceipt { stamp, selection, notice, .. }) => {
+                        (stamp, self.store.adopt(stamp.workbook, selection), notice)
                     }
-                    WorkbookReply::Stamp(stamp) => (stamp, false),
+                    WorkbookReply::Stamp(stamp) => (stamp, false, None),
                     _ => unreachable!("the arm takes a stamp or a receipt"),
                 };
                 if let Some((_, batch, _)) = self.seam.take() {
                     self.accepted.push(Accepted::Committed(batch, stamp));
                 }
-                let mut changes = self.say("");
+                let mut changes = self.say(notice.as_deref().unwrap_or_default());
                 changes.selection = selected;
                 changes.seam = true;
                 changes.edit = edit && self.edit.take().is_some();

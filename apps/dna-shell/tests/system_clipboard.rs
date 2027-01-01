@@ -859,18 +859,19 @@ fn grouped_copy_keeps_each_sheets_source_and_undo_restores_both_destinations() {
     select_source();
     assert!(page.press("Ctrl+C", Focus::Stage));
     assert_eq!(held.borrow().as_ref(), Some(&text));
-    // Two other worksheets: with one between the copied ones, each gets the cells of the first (Excel 16.0.20729, 1 January
-    // 2027).
+    // Of copied worksheets with another between them, the first goes to every selected one (Excel 16.0.20729).
     session.group_worksheets(vec![active, gap]);
     session.select_cell(at(active, 3, 3));
     page.settle();
-    let before = session.stamp().unwrap().model.0;
     paste(&page, &text);
-    assert_eq!(session.stamp().unwrap().model.0, before + 1, "{:?}", session.last_refusal());
-    assert_eq!([active, gap].map(|sheet| page.shown(at(sheet, 3, 3))), ["20", "20"]);
+    for sheet in [active, gap] {
+        assert_eq!((page.shown(at(sheet, 3, 3)), page.shown(at(sheet, 3, 4))), ("20".into(), "60".into()), "{:?}", session.last_refusal());
+    }
     assert_eq!(page.shown(at(original, 3, 3)), "old");
     assert!(page.press("Ctrl+z", Focus::Stage));
-    assert_eq!([active, gap].map(|sheet| page.shown(at(sheet, 3, 3))), ["", ""]);
+    for sheet in [active, gap] {
+        assert_eq!(page.shown(at(sheet, 3, 3)), "");
+    }
     session.group_worksheets(members.to_vec());
     page.settle();
     let before = session.stamp().unwrap().model.0;
@@ -1037,14 +1038,14 @@ fn dc_rp33q_the_page_pastes_what_a_macro_marked() {
     assert_eq!(cells(6, 2), pasted, "{:?}", page.session.last_refusal());
     assert_eq!((outline(&page), runtime.marked_copy()), (None, None));
 
-    // It pastes the cells as they were copied, and Paste Special takes them too.
+    // It pastes the marked cells as they are then (Excel 16.0.20729), and Paste Special takes them too.
     mark_elsewhere(&page, theirs, false);
     page.settle();
     enter(&page, 2, 2, "7");
     select(&page, (7, 2), (7, 2));
     page.session.command("classic.paste-values").unwrap();
     page.settle();
-    assert_eq!(cells(7, 2), pasted);
+    assert_eq!(cells(7, 2), ("7".into(), "14".into()));
 
     // Another program's text is pasted as text, and ends the mark.
     mark_elsewhere(&page, theirs, false);

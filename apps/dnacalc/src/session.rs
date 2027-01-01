@@ -443,6 +443,7 @@ fn finish_open(
         .unwrap_or(false);
     let runtime = HostRuntime::new();
     // The run ends after the macro anyway.
+    runtime.set_linked_files(Rc::new(calc_skin_host::read_linked_file));
     runtime.set_macro_code_access(cli.macro_code_access);
     runtime.let_macros_quit();
     if cli.run_open || addins.native_loaded() {
@@ -551,6 +552,7 @@ fn finish_open(
         drop(held);
         (macros, project, vba_addins)
     };
+    runtime.serve_links(&session.borrow());
     let workbook = session.borrow().host().skin_stamp().workbook.0;
     let book = Book {
         session,

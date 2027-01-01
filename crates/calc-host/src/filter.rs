@@ -382,9 +382,33 @@ pub fn prepare_filter_reapply_from(host: &HostState, at: CellKey) -> Result<(Vec
 }
 
 /// Prepares Clear for the table that holds `at`, or else for the worksheet's AutoFilter: the criteria go, the
-/// filter stays.
+/// filter stays. The sort that it remembers goes too, and the rows keep their order; `ShowAllData` keeps the sort
+/// (Excel 16.0.20729).
 pub fn prepare_filter_clear(host: &HostState, at: CellKey) -> Result<Vec<CellEdit>, String> {
-    prepare_filter_at(host, at, FilterChange::Clear, "clear")
+    let mut edits = prepare_filter_at(host, at, FilterChange::Clear, "clear")?;
+    let definitions = host.model().definitions();
+    if let Some(table) = definitions.tables().iter().find(|table| table.filter.is_some() && table.area.contains(at)) {
+        if !table.sorted.is_empty() {
+            if !edits.iter().any(|edit| matches!(edit, CellEdit::Tables(_))) {
+                edits.push(CellEdit::Tables(definitions.tables().to_vec()));
+            }
+            for edit in &mut edits {
+                if let CellEdit::Tables(tables) = edit {
+                    tables.iter_mut().filter(|own| own.part == table.part).for_each(|own| own.sorted.clear());
+                }
+            }
+        }
+    } else if let Some(filter) = definitions.auto_filter(at.sheet()).filter(|filter| !filter.sorted.is_empty()) {
+        if !edits.iter().any(|edit| matches!(edit, CellEdit::AutoFilter { .. })) {
+            edits.push(CellEdit::AutoFilter { sheet: at.sheet(), filter: Some(filter.clone()) });
+        }
+        for edit in &mut edits {
+            if let CellEdit::AutoFilter { filter: Some(next), .. } = edit {
+                next.sorted.clear();
+            }
+        }
+    }
+    Ok(edits)
 }
 
 fn prepare_filter_at(host: &HostState, at: CellKey, change: FilterChange, verb: &str) -> Result<Vec<CellEdit>, String> {
@@ -546,6 +570,13 @@ fn validate_area(
 /// (Excel 16.0.20729); two filters over the same rows are left out.
 fn hides_rows(table: &calc_doc_model::Table) -> bool {
     table.filter.as_ref().is_some_and(|filter| !filter.columns.is_empty() || !filter.filtered_rows.is_empty())
+}
+
+/// Whether a filter of `sheet`, its own or a table's, has chosen rows. One that takes every row counts too.
+pub(crate) fn chooses_rows(host: &HostState, sheet: SheetId) -> bool {
+    let definitions = host.model().definitions();
+    let own = definitions.auto_filters().any(|(of, filter)| of == sheet && (!filter.columns.is_empty() || !filter.filtered_rows.is_empty()));
+    own || definitions.tables().iter().any(|table| table.sheet == sheet && hides_rows(table))
 }
 
 /// A filter that begins over `area`: of a header merged across columns only the first has an arrow, and a merged cell
@@ -1393,7 +1424,7 @@ pub(crate) fn apply(
 /// holds one SUBTOTAL and nothing else, so neither `(SUBTOTAL(9,B2:B9))` nor `SUBTOTAL(9,B2:B9)+0`. Rows below what the
 /// sheet uses do not count (Excel, engine cases ms-digitkey-last* and -trail*). In a table the totals row is outside the
 /// filter, and a data row with a SUBTOTAL is like any other.
-fn totals_row(host: &HostState, area: GridArea) -> Option<u32> {
+pub(crate) fn totals_row(host: &HostState, area: GridArea) -> Option<u32> {
     use calc_fml::syntax::SyntaxKind;
     if host.model().definitions().tables().iter().any(|table| table.area.contains(area.first())) {
         return None;
@@ -1496,8 +1527,51 @@ pub fn prepare_filter_header(
             && chosen.is_subset(&listed.values.iter().map(|value| value.text.as_str()).collect())
             && (!listed.has_blank || listed.blank == blank)
     });
-    let criteria = held.cloned().unwrap_or_else(|| menu::chosen_criteria(&listed.values, values.clone(), blank));
+    let criteria = match held {
+        Some(held) => without_gone_values(host, &AutoFilter { area: reached(host, filter.area, table), ..filter.clone() }, at.column(), held)?,
+        None => menu::chosen_criteria(&listed.values, values.clone(), blank),
+    };
     prepare_filter_criteria(host, at, Some(criteria))
+}
+
+/// The criterion `held` of a column without what no cell of it has any more: OK in the unchanged list drops that (Excel
+/// 16.0.20729, 1 January 2027).
+fn without_gone_values(host: &HostState, filter: &AutoFilter, column: u32, held: &FilterCriteria) -> Result<FilterCriteria, String> {
+    let same = |text: &str| text.trim_end_matches(' ').to_lowercase();
+    let cells = (filter.area.first().row() + 1..=filter.area.last().row())
+        .map(|row| CellKey::new(filter.area.sheet(), row, column).unwrap())
+        .collect();
+    let page = crate::project(host, &ProjectionRequest { cells }).map_err(|e| e.to_string())?;
+    let (mut texts, mut days, mut empty) = (BTreeSet::new(), BTreeSet::new(), false);
+    for cell in page.cells() {
+        let text = filter_value_text(host, cell.at(), cell.value())?;
+        empty |= text.is_empty();
+        texts.insert(same(&text));
+        if let Some(CoreRef::Number(number)) = cell.value().shown().as_ref().map(|value| value.core_ref())
+            && dated(host, cell.at())
+            && let Some(parts) = menu::date_parts(host, number)
+        {
+            days.extend((1..=parts.len()).map(|length| parts[..length].to_vec()));
+        }
+    }
+    let left = |values: &[String]| values.iter().filter(|value| texts.contains(&same(value))).cloned().collect::<Vec<_>>();
+    let kept = match held {
+        FilterCriteria::Values { values, blank } => FilterCriteria::Values { values: left(values), blank: *blank && empty },
+        FilterCriteria::Dates { groups, values, blank } => FilterCriteria::Dates {
+            groups: groups.iter().filter(|group| days.contains(*group)).cloned().collect(),
+            values: left(values),
+            blank: *blank && empty,
+        },
+        other => other.clone(),
+    };
+    Ok(match &kept {
+        FilterCriteria::Values { values, blank: false } if values.is_empty() => held.clone(),
+        FilterCriteria::Dates { groups, values, blank } if groups.is_empty() => match values.is_empty() && !blank {
+            true => held.clone(),
+            false => FilterCriteria::Values { values: values.clone(), blank: *blank },
+        },
+        _ => kept,
+    })
 }
 
 /// Distinct texts the cells show, including rows excluded by other columns. A cell without a

@@ -363,10 +363,22 @@ impl WorkbookAutomation {
         no_args(call)?;
         let (_, sheet, item) = Self::report_key(target)?;
         let ReportItem::AutoFilter(part) = &item else { return Err(geometry::type_mismatch()) };
-        let on = self.read_host(target, |session, sheet, item| Ok(!held_filter(session, sheet, item)?.columns.is_empty()))?;
-        if !on {
+        let reapply = matches!(change, FilterChange::Reapply);
+        let (on, sorted) = self.read_host(target, |session, sheet, item| {
+            let filter = held_filter(session, sheet, item)?;
+            let sorted = match part {
+                Some(part) => Self::table_of(session, sheet, part)?.sorted,
+                None => filter.sorted,
+            };
+            Ok((!filter.columns.is_empty(), !sorted.is_empty()))
+        })?;
+        // With a sort alone ShowAllData has nothing to show, and keeps it (Excel 16.0.20729).
+        if !on && sorted && !reapply {
+            return Ok(AutoValue::Empty);
+        }
+        if !on && !sorted {
             // PyXLL applies the filter of every table it has written, with or without a criterion.
-            return if matches!(change, FilterChange::Reapply) {
+            return if reapply {
                 Ok(AutoValue::Empty)
             } else {
                 Err(failed("AutoFilter", &call.member.name))
@@ -374,6 +386,15 @@ impl WorkbookAutomation {
         }
         self.mutate_with_owner(target, call, RANGES, |session, _| {
             let revision = session.host().revision().get();
+            // Reapply sorts as the table or the filter was sorted last.
+            if reapply && sorted {
+                let at = held_filter(session, sheet, &item)?.area.first();
+                let (edits, from) = crate::filter::prepare_filter_reapply_from(session.host(), at)
+                    .map_err(|why| super::mutation::refused_edit(why, RANGES))?;
+                if !edits.is_empty() {
+                    return Ok(SessionCommand::EditFrom { edits, sources: from.into_iter().collect() });
+                }
+            }
             Ok(SessionCommand::Command(match part {
                 Some(part) => WorkbookCommand::TableFilter { sheet, revision, part: part.clone(), change: change.clone() },
                 None => WorkbookCommand::AutoFilter { sheet, revision, change: change.clone() },

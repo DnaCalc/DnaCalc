@@ -305,6 +305,7 @@ mod provider_tests {
                 progress: &progress,
                 spills: &spills,
                 iterates: None,
+                sought: None,
                 kept: None,
                 own_cells: None,
             },
@@ -1274,6 +1275,8 @@ pub(crate) struct RecalcView<'a> {
     /// With iteration on, the formulas of the sweep (L3, dc-m3u): the caller reads one after it in
     /// cell order, or itself, as the sweep began, and never waits for it.
     pub(crate) iterates: Option<&'a crate::recalc::Sweep>,
+    /// With iteration on, the formulas that may be on a circle, while the recalculation finds out which are.
+    pub(crate) sought: Option<&'a BTreeSet<NodeId>>,
     /// With iteration off, the formulas a circular reference left uncalculated, and the flag a
     /// read of one sets (dc-10y): such a formula's staged value is what its cell holds, not a
     /// value this recalculation calculated, so a read of it gives no value and marks the reading
@@ -1640,6 +1643,31 @@ impl<'a> RecalcView<'a> {
             self.caller
                 .is_some_and(|caller| self.state.node_at(anchor) == Some(caller))
         };
+        // On a circle that is iterated it reads what it filled in the pass before (Excel 16.0.20729, engine cases
+        // ms-dotorder-add and -two).
+        if !self.cached_observation
+            && let Some(sweep) = self.iterates
+            && let Some(caller) = self.caller
+            && sweep.contains(caller)
+            && let Some(spill) = self.spills.covering(at).or_else(|| {
+                // A formula entered now has filled nothing, and one evaluated in an earlier pass what it filled there.
+                (!self.state.entered.contains(&caller) && self.progress.staged(caller).is_none())
+                    .then(|| self.state.spills.covering(at))?
+            })
+            && own(spill.anchor())
+        {
+            return Ok(Some(spill));
+        }
+        // It waits for itself until it is known to be on that circle.
+        if !self.cached_observation
+            && let Some(caller) = self.caller
+            && self.sought.is_some_and(|sought| sought.contains(&caller))
+            && !self.state.entered.contains(&caller)
+            && let Some(spill) = self.state.spills.covering(at)
+            && own(spill.anchor())
+        {
+            return Err((caller, spill.anchor()));
+        }
         match self.spill_at_any(at) {
             Ok(Some(spill)) if !self.cached_observation && own(spill.anchor()) => Ok(None),
             Err((node, _)) if !self.cached_observation && self.caller == Some(node) => Ok(None),
@@ -3812,6 +3840,7 @@ impl CachedReadLease {
             progress: &self.0.progress,
             spills: &self.0.spills,
             iterates: None,
+            sought: None,
             kept: None,
             own_cells: None,
         }

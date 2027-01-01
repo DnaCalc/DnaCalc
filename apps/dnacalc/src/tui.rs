@@ -37,6 +37,7 @@ impl Workbook {
     fn new(locale: Option<&str>) -> Result<Self, String> {
         let wire = WireSession::open_blank(crate::serve::regional_options(locale)?).map_err(|why| format!("{why:?}"))?;
         wire.host().set_wall_clock(|| Some(crate::session::clock_now()));
+        wire.host().runtime().set_linked_files(std::rc::Rc::new(calc_skin_host::read_linked_file));
         wire.host().set_function_info_reader(calc_addin_host::function_info_beside);
         Ok(Self { wire, pace: Pace::default(), seen: None, reading: None })
     }

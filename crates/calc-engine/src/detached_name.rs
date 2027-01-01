@@ -305,9 +305,17 @@ impl DetachedFormula {
         let Ok(text) = String::from_utf16(formula.rendered().utf16_code_units()) else {
             return Vec::new();
         };
-        let Ok(formula) = Self::compile_dynamic(inputs, text.trim_start_matches('='), at) else {
-            return Vec::new();
+        Self::link_areas_of(inputs, &text, at, None)
+    }
+
+    /// The same for the formula `text` as the cell `at` would hold it.
+    pub fn link_areas_of(inputs: &ModelRoot, text: &str, at: CellKey, functions: Option<&calc_fml::CallableBindings>) -> Vec<GridArea> {
+        let text = text.trim_start_matches('=');
+        let compiled = match functions {
+            Some(functions) => Self::compile_dynamic_with_bindings(inputs, text, at, functions),
+            None => Self::compile_dynamic(inputs, text, at),
         };
+        let Ok(formula) = compiled else { return Vec::new() };
         let anchor = FormulaAnchor::new(at);
         let catalog = SnapshotCatalog::new(inputs);
         formula

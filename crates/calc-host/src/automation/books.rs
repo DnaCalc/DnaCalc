@@ -297,6 +297,8 @@ pub struct HostRuntime {
     /// What the open workbooks publish to each other: each one's own VBA project, under its full name (dc-snz.9).
     pub(crate) open_providers: Rc<crate::open_books::OpenProviders>,
     workbook_made: RefCell<Option<Rc<dyn Fn(u64, MadeBy)>>>,
+    /// Reads a workbook that a person's formula names and that isn't open.
+    pub(crate) linked_files: RefCell<Option<Rc<dyn Fn(&str) -> Option<Vec<u8>>>>>,
     /// The workbooks whose `Workbooks.Open` waits for their macros, each with the workbook that was active before.
     opening: RefCell<Vec<(u64, Option<u64>)>>,
     /// The controls that add-ins put on sheets ([`calc_object_model::sheet_controls`]).
@@ -365,6 +367,7 @@ impl HostRuntime {
             domain: Default::default(),
             open_providers: Default::default(),
             workbook_made: RefCell::default(),
+            linked_files: RefCell::new(None),
             opening: RefCell::default(),
             controls: Default::default(),
             leases: Default::default(),
@@ -398,6 +401,15 @@ impl HostRuntime {
     /// Install the factory `Workbooks.Add` and `Workbooks.Open` use in this runtime.
     pub fn set_book_factory(&self, factory: Option<Rc<dyn BookFactory>>) {
         self.books.borrow_mut().factory = factory;
+    }
+    /// `read` gives a file of the person's computer for a formula that they enter and that names a workbook which isn't open.
+    /// Macros and agents don't read through it. Without it such a formula shows #REF! until the workbook is opened.
+    pub fn set_linked_files(&self, read: Rc<dyn Fn(&str) -> Option<Vec<u8>>>) {
+        self.linked_files.replace(Some(read));
+    }
+    /// Formulas of `session` link to the workbooks of this runtime and to the files it reads, before the workbook is adopted.
+    pub fn serve_links(&self, session: &crate::HostSession) {
+        session.share_open_books(&self.open_providers, session.host().skin_stamp().workbook.0);
     }
     /// Record whether open workbook `id` was opened read-only (`Workbooks.Open ReadOnly:=True`).
     pub fn set_book_read_only(&self, id: u64, read_only: bool) {
