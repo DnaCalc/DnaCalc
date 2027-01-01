@@ -773,6 +773,7 @@ impl WorkbookAutomation {
                     case_sensitive,
                     custom_orders: if custom.is_empty() { Vec::new() } else { vec![custom.clone()] },
                     texts_as_numbers: texts_as_numbers.clone(),
+                    unremembered: true,
                     ..Default::default()
                 },
             }))
