@@ -56,6 +56,8 @@ pub(crate) struct App {
     from: u16,
     /// What is being typed into the input with the focus, and its caret in UTF-16 units.
     typing: Option<(String, usize)>,
+    /// What stood there before each change of it, and what Undo took back.
+    typed: (Vec<(String, usize)>, Vec<(String, usize)>),
     /// What the input held when it was opened. Leaving it as it was writes nothing: what a cell shows of a date or a
     /// number can be less than it holds.
     opened: Option<String>,
@@ -74,7 +76,7 @@ pub(crate) struct App {
 impl App {
     fn new(alone: bool) -> Self {
         Self {
-            alone, aside: false, rows: TABLE_ROWS, applying: false, focus: 0, from: 0, typing: None, opened: None, drafts: BTreeMap::new(),
+            alone, aside: false, rows: TABLE_ROWS, applying: false, focus: 0, from: 0, typing: None, typed: (Vec::new(), Vec::new()), opened: None, drafts: BTreeMap::new(),
             tabs: BTreeMap::new(), turned: BTreeSet::new(), held: None, held_rows: TABLE_ROWS,
         }
     }
@@ -460,6 +462,10 @@ impl Layouter<'_> {
             at += wide + 2;
         }
         let end = y + 1 + lines.len() as u16;
+        if page.hidden_rows > 0 {
+            self.put(x, end, width, format!("Rows in gray ({}) are hidden on the sheet; a total can leave them out", page.hidden_rows), QUIET, None);
+        }
+        let end = end + u16::from(page.hidden_rows > 0);
         let more = page.matched_rows.saturating_sub(page.rows.len() as u32);
         if more > 0 {
             // An excerpt is short on purpose.
@@ -482,7 +488,11 @@ fn lines_of(page: &RowPage, colors: Colors) -> Vec<Vec<Told>> {
         }
         line
     };
-    let mut lines: Vec<_> = page.rows.iter().map(|row| line(&row.cells)).collect();
+    let mut lines: Vec<_> = page.rows.iter().map(|row| {
+        let mut line = line(&row.cells);
+        line.iter_mut().filter(|_| row.hidden).for_each(|cell| cell.ink = QUIET);
+        line
+    }).collect();
     if let Some(headers) = &page.headers {
         // A heading stands over its numbers.
         let right = |column: usize| lines.iter().any(|line: &Vec<Told>| line.get(column).is_some_and(|cell| cell.number));
@@ -600,6 +610,14 @@ impl Window {
                 _ => {}
             }
             return true;
+        }
+        if input.ctrl && !input.alt && !input.meta && self.app(|app| app.typing.is_some()).unwrap_or(false) {
+            // Undo first takes back what is being typed. It never reaches past an open input into the workbook.
+            match input.key.to_ascii_lowercase().as_str() {
+                "z" => return self.step_typing(!input.shift),
+                "y" => return self.step_typing(false),
+                _ => {}
+            }
         }
         if input.ctrl || input.alt || input.meta {
             // A command finds what was typed in the workbook. A value that is refused stays open.
@@ -760,9 +778,11 @@ impl Window {
                 }
             }
             _ => {
+                let before = text.is_some().then(|| (input.clone(), units(&input)));
                 let typed = text.unwrap_or_else(|| input.clone());
                 window.app(|app| {
                     app.typing = Some((typed.clone(), units(&typed)));
+                    app.typed = (before.into_iter().collect(), Vec::new());
                     app.opened = Some(input);
                 });
             }
@@ -806,7 +826,28 @@ impl Window {
                 None => return,
             },
         };
-        self.app(|app| app.typing = Some(next));
+        self.type_next(next);
+    }
+
+    /// What is typed from now on. A caret that only moves is no step for Undo.
+    fn type_next(&self, next: (String, usize)) {
+        self.app(|app| {
+            if let Some(before) = app.typing.replace(next.clone()).filter(|(text, _)| *text != next.0) {
+                app.typed.0.push(before);
+                app.typed.1.clear();
+            }
+        });
+    }
+
+    /// Undo or Redo within the open input. The key is used up, also when there is nothing to take back.
+    fn step_typing(&self, back: bool) -> bool {
+        self.app(|app| {
+            let (from, to) = if back { (&mut app.typed.0, &mut app.typed.1) } else { (&mut app.typed.1, &mut app.typed.0) };
+            if let Some(next) = from.pop() && let Some(now) = app.typing.replace(next) {
+                to.push(now);
+            }
+        });
+        true
     }
 
     /// Text that the terminal pasted, into the input with the focus.
@@ -821,7 +862,7 @@ impl Window {
             _ => return self.say("An input takes the text of one cell. What was pasted has several."),
         };
         if let Some((text, caret)) = self.app(|app| app.typing.clone()).flatten() {
-            self.app(|app| app.typing = Some(replace_text(&text, caret, caret, &line)));
+            self.type_next(replace_text(&text, caret, caret, &line));
         } else if let Some(Item::Input(bound)) = self.focused() {
             self.edit_input(bound, Some(line));
         }

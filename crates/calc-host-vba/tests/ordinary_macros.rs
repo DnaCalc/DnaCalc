@@ -1702,3 +1702,36 @@ fn a_conditional_format_calls_a_function_of_the_workbook() {
         assert_eq!(run_with(parts, body, backend), "- red red - red red 3/- - red 6/- - red ", "{backend:?}");
     }
 }
+
+/// A chart of a saved and opened workbook keeps both names of a shop and its product, and a change of its axis or kind
+/// takes effect without an error. A series over a cell that could not be calculated is refused, as the cell is.
+#[test]
+fn a_chart_that_was_opened_again_keeps_its_names_and_takes_changes() {
+    let body = r#"Dim b As Workbook, s As Worksheet, c As Chart, f As String, x
+        f = ThisWorkbook.Path & "\shops.xlsx"
+        Set b = Workbooks.Add: Set s = b.Worksheets(1)
+        s.Range("A1:C1").Value = Array("Shop", "Product", "Sold")
+        s.Range("A2:C2").Value = Array("East", "Pens", 20): s.Range("A3:C3").Value = Array("West", "Ink", 10)
+        s.Range("E1:G1").Value = Array("Shop", "Target", "Sales")
+        s.Range("E2:G2").Value = Array("East", 500, 300): s.Range("E3:G3").Value = Array("West", 900, 400)
+        s.Shapes.AddChart2(201, xlColumnClustered).Chart.SetSourceData s.Range("A1:C3")
+        s.Shapes.AddChart2(201, xlColumnClustered).Chart.SetSourceData s.Range("E1:G3")
+        b.SaveCopyAs f: b.Close False: Set b = Workbooks.Open(f): Set s = b.Worksheets(1)
+        Set c = s.ChartObjects(1).Chart
+        r = c.SeriesCollection(1).Formula
+        For Each x In c.SeriesCollection(1).XValues: r = r & "/" & x: Next x
+        Set c = s.ChartObjects(2).Chart
+        On Error Resume Next
+        c.SeriesCollection(2).AxisGroup = 2: r = r & " " & Err.Number & c.SeriesCollection(2).AxisGroup: Err.Clear
+        c.SeriesCollection(2).ChartType = xlLine: r = r & " " & Err.Number & "," & c.SeriesCollection(2).ChartType: Err.Clear
+        b.Close False"#;
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        assert_eq!(run_book(None, &["Data"], "", body, backend),
+            "=SERIES(Sheet1!$C$1,Sheet1!$A$2:$B$3,Sheet1!$C$2:$C$3,1)/East Pens/West Ink 02 0,4", "{backend:?}");
+        let refused = run_book(None, &["Data"], "", r#"ActiveSheet.Range("A1:B1").Value = Array(1, 2)
+            ActiveSheet.ChartObjects.Add(1, 1, 200, 99).Chart.SetSourceData ActiveSheet.Range("A1:B1")
+            ActiveSheet.Range("A1").Formula = "=STOCKHISTORY(""MSFT"",TODAY())"
+            r = ActiveSheet.ChartObjects(1).Chart.SeriesCollection(1).Values"#, backend);
+        assert!(refused.contains("a chart series over a cell whose formula"), "{refused}");
+    }
+}

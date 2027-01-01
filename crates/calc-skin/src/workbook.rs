@@ -1804,6 +1804,9 @@ pub struct WorksheetRow {
     /// The original, one-based worksheet row, retained across view sort and filter.
     pub row: u32,
     pub cells: Vec<WorkbookCell>,
+    /// The worksheet doesn't show the row: a filter or a person hides it.
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1817,6 +1820,9 @@ pub struct RowPage {
     pub matched_rows: u32,
     pub offset: u32,
     pub rows: Vec<WorksheetRow>,
+    /// How many of the source's rows of data the worksheet doesn't show.
+    #[serde(default)]
+    pub hidden_rows: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -2154,6 +2160,9 @@ pub enum ModelChange {
         selected: Area,
         chart: ChartChoice,
         shown: Area,
+        /// Whether a series is a row of the cells. Without it the cells decide, as in Excel.
+        #[serde(default)]
+        by_rows: Option<bool>,
     },
     /// F11: a new chart over the selected cells, as [`ModelChange::InsertChart`] takes them, on a new chart sheet before
     /// their worksheet. New in 1.51.
@@ -3354,6 +3363,9 @@ pub struct Driver {
     pub label: Option<String>,
     /// How many formulas read an input, or how many cells a result reads.
     pub links: u64,
+    /// The input's data validation takes whole numbers alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub whole: bool,
 }
 
 /// What a cell would show in one state of a [`WorkbookQuery::Trials`]. New in 1.118.

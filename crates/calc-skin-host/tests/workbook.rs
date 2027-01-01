@@ -7209,7 +7209,7 @@ fn dc_sei2d__insert_chart_plots_the_selection_in_the_middle_of_the_window() {
     // Twenty rows and ten columns are in view, from row 11.
     let shown = Area(at(11, 1), at(30, 10));
     let insert = |number, selected, chart| {
-        let done = operator.commit(revised(number, stamp(), ModelChange::InsertChart { selected, chart, shown }));
+        let done = operator.commit(revised(number, stamp(), ModelChange::InsertChart { selected, chart, shown, by_rows: None }));
         while host.advance() {}
         done
     };
@@ -7302,7 +7302,7 @@ fn dc_sei2d__chart_design_changes_a_new_chart_and_one_the_file_holds() {
         done
     };
     let selected = Area(at(sheet, 1, 1), at(sheet, 4, 3));
-    run(&host, sheet, ModelChange::InsertChart { selected, chart: ChartChoice::Column, shown: Area(at(sheet, 6, 1), at(sheet, 30, 12)) }).unwrap();
+    run(&host, sheet, ModelChange::InsertChart { selected, chart: ChartChoice::Column, shown: Area(at(sheet, 6, 1), at(sheet, 30, 12)), by_rows: None }).unwrap();
     let chart = |host: &SkinHost, sheet: Sheet| read_objects(&port(host), sheet).charts.remove(0);
     let facts = |host: &SkinHost, sheet: Sheet| *chart(host, sheet).design.unwrap();
     let SourceRef::Object { name, .. } = chart(&host, sheet).source else { panic!("a chart is an object") };
@@ -7436,7 +7436,7 @@ fn dc_zjsg_6__one_part_of_a_chart_is_taken_away_or_written_in() {
         while host.advance() {}
         done
     };
-    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Line, shown: Area(at(6, 1), at(30, 12)) }).unwrap();
+    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Line, shown: Area(at(6, 1), at(30, 12)), by_rows: None }).unwrap();
     let chart = || read_objects(&connection, sheet).charts.remove(0);
     let facts = || *chart().design.unwrap();
     let picture = || {
@@ -7524,7 +7524,7 @@ fn dc_zjsg_6__select_data_changes_all_the_series_of_a_chart_at_once() {
     };
     let text = |name: &str, categories: &str, values: &str| Texts { name: name.into(), categories: categories.into(), values: values.into(), sizes: String::new() };
     for kind in [ChartChoice::Line, ChartChoice::Column, ChartChoice::BarStacked, ChartChoice::Area, ChartChoice::Doughnut, ChartChoice::Scatter, ChartChoice::Bubble, ChartChoice::Radar, ChartChoice::Combo] {
-        run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Line, shown: Area(at(6, 1), at(30, 12)) }).unwrap();
+        run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Line, shown: Area(at(6, 1), at(30, 12)), by_rows: None }).unwrap();
         let chart = || read_objects(&connection, sheet).charts.pop().unwrap();
         let facts = || *chart().design.unwrap();
         let SourceRef::Object { name, .. } = chart().source else { panic!("a chart is an object") };
@@ -7674,7 +7674,7 @@ fn a_title_of_the_file_is_linked_after_a_row_is_inserted() {
         run(&host, sheet, number, ModelChange::Enter { at: at(sheet, row, column), text: text.into(), over: false }).unwrap();
     }
     let source = Area(at(sheet, 1, 1), at(sheet, 2, 2));
-    let insert = ModelChange::InsertChart { selected: source, chart: ChartChoice::Column, shown: Area(at(sheet, 6, 1), at(sheet, 30, 12)) };
+    let insert = ModelChange::InsertChart { selected: source, chart: ChartChoice::Column, shown: Area(at(sheet, 6, 1), at(sheet, 30, 12)), by_rows: None };
     run(&host, sheet, 9, insert).unwrap();
 
     let (_runtime, session, host, sheet) = open(saved(&session));
@@ -7723,7 +7723,7 @@ fn dc_zjsg_6__the_formula_bar_changes_a_series_and_lets_a_title_show_a_cell() {
         }
     }
     write(1, 6, "Sales of 2026");
-    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Column, shown: Area(at(6, 1), at(30, 12)) }).unwrap();
+    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Column, shown: Area(at(6, 1), at(30, 12)), by_rows: None }).unwrap();
     let chart = || read_objects(&connection, sheet).charts.pop().unwrap();
     let facts = || *chart().design.unwrap();
     let SourceRef::Object { name, .. } = chart().source else { panic!("a chart is an object") };
@@ -7814,7 +7814,7 @@ fn dc_zjsg_6__shapes_charts_and_their_parts_get_a_shadow() {
         }
     }
     for (kind, top) in [(ChartChoice::Column, 7), (ChartChoice::Line, 40)] {
-        run(&host, sheet, ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: kind, shown: Area(at(top, 1), at(top + 23, 12)) }).unwrap();
+        run(&host, sheet, ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: kind, shown: Area(at(top, 1), at(top + 23, 12)), by_rows: None }).unwrap();
     }
     let names: Vec<String> = read_objects(&port(&host), sheet).charts.iter().map(|chart| {
         let SourceRef::Object { name, .. } = chart.source.clone() else { panic!("a chart is an object") };
@@ -7907,7 +7907,7 @@ fn dc_zjsg_6__the_texts_of_charts_and_shapes_get_another_look() {
             run(ModelChange::Enter { at: at(row as u32 + 1, column as u32 + 1), text: (*text).into(), over: false }).unwrap();
         }
     }
-    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Column, shown: Area(at(7, 1), at(30, 12)) }).unwrap();
+    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Column, shown: Area(at(7, 1), at(30, 12)), by_rows: None }).unwrap();
     let SourceRef::Object { name, .. } = read_objects(&connection, sheet).charts[0].source.clone() else { panic!("a chart is an object") };
     let edit = |change| run(ModelChange::ChangeChart { sheet, name: name.clone(), change });
     edit(ChartEdit::Titles { title: Some("Sales".into()), horizontal: Some("Month".into()), vertical: Some("Tons".into()) }).unwrap();
@@ -8018,7 +8018,7 @@ fn dc_zjsg_6__trendlines_and_error_bars_are_changed_after_they_are_made() {
                 run(ModelChange::Enter { at: at(row as u32 + 1, column as u32 + 1), text: (*text).into(), over: false }).unwrap();
             }
         }
-        run(ModelChange::InsertChart { selected: Area(at(1, if points { 1 } else { 2 }), at(5, 2)), chart: kind, shown: Area(at(7, 1), at(30, 12)) }).unwrap();
+        run(ModelChange::InsertChart { selected: Area(at(1, if points { 1 } else { 2 }), at(5, 2)), chart: kind, shown: Area(at(7, 1), at(30, 12)), by_rows: None }).unwrap();
         let facts = || facts_of(&connection, sheet);
         let SourceRef::Object { name, .. } = read_objects(&connection, sheet).charts[0].source.clone() else { panic!("a chart is an object") };
         let edit = |change| run(ModelChange::ChangeChart { sheet, name: name.clone(), change });
@@ -8132,7 +8132,7 @@ fn dc_zjsg_6__a_chart_and_its_parts_take_colors_lines_and_styles() {
         connection.run(Operation::Undo).unwrap();
         while host.advance() {}
     };
-    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Line, shown: Area(at(6, 1), at(30, 12)) }).unwrap();
+    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Line, shown: Area(at(6, 1), at(30, 12)), by_rows: None }).unwrap();
     let chart = || read_objects(&connection, sheet).charts.remove(0);
     let picture = || {
         let url = chart().image.data_url;
@@ -8365,7 +8365,7 @@ fn dc_zjsg_6__a_chart_and_its_parts_take_colors_lines_and_styles() {
         Kind::Bubble, Kind::Treemap, Kind::Waterfall, Kind::Funnel,
     ] {
         undo();
-        run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: kind, shown: Area(at(6, 1), at(30, 12)) }).unwrap_or_else(|refused| panic!("{kind:?}: {refused:?}"));
+        run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: kind, shown: Area(at(6, 1), at(30, 12)), by_rows: None }).unwrap_or_else(|refused| panic!("{kind:?}: {refused:?}"));
         let made = picture();
         let SourceRef::Object { name, .. } = chart().source else { panic!("a chart is an object") };
         let edit = |change| run(ModelChange::ChangeChart { sheet, name: name.clone(), change });
@@ -12795,7 +12795,7 @@ fn dc_sei2d__charts_shapes_pictures_and_sparklines_go_on_a_sheet_just_added() {
     while host.advance() {}
 
     let range = Area(at(sheet, 1, 1), at(sheet, 3, 3));
-    let chart = ModelChange::InsertChart { selected: range, chart: ChartChoice::Column, shown: Area(at(sheet, 6, 1), at(sheet, 30, 12)) };
+    let chart = ModelChange::InsertChart { selected: range, chart: ChartChoice::Column, shown: Area(at(sheet, 6, 1), at(sheet, 30, 12)), by_rows: None };
     run(&host, sheet, chart).unwrap();
     let frame = |x: f64| ObjectFrame::Absolute { x, y: 40.0, width: 96.0, height: 48.0 };
     let dot = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -12858,7 +12858,7 @@ fn dc_nje6x__a_new_chart_and_a_new_shape_go_into_rows_just_inserted_and_move_wit
     run(&host, sheet, model(above(5, 5)));
     run(&host, sheet, vec![enter(at(sheet, 5, 1), "91"), enter(at(sheet, 5, 2), "92")]);
     let selected = Area(at(sheet, 3, 1), at(sheet, 6, 2));
-    run(&host, sheet, model(ModelChange::InsertChart { selected, chart: ChartChoice::Column, shown: Area(at(sheet, 1, 1), at(sheet, 30, 12)) }));
+    run(&host, sheet, model(ModelChange::InsertChart { selected, chart: ChartChoice::Column, shown: Area(at(sheet, 1, 1), at(sheet, 30, 12)), by_rows: None }));
     let name = |host: &SkinHost, sheet: Sheet| match read_objects(&port(host), sheet).charts.remove(0).source {
         SourceRef::Object { name, .. } => name,
         other => panic!("a chart is an object: {other:?}"),
@@ -13048,7 +13048,7 @@ fn dc_sei2d__charts_shapes_and_pictures_are_copied_pasted_duplicated_and_moved_t
     let other = host.with_session(SelectionCause::Open, |session| Sheet::of(session.host().sheets().last().unwrap().id()));
     let spot = |row, column| calc_skin::ObjectCorner { cell: at(sheet, row, column), dx: 0.0, dy: 0.0 };
     let frame = |top, left| ObjectFrame::Cells { from: spot(top, left), to: spot(top + 4, left + 2) };
-    run(ModelChange::InsertChart { selected: Area(at(sheet, 1, 1), at(sheet, 3, 2)), chart: ChartChoice::Column, shown: Area(at(sheet, 1, 1), at(sheet, 30, 12)) }).unwrap();
+    run(ModelChange::InsertChart { selected: Area(at(sheet, 1, 1), at(sheet, 3, 2)), chart: ChartChoice::Column, shown: Area(at(sheet, 1, 1), at(sheet, 30, 12)), by_rows: None }).unwrap();
     let chart = facts(&host, sheet).0[0].0.clone();
     run(ModelChange::PlaceObjects { sheet, places: vec![(chart.clone(), frame(5, 4))] }).unwrap();
     let dot = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -14797,7 +14797,7 @@ fn dc_zjsg_6__two_colors_run_into_each_other_in_cells_shapes_and_charts() {
     for (row, column, text) in [(1, 1, "North"), (1, 2, "South"), (2, 1, "3"), (2, 2, "4"), (3, 1, "5"), (3, 2, "2")] {
         run(ModelChange::Enter { at: at(row, column), text: text.into(), over: false }).unwrap();
     }
-    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(3, 2)), chart: ChartChoice::Column, shown: Area(at(6, 1), at(30, 12)) }).unwrap();
+    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(3, 2)), chart: ChartChoice::Column, shown: Area(at(6, 1), at(30, 12)), by_rows: None }).unwrap();
     let frame = ObjectFrame::Absolute { x: 700., y: 40., width: 96., height: 48. };
     run(ModelChange::InsertDrawing { sheet, drawing: NewDrawing::Shape { geometry: "rect".into(), caption: "Box".into() }, frame }).unwrap();
     let shape = read_objects(&connection, sheet).drawings[0].name.clone();
@@ -15075,6 +15075,43 @@ fn what_if_finds_inputs_and_results_tries_values_and_keeps_cases() {
     assert!(commit(5, ModelChange::SaveScenarioValues { scenario, values }).is_err(), "the name is taken");
     let formula = ScenarioRef { sheet, name: "Formula".into() };
     assert!(commit(6, ModelChange::SaveScenarioValues { scenario: formula, values: vec![(at(5, 2), number(1.))] }).is_err());
+}
+
+/// A scenario keeps what it recorded also when a later validation rule would refuse it. Only a changed value is judged, and
+/// What-if hears that a cell takes whole numbers.
+#[test]
+fn a_scenario_keeps_a_value_that_a_later_rule_refuses() {
+    let (host, sheet) = workbook();
+    let connection = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let number = |value: f64| RawValue::Number { bits: value.to_bits() };
+    let seq = std::cell::Cell::new(0);
+    let commit = |change| {
+        seq.set(seq.get() + 1);
+        let stamp = connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        connection.commit(Batch { workbook: Some(stamp.workbook), base: Some(stamp.model), ..batch(seq.get(), vec![Change::Model(change)]) })
+    };
+    for (row, column, text) in [(1, 1, "Beds"), (1, 2, "7"), (2, 1, "Price"), (2, 2, "30"), (3, 1, "Income"), (3, 2, "=B1*B2")] {
+        commit(ModelChange::Enter { at: at(row, column), text: text.into(), over: false }).unwrap();
+    }
+    let scenario = ScenarioRef { sheet, name: "Wet".into() };
+    commit(ModelChange::SaveScenarioValues { scenario: scenario.clone(), values: vec![(at(1, 2), number(7.5)), (at(2, 2), number(30.))] }).unwrap();
+    commit(ModelChange::SetValidationRule {
+        selected: Area(at(1, 2), at(1, 2)),
+        rule: Box::new(calc_skin::ValidationRule {
+            allow: calc_skin::ValidationAllow::WholeNumber, first: "1".into(), second: "9".into(), ..Default::default()
+        }),
+    }).unwrap();
+    let whole: Vec<_> = ask(&connection, query::DriversOf { scope: SourceRef::Workbook }).inputs.iter().map(|input| (input.at, input.whole)).collect();
+    assert_eq!(whole, [(at(1, 2), true), (at(2, 2), false)]);
+    let cases = || ask(&connection, query::ScenarioCasesOf { sheet })[0].values.clone();
+    let values = |beds, price| vec![(at(1, 2), number(beds)), (at(2, 2), number(price))];
+    assert_eq!(cases(), values(7.5, 30.));
+    let edit = |values| commit(ModelChange::EditScenario { scenario: scenario.clone(), change: ScenarioChange::Values { values } });
+    edit(values(7.5, 35.)).unwrap();
+    assert_eq!(cases(), values(7.5, 35.));
+    assert!(edit(values(6.5, 35.)).is_err());
+    assert_eq!(cases(), values(7.5, 35.));
 }
 
 /// What-if shows the scenarios of one name as one case, whatever their capitals. The case is changed and deleted under one
@@ -15462,4 +15499,216 @@ fn a_fill_on_grouped_sheets_keeps_each_sheets_shown_value_in_manual() {
     assert_eq!(shown(), ["2", "4"]);
     run(Operation::Calculate { scope: SourceRef::Workbook });
     assert_eq!(shown(), ["20", "20"]);
+}
+
+/// The Model map: a workbook that was saved while its model ran opens with the same figures, and its clock goes on
+/// from there. Starting at tick 0 would give the model other results just by opening it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_model_goes_on_from_the_tick_it_was_saved_at() {
+    use std::time::Duration;
+
+    let (host, sheet) = workbook();
+    host.enable_model_clock();
+    let operator = port(&host);
+    let at = |sheet: Sheet, row: u32| Key(sheet.0, sheet.1, row, 2);
+    let choice = IterationChoice { enabled: true, max_iterations: 100, max_change_bits: 1e-300f64.to_bits() };
+    let mut put = |number: u64, changes: Vec<Change>| {
+        let mut batch = batch(number, changes);
+        batch.base = Some(operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model);
+        operator.commit(batch).unwrap();
+        while host.advance() {}
+    };
+    put(1, vec![
+        Change::Model(ModelChange::Iteration(choice)),
+        enter(at(sheet, 1), "1"), enter(at(sheet, 2), "FALSE"), enter(at(sheet, 3), "0"), enter(at(sheet, 4), "0"),
+    ]);
+    put(2, vec![enter(at(sheet, 5), r#"=RTD("DnaCalc.Clock",,"m","tick",B1,B2,B3,B4)"#)]);
+    put(3, vec![enter(at(sheet, 6), "=100+B5")]);
+    for step in 1..=3 {
+        put(3 + step, vec![enter(at(sheet, 3), &step.to_string())]);
+    }
+    fn read(port: &impl WorkbookPort, key: Key) -> RawValue {
+        ask(port, query::Cells { interest: Interest::Area(Area(key, key)) }).cells[0].shown.value.clone()
+    }
+    let number = |value: f64| RawValue::Number { bits: value.to_bits() };
+    assert_eq!((read(&operator, at(sheet, 5)), read(&operator, at(sheet, 6))), (number(3.0), number(103.0)));
+
+    let mut saved = Vec::new();
+    host.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
+    let again = HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let sheet = Sheet::of(again.host().sheets()[0].id());
+    let host = SkinHost::new(again);
+    host.enable_model_clock();
+    while host.advance() {}
+    let operator = port(&host);
+    assert_eq!((read(&operator, at(sheet, 5)), read(&operator, at(sheet, 6))), (number(3.0), number(103.0)));
+    let mut step = batch(1, vec![enter(at(sheet, 3), "4")]);
+    step.base = Some(operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model);
+    operator.commit(step).unwrap();
+    while host.advance() {}
+    assert!(!host.advance_model_clock(Duration::from_secs(5)), "the clock is still paused");
+    assert_eq!((read(&operator, at(sheet, 5)), read(&operator, at(sheet, 6))), (number(4.0), number(104.0)));
+}
+
+/// A chart's labels may be the results of formulas: they are labels, as typed ones are, and no series of their own.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_chart_takes_texts_that_formulas_give_as_its_labels() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    operator.commit(batch(1, vec![
+        enter(at(1, 1), "=\"B\"&\"ay\""), enter(at(1, 2), "=\"Ta\"&\"ken\""),
+        enter(at(2, 1), "=\"Bay \"&1"), enter(at(2, 2), "4"), enter(at(3, 1), "=\"Bay \"&2"), enter(at(3, 2), "6"),
+    ])).unwrap();
+    while host.advance() {}
+    let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    operator.commit(revised(2, stamp, ModelChange::InsertChart {
+        selected: Area(at(1, 1), at(3, 2)), chart: ChartChoice::Column, shown: Area(at(5, 1), at(25, 10)), by_rows: None,
+    })).unwrap();
+    while host.advance() {}
+    let chart = host.with_session(SelectionCause::Open, |session| {
+        session.host().model().definitions().charts(sheet.id()).to_vec()
+    }).remove(0);
+    let formula = |data: &Option<calc_doc_model::ChartData>| data.as_ref().and_then(|data| data.formula.clone());
+    let series: Vec<_> = chart.plots[0].series.iter()
+        .map(|one| (formula(&one.name), formula(&one.categories), formula(&one.values))).collect();
+    assert_eq!(series, [(Some("Sheet1!$B$1".into()), Some("Sheet1!$A$2:$A$3".into()), Some("Sheet1!$B$2:$B$3".into()))]);
+}
+
+/// Under Manual calculation a page hears at once that every result further on is old, and not only those of the formulas
+/// that read the changed cell themselves.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_watched_result_further_on_is_told_old_under_manual_calculation() {
+    let (host, sheet) = workbook();
+    let port = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    port.commit(batch(1, vec![enter(at(1), "4"), enter(at(2), "=A1+1"), enter(at(3), "=A2+1"), enter(at(4), "=A3+1")])).unwrap();
+    while host.advance() {}
+    host.with_session(SelectionCause::Open, |session| {
+        assert!(session.dispatch(calc_host::SkinIntent::SetCalcMode(calc_host::CalcMode::Manual)).accepted());
+    });
+    let watch = port.watch(WorkbookQuery::Cells { interest: Interest::Area(Area(at(4), at(4))) }, BUDGET).unwrap();
+    while port.next_frame().unwrap().is_some() {}
+    port.commit(batch(2, vec![enter(at(1), "11")])).unwrap();
+    let mut told = false;
+    while let Some(frame) = port.next_frame().unwrap() {
+        told |= frame.updates.iter().any(|update| matches!(update, Update::Ready { watch: of, .. } if *of == watch));
+    }
+    assert!(told);
+    let cell = ask(&port, query::Cells { interest: Interest::Area(Area(at(4), at(4))) }).cells.remove(0);
+    assert!(matches!(cell.shown.provenance, Provenance::Stale { .. }), "{:?}", cell.shown.provenance);
+}
+
+/// What a person deletes does not go out with the next copy of the workbook: no cell, no deleted worksheet and no
+/// leftover of the file it came from keeps the text.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_deleted_text_is_not_in_the_saved_file() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |sheet: Sheet, row, column| Key(sheet.0, sheet.1, row, column);
+    let saved = |host: &SkinHost| {
+        let mut saved = Vec::new();
+        host.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
+        saved
+    };
+    let opened = |bytes: Vec<u8>| {
+        SkinHost::new(HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap())
+    };
+    let sheets = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| {
+        session.host().sheets().iter().map(|sheet| Sheet::of(sheet.id())).collect::<Vec<_>>()
+    });
+    let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    operator.commit(revised(1, stamp, ModelChange::CopySheet { sheet, before: None })).unwrap();
+    let all = sheets(&host);
+    operator.commit(batch(2, vec![
+        enter(at(all[0], 1, 1), "Book"), enter(at(all[0], 1, 2), "Fee waiver"), enter(at(all[0], 2, 1), "Atlas"),
+        enter(at(all[1], 1, 1), "Hardship"), enter(at(all[1], 2, 1), "Atlas"),
+    ])).unwrap();
+    while host.advance() {}
+
+    let host = opened(saved(&host));
+    let (operator, all) = (port(&host), sheets(&host));
+    operator.commit(batch(1, vec![enter(at(all[0], 1, 2), "")])).unwrap();
+    let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    operator.commit(revised(2, stamp, ModelChange::DeleteSheet { sheet: all[1], confirmed: true })).unwrap();
+    let file = saved(&host);
+    let document = calc_doc::open(Arc::new(MemorySource::new(file.clone())), &OpenPolicy::default()).unwrap();
+    for part in document.package().parts() {
+        let bytes = document.package().read_part(part.name()).unwrap();
+        for text in ["Fee waiver", "Hardship"] {
+            assert!(!bytes.windows(text.len()).any(|held| held == text.as_bytes()), "{text} is in {}", part.name());
+        }
+    }
+    let host = opened(file);
+    let (operator, all) = (port(&host), sheets(&host));
+    let cells = ask(&operator, query::Cells { interest: Interest::Area(Area(at(all[0], 1, 1), at(all[0], 2, 1))) }).cells;
+    assert_eq!(cells.iter().map(|cell| cell.text.as_str()).collect::<Vec<_>>(), ["Book", "Atlas"]);
+}
+
+/// Undo of a change on a hidden worksheet, as the Notebook's own, leaves the person on the worksheet they look at.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn undo_of_a_change_on_a_hidden_worksheet_stays_on_the_one_in_view() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    operator.commit(revised(1, stamp(), ModelChange::CopySheet { sheet, before: None })).unwrap();
+    let hidden = host.with_session(SelectionCause::Open, |session| Sheet::of(session.host().sheets()[1].id()));
+    operator.commit(revised(2, stamp(), ModelChange::SetSheetHidden { sheet: hidden, hidden: true })).unwrap();
+    let select = |sheet: Sheet, number| {
+        let at = Key(sheet.0, sheet.1, 2, 2);
+        operator.select(Selection { seq: 100, target: target(at), active: Some(at), grouped: vec![], item: None }, number).unwrap();
+    };
+    select(hidden, 1);
+    operator.commit(batch(3, vec![enter(Key(hidden.0, hidden.1, 1, 1), "40")])).unwrap();
+    select(sheet, 2);
+    operator.run(Operation::Undo).unwrap();
+    let active = host.with_session(SelectionCause::Open, |session| session.selection().active.map(|at| Sheet::of(at.sheet())));
+    assert_eq!(active, Some(sheet));
+}
+
+/// A Notebook or App that shows a chart loses it when the chart is deleted, and the next chart doesn't
+/// come in its place. Undo of the deletion gives it back.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn what_stands_on_a_deleted_chart_never_takes_the_next_one() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let revise = |number, change| {
+        let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        operator.commit(revised(number, stamp, change)).unwrap();
+        while host.advance() {}
+    };
+    let chart = || ModelChange::InsertChart {
+        selected: Area(at(1, 1), at(3, 1)), chart: ChartChoice::Column, shown: Area(at(5, 1), at(25, 10)), by_rows: None,
+    };
+    operator.commit(batch(1, vec![enter(at(1, 1), "4"), enter(at(2, 1), "6"), enter(at(3, 1), "9")])).unwrap();
+    while host.advance() {}
+    revise(2, chart());
+    let id = calc_doc_model::AnchorId(std::num::NonZeroU128::new(12).unwrap());
+    let name = || host.with_session(SelectionCause::Open, |session| {
+        session.host().model().definitions().charts(sheet.id())[0].name.clone()
+    });
+    let stands = || host.with_session(SelectionCause::Open, |session| {
+        session.host().model().view_part().anchor(id).unwrap().object_target().map(|(_, name)| name.to_owned())
+    });
+    let first = name();
+    host.with_session(SelectionCause::Open, |session| {
+        let anchor = calc_doc_model::ViewAnchor::object(id, session.host().model().sheets()[0].key(), first.clone());
+        let part = calc_doc_model::ViewPart::default().with_anchor(anchor);
+        assert!(session.dispatch(calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::View(part.into())] }).accepted());
+    });
+    assert_eq!(stands(), Some(first.clone()));
+    revise(3, ModelChange::DeleteObjects { sheet, names: vec![first.clone()] });
+    assert_eq!(stands(), None);
+    host.with_session(SelectionCause::Open, |session| assert!(session.dispatch(calc_host::SkinIntent::Undo).accepted()));
+    assert_eq!(stands(), Some(first.clone()));
+    revise(4, ModelChange::DeleteObjects { sheet, names: vec![first.clone()] });
+    revise(5, chart());
+    assert_eq!(stands(), None);
 }

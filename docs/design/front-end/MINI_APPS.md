@@ -56,7 +56,9 @@ puts the row at the bottom of the table.
   field with the reason, and no row is added.
 - The row is one step for Undo. A table takes in the empty row under it. With a total row, or something else under it, it makes room first.
   A table on a protected worksheet takes no new row, as in Excel.
-- What is typed and not submitted stays while the person looks at another page, and is not saved.
+- A new row takes the formulas, formats and rules of the row above it.
+- What is typed and not submitted stays while the person looks at another page or another workbook, and is not saved. Before the
+  workbook is closed, DNA Calc says that something was not submitted.
 
 The rows are in the workbook, so this is for one person at a time, or for a file that goes round. Many people who fill in one list need a
 place where the workbook lives, which is the hosted service. The form then stays as it is, and only where Submit sends the row changes

@@ -103,7 +103,12 @@ fn new_row_filled(request: &Batch) -> bool {
 
 /// The last row of data of a table that gets a row under it: the new row takes its formats and its data validation,
 /// which an entry that comes in the same batch must meet as well.
-struct RowAbove(GridArea);
+struct RowAbove {
+    row: GridArea,
+    table: calc_doc_model::Table,
+    /// The new row stood empty under the table; otherwise it is inserted.
+    joined: bool,
+}
 
 impl RowAbove {
     fn of(request: &Batch, host: &calc_host::HostState) -> Option<Self> {
@@ -115,13 +120,14 @@ impl RowAbove {
         let table = host.model().definitions().tables().iter().find(|table| table.area.contains(at))?;
         let (first, last) = (table.area.first(), table.area.last());
         let end = |column| CellKey::new(first.sheet(), last.row() - table.totals_rows, column).ok();
-        GridArea::new(end(first.column())?, end(last.column())?).ok().map(Self)
+        let row = GridArea::new(end(first.column())?, end(last.column())?).ok()?;
+        Some(Self { row, table: table.clone(), joined: matches!(request.changes[0], Change::Model(ModelChange::ChangeTable { .. })) })
     }
 
     /// The cell above `at`, a cell of the new row.
     fn like(&self, at: CellKey) -> Option<CellKey> {
-        let like = CellKey::new(at.sheet(), self.0.first().row(), at.column()).ok()?;
-        (at.row() > like.row() && self.0.contains(like)).then_some(like)
+        let like = CellKey::new(at.sheet(), self.row.first().row(), at.column()).ok()?;
+        (at.row() > like.row() && self.row.contains(like)).then_some(like)
     }
 }
 
@@ -1535,21 +1541,23 @@ fn prepare_one(
                 ModelChange::ResetInputs { inputs } => {
                     require_current_model(request, base.model)?;
                     let held = state.session(); let host = held.host();
-                    let opening = host.loaded().model();
-                    let mut seen = BTreeSet::new();
+                    let mut cells = Vec::new();
                     for bound in inputs {
                         let at = crate::query::bound_cell(state, bound)?;
-                        if !seen.insert(at) {
-                            continue;
+                        if !cells.contains(&at) {
+                            rules(&held, at)?;
+                            cells.push(at);
                         }
-                        literal_target(&state.session(), at)?;
-                        let original = host.source_at_open(at);
-                        let input = original.and_then(|at| opening.cell(at));
-                        if matches!(input, Some(CellInput::Formula(_)))
-                            || original.is_some_and(|at| opening.definitions().not_available(at, input.is_some()))
-                        {
-                            return Err(invalid("This input's opening value was not a worksheet literal"));
-                        }
+                    }
+                    for (at, edit) in calc_host::reset_inputs(host, &cells).map_err(invalid)? {
+                        let input = match &edit {
+                            CellEdit::Set { input, .. } => Some(input),
+                            CellEdit::Clear { .. } => None,
+                            _ => {
+                                edits.push(edit);
+                                continue;
+                            }
+                        };
                         let area = GridArea::cell(at);
                         if let Err(failure) = host.check_entry(at, input)
                             && failure.style == calc_host::ErrorStyle::Stop
@@ -1559,11 +1567,9 @@ fn prepare_one(
                                 reason: failure.to_string(),
                             });
                         }
-                        edits.push(match input {
-                            Some(input) => CellEdit::Set { at, input: input.clone() },
-                            None => CellEdit::Clear { area },
-                        });
+                        edits.push(edit);
                         areas.push(area);
+                        ranges_with_metadata.push(area);
                     }
                 }
                 ModelChange::RewriteFormulaRun {
@@ -2225,7 +2231,7 @@ fn prepare_one(
                     show = Some(id);
                     edits.extend(planned);
                 }
-                ModelChange::InsertChart { selected, chart, shown } => {
+                ModelChange::InsertChart { selected, chart, shown, by_rows } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
                         return Err(invalid("Insert a chart as one workbook change"));
@@ -2235,7 +2241,7 @@ fn prepare_one(
                         return Err(invalid("The chart's data and its place are on one worksheet"));
                     }
                     let kind = crate::chart_design::kind_name(*chart);
-                    let prepared = state.session().prepare_new_chart(selected, &kind, shown)
+                    let prepared = state.session().prepare_new_chart(selected, &kind, shown, *by_rows)
                         .map_err(|reason| Refusal::Excel { reason })?;
                     edits.extend(prepared);
                     areas.push(selected);
@@ -3462,6 +3468,9 @@ fn prepare_one(
             edits.extend(formats);
         }
     }
+    if let Some(new) = &row_above {
+        calc_host::new_row_follows(state.session().host(), &new.table, new.joined, &mut edits);
+    }
     let merged = crate::cell_format::clipboard_merges(state.session().host(), &styled, &areas)?;
     for (block, merges) in merged {
         ranges_with_metadata.push(block);
@@ -3779,7 +3788,31 @@ fn edit_scenario(state: &State, scenario: &ScenarioRef, change: &ScenarioChange,
             records.entries.remove(i);
         }
         ScenarioChange::Values { values } => {
-            records.entries[i].inputs = scenario_inputs(state, id, given_values(values)?)?.0;
+            // A value that stays as it was is not judged again: a rule made since then is for entering it in the cell.
+            let held = state.session();
+            let mut kept = Vec::new();
+            let mut fresh = Vec::new();
+            for (at, value) in values {
+                let own = cell(*at)?;
+                let same = records.entries[i].inputs.iter().find(|input| {
+                    input.at == own && !input.deleted
+                        && String::from_utf16(input.value.utf16_code_units()).ok()
+                            .and_then(|text| scenario_value(&held, own, &text)).as_ref() == Some(value)
+                });
+                match same {
+                    Some(input) => kept.push(input.clone()),
+                    None => fresh.push((*at, value.clone())),
+                }
+            }
+            if !fresh.is_empty() || kept.is_empty() {
+                kept.extend(scenario_inputs(state, id, given_values(&fresh)?)?.0);
+            }
+            if kept.len() > 32 {
+                return Err(invalid("Choose 1–32 changing cells on the worksheet"));
+            }
+            kept.sort_by_key(|input| input.at);
+            kept.dedup_by_key(|input| input.at);
+            records.entries[i].inputs = kept;
         }
     }
     let records = (!records.entries.is_empty()).then_some(records);
@@ -3903,9 +3936,10 @@ fn given_values(values: &[(Key, RawValue)]) -> Result<BTreeMap<CellKey, Option<C
     }).collect()
 }
 
-/// The value that a scenario's text gives its changing cell.
+/// The value that a scenario's text gives its changing cell, also when the cell's data validation takes it no more:
+/// Excel keeps such a value in the scenario.
 pub(crate) fn scenario_value(session: &HostSession, at: CellKey, text: &str) -> Option<RawValue> {
-    match prepare_typed(session, at, text, false).ok()?.edits.as_slice() {
+    match prepare_typed(session, at, text, true).ok()?.edits.as_slice() {
         [CellEdit::Set { input, .. }] => Some(match input {
             CellInput::Number(number) => RawValue::Number { bits: number.get().to_bits() },
             CellInput::Text(text) => RawValue::Text(text.text().utf16_code_units().to_vec()),

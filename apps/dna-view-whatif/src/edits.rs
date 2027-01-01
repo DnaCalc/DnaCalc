@@ -2,13 +2,13 @@
 //! changes; entering a case puts its values in the cells. Each is one step that Undo takes back.
 
 use crate::asking::Values;
-use crate::reading::{Case, same_name};
+use crate::reading::{Case, Reading, address, same_name};
 use crate::state::State;
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{Change, ModelChange, RawValue, ScenarioChange, ScenarioRef};
 use dna_kit::Session;
 use dna_kit::changes::{enter, submit};
-use leptos::prelude::untrack;
+use leptos::prelude::{WithUntracked, untrack};
 
 pub(crate) fn writable(session: Session) -> bool {
     !untrack(|| session.summary()).is_some_and(|summary| summary.capabilities.read_only)
@@ -63,7 +63,12 @@ pub(crate) fn remove(session: Session, state: State, case: &Case) -> Result<(), 
 }
 
 /// Puts the values in their cells, so that the worksheet is this case from now on.
-pub(crate) fn enter_case(session: Session, state: State, name: &str, values: &Values) -> Result<(), String> {
+pub(crate) fn enter_case(session: Session, state: State, reading: Reading, name: &str, values: &Values) -> Result<(), String> {
+    let formulas = reading.formulas.with_untracked(|formulas| values.iter().map(|(at, _)| *at).filter(|at| formulas.contains(at)).map(address).collect::<Vec<_>>());
+    if !formulas.is_empty() {
+        let (holds, it) = if formulas.len() == 1 { ("holds a formula", "it") } else { ("hold formulas", "them") };
+        return Err(format!("{} {holds} now, and these values would take the place of {it}. Nothing was entered. The Scenario Manager can change which cells a case has.", formulas.join(", ")));
+    }
     let changes = values.iter().map(|(at, value)| value_in(*at, value)).collect();
     submit(session, &format!("Enter {name}"), changes, move || state.go(None))
 }

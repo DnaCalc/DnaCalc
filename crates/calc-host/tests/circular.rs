@@ -4019,3 +4019,29 @@ fn an_iteration_goes_on_while_any_cell_of_an_array_changes() {
         assert_eq!(shown.collect::<Vec<_>>().join(" "), excel, "{formula}");
     }
 }
+
+/// A formula that keeps its own value goes on from it after Undo of what replaced it (Excel 16.0.20729, 1 January 2027).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn undo_brings_back_what_a_formula_on_a_circle_held() {
+    let mut session = session(&oracle());
+    set_iteration(&mut session, IterationSettings::new(true, 100, 0.001));
+    enter(&mut session, "K1", "1");
+    enter(&mut session, "L1", "=IF(ISODD(K1),7,L1)");
+    enter(&mut session, "K1", "2");
+    let held = |session: &HostSession| {
+        let at = CellKey::new(off_sheet(session.host()), 1, 12).unwrap();
+        project(session.host(), &ProjectionRequest { cells: vec![at] }).unwrap().cells()[0].value().shown().unwrap().into_owned()
+    };
+    assert_eq!(held(&session), CalcValue::number(7.0));
+    for replaced in ["99", "=K1*3"] {
+        enter(&mut session, "L1", replaced);
+        for step in [SkinIntent::Undo, SkinIntent::Redo, SkinIntent::Undo, SkinIntent::Recalculate] {
+            let back = !matches!(step, SkinIntent::Redo);
+            assert!(session.dispatch(step).accepted());
+            assert_eq!(held(&session) == CalcValue::number(7.0), back, "{replaced}");
+        }
+    }
+    enter(&mut session, "K1", "4");
+    assert_eq!(held(&session), CalcValue::number(7.0));
+}

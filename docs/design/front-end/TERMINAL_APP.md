@@ -30,7 +30,7 @@ It is the second window over `calc-skin`, and the first without a page. So it al
 
 ### The workbook's App
 
-`dnacalc tui book.xlsx --app` shows the workbook's App by itself, as a small program of inputs and results. Inside the terminal, "Show App" in the palette does it, and Esc goes back to the sheet. A workbook whose author suggests the App opens on it. It reads the same `dna.page/1` document as the App view (`apps/dna-terminal/src/app.rs`), so an App made in the window works here as it is.
+`dnacalc tui book.xlsx --app` shows the workbook's App by itself, as a small program of inputs and results. Inside the terminal, "Show App" in the palette does it, and Esc goes back to the sheet. A workbook whose author suggests the App opens on it. It reads the same `dna.page/1` document as the App view (`apps/dna-terminal/src/app.rs`), so an App made in the window works here as it is. While an input is open, Ctrl+Z and Ctrl+Y undo and redo what is being typed in it; they reach the workbook's history once the input is closed.
 
 - Shown: stacks, rows, grids, sections, tabs, inputs, results, prose with values in it, tables and notebook excerpts. Columns stand side by side where each gets 30 characters, and otherwise below one another.
 - Typing goes into the input that has the focus. Enter, Tab and the arrows enter it, and a field left as it was writes nothing. A page that waits for Apply marks what is typed with a star and enters all of it as one step of the undo list. What is typed stays when you look at the sheet or at another tab, and two fields for the same cell show the same text. Closing asks about it.

@@ -30,14 +30,18 @@ fn act(session: Session, id: &'static str) {
 }
 
 /// What the page says of the workbook's changes.
-fn condition(session: Session) -> Option<&'static str> {
+fn condition(session: Session) -> Option<String> {
     session.summary().map(|book| {
-        if book.capabilities.read_only {
+        let changes = if book.capabilities.read_only {
             "Read-only"
         } else if book.edited || book.layout_edited {
             "It has changes since it was opened or last saved"
         } else {
             "No changes since it was opened or last saved"
+        };
+        match dna_kit::unsent::sentence(&dna_kit::unsent::waiting(session)) {
+            Some(typed) => format!("{changes}. {typed} Saving leaves that out."),
+            None => changes.to_owned(),
         }
     })
 }
@@ -253,7 +257,7 @@ fn items(session: Session, size: (f64, f64)) -> Form {
 fn info(session: Session, size: (f64, f64), properties: Live<Answer<WorkbookProperties>>) -> Form {
     let mut column = Column::new(size.0, EDGE);
     line(&mut column, "name", &session.summary().map(|book| book.name).unwrap_or_default(), true);
-    line(&mut column, "condition", condition(session).unwrap_or_default(), false);
+    line(&mut column, "condition", &condition(session).unwrap_or_default(), false);
     line(&mut column, "place", place(session), false);
     column.top += GAP;
     line(&mut column, "heading", "Properties", true);

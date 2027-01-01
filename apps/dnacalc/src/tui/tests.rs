@@ -492,6 +492,13 @@ fn an_app_takes_its_inputs_and_shows_its_results() {
     assert!(window.screen().contains("300000"), "{}", window.screen());
     press(&window, "Tab");
     assert!(window.screen().contains("300,000") && window.screen().contains("1,610.46"), "{}", window.screen());
+    // Undo takes back what is being typed and never the amount that was entered before it.
+    window.type_keys("0.085");
+    press(&window, "Ctrl+Z");
+    assert!(window.screen().contains("0.08 ") && window.screen().contains("300,000"), "{}", window.screen());
+    press(&window, "Ctrl+Z Ctrl+Z Ctrl+Z Ctrl+Z Ctrl+Z Ctrl+Z Ctrl+Y");
+    assert!(window.screen().contains("300,000"), "{}", window.screen());
+    press(&window, "Escape");
     // Enter edits what is there, Esc leaves it as it was, and Esc does not leave an App that stands alone.
     press(&window, "Enter Backspace Escape Escape");
     assert!(window.screen().contains("5.00%") && window.screen().contains("Loan calculator"), "{}", window.screen());
@@ -696,12 +703,13 @@ fn an_app_shows_no_part_of_a_number_and_all_of_a_table() {
         let cell = |row, column| calc_skin::grid::Key(sheet.0, sheet.1, row, column);
         vec![calc_skin::ModelChange::InsertCells {
             selected: calc_skin::grid::Area(cell(12, 1), cell(311, 4)), shift: calc_skin::InsertShift::EntireRow,
-        }]
+        }, calc_skin::ModelChange::SetRowsHidden { sheet, bands: vec![(11, 11)], hidden: true }]
     });
     let window = open(Some(&path), Some("en-US")).unwrap();
     window.open_app(true).unwrap();
     settle(&window);
     press(&window, "End");
+    assert!(window.screen().contains("Rows in gray (1) are hidden on the sheet"), "{}", window.screen());
     assert!(window.screen().contains("more rows: Enter shows more"), "{}", window.screen());
     press(&window, "Enter End");
     assert!(!window.screen().contains("more rows") && window.screen().contains("11"), "{}", window.screen());

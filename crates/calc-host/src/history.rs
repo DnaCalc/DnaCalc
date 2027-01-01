@@ -589,7 +589,13 @@ pub(crate) fn inverse(
         .into_iter()
         .map(|area| CellEdit::Clear { area })
         .collect();
-    if edits.iter().any(|edit| matches!(edit, CellEdit::View(_))) {
+    // What stands on a table by its name lets go when the table goes.
+    let on_tables = model.view_part().anchors().any(|anchor| matches!(anchor.named_target(), Some(calc_doc_model::NamedTarget::Table { .. })));
+    let on_charts = model.view_part().anchors().any(|anchor| anchor.object_target().is_some());
+    if edits.iter().any(|edit| matches!(edit, CellEdit::View(_))
+        || on_charts && matches!(edit, CellEdit::Charts { .. })
+        || on_tables && matches!(edit, CellEdit::Tables(_) | CellEdit::Axis(_) | CellEdit::Sheet(calc_doc_model::SheetEdit::Remove { .. })))
+    {
         inverse.push(CellEdit::View(model.view_part().clone()));
     }
     for array in &arrays {

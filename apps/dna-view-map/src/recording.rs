@@ -26,6 +26,14 @@ pub(super) struct Recording {
 }
 
 impl Recording {
+    /// Goes along with cells that have moved. What nobody can tell the place of is let go, or it would be taken for
+    /// what stands there now.
+    pub fn moved(&mut self, to: impl Fn(Key) -> Option<Key>) {
+        for run in std::iter::once(&mut self.now).chain(&mut self.before) {
+            run.series = std::mem::take(&mut run.series).into_iter().filter_map(|(at, series)| Some((to(at)?, series))).collect();
+        }
+    }
+
     /// Takes the values of one calculation. `tick` is `None` in a model without a clock: each calculation that
     /// changes something then counts as one. A value is `NAN` where the cell shows no number.
     pub fn take(&mut self, workbook: WorkbookId, tick: Option<f64>, values: impl IntoIterator<Item = (Key, f64)>) {
