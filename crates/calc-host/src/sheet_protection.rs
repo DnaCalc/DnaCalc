@@ -213,6 +213,9 @@ impl HostSession {
         };
         self.host.sheet_protection_saves.insert(sheet, Some(held));
         self.host.unlocked_ranges.retain(|(of, _)| *of != sheet);
+        if let Some((_, while_protected)) = self.host.unselectable.get_mut().get_mut(&sheet) {
+            *while_protected = false;
+        }
         self.host.skin_view += 1;
         self.set_saved(false);
         self.discard_undo_history();
@@ -332,8 +335,18 @@ impl HostState {
             scenarios: held.scenarios,
             user_interface_only: held.user_interface_only,
             allow: held.allow,
-            no_select: held.no_select,
+            no_select: {
+                let set = self.unselectable.borrow().get(&sheet).copied().unwrap_or_default().0;
+                [held.no_select[0] || set[0], held.no_select[1] || set[1]]
+            },
         })
+    }
+
+    /// `Worksheet.EnableSelection`: 0 lets all cells be selected, xlUnlockedCells (1) only the unlocked ones and
+    /// xlNoSelection (-4142) none.
+    pub(crate) fn enable_selection(&self, sheet: SheetId, which: i32) {
+        let protected = self.sheet_limits(sheet).is_some();
+        self.unselectable.borrow_mut().insert(sheet, ([which != 0, which == -4142], protected));
     }
 
     /// Whether a password guards the protection of `sheet`.
@@ -433,9 +446,23 @@ impl HostState {
     /// Whether a person may not select `areas` of `sheet`: it is protected without Select locked cells and one of them
     /// is locked, or without either Select item.
     pub fn selecting_refused(&self, sheet: SheetId, areas: &[GridArea]) -> bool {
-        match self.sheet_limits(sheet).map(|limits| limits.no_select) {
-            Some([_, true]) => true,
-            Some([true, false]) => self.any_style_locked(areas).unwrap_or(true),
+        self.sheet_limits(sheet).is_some_and(|limits| self.keeps_from(limits.no_select, areas))
+    }
+
+    /// Whether `Application.Goto` is refused `areas`. Excel refuses it where EnableSelection was set on a sheet that was
+    /// protected already (`goto-locked` of bundle 3), and not where Protect came after it (`real-macros-3`).
+    pub(crate) fn going_refused(&self, sheet: SheetId, areas: &[GridArea]) -> bool {
+        let before = self.unselectable.borrow().get(&sheet).is_some_and(|(_, while_protected)| !while_protected);
+        match self.held_protection(sheet).filter(|_| before) {
+            Some(held) => held.contents && self.keeps_from(held.no_select, areas),
+            None => self.selecting_refused(sheet, areas),
+        }
+    }
+
+    fn keeps_from(&self, no_select: [bool; 2], areas: &[GridArea]) -> bool {
+        match no_select {
+            [_, true] => true,
+            [true, false] => self.any_style_locked(areas).unwrap_or(true),
             _ => false,
         }
     }

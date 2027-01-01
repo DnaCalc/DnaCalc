@@ -49,7 +49,9 @@ impl RegistrationInfo {
     /// gave, with the add-in it came from. An argument the add-in did not name is `arg1`, `arg2`...
     pub fn descriptor(&self) -> calc_fml::CallableDescriptor {
         let file = self.origin.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
-        self.docs.descriptor(&self.name, format!("xll {file}"), &self.signature)
+        let described = self.docs.descriptor(&self.name, format!("xll {file}"), &self.signature);
+        // `xlfRegister`'s macro type 0 is a hidden function.
+        calc_fml::CallableDescriptor { hidden: self.macro_type == 0, ..described }
     }
 }
 pub(crate) struct Registration {
@@ -489,7 +491,12 @@ impl XllHost {
             let id = state
                 .names
                 .get(&calc_value::fold_workbook_name(name))
-                .ok_or_else(|| format!("unknown XLL command: {name}"))?;
+                .ok_or_else(|| {
+                    format!(
+                        "Cannot run the macro '{name}'. The macro may not be available in this workbook or all macros \
+                         may be disabled."
+                    )
+                })?;
             state
                 .registrations
                 .get(id)
@@ -1007,7 +1014,8 @@ impl UserFunction for XllFunction {
             && !self.registration.info.signature.asynchronous
             && !self.registration.rtd_on_owner.get()
         {
-            if self.short_calls_here() {
+            // The window of an exploratory call is there while the function runs, so it runs on this thread.
+            if self.short_calls_here() || context.purpose().is_exploratory() {
                 return Ok(None);
             }
             let pool =
@@ -1058,7 +1066,9 @@ impl UserFunction for XllFunction {
         arguments: &[CalcValue],
         context: &mut dyn UserFunctionContext,
     ) -> Result<CalcValue, String> {
+        let wizard = context.purpose().is_exploratory().then(crate::sys::Wizard::open);
         let result = self.invoke(arguments, Some(&mut *context));
+        drop(wizard);
         if let Err(why) = &result {
             refuse_native_error(context, why);
         }

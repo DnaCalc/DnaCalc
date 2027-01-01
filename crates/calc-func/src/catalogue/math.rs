@@ -311,12 +311,13 @@ ported_shared_family! {
         }
         let mut items = Vec::with_capacity(numbers.len());
         for n in numbers {
-            if !n.is_finite() || n < 0.0 {
+            // One past the double range counts as above 0 or below it by its sign.
+            if n < 0.0 || n.is_nan() && n.is_sign_negative() {
                 return fail(WorksheetErrorCode::Num);
             }
-            items.push(n.trunc() as i64);
+            items.push((!n.is_nan()).then(|| n.trunc() as i64));
         }
-        out(s, k::multinomial::multinomial_kernel(&items))
+        out(s, k::multinomial::multinomial_of_groups(&items))
     }
     41 arabic |s, a, sv| {
         // The kernel reads the code units; half a surrogate pair is no numeral (kit::numeral_text).

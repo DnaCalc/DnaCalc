@@ -50,7 +50,7 @@ Dim d, p, w: p = Environ("TEMP") & "\bars.xlsx": Application.DisplayAlerts = Fal
 d.BarFillType = 0: d.AxisPosition = 1: d.PercentMin = 20: d.MinPoint.Modify 6: d.MaxPoint.Modify xlConditionValueFormula, "=$F$1": d.BarBorder.Type = 1: d.BarBorder.Color.Color = 255: w.SaveAs p, 51: w.Close False: Set w = Workbooks.Open(p): Set d = w.Sheets(1).Range("A1").FormatConditions(1)
 r = d.BarFillType & "/" & d.AxisPosition & "/" & d.PercentMin & "/" & Mid(d.MaxPoint.Value, 2) & "/" & d.MaxPoint.Type & "/" & d.BarBorder.Color.Color & "/" & d.BarBorder.Type
 d.BarFillType = 1: w.Save: w.Close False: Set w = Workbooks.Open(p): r = r & "/" & w.Sheets(1).Range("A1:A5").FormatConditions.Count & "/" & w.Sheets(1).Range("A1").FormatConditions(1).BarFillType: w.Close False
-# shown_colors | 255/3/True/16777215/Null/0.0/General
+# shown_colors | 255/3/True/16777215/Null/General/General
 Range("A1").Value = 5: Range("A2").Value = 1: Range("A2").Font.Bold = True
 With Range("A1:A5").FormatConditions.Add(xlCellValue, xlGreater, "=3")
 .Interior.Color = 255: .Font.Bold = True: .NumberFormat = "0.0"

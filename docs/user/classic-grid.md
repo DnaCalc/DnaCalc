@@ -12,14 +12,16 @@ All behaviour described here is verified from the application code (`apps/dna-ca
 
 | Shortcut | Action | Notes |
 |---|---|---|
-| `F6` / `Shift+F6` | Cycle focus across shell regions | Cycles between masthead (`New`), Formula Bar, active skin workspace, and the selected sheet tab. Moving to the Formula Bar carries any active in-cell edit with it. |
+| `F6` / `Shift+F6` | Go to the next or previous part of the window | From the worksheet to the sheet tabs, the status strip, the ribbon and the open panels, and back to the worksheet. Unavailable while a cell edit is open. |
 | `Alt+1` … `Alt+6` | Switch skin | `1` Grid, `2` Notebook, `3` Atlas, `4` Tree, `5` Canvas, `6` Ledger. |
 | `Ctrl+Z` | Undo | Workbook Undo when the grid has focus; local text Undo while typing inside an editor. |
 | `Ctrl+Y` or `Ctrl+Shift+Z` | Redo | Workbook Redo when the grid has focus; local text Redo while typing inside an editor. |
 | `F9` | Calculate / Evaluate selection | In select mode, recalculates the workbook. Inside an open editor with a formula sub-expression selected, replaces the selection with its calculated literal (`Escape` restores the pre-`F9` formula). |
 | `Ctrl+1` | Open **Format Cells…** | Unavailable while a cell edit is open. |
 | `Ctrl+F3` | Open **Name Manager…** | Unavailable while a cell edit is open. |
-| `Ctrl+P` | Open **Print preview** | Unavailable while a cell edit is open. |
+| `Ctrl+;` / `Ctrl+Shift+:` | Enter today's date / the time now | In the cell, or at the caret of the open entry. It is a fixed value, not a formula. |
+| `Alt+F8` | Open **Run a macro** | Lists the macros of the workbook. |
+| `Ctrl+P` or `Ctrl+F2` | Open **Print preview** | Unavailable while a cell edit is open. |
 | `Ctrl+F` / `Ctrl+H` / `Ctrl+G` or `F5` | Open **Find** / **Replace** / **Go To** | Unavailable while a cell edit is open. |
 | `Ctrl+E` | Run **Flash Fill** | Unavailable while a cell edit is open. |
 | `Ctrl+Alt+V` | Open **Clipboard & fill** (Paste Special) | Expands the panel and focuses the Paste Special selector. |

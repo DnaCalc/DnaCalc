@@ -409,7 +409,9 @@ fn strip(session: Session, place: Place) -> impl IntoView {
             matches!(item, StripItem::Figures | StripItem::SheetView | StripItem::ZoomSlider | StripItem::Zoom | StripItem::ZoomLevel)
         });
         let (left, right) = items.split_at(ends.unwrap_or(items.len()));
-        strip_form::form(size.get().0, left.iter().flat_map(parts).collect(), right.iter().flat_map(parts).collect())
+        // The sign that steps are kept stands at the end of the bar.
+        let sign = if matches!(place, Place::View) && dna_kit::steps::on(session) { 18. } else { 0. };
+        strip_form::form((size.get().0 - sign).max(0.), left.iter().flat_map(parts).collect(), right.iter().flat_map(parts).collect())
     });
     let on_event = Callback::new(move |event: Event| match event {
         Event::Pressed { id } if id == AGENT => {

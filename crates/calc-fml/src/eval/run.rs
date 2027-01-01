@@ -690,7 +690,7 @@ fn evaluate_slice(
     if cursor.base.is_none()
         && let Some(effects) = services.user_function_effects.as_deref_mut()
     {
-        *effects = super::UserFunctionEffects { watching: effects.watching, withheld: effects.withheld, asked: effects.asked, ..Default::default() };
+        *effects = super::UserFunctionEffects { watching: effects.watching, withheld: effects.withheld, purpose: effects.purpose, ..Default::default() };
     }
     if !matches!(
         services.request.policy,
@@ -797,7 +797,9 @@ fn evaluate_slice(
     let at = instance.anchor.cell();
     let mut remaining = quantum;
     cursor.placed_result = placed && !reference_result && instance.plan.form == FormulaForm::Dynamic;
-    let value = match run.block_slice(0, cursor, &mut remaining) {
+    let value = run.block_slice(0, cursor, &mut remaining);
+    run.note_each_time();
+    let value = match value {
         Ok(Some(value)) => Ok(value),
         Err(EvalFault::RecursionBudget) => Ok(CalcValue::error(WorksheetErrorCode::Num)),
         Err(fault) => Err(fault),
@@ -1111,8 +1113,25 @@ impl Run<'_, '_> {
                 return done;
             }
         }
+        let held = self.user_function_effects.as_ref()
+            .is_some_and(|effects| matches!(&effects.beyond, Some((_, calc_func::BeyondArguments::HeldBack(_)))));
         // IFERROR and the like would turn an error into a value. A fault ends the formula.
-        Err(not_modelled_by("fast-calc of a function that does more than work on its arguments", "dc-h25d7"))
+        Err(not_modelled_by(if held {
+            "a function that asks not to be used at this moment"
+        } else {
+            "fast-calc of a function that does more than work on its arguments"
+        }, "dc-h25d7"))
+    }
+
+    /// Takes up what functions asked for ([`calc_func::HostFacts::calculated_each_time`]): an event in the order of
+    /// execution, like a user function's own request, so it is noted before one is called and at the end.
+    fn note_each_time(&mut self) {
+        if self.reader.take_each_time()
+            && let Some(effects) = self.user_function_effects.as_deref_mut()
+        {
+            effects.volatility = super::UdfVolatility::Set(true);
+            effects.volatility_from_name = true;
+        }
     }
 
     fn call_user_function(
@@ -1124,8 +1143,9 @@ impl Run<'_, '_> {
         pending: &mut Option<Box<PendingUserCall>>,
         quantum: usize,
     ) -> Result<bool, EvalFault> {
+        self.note_each_time();
         if self.read_policy == crate::ReadPolicy::DiagnosticSnapshot
-            && !self.user_function_effects.as_ref().is_some_and(|effects| effects.asked)
+            && !self.user_function_effects.as_ref().is_some_and(|effects| effects.purpose == calc_func::CallPurpose::Entry)
             && !binding
                 .and_then(|handle| self.functions?.resolve(handle))
                 .is_some_and(|function| function.uses_only_arguments())
@@ -2178,6 +2198,13 @@ impl Run<'_, '_> {
         Ok((lifted, computed_blank_results))
     }
 
+    /// Whether `target` reads arrays whole here. A formula entered with Ctrl+Shift+Enter gives AGGREGATE the first
+    /// cell of a block or row of ranks and MATCH that of a range of match types, wherever it stands (Excel
+    /// 16.0.20729, engine cases ms-rankcut-block and -horizontal).
+    fn whole_for(&self, target: Target) -> bool {
+        self.whole || self.fixed.is_some() && matches!(target.0.spelling(), "AGGREGATE" | "MATCH")
+    }
+
     /// [`is_lifted`], and in an array formula over several cells every array of references where a reference is taken.
     fn is_lifted(&self, target: Target, index: usize, value: &CalcValue) -> bool {
         is_lifted(target, self.instance.plan.form, index, value)
@@ -2736,7 +2763,7 @@ impl Run<'_, '_> {
                 environment.as_ref(),
                 self.reader.lotus_evaluation(),
                 self.float_status,
-                self.whole,
+                self.whole_for(target),
             );
             if let Some(text) = text.as_mut() {
                 services = services.with_reference_text(text);
@@ -3475,7 +3502,7 @@ impl Run<'_, '_> {
                 environment.as_ref(),
                 self.reader.lotus_evaluation(),
                 self.float_status,
-                self.whole,
+                self.whole_for(target),
             );
             invoke(
                 target.0,
@@ -3673,7 +3700,7 @@ impl Run<'_, '_> {
                 environment.as_ref(),
                 self.reader.lotus_evaluation(),
                 self.float_status,
-                self.whole,
+                self.whole_for(target),
             );
             invoke(target.0, &mut arguments, &mut services, &mut scratch)
         };
@@ -5915,6 +5942,8 @@ mod tests {
                 let lazy = demand.is_lazy();
                 let lifted_admission = if form == FormulaForm::Dynamic {
                     Admission::Lift
+                } else if lazy && place == Place::Value {
+                    Place::Aggregate.admission()
                 } else {
                     place.admission()
                 };
@@ -8287,6 +8316,20 @@ impl UserCallContext<'_, '_, '_> {
 }
 
 impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
+    fn purpose(&self) -> calc_func::CallPurpose {
+        self.run.user_function_effects.as_ref().map(|effects| effects.purpose).unwrap_or_default()
+    }
+    fn hold_back(&mut self, reason: &str) -> bool {
+        let name = self.name;
+        match self.run.user_function_effects.as_deref_mut() {
+            Some(effects) if effects.purpose != calc_func::CallPurpose::Calculation => {
+                // Its own reason says more than what it did before.
+                effects.beyond = Some((name.into(), calc_func::BeyondArguments::HeldBack(reason.into())));
+                true
+            }
+            _ => false,
+        }
+    }
     fn asks_workbook(&mut self) {
         self.beyond(calc_func::BeyondArguments::Workbook);
     }

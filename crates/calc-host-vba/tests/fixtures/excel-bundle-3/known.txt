@@ -1,0 +1,1 @@
+FixedText fixed-text-by-variant

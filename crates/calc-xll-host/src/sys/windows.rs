@@ -132,6 +132,22 @@ unsafe extern "system" {
     fn GetWindowLongPtrW(window: *mut c_void, index: i32) -> isize;
     fn GetClassNameW(window: *mut c_void, name: *mut u16, length: i32) -> i32;
     fn DestroyWindow(window: *mut c_void) -> i32;
+    fn RegisterClassW(class: *const WindowClass) -> u16;
+    fn CreateWindowExW(
+        ex: u32,
+        class: *const u16,
+        title: *const u16,
+        style: u32,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        parent: *mut c_void,
+        menu: *mut c_void,
+        instance: *mut c_void,
+        parameter: *mut c_void,
+    ) -> *mut c_void;
+    fn DefWindowProcW(window: *mut c_void, message: u32, wparam: usize, lparam: isize) -> isize;
 }
 #[link(name = "dbghelp")]
 unsafe extern "system" {
@@ -810,28 +826,112 @@ impl Drop for Module {
     }
 }
 
+/// The window by which an add-in knows that its function is called from the function wizard and may answer without
+/// working: Microsoft's example for the C API looks for a window of the class `bosa_sdm_XL` with an empty title
+/// (<https://learn.microsoft.com/en-us/office/client-developer/excel/how-to-call-xll-functions-from-the-function-wizard-or-replace-dialog-boxes>),
+/// and Excel-DNA's `ExcelDnaUtil.IsInFunctionWizard` for one on the main thread with a scroll bar and five edit boxes. Ours
+/// is never shown, and is there only during a call for a person who tries values or enters a formula.
+pub(crate) struct Wizard(*mut c_void);
+
+impl Wizard {
+    pub(crate) fn open() -> Self {
+        let name = |name: &str| wide(std::ffi::OsStr::new(name));
+        let (window, edit, scroll) = (name("bosa_sdm_XL9"), name("EDTBX"), name("ScrollBar"));
+        let instance = unsafe { GetModuleHandleW(std::ptr::null()) };
+        for class_name in [&window, &edit] {
+            // ubs:ignore -- WindowClass contains only integers and raw pointers.
+            let mut class: WindowClass = unsafe { std::mem::zeroed() };
+            class.instance = instance;
+            class.name = class_name.as_ptr();
+            class.procedure = DefWindowProcW as usize;
+            // It fails when the class is there already, from the call before.
+            unsafe { RegisterClassW(&class) };
+        }
+        const CHILD: u32 = 0x4000_0000;
+        let create = |class: &[u16], style: u32, parent: *mut c_void| unsafe {
+            let none = std::ptr::null_mut();
+            CreateWindowExW(0, class.as_ptr(), std::ptr::null(), style, 0, 0, 0, 0, parent, none, instance, none)
+        };
+        let top = create(&window, 0x8000_0000, std::ptr::null_mut());
+        if !top.is_null() {
+            create(&scroll, CHILD, top);
+            for _ in 0..5 {
+                create(&edit, CHILD, top);
+            }
+        }
+        Self(top)
+    }
+}
+
+impl Drop for Wizard {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: the window was made by this thread, and goes with its children.
+            unsafe { DestroyWindow(self.0) };
+        }
+    }
+}
+
+#[cfg(test)]
+mod wizard_tests {
+    use super::*;
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn EnumThreadWindows(
+            thread: u32,
+            callback: unsafe extern "system" fn(*mut c_void, isize) -> i32,
+            data: isize,
+        ) -> i32;
+        fn GetWindowTextLengthW(window: *mut c_void) -> i32;
+        fn IsWindowVisible(window: *mut c_void) -> i32;
+    }
+
+    fn class_of(window: *mut c_void) -> String {
+        let mut name = [0_u16; 256];
+        let length = unsafe { GetClassNameW(window, name.as_mut_ptr(), 256) };
+        String::from_utf16_lossy(&name[..length as usize])
+    }
+
+    unsafe extern "system" fn child(window: *mut c_void, data: isize) -> i32 {
+        unsafe { (*(data as *mut Vec<String>)).push(class_of(window)) };
+        1
+    }
+
+    unsafe extern "system" fn top(window: *mut c_void, data: isize) -> i32 {
+        if class_of(window).starts_with("bosa_sdm_XL") {
+            assert_eq!(unsafe { (GetWindowTextLengthW(window), IsWindowVisible(window)) }, (0, 0));
+            let mut children: Vec<String> = Vec::new();
+            unsafe { EnumChildWindows(window, child, &raw mut children as isize) };
+            unsafe { (*(data as *mut Vec<Vec<String>>)).push(children) };
+        }
+        1
+    }
+
+    #[test]
+    fn dc_3u1jy__an_addin_that_looks_for_the_function_wizard_finds_it_during_an_exploratory_call_only() {
+        let found = || {
+            let mut found: Vec<Vec<String>> = Vec::new();
+            unsafe { EnumThreadWindows(current_thread_id(), top, &raw mut found as isize) };
+            found
+        };
+        assert!(found().is_empty());
+        for _ in 0..2 {
+            let open = Wizard::open();
+            let children = found().pop().expect("the window is there");
+            assert_eq!(children.iter().filter(|class| *class == "ScrollBar").count(), 1);
+            assert_eq!(children.iter().filter(|class| *class == "EDTBX").count(), 5);
+            assert_eq!(children.len(), 6);
+            drop(open);
+            assert!(found().is_empty());
+        }
+    }
+}
+
 #[cfg(test)]
 mod reload_tests {
     use super::*;
     #[link(name = "user32")]
     unsafe extern "system" {
-        fn RegisterClassW(class: *const WindowClass) -> u16;
-        fn CreateWindowExW(
-            ex: u32,
-            class: *const u16,
-            title: *const u16,
-            style: u32,
-            x: i32,
-            y: i32,
-            width: i32,
-            height: i32,
-            parent: *mut c_void,
-            menu: *mut c_void,
-            instance: *mut c_void,
-            parameter: *mut c_void,
-        ) -> *mut c_void;
-        fn DefWindowProcW(window: *mut c_void, message: u32, wparam: usize, lparam: isize)
-        -> isize;
         fn IsWindow(window: *mut c_void) -> i32;
     }
     unsafe extern "system" fn procedure(

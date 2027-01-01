@@ -3,8 +3,8 @@
 
 use super::fast_calc::{FastCalc, Obstacle};
 use super::*;
-use calc_fml::{SlopeSource, SumOf, Warning};
-use std::collections::HashMap;
+use calc_fml::{Part, SlopeSource, SumOf, Total, Warning};
+use std::collections::{HashMap, HashSet};
 
 /// The steps of a formula that is evaluated again, in parts of the number that moves: the cube root of 2^-52, and
 /// larger ones where the slopes to both sides differ.
@@ -77,7 +77,8 @@ pub struct Point<'f, 'a> {
     results: Vec<CellKey>,
     values: Vec<Result<CalcValue, Obstacle>>,
     tape: Vec<Entry>,
-    linear: bool,
+    /// The cells whose formulas aren't linear in the cells that they read.
+    bent: HashSet<CellKey>,
 }
 
 /// What has come along the tape to a cell.
@@ -115,14 +116,14 @@ impl<'a> FastCalc<'a> {
     pub fn point<'f>(&'f self, inputs: &[Input], at: &[CalcValue], results: &[CellKey]) -> Point<'f, 'a> {
         assert_eq!(inputs.len(), at.len(), "a value for each input");
         let changed: BTreeMap<_, _> = inputs.iter().map(|input| input.cell).zip(at.iter().cloned()).collect();
-        let (mut tape, mut linear) = (Vec::new(), true);
+        let (mut tape, mut bent) = (Vec::new(), HashSet::new());
         let values = self.trial_with(changed, results, |what_if, trial| {
             let order = trial.order.take().unwrap_or_default();
             if !self.precision_as_displayed() {
-                linear = Taping { what_if, trial, filled: Vec::new(), tape: &mut tape, linear: true }.formulas(order);
+                Taping { what_if, trial, filled: Vec::new(), tape: &mut tape, bent: &mut bent }.formulas(order);
             }
         });
-        Point { fast: self, inputs: inputs.to_vec(), at: at.to_vec(), results: results.to_vec(), values, tape, linear }
+        Point { fast: self, inputs: inputs.to_vec(), at: at.to_vec(), results: results.to_vec(), values, tape, bent }
     }
 }
 
@@ -213,10 +214,19 @@ impl Point<'_, '_> {
         }).collect()
     }
 
-    /// Whether every step on the way is a sum, or a product with something that doesn't move, so that the slopes hold
-    /// everywhere.
-    pub fn is_linear(&self) -> bool {
-        self.linear && (0..self.results.len()).all(|result| self.result_has_none(result).is_none())
+    /// Whether a result is a sum of the inputs, each times something that doesn't move, so that its slopes hold
+    /// everywhere. A result that no input moves is one too.
+    pub fn is_linear(&self, result: usize) -> bool {
+        if self.result_has_none(result).is_some() {
+            return false;
+        }
+        let mut reached = HashSet::from([self.results[result]]);
+        for entry in self.tape.iter().rev() {
+            if reached.contains(&entry.to) {
+                reached.insert(entry.from);
+            }
+        }
+        self.bent.is_disjoint(&reached)
     }
 }
 
@@ -227,7 +237,7 @@ struct Taping<'w, 'p, 'a> {
     /// What the arrays before this formula fill.
     filled: Vec<GridArea>,
     tape: &'w mut Vec<Entry>,
-    linear: bool,
+    bent: &'w mut HashSet<CellKey>,
 }
 
 impl Taping<'_, '_, '_> {
@@ -240,24 +250,59 @@ impl Taping<'_, '_, '_> {
         self.what_if.cell(at).ok().flatten().filter(CalcValue::is_plain)?.as_number()
     }
 
-    /// The tape of these formulas, and whether each is linear.
-    fn formulas(mut self, order: Vec<NodeId>) -> bool {
-        let mut seen = std::collections::HashSet::new();
+    /// The tape of these formulas.
+    fn formulas(mut self, order: Vec<NodeId>) {
+        let mut seen = HashSet::new();
+        let state = self.what_if.state;
+        let arrays: Vec<CellKey> = order
+            .iter()
+            .filter(|node| matches!(state.bindings.get(node), Some(Binding::Placed(_, ArrayRole::Spill))))
+            .map(|node| live_anchor(state, *node))
+            .collect();
         for node in order.into_iter().filter(|node| seen.insert(*node)) {
             let state = self.what_if.state;
             let Some(Binding::Placed(instance, role)) = state.bindings.get(&node) else { continue };
             // A formula without a value stands in no result's way that has one, or was not on the way.
             let Ok(held) = self.what_if.outcome(node) else { continue };
             let at = live_anchor(state, node);
-            if !(*role == ArrayRole::Cell && matches!(held, SpillOutcome::Scalar(_)) && (self.by_rule(at, instance, &held) || self.by_sum(at, instance))) {
-                self.linear = false;
+            if arrays.iter().any(|anchor| *anchor != at && self.can_grow_into(*anchor, node)) {
+                self.bent.insert(at);
+            }
+            if !(*role == ArrayRole::Cell && matches!(held, SpillOutcome::Scalar(_)) && (self.by_rule(at, instance, &held) || self.by_sum(at, instance) || self.by_total(at, instance, &held))) {
+                match &held {
+                    SpillOutcome::Fills(array) => self.bent.extend(cells_of(array.area())),
+                    _ => self.bent.extend([at]),
+                }
                 self.by_steps(node, at, instance, &held);
             }
             if let SpillOutcome::Fills(array) = &held {
                 self.filled.push(array.area());
             }
         }
-        self.linear
+    }
+
+    /// Whether the array at `anchor`, which an input moves, can fill cells that the formula `node` reads and that are
+    /// blank now: `=SUM(B2:B3)` beside `=SEQUENCE(A1+1)` in B1 has no slope at 0 and one from 1 on.
+    fn can_grow_into(&self, anchor: CellKey, node: NodeId) -> bool {
+        let (state, inputs) = (self.what_if.state, self.what_if.inputs);
+        let Some(reads) = state.node(node) else { return false };
+        let placed = reads.prerequisites().unwrap_or_default();
+        placed.iter().chain(reads.dynamic_prerequisites()).any(|read| {
+            let area = match *read {
+                crate::Prerequisite::Name(_) => return false,
+                crate::Prerequisite::Cell(cell) => GridArea::cell(cell),
+                crate::Prerequisite::Area(area) => area,
+                crate::Prerequisite::AxisValue(interval) => interval.area(),
+                crate::Prerequisite::SheetSpan(span) => span.target(),
+            };
+            // What the array needs free to reach its nearest cell of the area, it needs for every other.
+            let Some(nearest) = crate::recalc::unknown_shape_reach(anchor).intersection(area).map(|both| both.first()) else {
+                return false;
+            };
+            let way = GridArea::new(anchor, nearest).expect("one sheet");
+            !self.filled.iter().any(|filled| filled.contains(nearest))
+                && !inputs.cells(way).into_iter().flatten().any(|(at, _)| at != anchor)
+        })
     }
 
     fn by_rule(&mut self, at: CellKey, instance: &FormulaInstance, held: &SpillOutcome) -> bool {
@@ -274,7 +319,9 @@ impl Taping<'_, '_, '_> {
         if !same {
             return false;
         }
-        self.linear &= found.linear;
+        if !found.linear {
+            self.bent.insert(at);
+        }
         for ((from, slope), reaches) in found.cells.into_iter().zip(found.reach) {
             self.write(Entry { to: at, from, slope, stepped: false, doubtful: found.doubtful, warning: found.warning }, reaches);
         }
@@ -283,40 +330,93 @@ impl Taping<'_, '_, '_> {
 
     fn by_sum(&mut self, at: CellKey, instance: &FormulaInstance) -> bool {
         let Some((of, areas)) = instance.whole_sum() else { return false };
-        let (mut slope, mut reaches) = (1.0, true);
-        if of == SumOf::Mean {
-            let count = self.numbers_in(areas[0]);
-            if count == 0 {
-                return false;
+        let Some(parts) = self.parts_of(of, &areas) else { return false };
+        for (part, reaches) in parts {
+            if of == SumOf::Products && reaches {
+                self.bent.insert(at);
             }
-            slope = 1.0 / count as f64;
+            self.write_part(at, part, reaches || of != SumOf::Products);
         }
+        true
+    }
+
+    /// Sums over ranges with more around them.
+    fn by_total(&mut self, at: CellKey, instance: &FormulaInstance, held: &SpillOutcome) -> bool {
+        let SpillOutcome::Scalar(value) = held else { return false };
+        let sum = |of, areas: &[GridArea]| {
+            let parts = self.parts_of(of, areas)?;
+            // Products of two cells that move are no sum.
+            if of == SumOf::Products && parts.iter().any(|(_, both)| *both) {
+                return None;
+            }
+            let (value, size) = self.worth(of, areas)?;
+            Some(Total { value, size, parts: parts.into_iter().map(|(part, _)| part).collect() })
+        };
+        let Some(total) = instance.total(|cell| Some((self.number(cell)?, self.moves(cell))), sum) else { return false };
+        // It is added up in another order than the evaluation does it, so the last digits can differ.
+        if value.as_number().is_none_or(|value| (value - total.value).abs() > 1e-9 * total.size) {
+            return false;
+        }
+        for part in total.parts {
+            self.write_part(at, part, false);
+        }
+        true
+    }
+
+    fn write_part(&mut self, to: CellKey, part: Part, reaches: bool) {
+        let warning = (!part.counts).then_some(Warning::Branch);
+        let slope = if part.counts { part.slope } else { 0.0 };
+        self.write(Entry { to, from: part.cell, slope, stepped: false, doubtful: false, warning }, reaches);
+    }
+
+    /// How a sum answers to each cell that moves, and whether that is multiplied with one that moves too.
+    fn parts_of(&self, of: SumOf, areas: &[GridArea]) -> Option<Vec<(Part, bool)>> {
+        // SUMPRODUCT multiplies cells at the same place, which ranges of one shape have.
+        let shape = |area: &GridArea| (area.column_count(), area.cell_count());
+        if areas.iter().any(|area| shape(area) != shape(&areas[0])) {
+            return None;
+        }
+        let same = match of {
+            SumOf::Mean => 1.0 / Some(self.numbers_in(areas[0]).count()).filter(|count| *count > 0)? as f64,
+            _ => 1.0,
+        };
+        let mut parts = Vec::new();
         for (place, area) in areas.iter().enumerate() {
             for (row, column) in self.moving_in(*area) {
                 let cell = |area: &GridArea| {
                     let first = area.first();
                     CellKey::new(area.sheet(), first.row() + row, first.column() + column).expect("a cell of the area")
                 };
-                // SUMPRODUCT multiplies cells at the same place, which ranges of one shape have.
-                let from = cell(area);
-                let number = self.number(from);
-                let slope = match of {
+                let (slope, both) = match of {
                     SumOf::Products => {
-                        if areas[0].column_count() != areas[1].column_count() {
-                            return false;
-                        }
                         let other = cell(&areas[1 - place]);
-                        self.linear &= !self.moves(other);
-                        reaches = self.moves(other);
-                        self.number(other).unwrap_or(0.0)
+                        (self.number(other).unwrap_or(0.0), self.moves(other))
                     }
-                    SumOf::Cells | SumOf::Mean => slope,
+                    SumOf::Cells | SumOf::Mean => (same, false),
                 };
-                let warning = number.is_none().then_some(Warning::Branch);
-                self.write(Entry { to: at, from, slope: if number.is_some() { slope } else { 0.0 }, stepped: false, doubtful: false, warning }, reaches);
+                let cell = cell(area);
+                parts.push((Part { cell, slope, counts: self.number(cell).is_some() }, both));
             }
         }
-        true
+        Some(parts)
+    }
+
+    /// What a sum over ranges is worth, and the size of what it adds up.
+    fn worth(&self, of: SumOf, areas: &[GridArea]) -> Option<(f64, f64)> {
+        let (mut value, mut size, mut count) = (0.0, 0.0, 0);
+        for (at, number) in self.numbers_in(areas[0]) {
+            let first = [areas[0].first(), areas[areas.len() - 1].first()];
+            let number = match of {
+                SumOf::Products => {
+                    let other = CellKey::new(areas[1].sheet(), at.row() - first[0].row() + first[1].row(), at.column() - first[0].column() + first[1].column());
+                    number * self.number(other.ok()?).unwrap_or(0.0)
+                }
+                _ => number,
+            };
+            (value, size, count) = (value + number, size + number.abs(), count + 1);
+        }
+        let count = if of == SumOf::Mean { f64::from(count) } else { 1.0 };
+        Some((value / count, size / count))
     }
 
     /// The cells of `area` that can follow from an input, by their row and column in it.
@@ -333,15 +433,15 @@ impl Taping<'_, '_, '_> {
         cells
     }
 
-    /// How many cells of `area` hold a number.
-    fn numbers_in(&self, area: GridArea) -> usize {
+    /// The cells of `area` that hold a number.
+    fn numbers_in(&self, area: GridArea) -> impl Iterator<Item = (CellKey, f64)> {
         let held = self.what_if.inputs.cells(area).into_iter().flatten().map(|(at, _)| at);
         let mut cells: BTreeSet<CellKey> = held.collect();
         cells.extend(self.what_if.state.spills.meeting(area).into_iter().filter_map(|spill| spill.area().intersection(area)).flat_map(cells_of));
         cells.extend(self.moving_in(area).into_iter().filter_map(|(row, column)| {
             CellKey::new(area.sheet(), area.first().row() + row, area.first().column() + column).ok()
         }));
-        cells.into_iter().filter(|at| self.number(*at).is_some()).count()
+        cells.into_iter().filter_map(|at| Some((at, self.number(at)?)))
     }
 
     /// Evaluates the formula alone again, with one cell that it reads moved a little up and down.
@@ -468,7 +568,7 @@ impl SlopeSources {
     pub(super) fn count(&mut self, source: SlopeSource) {
         *match source {
             SlopeSource::Rules => &mut self.rules,
-            SlopeSource::Sum(_) => &mut self.sums,
+            SlopeSource::Sum => &mut self.sums,
             SlopeSource::Steps => &mut self.steps,
         } += 1;
     }

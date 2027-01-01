@@ -193,6 +193,10 @@ of the workflow `program` ([every system](../maintenance/EVERY_SYSTEM.md)).
   installed and the closed one came back), "Restart now" again with Don't Save (installed within two seconds, both
   workbooks opened again), "When I close DNA Calc" (it waited for the last window), and a list changed after signing (it
   was refused, and nothing was offered).
+- The whole way on Windows Server 2025, 1 January 2027 (`program.yml`, part `own-update`; `tools/release/Try-RunningUpdate.ps1`):
+  two DNA Calcs on a machine at GitHub, one with changes. The update of the program took 7,010 bytes of 310 million, "Restart
+  now" with Cancel and with Don't Save, "When I close DNA Calc" and the changed list did as they should, and no file of
+  the exchange stayed after the next start.
 - The whole way on Windows, 26 December 2026, with the kit of "A trial on Windows" (0.3.0, two DNA Calcs, WebView2, Windows
   Defender on, an unsigned program): every step passed. After Don't Save the workbooks were open again in 7.5 and 9.5 seconds;
   installed on closing, the new program was in place in 4.2 seconds. Not covered: signed files, a patch between versions that

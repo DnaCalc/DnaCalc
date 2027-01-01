@@ -1,0 +1,60 @@
+# numbers_keep_their_bits | True True True True True/0.666666666666667 0.666666666666667/String TRUE String #N/A String 46023 String x
+Dim s: Set s = Workbooks.Add.Worksheets(1)
+s.Range("A1").FormulaLocal = 2 / 3: s.Range("A2").Formula2R1C1 = 2 / 3: s.Range("A3:A4").FormulaR1C1 = Application.Transpose(Array(1 / 3, 2 / 3))
+s.Range("A5").Formula = CSng(1 / 3): s.Range("A6").Formula = "0.66666666666666663"
+r = (s.Range("A1").Value2 = 2 / 3) & " " & (s.Range("A2").Value2 = 2 / 3) & " " & (s.Range("A4").Value2 = 2 / 3) & " " & (s.Range("A5").Value2 = CDbl(CSng(1 / 3))) & " " & (s.Range("A6").Value2 <> 2 / 3)
+r = r & "/" & s.Range("A1").Formula & " " & s.Range("A2").Formula2R1C1
+s.Range("B1").Value = True: s.Range("B2").Value = CVErr(xlErrNA): s.Range("B3").Value = #1/1/2026#: s.Range("B4").Value = "x"
+r = r & "/" & TypeName(s.Range("B1").Formula2) & " " & s.Range("B1").Formula2 & " " & TypeName(s.Range("B2").Formula2) & " " & s.Range("B2").Formula2
+r = r & " " & TypeName(s.Range("B3").Formula2) & " " & s.Range("B3").Formula2 & " " & TypeName(s.Range("B4").Formula2) & " " & s.Range("B4").Formula2
+# a_number_as_text_cell | 0.666666666666667 String
+Dim s: Set s = Workbooks.Add.Worksheets(1): s.Range("A1").NumberFormat = "@": s.Range("A1").Formula = 2 / 3: r = s.Range("A1").Value & " " & TypeName(s.Range("A1").Value)
+# formulas_under_a_merge | =1+1 =1+1  0/=A1 =B1  /5
+Dim s: Set s = Workbooks.Add.Worksheets(1): s.Range("C2:D2").Merge: s.Range("B2:D2").FormulaR1C1 = "=1+1": s.Range("C4:D4").Merge
+s.Range("B4:D4").Formula = "=A1": s.Range("D6:E6").Merge: s.Range("E6").Formula2 = Array("=1"): s.Range("D6").Formula = 5
+s.Range("C2:D2").UnMerge: s.Range("C4:D4").UnMerge: s.Range("D6:E6").UnMerge
+r = s.Range("B2").Formula & " " & s.Range("C2").Formula & " " & s.Range("D2").Formula & " " & s.Range("E6").Value2 + 0 & "/" & s.Range("B4").Formula & " " & s.Range("C4").Formula & " " & s.Range("D4").Formula & " /" & s.Range("D6").Value
+# go_to_and_selecting | $C$4 1004 $C$4 0 $B$2 0 $D$4 0 $D$5 0 $D$6
+Dim s, n: Set s = Workbooks.Add.Worksheets(1): s.Range("B2").Locked = False: s.Protect
+Application.Goto s.Range("C4"): r = ActiveCell.Address
+On Error Resume Next
+s.EnableSelection = xlNoSelection: Application.Goto s.Range("B2"): r = r & " " & Err.Number & " " & ActiveCell.Address: Err.Clear
+s.EnableSelection = xlUnlockedCells: Application.Goto s.Range("B2"): r = r & " " & Err.Number & " " & ActiveCell.Address: Err.Clear
+s.Range("D4").Select: r = r & " " & Err.Number & " " & ActiveCell.Address: Err.Clear
+s.Unprotect: Application.Goto s.Range("D5"): r = r & " " & Err.Number & " " & ActiveCell.Address: Err.Clear
+s.EnableSelection = xlUnlockedCells: s.Protect: Application.Goto s.Range("D6"): r = r & " " & Err.Number & " " & ActiveCell.Address
+# what_activates_a_workbook | True True True
+Dim a, b: Set a = Workbooks.Add: a.Charts.Add: Set b = Workbooks.Add
+Application.Goto a.Worksheets(1).Range("C3"): r = (ActiveWorkbook Is a): b.Activate
+a.Charts(1).Activate: r = r & " " & (ActiveWorkbook Is a): b.Activate
+a.Worksheets(1).Activate: r = r & " " & (ActiveWorkbook Is a)
+# text_under_a_rule | 5.0 x/1/Null/General General/####
+Dim s: Set s = Workbooks.Add.Worksheets(1): s.Range("A1").Value = 5: s.Range("A2").Value = 1: s.Range("A3").Value = 1: s.Range("A4").Value = 50000
+s.Range("A1:A4").FormatConditions.Add(xlCellValue, xlGreater, "=3").NumberFormat = "0.0"" x""": s.Columns(1).ColumnWidth = 5
+r = s.Range("A1").Text & "/" & s.Range("A2:A3").Text & "/" & IIf(IsNull(s.Range("A1:A2").Text), "Null", "same") & "/" & s.Range("A1").DisplayFormat.NumberFormat & " " & s.Range("A1").DisplayFormat.NumberFormatLocal
+s.Columns(1).ColumnWidth = 4: r = r & "/" & s.Range("A4").Text
+# empty_cells_in_a_fill | 5,7,,9,11/17,,17,,/Item 2,,Item 3,,/46024,,46025,,/x,,x,,/15,,16,,
+Dim s, c, k, t: Set s = Workbooks.Add.Worksheets(1)
+s.Range("A1").Value = 1: s.Range("A2").Value = 3: s.Range("A1:A3").AutoFill s.Range("A1:A8")
+s.Range("B1").Value = 17: s.Range("B1:B2").AutoFill s.Range("B1:B6"), xlFillCopy
+s.Range("C1").Value = "Item 1": s.Range("C1:C2").AutoFill s.Range("C1:C6")
+s.Range("D1").Value = #1/1/2026#: s.Range("D1:D2").AutoFill s.Range("D1:D6")
+s.Range("E1").Value = "x": s.Range("E1:E2").AutoFill s.Range("E1:E6")
+s.Range("F5").Value = 17: s.Range("F5:F6").AutoFill s.Range("F1:F6")
+For Each c In s.Range("A4:A8"): r = r & c.Value2 & ",": Next: r = Left(r, Len(r) - 1)
+For k = 2 To 5: r = r & "/": For Each c In s.Cells(3, k).Resize(4): r = r & c.Value2 & ",": Next: Next
+r = r & "/": For Each c In s.Range("F1:F4"): r = r & c.Value2 & ",": Next
+# names_of_a_series_in_lines | East A Pens;East A Ink;East B Ink;West C Nibs/=SERIES(,Sheet1!$A$1:$C$4,Sheet1!$D$1:$D$4,1)/North Q1;North Q2
+Dim s, c, x: Set s = Workbooks.Add.Worksheets(1)
+s.Range("A1:D1").Value = Array("East", "A", "Pens", 1): s.Range("C2:D2").Value = Array("Ink", 2): s.Range("B3:D3").Value = Array("B", "Ink", 3): s.Range("A4:D4").Value = Array("West", "C", "Nibs", 4)
+Set c = s.ChartObjects.Add(1, 1, 200, 100).Chart.SeriesCollection.NewSeries
+c.XValues = s.Range("A1:C4"): c.Values = s.Range("D1:D4")
+For Each x In c.XValues: r = r & ";" & x: Next: r = Mid(r, 2) & "/" & c.Formula & "/"
+s.Range("F1:G1").Value = Array("North", ""): s.Range("F2:G2").Value = Array("Q1", "Q2"): s.Range("F3:G3").Value = Array(1, 2)
+c.Values = s.Range("F3:G3"): c.XValues = s.Range("F1:G2"): x = c.XValues: r = r & x(1) & ";" & x(2)
+# a_list_reads_its_own_workbook | Kinds 2 Kinds 3 pear/Results!A1:A2 2
+Dim s, o, b: Set s = ThisWorkbook.Worksheets("Data"): With ThisWorkbook.Worksheets("Results"): .Range("A1").Value = "apple": .Range("A2").Value = "pear": .Range("A3").Value = "fig": End With
+ThisWorkbook.Names.Add "Kinds", "=Results!$A$1:$A$2": Set b = Workbooks.Add
+Set o = s.OLEObjects.Add("Forms.ListBox.1", , , , , , , 10, 10, 80, 60): o.ListFillRange = "Kinds": r = o.ListFillRange & " " & o.Object.ListCount
+ThisWorkbook.Names("Kinds").RefersTo = "=Results!$A$1:$A$3": o.ListFillRange = "Kinds": r = r & " " & o.ListFillRange & " " & o.Object.ListCount & " " & o.Object.List(1)
+o.ListFillRange = "Results!A1:A2": r = r & "/" & o.ListFillRange & " " & o.Object.ListCount

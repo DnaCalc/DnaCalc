@@ -1116,8 +1116,7 @@ impl WorkbookAutomation {
                         // A formula is entered as Range.Formula enters it: it takes one value where it could give
                         // several, and what stands in more cells than one is relative to the first of them.
                         Some(CellInput::Formula(formula)) => {
-                            let formula = calc_doc_model::FormulaText::with_form(formula.text().clone(), calc_doc_model::FormulaForm::Legacy)
-                                .expect("a formula has a text");
+                            let formula = crate::shown::entered_ordinary(session.host().model(), origin, &formula);
                             let formula = if at == origin {
                                 formula
                             } else {
@@ -1594,7 +1593,7 @@ fn put_value(value: &AutoValue, date_system: Option<DateSystem>) -> Result<Put, 
     }))
 }
 
-fn put_number(value: f64) -> Result<FiniteNumber, AutoError> {
+pub(super) fn put_number(value: f64) -> Result<FiniteNumber, AutoError> {
     // Excel cell writes flush negative zero and signed subnormals to positive zero
     // (NUM.SUBNORMAL.CELL-WRITE, NUM.NEGZERO.CELL, dc-0610x).
     let value = if value == 0.0 || value.is_subnormal() { 0.0 } else { value };

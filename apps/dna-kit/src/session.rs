@@ -181,7 +181,7 @@ const PRESSED: &str = "[data-dnacalc=macro-prompt], [data-dnacalc=add-in-dialog]
     [data-dialog]:not([data-dialog=macro-security]):not([data-dialog=add-ins])";
 
 /// The element with the keyboard, when it is in what `selector` finds.
-fn focused_in(selector: &str) -> Option<leptos::web_sys::HtmlElement> {
+pub fn focused_in(selector: &str) -> Option<leptos::web_sys::HtmlElement> {
     use leptos::wasm_bindgen::JsCast;
     let element = document().active_element()?;
     element.closest(selector).ok()??;
@@ -443,6 +443,9 @@ impl Session {
             && self.peek(Client::stamp).map(|stamp| stamp.workbook) != Some(workbook)
         {
             self.set_skin_layer(None).expect("the built-in keymap is valid");
+        }
+        if changes.typed {
+            crate::paste_special::end_copy(self);
         }
         if changes.copy_mark {
             crate::paste_special::follow_mark(self, self.peek(Client::copy_mark));
@@ -1278,6 +1281,14 @@ impl Session {
         });
     }
 
+    /// Ends the marked copy or cut, and leaves nothing to paste; see [`Client::end_copy`].
+    pub(crate) fn end_copy(self) {
+        self.update(|client| {
+            client.end_copy();
+            Changes::default()
+        });
+    }
+
     pub fn look_offer(self) -> Option<LookOffer> {
         self.look.track();
         self.peek(|client| client.look_offer().cloned())
@@ -1814,6 +1825,30 @@ impl Session {
         });
     }
 
+    /// Types the text that the workbook answers with: at the caret of the open entry, or as the start of one in `at`. The keys
+    /// after it wait.
+    pub fn type_text_of<Q: Query<Answer = String>>(self, at: Key, query: Q) {
+        let selection = self.inner().editor_selection.borrow().clone();
+        let (edit, view) = (self.edit(), self.view());
+        self.ask_in_turn(query, move |result| {
+            if self.edit() != edit || self.view() != view || edit.is_none() && self.active() != Some(at) {
+                return;
+            }
+            let typed = match result {
+                Ok(answer) => answer.body,
+                Err(reason) => return self.refuse(reason),
+            };
+            let Some(edit) = edit else { return self.begin_edit(at, Some(typed)) };
+            let end = edit.text.encode_utf16().count();
+            let (start, end) = selection.as_ref().map_or((end, end), |selection| selection.bounds);
+            let (text, caret) = calc_skin::editor::replace_text(&edit.text, start, end, &typed);
+            self.edit_text(text);
+            if let Some(selection) = selection {
+                (selection.place)((caret, caret));
+            }
+        });
+    }
+
     pub fn undo_formula_bar_evaluation(self) -> bool {
         let mut bounds = None;
         self.update(|client| {
@@ -1887,15 +1922,24 @@ impl Session {
     }
 
     pub fn commit_edit(self) {
+        self.note_entry("Entered a formula", "Entered a value");
         self.update(Client::commit_edit);
     }
 
     pub fn commit_edit_selection(self) {
+        self.note_entry("Entered a formula in all selected cells", "Entered a value in all selected cells");
         self.update(Client::commit_edit_selection);
     }
 
     pub fn commit_legacy_array(self) {
+        self.note_entry("Entered an array formula", "Entered an array");
         self.update(Client::commit_legacy_array);
+    }
+
+    fn note_entry(self, formula: &'static str, value: &'static str) {
+        if let Some(formula_typed) = self.peek(|client| client.edit().map(|edit| edit.text.starts_with('='))) {
+            crate::steps::note(self, if formula_typed { formula } else { value }, "");
+        }
     }
 
     /// A double click or a right click on `areas`, before it does anything: a macro or an add-in that listens to it hears of it
@@ -2247,6 +2291,7 @@ impl Session {
 
     /// Opens a workbook with the password it was saved with. One that needs a password and has none asks for it.
     pub(crate) fn open_with_password(self, name: String, bytes: Vec<u8>, password: Option<String>) {
+        crate::steps::note(self, "Opened a workbook", crate::steps::kind_of_file(&name));
         self.update(|client| {
             client.open_with(name, bytes, password, move |name, bytes| {
                 crate::dialogs::protection::ask_open_password(self, name, bytes);
@@ -3409,8 +3454,16 @@ impl Session {
             )),
             _ => Ok(run),
         });
+        // Before it runs: what the command sets off comes after it.
+        let step = inner.commands.borrow().spec(&invocation.command).and_then(crate::steps::of_command);
+        if let Some((about, step)) = step {
+            crate::steps::note(self, about, step);
+        }
         let result = handler.and_then(|run| run(invocation).map_err(CommandError::Refused));
         if let Err(error) = &result {
+            if step.is_some() {
+                crate::steps::refused(self);
+            }
             let text = self.command_error(error);
             self.update(|client| client.refuse(Refusal::Invalid { reason: text }));
         }

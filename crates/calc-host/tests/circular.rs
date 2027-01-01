@@ -959,10 +959,12 @@ fn dc_hsa5_11__mixed_range_cancellation_and_supersession_keep_obligations() {
             .collect::<Vec<_>>();
         assert_eq!(admissions.len(), if cancel { 1 } else { 2 });
         assert_eq!(completions.len(), admissions.len());
-        for command in &admissions {
+        // C1 is on a circle and worked out to see whether it reads a cell of it this time. The
+        // interrupted command does not get that far.
+        for (command, last) in admissions.iter().zip([2, 3]) {
             assert_eq!(
                 p14_refused(&events, *command),
-                (1..=3).map(|column| at(1, column)).collect()
+                (1..=last).map(|column| at(1, column)).collect()
             );
         }
         let interrupted = completions
@@ -970,7 +972,7 @@ fn dc_hsa5_11__mixed_range_cancellation_and_supersession_keep_obligations() {
             .find(|r| r.command == admissions[0])
             .unwrap();
         assert_eq!(interrupted.coverage.required, 6);
-        assert_eq!(interrupted.coverage.refused, 3);
+        assert_eq!(interrupted.coverage.refused, 2);
         if cancel {
             assert_eq!(interrupted.outcome, CompletionOutcome::Cancelled);
         } else {

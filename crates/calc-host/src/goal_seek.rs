@@ -38,6 +38,25 @@ pub struct SearchReport {
     pub survey: Survey,
 }
 
+/// A part of a search that a person can interrupt: as many trials as fit in a moment.
+#[derive(Clone, Debug)]
+pub struct SearchTurn {
+    /// What the goal gave for each trial so far, those of the turns before first; `None` where it wasn't a number.
+    pub gave: Vec<Option<f64>>,
+    /// The number tried so far that came nearest, with what the goal gave for it.
+    pub best: Option<(f64, f64)>,
+    pub end: Option<TurnEnd>,
+}
+
+/// How a search in turns ended.
+#[derive(Clone, Debug)]
+pub enum TurnEnd {
+    Found,
+    NotFound,
+    /// Fast-calc can't serve: this search calculates the workbook for each trial ([`HostSession::prepare_goal_seek`]).
+    InTheSheet(Obstacle),
+}
+
 /// What is sought: the number for `changing` that brings `target` to `goal`.
 #[derive(Clone, Copy)]
 struct Sought {
@@ -91,12 +110,23 @@ fn refused(why: &str) -> AutoError {
     AutoError::not_modelled(format!("Range.GoalSeek: {why}"), "dc-xki2a")
 }
 
+/// What a person reads of an error.
+fn told(error: AutoError) -> String {
+    match error {
+        AutoError::Excel { description, .. } => description,
+        AutoError::NotModelled { what, .. } => what,
+        error => format!("{error:?}"),
+    }
+}
+
 fn too_large() -> AutoError {
     refused("trial exceeds the finite number range")
 }
 
 /// Why fast-calc can't serve a search.
 enum Leaves {
+    /// The turn is over.
+    Later,
     Obstacle(Obstacle),
     Refused(AutoError),
 }
@@ -148,6 +178,7 @@ impl HostSession {
                 Ok(found) => Ok(found),
                 Err(Leaves::Refused(why)) => Err(why),
                 Err(Leaves::Obstacle(met)) => return (Err(met), survey),
+                Err(Leaves::Later) => unreachable!("this search has no turns"),
             };
             (Ok(Ended { found, last, gave, trials }), survey)
         }).map_err(|why| refused(&why))
@@ -240,22 +271,7 @@ impl HostSession {
     /// found. Where fast-calc can't serve, the search runs in a copy of the workbook, or, if macros or add-in functions
     /// stand between the cells, in the workbook itself, whose cell then gets its number back.
     pub fn prepare_goal_seek(&mut self, target: CellKey, goal: &str, changing: CellKey) -> Result<(Vec<CellEdit>, SearchReport), String> {
-        let goal = match crate::entry::interpret_entry_in(goal, Some(&self.host().entry_environment())) {
-            Ok(Some(CellInput::Number(goal))) => goal.get(),
-            _ => return Err("Enter a number for the value to reach.".into()),
-        };
-        if !matches!(self.host().model().cell(target), Some(CellInput::Formula(_))) {
-            return Err("Cell must contain a formula.".into());
-        }
-        if !matches!(self.host().model().cell(changing), None | Some(CellInput::Number(_))) {
-            return Err("Cell must contain a value.".into());
-        }
-        let told = |error: AutoError| match error {
-            AutoError::Excel { description, .. } => description,
-            AutoError::NotModelled { what, .. } => what,
-            error => format!("{error:?}"),
-        };
-        let sought = self.sought(target, changing, goal).map_err(told)?;
+        let sought = self.sought_by_a_person(target, goal, changing)?;
         let (beside, survey) = self.seek_beside(&sought).map_err(told)?;
         let (ended, way, because) = match beside {
             Ok(ended) => (ended, Way::FastCalc, None),
@@ -265,7 +281,9 @@ impl HostSession {
                 let ended = if calls {
                     let unheard = std::mem::replace(&mut self.workbook_events.unheard, crate::events::Unheard::All);
                     let ended = self.seek_in_sheet(&sought);
+                    self.host.numbers_as_they_were = true;
                     let back = self.calculate_trial(&sought, sought.start);
+                    self.host.numbers_as_they_were = false;
                     self.workbook_events.unheard = unheard;
                     let revision = self.host().revision();
                     self.deliver_changes(DeltaCause::Committed { revision }, false);
@@ -287,8 +305,94 @@ impl HostSession {
             }
             None => return Err("Reference isn't valid.".into()),
         }
-        let edits = if ended.last == sought.start { Vec::new() } else { vec![sought.edit(ended.last)] };
-        Ok((edits, SearchReport { way, because, trials: ended.trials, survey }))
+        Ok((self.entered(&sought, ended.last), SearchReport { way, because, trials: ended.trials, survey }))
+    }
+
+    /// The edit that enters `found`, which a search in turns has found or a person was content with.
+    pub fn prepare_found(&self, target: CellKey, goal: &str, changing: CellKey, found: f64) -> Result<Vec<CellEdit>, String> {
+        let sought = self.sought_by_a_person(target, goal, changing)?;
+        if !found.is_finite() {
+            return Err("Enter a number for the value to reach.".into());
+        }
+        Ok(self.entered(&sought, Some(found)))
+    }
+
+    /// The edit that gives the changing cell the number `found`; none when it holds that already. With precision as
+    /// displayed a trial is rounded as an entry is, so a cell that holds more than it shows gets what was tried.
+    fn entered(&self, sought: &Sought, found: Option<f64>) -> Vec<CellEdit> {
+        let mut edits = vec![sought.edit(found)];
+        crate::command::as_displayed(self.host(), &[], &mut edits);
+        let holds = match &edits[0] {
+            CellEdit::Set { input: CellInput::Number(number), .. } => Some(number.get()),
+            _ => None,
+        };
+        if holds == sought.start { Vec::new() } else { edits }
+    }
+
+    /// The same search as [`Self::prepare_goal_seek`], in turns: `gave` is what the turns before have returned, and this one
+    /// goes on while `more` says so, with at least one trial. Nothing in the workbook changes, so a search is stopped
+    /// by not asking again. The search is the same each time, because every next trial follows from the values before it.
+    pub fn goal_seek_turn(
+        &self,
+        target: CellKey,
+        goal: &str,
+        changing: CellKey,
+        mut gave: Vec<Option<f64>>,
+        mut more: impl FnMut() -> bool,
+    ) -> Result<SearchTurn, String> {
+        let sought = self.sought_by_a_person(target, goal, changing)?;
+        let known = gave.len();
+        let results = [target];
+        self.host().with_fast_calc(|fast| {
+            if known == 0 && let Some(because) = slower_goal_seek(fast, &fast.survey(&[changing], &results), target) {
+                return Ok(SearchTurn { gave, best: None, end: Some(TurnEnd::InTheSheet(because)) });
+            }
+            let (mut made, mut best) = (0, None::<(f64, f64)>);
+            let value = |trial: Option<f64>| {
+                let value = if made < known {
+                    gave[made]
+                } else {
+                    if made > known && !more() {
+                        return Err(Leaves::Later);
+                    }
+                    let changed = BTreeMap::from([(changing, trial.map_or_else(CalcValue::empty, CalcValue::number))]);
+                    let value = fast.trial(changed, &results).remove(0).map_err(Leaves::Obstacle)?.as_number();
+                    gave.push(value);
+                    value
+                };
+                made += 1;
+                if let (Some(trial), Some(value)) = (trial, value)
+                    && best.is_none_or(|(_, before)| (value - sought.goal).abs() < (before - sought.goal).abs())
+                {
+                    best = Some((trial, value));
+                }
+                Ok(value)
+            };
+            let (found, ..) = sought.search(value, || Leaves::Refused(too_large()));
+            let end = match found {
+                Ok(Some(true)) => Some(TurnEnd::Found),
+                Ok(Some(false)) => Some(TurnEnd::NotFound),
+                Ok(None) => return Err("Reference isn't valid.".into()),
+                Err(Leaves::Later) => None,
+                Err(Leaves::Obstacle(met)) => Some(TurnEnd::InTheSheet(met)),
+                Err(Leaves::Refused(why)) => return Err(told(why)),
+            };
+            Ok(SearchTurn { gave, best, end })
+        })?
+    }
+
+    fn sought_by_a_person(&self, target: CellKey, goal: &str, changing: CellKey) -> Result<Sought, String> {
+        let goal = match crate::entry::interpret_entry_in(goal, Some(&self.host().entry_environment())) {
+            Ok(Some(CellInput::Number(goal))) => goal.get(),
+            _ => return Err("Enter a number for the value to reach.".into()),
+        };
+        if !matches!(self.host().model().cell(target), Some(CellInput::Formula(_))) {
+            return Err("Cell must contain a formula.".into());
+        }
+        if !matches!(self.host().model().cell(changing), None | Some(CellInput::Number(_))) {
+            return Err("Cell must contain a value.".into());
+        }
+        self.sought(target, changing, goal).map_err(told)
     }
 }
 

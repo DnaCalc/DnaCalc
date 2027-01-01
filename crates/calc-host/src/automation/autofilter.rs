@@ -440,11 +440,22 @@ impl WorkbookAutomation {
                 .definitions()
                 .auto_filter(sheet)
                 .is_some_and(|f| !f.columns.is_empty());
-            // An in-place AdvancedFilter is a filter too (ww24 e/: FilterMode True, AutoFilterMode False).
+            // An in-place AdvancedFilter is a filter too (ww24 e/: FilterMode True, AutoFilterMode False), and so is that of
+            // the table around the active cell.
             Ok(AutoValue::Bool(
-                filtering || self.in_place_rows(session.host(), sheet).is_some(),
+                filtering
+                    || self.in_place_rows(session.host(), sheet).is_some()
+                    || Self::table_filtered_at_active_cell(session, sheet).is_some(),
             ))
         })
+    }
+
+    /// The table around the active cell, where its filter has a condition (Excel 16.0.20729, 1 January 2027).
+    fn table_filtered_at_active_cell(session: &HostSession, sheet: SheetId) -> Option<String> {
+        let part = session.filtered_table_at_active_cell(sheet)?;
+        let mut tables = session.host().model().definitions().tables().iter();
+        let filter = tables.find(|table| table.part == part)?.filter.as_ref()?;
+        (!filter.columns.is_empty()).then_some(part)
     }
 
     /// Setting AutoFilterMode False removes the filter; setting it True is an error in Excel.
@@ -518,6 +529,9 @@ impl WorkbookAutomation {
             let host = session.host();
             let definitions = host.model().definitions();
             let revision = host.revision().get();
+            if let Some(part) = Self::table_filtered_at_active_cell(session, sheet) {
+                return Ok(SessionCommand::Command(WorkbookCommand::TableFilter { sheet, revision, part, change: FilterChange::Clear }));
+            }
             if definitions
                 .auto_filter(sheet)
                 .is_some_and(|filter| !filter.columns.is_empty())
@@ -534,19 +548,7 @@ impl WorkbookAutomation {
                 self.with_book_state(|state| state.in_place.remove(&sheet));
                 return Ok(SessionCommand::Edit { edits });
             }
-            let active = session.selection().active.filter(|cell| cell.sheet() == sheet);
-            let table = active.and_then(|cell| {
-                definitions.tables().iter().find(|table| {
-                    table.area.contains(cell)
-                        && table.filter.as_ref().is_some_and(|filter| !filter.columns.is_empty())
-                })
-            }).ok_or_else(|| AutoError::excel(1004, "Unable to get the ShowAllData property of the Worksheet class"))?;
-            Ok(SessionCommand::Command(WorkbookCommand::TableFilter {
-                sheet,
-                revision,
-                part: table.part.clone(),
-                change: FilterChange::Clear,
-            }))
+            Err(AutoError::excel(1004, "Unable to get the ShowAllData property of the Worksheet class"))
         })?;
         Ok(AutoValue::Empty)
     }

@@ -273,6 +273,26 @@ pub fn edited_text(host: &HostState, at: CellKey, input: Option<&CellInput>) -> 
     forms.into_iter().flatten().filter_map(text).find(reads_back).or_else(|| Some(digits(number)).filter(reads_back)).unwrap_or(plain)
 }
 
+/// The day of `now`, or its time to the minute, as Excel's Ctrl+; and Ctrl+Shift+: type them: the region's short date, and the
+/// time without seconds. `now` is a serial number that counts from 1900. `None` without a region.
+pub fn now_text(host: &HostState, now: f64, time: bool) -> Option<String> {
+    let environment = host.entry_environment();
+    let profile = environment.profile?;
+    let shown = |number: f64, code: &str| {
+        calc_func::cell_text(&profile, calc_func::locale::DateSystem::System1900, &calc_value::CalcValue::number(number), code).ok()
+    };
+    if !time {
+        return shown(now.trunc(), &profile.short_date_pattern.to_ascii_lowercase());
+    }
+    let minutes = (now.fract() * 1_440.0 + 1e-6).floor() / 1_440.0;
+    let zero = host.options().time_leading_zero.then_some("hh:mm");
+    let forms = [zero, profile.system_time, Some("h:mm AM/PM"), Some("h:mm")];
+    forms.into_iter().flatten().filter_map(|code| shown(minutes, &code.replace(":ss", ""))).find(|text| {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        matches!(calc_fml::read_entry_text(&units, &environment), Ok(Some(_)))
+    })
+}
+
 /// The text of the cell `at` in which Find and Replace look: [`edited_text`], and a formula as the formula bar shows it, with
 /// the `@` of an ordinary one.
 pub fn sought_text(host: &HostState, at: CellKey, input: Option<&CellInput>) -> String {

@@ -261,7 +261,7 @@ mod text_reach;
 mod solver;
 pub use solver::{Aim as SolverAim, Relation as SolverRelation, SolverAnswer, SolverConstraint, SolverEnd, SolverMethod, SolverMust, SolverRight, SolverSetUp};
 mod goal_seek;
-pub use goal_seek::{slower_goal_seek, SearchReport, Way as SearchWay};
+pub use goal_seek::{slower_goal_seek, SearchReport, SearchTurn, TurnEnd, Way as SearchWay};
 mod query;
 mod history;
 mod project;
@@ -317,7 +317,7 @@ pub use save_calculation::{
 };
 pub use session::{
     AsyncSource, BeforePaste, CalculationWatch, CommandIngress, DeltaCause, DeltaGap, DeltaMirror, DeltaSink, FileWritten, HostDelta, HostSession,
-    INTENT_LOG_LIMIT, IntentError, IntentReceipt, IntentRecord, Interest, MacroHistory, ReplayOutcome,
+    INTENT_LOG_LIMIT, IntentError, IntentReceipt, IntentRecord, Interest, MacroHistory, ProgramEntry, ReplayOutcome,
     SkinEditUnit, SkinIntent, SkinMove, SubscriptionId, UNDO_LIMIT, replay, watch_calculations,
 };
 pub use session_command::SessionCommand;

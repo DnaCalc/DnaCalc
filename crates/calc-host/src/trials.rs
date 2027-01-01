@@ -65,6 +65,8 @@ impl HostState {
             Why::AsksTheWorkbook => format!("{calls}, which uses the workbook in another way than through its arguments"),
             Why::Asynchronous => format!("{at} waits for {}, which answers later", function.unwrap_or("a function")),
             Why::NotCalled => format!("{calls}, which isn't called at the moment"),
+            Why::HeldBack(reason) if reason.is_empty() => format!("{calls}, which asks not to be called now"),
+            Why::HeldBack(reason) => format!("{calls}, which asks not to be called now: {reason}"),
             Why::LiveData => match function {
                 Some(function) => format!("{at} gets live data with {function}"),
                 None => format!("{at} gets live data"),
@@ -75,6 +77,11 @@ impl HostState {
             Why::NotCalculated => format!("{at} is not calculated yet"),
             Why::NotAnInput(what) => format!("{at} can't hold {what}"),
             Why::NoSlope(why) => format!("{at} {why}, so it has no slope"),
+            Why::UnlikeTheSheet => format!(
+                "{at} shows another value than {} gives here for the same cells. The function may answer differently while you \
+                 explore, or follow from something that isn't in the workbook",
+                function.unwrap_or("its function")
+            ),
             Why::UserFunction => format!("{calls}, which is a macro or an add-in function"),
             Why::LinkedWorkbook => format!("{at} reads another workbook, whose values stay as they are"),
             Why::Random => format!("{at} draws random numbers, which stay the same while values are tried"),

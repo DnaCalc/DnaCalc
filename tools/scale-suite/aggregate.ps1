@@ -6,6 +6,16 @@ foreach($kind in 'subtotal9','subtotal109','aggregate0','aggregate4','sparse'){
     $AggregateShapes+="$kind-aligned","$kind-below"
 }
 
+function Get-ScaleColumn([int]$Index){
+    $name=''
+    while($Index -gt 0){
+        $Index--
+        $name=[char](65+($Index%26))+$name
+        $Index=[math]::Floor($Index/26)
+    }
+    return $name
+}
+
 function New-AggregateBook($Job){
     $m=[int]$Job.cols
     $n=[int]$Job.rows
@@ -48,6 +58,22 @@ function New-AggregateBook($Job){
         }
     }
 
+    Write-FanBook $Job {
+        param($xml)
+        $end=if($sparse){$last}else{[math]::Max($m,$n)}
+        for($i=1;$i -le $end;$i++){
+            $hasValue=if($sparse){$i -in $occupied}else{$i -le $m}
+            if(!$hasValue -and $i -gt $n){continue}
+            $null=$xml.Append('<row r="'+$i+'">')
+            if($i -eq 1){$null=$xml.Append('<c r="A1"><v>1</v></c>')}
+            if($i -le $n){$null=$xml.Append('<c r="B'+$i+'"><f>'+$expression+'+ROW()</f></c>')}
+            if($hasValue){$null=$xml.Append('<c r="C'+$i+'"><v>1</v></c>')}
+            $null=$xml.Append('</row>')
+        }
+    }
+}
+
+function Write-FanBook($Job,[scriptblock]$WriteRows){
     $rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships'
     $ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'
     function Write-Part($Name,$Content){
@@ -71,27 +97,18 @@ function New-AggregateBook($Job){
             '<sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>')
         Write-Relationship 'xl/_rels/workbook.xml.rels' 'worksheet' 'worksheets/sheet1.xml'
         $xml=[Text.StringBuilder]::new('<worksheet xmlns="'+$ns+'"><sheetData>')
-        $end=if($sparse){$last}else{[math]::Max($m,$n)}
-        for($i=1;$i -le $end;$i++){
-            $hasValue=if($sparse){$i -in $occupied}else{$i -le $m}
-            if(!$hasValue -and $i -gt $n){continue}
-            $null=$xml.Append('<row r="'+$i+'">')
-            if($i -eq 1){$null=$xml.Append('<c r="A1"><v>1</v></c>')}
-            if($i -le $n){$null=$xml.Append('<c r="B'+$i+'"><f>'+$expression+'+ROW()</f></c>')}
-            if($hasValue){$null=$xml.Append('<c r="C'+$i+'"><v>1</v></c>')}
-            $null=$xml.Append('</row>')
-        }
+        & $WriteRows $xml
         Write-Part 'xl/worksheets/sheet1.xml' $xml.Append('</sheetData></worksheet>').ToString()
     } finally {$zip.Dispose()}
 }
 
-function Read-AggregatePoint($Job,[string]$Line,$Threads){
+function Read-FanPoint($Job,[string]$Line,$Threads){
     $prefix='dnacalc-growth/1 '
     if(!$Line.StartsWith($prefix)){throw 'Expected one growth result'}
     $r=$Line.Substring($prefix.Length)|ConvertFrom-Json
     # --one-growth also returns exit code zero for a failed correctness check.
     if($r.failed){throw $r.failed}
-    if($r.shape -ne 'fan' -or $r.checked -ne $Job.rows -or $r.rung -ne $Job.rows -or
+    if($r.shape -ne 'fan' -or $r.checked -ne $Job.outputs -or $r.rung -ne $Job.outputs -or
         $r.threads -ne $Threads -or $r.edit_cell -ne 'Sheet1!A1'){throw 'Unexpected growth result'}
     $phases=[ordered]@{}
     foreach($phase in 'first','full','edit','save'){
@@ -100,6 +117,28 @@ function Read-AggregatePoint($Job,[string]$Line,$Threads){
         $phases[$phase]=1e6*$seconds
         if($phase -ne 'save'){$phases[$phase+'_published']=$r.($phase+'_published')}
     }
+    # The raw growth record describes the fan oracle. The spill cases have one anchor.
+    if($Job.window){
+        foreach($phase in 'edit','restore','reedit'){
+            $seconds=$r.($phase+'_s')
+            $sent=$r.($phase+'_dispatch_s')
+            if($null -eq $seconds -or $null -eq $sent -or $sent -lt 0 -or $sent -gt $seconds -or
+                $r.($phase+'_published') -ne $Job.outputs){throw "Invalid window result for $phase"}
+            $phases[$phase]=1e6*$seconds
+            $phases[$phase+'_published']=$r.($phase+'_published')
+            $phases[$phase+'_dispatch']=1e6*$sent
+        }
+    }
+    if(($Job.window -or $Job.lookup -or ($Job.aggregate -and $Job.shape -cin $GapShapes)) -and
+        ($r.first_published -ne $Job.outputs -or $r.full_published -ne $Job.outputs -or $r.edit_published -ne $Job.outputs)){
+        throw 'Expected one published result per formula per phase'
+    }
+    if(($Job.unique -or $Job.slice) -and ($r.first_published -ne 1 -or $r.full_published -ne 1 -or $r.edit_published -ne 1)){
+        throw 'Expected one published anchor per phase'
+    }
     [pscustomobject]@{shape=$Job.shape;rows=$Job.rows;cols=$Job.cols;threads=$r.threads
-        open=1e6*$r.open_s;phases=$phases;growth=$r}
+        open=1e6*$r.open_s;phases=$phases;growth=$r
+        peak_private_bytes=$r.peak_private_bytes;peak_ws_bytes=$r.peak_ws_bytes
+        before_first_peak_private_bytes=$r.before_first_peak_private_bytes
+        after_first_peak_private_bytes=$r.after_first_peak_private_bytes}
 }

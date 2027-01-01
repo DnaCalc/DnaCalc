@@ -1,0 +1,135 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "shown-spill",
+ "shape": [
+  "reentry"
+ ],
+ "source": {
+  "author": "DNA Calc",
+  "section": "Entering the shown text again",
+  "statement": "Formulas over a spilled range entered with Range.Formula while it has one cell, then it grows"
+ },
+ "description": "Formulas over a spilled range entered with Range.Formula while it has one cell, then it grows",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": 1,
+     "B2": "=SEQUENCE(A1)",
+     "K2": "=FORMULATEXT(H2)",
+     "K3": "=FORMULATEXT(H3)",
+     "K4": "=FORMULATEXT(H4)",
+     "K5": "=FORMULATEXT(H5)",
+     "K6": "=FORMULATEXT(H6)",
+     "K7": "=FORMULATEXT(H7)",
+     "K8": "=FORMULATEXT(H8)",
+     "K9": "=FORMULATEXT(H9)",
+     "K10": "=FORMULATEXT(H10)",
+     "K11": "=FORMULATEXT(H11)",
+     "K12": "=FORMULATEXT(H12)",
+     "K13": "=FORMULATEXT(H13)",
+     "K14": "=FORMULATEXT(H14)",
+     "K15": "=FORMULATEXT(H15)",
+     "K16": "=FORMULATEXT(H16)",
+     "K17": "=FORMULATEXT(H17)"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "type",
+   "Grid!H2",
+   "=B2#*2"
+  ],
+  [
+   "type",
+   "Grid!H3",
+   "=ABS(B2#)"
+  ],
+  [
+   "type",
+   "Grid!H4",
+   "=SUM(ABS(B2#))"
+  ],
+  [
+   "type",
+   "Grid!H5",
+   "=IF(B2#>0,1,0)"
+  ],
+  [
+   "type",
+   "Grid!H6",
+   "=-B2#"
+  ],
+  [
+   "type",
+   "Grid!H7",
+   "=B2#&\"x\""
+  ],
+  [
+   "type",
+   "Grid!H8",
+   "=LEN(B2#)"
+  ],
+  [
+   "type",
+   "Grid!H9",
+   "=VLOOKUP(1,B2#,1,0)"
+  ],
+  [
+   "type",
+   "Grid!H10",
+   "=COUNTIF(B2#,B2#)"
+  ],
+  [
+   "type",
+   "Grid!H11",
+   "=TRANSPOSE(B2#)"
+  ],
+  [
+   "type",
+   "Grid!H12",
+   "=LAMBDA(x,x+1)(B2#)"
+  ],
+  [
+   "type",
+   "Grid!H13",
+   "=LAMBDA(x,SUM(x+1))(B2:B4)"
+  ],
+  [
+   "type",
+   "Grid!H14",
+   "=LET(x,B2#,x+1)"
+  ],
+  [
+   "type",
+   "Grid!H15",
+   "=IFERROR(B2:B4,99)"
+  ],
+  [
+   "type",
+   "Grid!H16",
+   "=EDATE(B2#,1)"
+  ],
+  [
+   "type",
+   "Grid!H17",
+   "=CHOOSE(1,B2#)"
+  ],
+  [
+   "set",
+   "Grid!A1",
+   3
+  ],
+  [
+   "set",
+   "Grid!A1",
+   1
+  ],
+  [
+   "calculate-full"
+  ]
+ ]
+}

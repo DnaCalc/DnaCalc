@@ -997,7 +997,7 @@ impl WorkbookAutomation {
     /// Whether this workbook's session is lent to a running macro or event, so other workbooks'
     /// macros reach it through that loan.
     pub fn is_lent(&self) -> bool {
-        event_loan(self, |_| ()).is_some()
+        self.runtime().call_stack.holds(self)
     }
     /// Run `call` on the session a running macro or event lent this workbook ([`Self::is_lent`]):
     /// `None` when nothing is lent or the loan is in use (VBA stopped inside a calculation or a
@@ -1673,7 +1673,10 @@ impl WorkbookAutomation {
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             let Access::Invocation(context) = own else { unreachable!("it was made above") };
-            let answer = context.call_user_function(&name, &arguments).map_err(|why| AutoError::not_modelled(why, OWNER))?;
+            let answer = match calc_func::exploring_function(&name, &arguments, Some(&mut *context)) {
+                Some(answer) => answer,
+                None => context.call_user_function(&name, &arguments).map_err(|why| AutoError::not_modelled(why, OWNER))?,
+            };
             access = answer.as_reference().cloned();
             match &access {
                 Some(_) => Ok(AutoValue::Empty),

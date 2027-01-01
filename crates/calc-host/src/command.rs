@@ -685,7 +685,7 @@ pub(crate) fn as_displayed(host: &HostState, before: &[CellEdit], edits: &mut [C
     use calc_doc_model::SheetEdit::{Insert, InsertChartSheet};
     // The cells of a copied sheet hold what their source displayed already.
     let copies = |edit: &CellEdit| matches!(edit, CellEdit::Sheet(Insert { .. } | InsertChartSheet { .. }));
-    if !host.precision_as_displayed() || before.iter().chain(&*edits).any(copies) {
+    if !host.precision_as_displayed() || host.numbers_as_they_were || before.iter().chain(&*edits).any(copies) {
         return;
     }
     let all: Vec<CellEdit> = before.iter().chain(&*edits).cloned().collect();
@@ -851,7 +851,7 @@ fn stage_slice<T>(
         }
     }
     // The cells of a copied sheet hold what their source displayed already.
-    if host.precision_as_displayed() && filled.is_none() {
+    if host.precision_as_displayed() && filled.is_none() && !host.numbers_as_they_were {
         let formats = FormatsAfter::new(host, edits);
         for operation in &mut batch.operations {
             if let WorkbookOp::SetCell {
@@ -1654,12 +1654,19 @@ fn stage_slice<T>(
         },
     );
 
+    let table_users_bound = engine.binds_table_users_alone();
     let committed = calc_engine::commit_edit(engine);
     let before = Arc::clone(&host.model);
     host.install_skin_revision(document.into_model());
     let touched = changed_cells.iter().map(|at| at.sheet()).chain(cleared_areas.iter().map(|area| area.sheet()));
     host.keep_last_rows(&before, touched.chain(axis_edits.iter().map(|edit| edit.sheet())).collect());
-    if tables_changed || initializes_sheet || fills_rows || names_go {
+    host.keep_hidden_rows(&before, axis_edits.is_empty() && batch.operations.iter().any(|op| match op {
+        WorkbookOp::SetAxisFormat(edit) => edit.axis() == calc_doc_model::Axis::Rows,
+        WorkbookOp::SetAutoFilter { .. } => true,
+        WorkbookOp::SetTables(_) => table_filter_changed,
+        _ => false,
+    }));
+    if tables_changed && !table_users_bound || initializes_sheet || fills_rows || names_go {
         host.engine = host
             .engine
             .rebuilt_holding_results(&host.model, &|at| Some(at))

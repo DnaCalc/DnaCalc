@@ -18,9 +18,17 @@ on:
         type: string
         default: ""
       group:
-        description: "One group of cases alone, for a try in the browsers (not in the window)"
+        description: "One group of cases alone, for a try in the browsers (not in the window); two as `one --group two`"
         type: string
         default: ""
+      only:
+        description: 'The part browsers: only these, as [{"machine": "windows-2025", "browser": "firefox"}]'
+        type: string
+        default: ""
+      times:
+        description: "The part browsers: how often the cases run, for one that fails now and then"
+        type: string
+        default: "1"
       safari-on:
         description: "Safari alone: on which Mac. When no macos-15 is to be had, macos-26-intel often is"
         type: string
@@ -58,6 +66,8 @@ jobs:
       # The program for a desktop has its own code for macro windows.
       - name: The page for the program
         run: cargo xtask app bundle classic-preview --out target/packed --pack target/page/calc-page.block
+      - name: Neither names a folder of this machine
+        run: root=$PWD; . deploy/linux/common.sh; no_builders_folders target/page/files target/packed
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: page
@@ -71,7 +81,7 @@ jobs:
       fail-fast: false
       matrix:
         include: >-
-          ${{ fromJSON(contains(inputs.parts, 'browsers') && '[
+          ${{ fromJSON(inputs.only || contains(inputs.parts, 'browsers') && '[
           {"machine": "ubuntu-24.04", "browser": "chromium"}, {"machine": "ubuntu-24.04", "browser": "firefox"},
           {"machine": "windows-2025", "browser": "chromium"}, {"machine": "windows-2025", "browser": "firefox"},
           {"machine": "macos-15", "browser": "safari"}]' || format('[{{"machine": "{0}", "browser": "safari"}}]', inputs.safari-on)) }}
@@ -113,7 +123,11 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p target/result
-          cargo xtask app smoke classic-preview --bundle target/page/files --browser ${{ matrix.browser }} --suite ${{ inputs.suite }} ${{ inputs.group && format('--group {0}', inputs.group) }} | tee target/result/smoke.log
+          failed=0
+          for time in $(seq 1 ${{ inputs.times }}); do
+            cargo xtask app smoke classic-preview --bundle target/page/files --browser ${{ matrix.browser }} --suite ${{ inputs.suite }} ${{ inputs.group && format('--group {0}', inputs.group) }} | tee -a target/result/smoke.log || failed=1
+          done
+          exit $failed
       - &say
         if: always()
         shell: bash
@@ -191,6 +205,13 @@ jobs:
       - run: deploy/mac/package.sh target/result
         env:
           DNACALC_CALC_PAGE: target/page/calc-page.block
+      # macOS 27 refuses a library whose table of names starts elsewhere (.cargo/config.toml). Older ones take it.
+      - name: The C library's table of names starts at a multiple of 8
+        run: |
+          cargo build --locked -p calc-hosting-ffi
+          at=$(otool -l target/debug/libdnacalc.dylib | awk '$1 == "stroff" { print $2 }')
+          echo "MAC the table of names starts at $at" | tee -a target/result/library.log
+          [ -n "$at" ] && [ $((at % 8)) -eq 0 ]
       - name: It opens a workbook in its window
         run: |
           log=target/result/mac.log

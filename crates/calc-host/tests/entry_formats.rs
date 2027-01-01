@@ -49,7 +49,7 @@ fn sheet(book: &HostSession) -> SheetId {
 }
 
 fn put(book: &mut HostSession, at: CellKey, text: &str, regional: bool, form: FormulaForm) -> Result<(), String> {
-    let entries = vec![(GridArea::cell(at), text.to_owned())];
+    let entries = vec![(GridArea::cell(at), text.into())];
     let receipt = book.dispatch(SkinIntent::EnterEntries { entries, form, regional });
     receipt.error.map_or(Ok(()), |error| Err(format!("{error:?}")))
 }
@@ -615,6 +615,52 @@ fn dc_dmyvi__a_shortened_percent_entry_is_read_as_excel_reads_it() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The newer error words are errors when a person types them, and stay text when a program puts them in with
+/// Range.Formula (Excel 16.0.20729, 1 January 2027).
+#[test]
+fn typed_error_words() {
+    use calc_doc_model::value::WorksheetErrorCode::*;
+    let mut book = book(" ");
+    let at = CellKey::new(sheet(&book), 2, 3).unwrap();
+    for (text, error) in [("#CALC!", Calc), ("#SPILL!", Spill), ("#FIELD!", Field), ("#calc!", Calc), ("#GETTING_DATA", GettingData)] {
+        type_in(&mut book, at, text).unwrap();
+        assert_eq!(book.host().model().cell(at), Some(&CellInput::Error(error)), "{text}");
+        put(&mut book, at, text, false, FormulaForm::Dynamic).unwrap();
+        assert_eq!(book.host().model().cell(at) == Some(&CellInput::Error(error)), error == GettingData, "{text}");
+    }
+    type_in(&mut book, at, "'#CALC!").unwrap();
+    assert!(matches!(book.host().model().cell(at), Some(CellInput::Text(_))));
+}
+
+/// Home and Ctrl+Home pass over hidden rows and columns (Excel 16.0.20729, 1 January 2027).
+#[test]
+fn home_passes_over_hidden_cells() {
+    use calc_host::{WorkbookCommand, sheet_boundary};
+    use calc_session_types::SheetBoundary::{RowStart, SheetStart};
+    for (row, column, frozen, start) in [
+        (false, false, false, (1, 1)),
+        (false, true, false, (1, 2)),
+        (true, false, false, (2, 1)),
+        (true, true, false, (2, 2)),
+        (true, true, true, (3, 2)),
+    ] {
+        let mut book = book(" ");
+        let sheet = sheet(&book);
+        let hide = |rows| WorkbookCommand::AxisFormat { sheet, rows, first: 1, count: 1, size_bits: None, hidden: Some(true) };
+        let commands = [
+            row.then(|| hide(true)),
+            column.then(|| hide(false)),
+            frozen.then_some(WorkbookCommand::FreezePanes { sheet, rows: 2, columns: 1 }),
+        ];
+        for command in commands.into_iter().flatten() {
+            assert!(book.dispatch(SkinIntent::Command(command)).accepted());
+        }
+        let at = CellKey::new(sheet, 7, 5).unwrap();
+        let to = |boundary| sheet_boundary(book.host(), at, boundary).map(|at| (at.row(), at.column()));
+        assert_eq!((to(SheetStart), to(RowStart)), (Some(start), Some((7, start.1))), "{row} {column} {frozen}");
+    }
 }
 
 /// What the formula bar shows, entered as it is, leaves the cell as it was: an @, the name of a linked file, and an error

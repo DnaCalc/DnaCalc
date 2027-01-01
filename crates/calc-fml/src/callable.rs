@@ -188,6 +188,9 @@ pub struct CallableDescriptor {
     pub thread_safe: bool,
     /// Whether the provider advertises asynchronous completion.
     pub asynchronous: bool,
+    /// Whether the provider hides it: formulas can call it, but no list of functions shows it.
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 impl CallableDescriptor {

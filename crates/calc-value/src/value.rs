@@ -822,6 +822,7 @@ enum ValueMetadata {
     SheetNamedReference,
     GroupCellReference,
     Written,
+    ErrorWithReason,
     Unread(CellKey, Option<Arc<dyn Any + Send + Sync>>),
 }
 
@@ -846,6 +847,9 @@ impl fmt::Debug for CalcValue {
         }
         if self.is_excel_overflow() {
             out.field("excel_overflow", &true);
+        }
+        if self.is_error_with_reason() {
+            out.field("with_reason", &true);
         }
         if self.is_sheet_named_reference() {
             out.field("sheet_named", &true);
@@ -881,6 +885,8 @@ impl fmt::Debug for CalcValue {
 // derived `PartialEq` of a type that holds values needs. A qualification it left out would make
 // two different values equal, so it covers callable identity, image and cube members, and a cell
 // not read yet, alike.
+// An error's mark of being kept with its reason and a number's of being written are left out: a
+// reading of Excel's that a test compares with cannot tell them.
 impl PartialEq for CalcValue {
     fn eq(&self, other: &Self) -> bool {
         if self.is_excel_overflow() || other.is_excel_overflow() {
@@ -1084,6 +1090,22 @@ impl CalcValue {
         Self::new(CoreValue::Error(code))
     }
 
+    /// An error Excel keeps with the reason for it, as the REGEX functions give theirs. It is the
+    /// error everywhere, in a cell and after it too, but VALUETOTEXT and ARRAYTOTEXT write it in
+    /// quotes in the strict form (Excel 16.0.20729, engine cases ms-matchgrid-nomatch, -pattern and
+    /// -optional).
+    pub fn error_with_reason(code: WorksheetErrorCode) -> Self {
+        Self {
+            core: CoreValue::Error(code),
+            metadata: Some(Arc::new(ValueMetadata::ErrorWithReason)),
+        }
+    }
+
+    /// Whether the value is an error kept with its reason ([`Self::error_with_reason`]).
+    pub fn is_error_with_reason(&self) -> bool {
+        matches!(self.metadata.as_deref(), Some(ValueMetadata::ErrorWithReason))
+    }
+
     /// Creates a value representing an empty cell.
     pub fn empty() -> Self {
         Self::new(CoreValue::Empty)
@@ -1218,6 +1240,7 @@ impl CalcValue {
                 | ValueMetadata::SheetNamedReference
                 | ValueMetadata::GroupCellReference
                 | ValueMetadata::Written
+                | ValueMetadata::ErrorWithReason
                 | ValueMetadata::Unread(..),
             )
             | None => None,
@@ -1297,6 +1320,7 @@ impl CalcValue {
                 None | Some(ValueMetadata::Written),
             )
             | (Some(ValueMetadata::ExcelOverflow), Some(ValueMetadata::ExcelOverflow))
+            | (Some(ValueMetadata::ErrorWithReason), Some(ValueMetadata::ErrorWithReason))
             | (
                 Some(ValueMetadata::SheetNamedReference),
                 Some(ValueMetadata::SheetNamedReference),

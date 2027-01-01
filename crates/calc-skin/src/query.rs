@@ -280,6 +280,9 @@ query!(
     /// How much a worksheet and the workbook hold.
     StatisticsOf { sheet: Sheet } => crate::WorkbookStatistics, |q: &StatisticsOf| WorkbookQuery::Statistics { sheet: q.sheet });
 query!(
+    /// Today's date or the time now, as a person types it.
+    NowTextOf { time: bool } => String, |q: &NowTextOf| WorkbookQuery::NowText { time: q.time });
+query!(
     /// The duplicate rows of a range.
     DuplicatesIn { selected: Area, columns: Vec<u32>, header: Option<bool> } => crate::DuplicateSummary,
     |q: &DuplicatesIn| WorkbookQuery::DuplicateRows { selected: q.selected, columns: q.columns.clone(), header: q.header });
@@ -410,12 +413,16 @@ query!(
     DriversOf { scope: SourceRef } => crate::Drivers, |q: &DriversOf| WorkbookQuery::Drivers { scope: q.scope.clone() });
 query!(
     /// What results would show if other cells held other values: for each state, an answer for each result.
-    TrialsOf { states: Vec<Vec<(Key, crate::RawValue)>>, results: Vec<Key>, calls: bool } => Vec<Vec<crate::TrialAnswer>>,
-    |q: &TrialsOf| WorkbookQuery::Trials { states: q.states.clone(), results: q.results.clone(), calls: q.calls });
+    TrialsOf { states: Vec<Vec<(Key, crate::RawValue)>>, results: Vec<Key>, calls: bool, anyway: bool } => Vec<Vec<crate::TrialAnswer>>,
+    |q: &TrialsOf| WorkbookQuery::Trials { states: q.states.clone(), results: q.results.clone(), calls: q.calls, anyway: q.anyway });
 query!(
     /// Whether trials can tell some results when other cells change, and which cells stand in the way.
-    FastCalcOf { inputs: Vec<Key>, results: Vec<Key> } => crate::FastCalcAnswer,
-    |q: &FastCalcOf| WorkbookQuery::FastCalc { inputs: q.inputs.clone(), results: q.results.clone() });
+    FastCalcOf { inputs: Vec<Key>, results: Vec<Key>, calls: bool } => crate::FastCalcAnswer,
+    |q: &FastCalcOf| WorkbookQuery::FastCalc { inputs: q.inputs.clone(), results: q.results.clone(), calls: q.calls });
+query!(
+    /// The next trials of a Goal Seek.
+    GoalSeekOf { target: Key, goal: String, changing: Key, gave: Vec<crate::RawValue> } => crate::GoalSeekAnswer,
+    |q: &GoalSeekOf| WorkbookQuery::GoalSeek { target: q.target, goal: q.goal.clone(), changing: q.changing, gave: q.gave.clone() });
 query!(
     /// A worksheet's scenarios with their values.
     ScenarioCasesOf { sheet: Sheet } => Vec<crate::ScenarioCase>, |q: &ScenarioCasesOf| WorkbookQuery::ScenarioCases { sheet: q.sheet });

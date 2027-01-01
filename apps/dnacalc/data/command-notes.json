@@ -549,6 +549,7 @@
   "grid.insert-chart": "Puts the chart kind chosen in the menu, drawn from the selected cells, in the middle of the window.",
   "grid.insert-chart-sheet": "Draws a column chart of the current range on a chart sheet of its own.",
   "grid.insert-checkboxes": "Puts a checkbox in each selected cell. An empty cell becomes FALSE, and any other keeps its value.",
+  "grid.insert-date": "Types today's date at the caret, or as a new entry of the active cell, in the short date form of the workbook's region. The entry stays open.",
   "grid.insert-default-chart": "Puts a clustered column chart, drawn from the selected cells, in the middle of the window.",
   "grid.insert-drawing": "Puts a shape, text box, line or picture on the sheet at the given place and selects it.",
   "grid.insert-line-break": "Puts a line break into the text being edited.",
@@ -559,6 +560,7 @@
   "grid.insert-table-row-below": "Inserts one row in the table below its selected last row.",
   "grid.insert-table-rows": "Inserts as many rows in the table as the selection covers, above it. Cells outside the table's columns stay.",
   "grid.insert-text-box": "Takes up a text box. The next drag or click on the sheet draws it, and its text can be typed at once.",
+  "grid.insert-time": "Types the time of now at the caret, or as a new entry of the active cell, without seconds. The entry stays open.",
   "grid.insert-worksheet": "Inserts a worksheet before the active sheet.",
   "grid.italic": "Turns italic on or off for the selected cells, from the state the selected cells share, or the active cell's where they differ.",
   "grid.last-column-entry": "Moves the pick in the open entry list to the last entry.",
@@ -1007,6 +1009,8 @@
   "shell.help": "Opens the Help pane, which lists the keyboard shortcuts.",
   "shell.look-for-updates": "Looks on DNA Calc's site for a newer version now, and prepares it in the background. Nothing is installed.",
   "shell.look-for-updates-by-itself": "Switches on or off that DNA Calc looks for updates by itself. The choice is kept for this person on this computer.",
+  "shell.next-part": "Gives the keyboard to the next part of the window, such as the ribbon, the worksheet, a side panel, the sheet tabs or the status bar.",
+  "shell.previous-part": "Gives the keyboard to the part of the window before this one.",
   "shell.search": "Opens or closes the search box for commands and cells.",
   "shell.show-formula-bar": "Shows or hides the formula bar.",
   "shell.small-form": "Hides the title row, the ribbon and the status bar, or shows them again.",
@@ -1090,5 +1094,8 @@
   "grid.pivot-style": "Gives the PivotTable at the active cell the style that the argument names.",
   "grid.pivot-style-clear": "Takes the style off the PivotTable at the active cell.",
   "grid.pivot-list-formulas": "Lists the calculated fields and items of the PivotTable, in the order in which they are worked out, on a new sheet.",
-  "grid.pivot-name": "Renames the PivotTable at the active cell to the argument."
+  "grid.pivot-name": "Renames the PivotTable at the active cell to the argument.",
+  "grid.select-array": "Selects the whole array that the active cell belongs to, as Go To Special does.",
+  "grid.select-column-differences": "Selects the cells that differ from the active cell's row in each selected column, as Go To Special does.",
+  "grid.select-row-differences": "Selects the cells that differ from the active cell's column in each selected row, as Go To Special does."
 }

@@ -1200,6 +1200,13 @@ fn style_changes() {
     all_run(include_str!("fixtures/ordinary-macros/style_changes.txt"));
 }
 
+/// What stands beside the faults that the third bundle of questions showed: the same causes in other members, ranges and
+/// kinds of values.
+#[test]
+fn near_bundle_3() {
+    all_run(include_str!("fixtures/ordinary-macros/near_bundle_3.txt"));
+}
+
 /// Conditional formats as the macro recorder writes them (dc-3zb90), and changes to rules already made.
 #[test]
 fn conditional_rules() {
@@ -1734,4 +1741,28 @@ fn a_chart_that_was_opened_again_keeps_its_names_and_takes_changes() {
             r = ActiveSheet.ChartObjects(1).Chart.SeriesCollection(1).Values"#, backend);
         assert!(refused.contains("a chart series over a cell whose formula"), "{refused}");
     }
+}
+
+/// The third bundle of questions, as Excel 16.0.20729 answered them on 1 January 2027. `known.txt` names the questions that
+/// DNA Calc answers otherwise, each with its line in docs/reviews/findings.tsv; a question that agrees has to leave it.
+#[test]
+fn bundle_3_questions() {
+    let code = include_str!("fixtures/excel-bundle-3/Bundle3.bas");
+    let known: Vec<_> = include_str!("fixtures/excel-bundle-3/known.txt").lines().filter_map(|line| line.split_whitespace().next()).collect();
+    let mut wrong = Vec::new();
+    for asked in include_str!("fixtures/excel-bundle-3/excel.txt").split("## ").skip(1) {
+        let (sub, excel) = asked.split_once('\n').unwrap();
+        let code = code.replace("Private Sub Say(", &format!(
+            "Public Sub One()\n f = FreeFile\n Open ThisWorkbook.Path & \"\\one.tsv\" For Output As #f\n {sub}\n Close #f\nEnd Sub\nPrivate Sub Say("
+        ));
+        for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+            let ours = answers(&code, "Call One", "one.tsv", backend);
+            let ours: Vec<_> = ours.lines().map(str::trim_end).collect();
+            let agrees = ours == excel.lines().collect::<Vec<_>>();
+            if agrees == known.contains(&sub) {
+                wrong.push(format!("{sub} in {backend:?}: {}\n{}", if agrees { "agrees now, take it out of known.txt" } else { "differs" }, ours.join("\n")));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
 }

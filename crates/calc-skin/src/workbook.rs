@@ -406,6 +406,8 @@ pub enum WorkbookQuery {
     InvalidCells { sheet: Sheet },
     /// How much a worksheet and the workbook hold. New in 1.35.
     Statistics { sheet: Sheet },
+    /// Today's date or the time now, as the region of the workbook types it. New in 1.124.
+    NowText { time: bool },
     /// Where the sparkline at `at` and its group take their data; nothing for another cell. New in 1.37.
     SparklineSources { at: Key },
     /// The styles that the sparkline at a cell can have. New in 1.50.
@@ -469,19 +471,32 @@ pub enum WorkbookQuery {
     Drivers { scope: SourceRef },
     /// What `results` would show if other cells held other values, once for each of `states`. A cell that a state
     /// leaves out stays as it is. Nothing is written and nothing on the worksheet changes. At most [`MOST_TRIALS`]
-    /// results over all states; the answer can hold fewer states than were asked when their time is over. New in 1.118. Macros and add-in functions
-    /// are called for it only with `calls`, which is new in 1.120: set it when the person has asked for values that need
-    /// them. Otherwise a result that needs one is withheld.
+    /// results over all states; the answer can hold fewer states than were asked when their time is over. New in 1.118.
+    /// Macros and add-in functions are called for it only with `calls`, which is new in 1.120: set it when the person has
+    /// asked for values that need them. Otherwise a result that needs one is withheld. They can hear that a person
+    /// explores, and some then give no real answer. With `anyway`, new in 1.122, they hear of a search instead.
     Trials {
         states: Vec<Vec<(Key, RawValue)>>,
         results: Vec<Key>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         calls: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        anyway: bool,
     },
     /// Whether [`Self::Trials`] can tell `results` when `inputs` change, and if not, which cells stand in the way.
     /// Without inputs every formula that the results follow from counts. At most [`MOST_DRIVERS`] cells of each. New in
-    /// 1.120.
-    FastCalc { inputs: Vec<Key>, results: Vec<Key> },
+    /// 1.120. With `calls`, new in 1.122, the functions are called once with the values that the cells hold, and the
+    /// remark `UnlikeTheSheet` tells when one gives something else than its cell shows.
+    FastCalc {
+        inputs: Vec<Key>,
+        results: Vec<Key>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        calls: bool,
+    },
+    /// A Goal Seek in turns, for a search that can take long: each answer has the trials of a moment, and the next
+    /// question gives `gave` of the answer before. Who stops asking stops the search. Nothing is entered; the change of
+    /// the same name does that with the number found. Macros and add-in functions are called. New in 1.122.
+    GoalSeek { target: Key, goal: String, changing: Key, gave: Vec<RawValue> },
     /// The scenarios of a worksheet with the values they hold. New in 1.118.
     ScenarioCases { sheet: Sheet },
     ViewPart,
@@ -1002,6 +1017,21 @@ pub struct WorksheetGeometry {
 }
 
 impl WorksheetGeometry {
+    /// The row and column where Ctrl+Home goes: the first ones behind the frozen panes that are not hidden.
+    pub fn home(&self) -> (u32, u32) {
+        let gone = |size: Option<f64>, hidden: bool| hidden || size == Some(0.0);
+        let (first_row, first_column) = (self.frozen_rows + 1, self.frozen_columns + 1);
+        let row = if self.rows_hidden {
+            self.rows.iter().filter(|row| row.0 >= first_row && !gone(row.1, row.2)).map(|row| row.0).min()
+        } else {
+            let hidden: std::collections::HashSet<u32> = self.rows.iter().filter(|row| gone(row.1, row.2)).map(|row| row.0).collect();
+            (first_row..=calc_value::MAX_ROWS).find(|row| !hidden.contains(row))
+        };
+        let hidden: Vec<(u32, u32)> = self.columns.iter().filter(|span| gone(span.2, span.3)).map(|span| (span.0, span.1)).collect();
+        let column = (first_column..=calc_value::MAX_COLUMNS).find(|at| !hidden.iter().any(|(first, last)| (*first..=*last).contains(at)));
+        (row.unwrap_or(first_row), column.unwrap_or(first_column))
+    }
+
     /// The table that holds the cell `at` of this worksheet.
     pub fn table_at(&self, at: Key) -> Option<&TableFacts> {
         self.tables.iter().find(|table| table.area.area().zip(at.cell()).is_some_and(|(area, at)| area.contains(at)))
@@ -2182,11 +2212,14 @@ pub enum ModelChange {
         change: SparklineEdit,
     },
     /// Data > What-If Analysis > Goal Seek: `changing` gets the number with which the formula in `target` gives `goal`,
-    /// a number as a person types it. Refused when none is found. New in 1.32.
+    /// a number as a person types it. Refused when none is found. New in 1.32. With `found`, new in 1.122, nothing is
+    /// searched: `changing` gets this number, which the query of the same name has found.
     GoalSeek {
         target: Key,
         goal: String,
         changing: Key,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        found: Option<RawValue>,
     },
     /// Data > Remove Duplicates, with the arguments of [`WorkbookQuery::DuplicateRows`]: of the rows that show the same
     /// in `columns` the first stays, and the rows below move up inside the range. New in 1.34.
@@ -3395,6 +3428,27 @@ pub struct FastCalcAnswer {
     pub calls: u64,
 }
 
+/// How far a Goal Seek in turns has come. New in 1.122.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GoalSeekAnswer {
+    /// What the formula gave for each trial so far; blank where it gave no number.
+    pub gave: Vec<RawValue>,
+    /// The number tried so far that came nearest to the goal, and what the formula shows for it.
+    pub best: Option<(RawValue, String)>,
+    /// How long one trial of this answer took, in thousandths of a second.
+    pub millis: u64,
+    pub end: Option<GoalSeekEnd>,
+}
+
+/// How a Goal Seek in turns ended. New in 1.122.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GoalSeekEnd {
+    Found,
+    NotFound,
+    /// It can only calculate the workbook for each trial, for this reason: the change `GoalSeek` does that in one go.
+    InTheSheet(FastCalcNote),
+}
+
 /// A cell that stands in the way of trials, or a remark about one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FastCalcNote {
@@ -3722,8 +3776,13 @@ pub enum Operation {
     /// The page put its copy or cut on the system clipboard. The application's other pages hear it as
     /// [`Event::ClipboardWritten`]. New in 1.121.
     WroteCopy { workbook: WorkbookId, written: WrittenCopy },
-    /// End the marked copy or cut, whoever made it. The page can still paste its own last copy.
-    ClearCopyMark { workbook: WorkbookId },
+    /// End the marked copy or cut, whoever made it. The page can still paste its own last copy, unless `all` is set.
+    ClearCopyMark {
+        workbook: WorkbookId,
+        /// Nothing is left to paste either, as when the person types an entry. New in 1.123.
+        #[serde(default)]
+        all: bool,
+    },
     /// Pin the current publication for these page bindings without editing the workbook.
     PinBaseline { expected: Stamp, bounds: Vec<Bound>, budget: Budget },
     /// Protect a worksheet or the workbook's structure, with the password `credential` names or without one.

@@ -111,14 +111,21 @@ pub(crate) fn explicit_intersections(model: Option<&ModelRoot>, at: CellKey, sho
 /// [`explicit_intersections`] where `settled` says which names show an `@` whatever they stand for.
 pub(crate) fn intersections_with(model: &ModelRoot, at: CellKey, shown: &str, settled: &dyn Fn(&str) -> Option<bool>) -> Option<String> {
     calc_fml::eval::explicit_legacy_intersections(shown, |name| {
-        let names = model.definitions().name_table();
-        settled(name).or_else(|| {
-            let node = names
-                .lookup(NameScope::Sheet(at.sheet()), name)
-                .or_else(|| names.lookup(NameScope::Workbook, name))?;
-            calc_fml::eval::name_shows_intersection(&node.definition().formula)
-        })
+        settled(name).or_else(|| names_intersection(model, at, name))
     })
+}
+
+/// `formula` as an ordinary one entered in the cell `at`, with the `@` that Excel then writes into its LAMBDA bodies.
+pub(crate) fn entered_ordinary(model: &ModelRoot, at: CellKey, formula: &FormulaText) -> FormulaText {
+    let marked = calc_fml::eval::with_lambda_intersections(&formula.text().to_string_lossy(), |name| names_intersection(model, at, name));
+    let text = marked.map_or_else(|| formula.text().clone(), |text| calc_value::ExcelText::from_utf16_code_units(text.encode_utf16().collect()));
+    FormulaText::with_form(text, FormulaForm::Legacy).expect("a formula has a text")
+}
+
+fn names_intersection(model: &ModelRoot, at: CellKey, name: &str) -> Option<bool> {
+    let names = model.definitions().name_table();
+    let node = names.lookup(NameScope::Sheet(at.sheet()), name).or_else(|| names.lookup(NameScope::Workbook, name))?;
+    calc_fml::eval::name_shows_intersection(&node.definition().formula)
 }
 
 /// Only the table references of a formula shown in the cell `at`, as Excel shows them.

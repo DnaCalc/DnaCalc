@@ -34,6 +34,8 @@ function Project($name, $language, $change) {
 $major = , @('</TargetFramework>', '</TargetFramework><RollForward>Major</RollForward>')
 foreach ($l in 'cs', 'vb', 'fs') { Project "Made$l" $l; Project "Major$l" $l $major }
 Project 'Tencs' 'cs' (, @('net6.0-windows', 'net10.0-windows'))
+# What the DNA Calc IDE sets in each new project.
+foreach ($l in 'cs', 'vb', 'fs') { Project "Ide$l" $l (@('net6.0-windows', 'net10.0-windows'), $major[0]) }
 'packages: ' + ((Get-ChildItem "$env:USERPROFILE\.nuget\packages\exceldna.*" -Directory | ForEach-Object { "$($_.Name) $((Get-ChildItem $_ -Directory).Name -join ', ')" }) -join '; ')
 Get-Content (Get-ChildItem "$at\Majorcs\obj", "$at\Majorcs\bin" -Recurse -Filter '*64.dna' | Select-Object -First 1)
 
@@ -86,8 +88,10 @@ function Whole($name, $language) {
     $buttons = if ($language -eq 'fs') { @{ on = 'Run a macro'; says = 'Hello from a macro!' }, @{ on = 'Run a class member'; says = 'Hello from F#!' } } else { @{ on = 'My Button'; says = 'Hello!' } }
     if ($language -ne 'fs') {
         Check "$name the button's picture" {
-            $about = Get-FromPage $page "(() => { const b = $(Shows 'My Button').closest('button,[role=button]'); return b.outerHTML.slice(0, 900) + ' ## ' + [...b.querySelectorAll('img')].map(i => i.naturalWidth + 'x' + i.naturalHeight).join() + ' ## ' + [...b.querySelectorAll('*')].map(e => getComputedStyle(e).backgroundImage).filter(x => x !== 'none').map(x => x.slice(0, 60)).join() })()"
-            $about | Out-File "$Pictures\$name-button.txt"; if ($about -notmatch ' ## [1-9]\d*x[1-9]|## .*## url') { throw $about }; ($about -split ' ## ')[1, 2] -join ' '
+            # The ribbon is drawn on a canvas, so only the screen shows it: the template's picture is green.
+            $seen = [Drawing.Bitmap]::new("$Pictures\$name-ribbon.png"); $green = 0
+            foreach ($y in 105..139) { foreach ($x in 0..299) { $c = $seen.GetPixel($x, $y); if ($c.G -gt $c.R + 60 -and $c.G -gt $c.B + 60) { $green++ } } }
+            $seen.Dispose(); if ($green -lt 40) { throw "$green green pixels" }; "$green green pixels"
         }
     }
     foreach ($b in $buttons) {
@@ -141,6 +145,7 @@ Whole 'Tencs' 'cs'
 $env:DOTNET_ROLL_FORWARD = 'Major'; Seen 'Madecs' 'only NET 10, DOTNET_ROLL_FORWARD Major'; $env:DOTNET_ROLL_FORWARD = $null
 Only '11.0'
 Seen 'Madecs' 'only NET 11, project as made'; Whole 'Majorcs' 'cs'
+foreach ($l in 'cs', 'vb', 'fs') { Whole "Ide$l" $l }
 Only ''
 Seen 'Madecs' 'no NET at all'
 "$failed wrong"; if ($failed) { exit 1 }

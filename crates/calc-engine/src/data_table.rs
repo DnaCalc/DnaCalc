@@ -28,7 +28,7 @@ use crate::graph::Prerequisite;
 use crate::read::{ObservedEvaluation, ReadObserver, RecalcView, SnapshotCatalog, WorkbookReader};
 use crate::random::RandomStream;
 use crate::recalc::{ReadersKey, dirty_closure, live_anchor};
-use crate::result::{Calculation, NotModeled};
+use crate::result::{Calculation, FormulaResult, NotModeled};
 use crate::spill::SpillOutcome;
 use crate::state::{ArrayRole, Binding, EngineState};
 use calc_doc_model::{CellInput, DataTable, DataTableInputs, ModelRoot};
@@ -213,6 +213,8 @@ pub(crate) struct AffectedSets {
     /// The formulas that draw random numbers: each cell of a table has them drawn anew, also those that read no input
     /// cell (Excel 16.0.20729, engine questions trialstale-draws, sheet Through).
     draws: OnceLock<BTreeSet<NodeId>>,
+    /// Whether the table that begins at a cell reads itself ([`crate::table_waits::reads_itself`]).
+    itself: Mutex<BTreeMap<CellKey, bool>>,
 }
 
 #[derive(Debug, Default)]
@@ -253,6 +255,11 @@ impl AffectedSets {
             self.found.insert(node, reads.to_vec());
             self.order.push(node);
         }
+    }
+
+    fn reads_itself(&self, state: &EngineState, inputs: &ModelRoot, table: &DataTable) -> bool {
+        let mut itself = self.itself.lock().unwrap_or_else(PoisonError::into_inner);
+        *itself.entry(table.area().first()).or_insert_with(|| crate::table_waits::reads_itself(state, inputs, table))
     }
 
     fn get(
@@ -416,6 +423,15 @@ pub(crate) fn evaluate_cell(
         }
         held = pairs;
     }
+    if sets.reads_itself(state, inputs, table) {
+        // What its cells hold now: those before this one what this calculation gave them.
+        for cell in cells_of(table.area()) {
+            let Some(node) = state.node_at(cell) else { continue };
+            let held = view.progress.staged(node).or_else(|| state.result(cell)).and_then(FormulaResult::calculated);
+            let value = held.map_or_else(|| CalcValue::number(0.0), |(value, _)| value.clone());
+            overrides.entry(cell).or_insert(value);
+        }
+    }
     let what_if = under(
         overrides,
         observe.map(|(calculation, observer)| TableObserver {
@@ -568,6 +584,8 @@ struct Trial<'a> {
     reads: RefCell<Option<BTreeMap<CellKey, CalcValue>>>,
     /// No user function is called but those that promise to use their arguments alone.
     withheld: bool,
+    /// What user functions are called for.
+    purpose: calc_fml::CallPurpose,
     /// The arrays whose size it asks for.
     sizes: RefCell<BTreeSet<CellKey>>,
 }
@@ -841,8 +859,8 @@ impl WhatIf<'_> {
             None => instance.plan().calls_only_on_arguments(functions),
         });
         let mut effects = match self.trial {
-            Some(trial) if trial.withheld => calc_fml::UserFunctionEffects::withholding(),
-            _ => calc_fml::UserFunctionEffects::watching(),
+            Some(trial) if trial.withheld => calc_fml::UserFunctionEffects::withholding(trial.purpose),
+            _ => calc_fml::UserFunctionEffects::watching(self.trial.map(|trial| trial.purpose).unwrap_or_default()),
         };
         let mut reader = WhatIfReader { what_if: self, denial: Cell::new(None) };
         let mut scratch = EvalScratch::new();
