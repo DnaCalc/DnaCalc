@@ -711,6 +711,18 @@ pub(crate) fn serve_on(
     serve_mode(dir, headers, port, false, None)
 }
 
+/// What reached the page last, for a case that fails, and how many presses did.
+const HEAR: &str = r#"if (!window.__dcEvents) {
+window.__dcEvents = [];
+window.__dcPresses = 0;
+addEventListener("pointerdown", () => { __dcPresses++; }, true);
+for (const type of ["pointerdown", "keydown", "input", "change", "focusin", "paste"]) addEventListener(type, event => {
+  const at = event.target;
+  __dcEvents.push([type, at.dataset?.command || at.dataset?.dnacalc || at.dataset?.cell || at.tagName || "", event.key || at.files?.length || "", String(at.value ?? "").slice(0, 20)].join(" "));
+  __dcEvents.splice(0, __dcEvents.length - 24);
+}, true);
+} return true;"#;
+
 /// Every 2D canvas in memory and none for WebGL, so that the sheet is the table: on every page that a Safari run shows.
 /// GitHub's Macs have no graphics chip, and Safari waits 15 seconds there for each drawing in its graphics process,
 /// which then fails.
@@ -869,14 +881,7 @@ fn answer(
     } else if worker_latency && name.as_deref() == Some("smoke-latency.js") {
         Some(br#"window.__dcHeldReplies=[];const NativeWorker=window.Worker;window.Worker=class extends NativeWorker {set onmessage(fn){this.handler=fn;super.onmessage=fn?event=>setTimeout(()=>{const deliver=()=>fn.call(this,event);if(window.__dcHoldReplies)window.__dcHeldReplies.push(deliver);else deliver();},300):null;}get onmessage(){return this.handler;}};"#.to_vec())
     } else if plain_canvas && name.as_deref() == Some("smoke-canvas.js") {
-        Some(br#"for (const kind of [HTMLCanvasElement, OffscreenCanvas]) { const own = kind.prototype.getContext; kind.prototype.getContext = function (name, options) { return name === "webgl2" ? null : own.call(this, name, name === "2d" ? { ...options, willReadFrequently: true } : options); }; }
-// What reached the page last, for a case that fails.
-window.__dcEvents = [];
-for (const type of ["keydown", "input", "change", "focusin", "paste"]) addEventListener(type, event => {
-  const at = event.target;
-  __dcEvents.push([type, at.dataset?.dnacalc || at.dataset?.cell || at.tagName || "", event.key || at.files?.length || "", String(at.value ?? "").slice(0, 20)].join(" "));
-  __dcEvents.splice(0, __dcEvents.length - 24);
-}, true);"#.to_vec())
+        Some(br#"for (const kind of [HTMLCanvasElement, OffscreenCanvas]) { const own = kind.prototype.getContext; kind.prototype.getContext = function (name, options) { return name === "webgl2" ? null : own.call(this, name, name === "2d" ? { ...options, willReadFrequently: true } : options); }; }"#.to_vec())
     } else if (worker_latency || plain_canvas) && name.as_deref() == Some("index.html") {
         let scripts: String = [(plain_canvas, "smoke-canvas.js"), (worker_latency, "smoke-latency.js")].iter()
             .filter(|(wanted, _)| *wanted).map(|(_, script)| format!("<script src=\"{script}\"></script>")).collect();
@@ -3769,8 +3774,19 @@ fn act_click(app: &App, session: &Session, name: &str) -> Result<(), String> {
             before = now;
         }
     }
+    let presses = || session.script("return window.__dcPresses ?? null;").ok().and_then(|count| count.as_u64()).filter(|_| session.safari);
+    let before = presses();
     let element = session.element(&selector)?;
-    match session.post(&format!("/element/{element}/click"), json!({})) {
+    let clicked = session.post(&format!("/element/{element}/click"), json!({}));
+    // Safari's driver says that it clicked, but no press reached the page when the part was drawn anew just then: a cell
+    // after the change to another sheet. A page that is left by the click starts a count of its own.
+    if clicked.is_ok() && before.is_some() && before == presses() {
+        println!("{} SMOKE safari pressed nothing at {selector}, once more", app.label);
+        let current = session.element(&selector)?;
+        session.post(&format!("/element/{current}/click"), json!({}))?;
+        return Ok(());
+    }
+    match clicked {
         // A worker reply can replace a control between lookup and click. The stale-reference
         // response means no click was dispatched; reacquire once, including field clicks.
         Err(error) if error.contains("stale element reference") => {
@@ -3928,6 +3944,7 @@ fn start_group(app: &App, session: &Session, page: &str) -> Result<(), String> {
             // A heartbeat records every stretch the page's main thread was blocked, so a slow
             // step can say whether the page or the worker was busy (see `note_slow_step`).
             session.script("if(!window.__dcStalls){window.__dcStalls=[];let last=performance.now();setInterval(()=>{const now=performance.now();if(now-last>250)window.__dcStalls.push([Math.round(last),Math.round(now-last)]);last=now;},50);window.__dcWork=[];const note=(kind,data)=>{const text=typeof data==='string'?data:(Array.isArray(data)&&typeof data[0]==='string'?data[0]:'');window.__dcWork.push([kind,Math.round(performance.now()),text.slice(0,text.includes('Failure')?300:48)]);};const send=Worker.prototype.postMessage;Worker.prototype.postMessage=function(message,...rest){if(!this.__dcTraced){this.__dcTraced=true;this.addEventListener('message',e=>note('reply',e.data));}note('send',message);return send.call(this,message,...rest);};}return true;")?;
+            session.script(HEAR)?;
             phases.mark("app ready");
             phases.report(app, session);
             if session.safari {
@@ -4294,7 +4311,7 @@ fn run_browser(
                             println!("{} OPEN DIALOGS AT FAILURE: {dialogs}",app.label);
                         }
                     }
-                    if session.safari && let Ok(state) = session.script("return JSON.stringify({events: window.__dcEvents, status: document.querySelector('[data-dnacalc=status]')?.textContent, seam: window.__dnaProbe?.().seam, stamp: window.__dnaProbe?.().stamp, isolated: window.crossOriginIsolated, bar: document.querySelector('[data-dnacalc=formula-bar]')?.value, title: document.querySelector('.dna-book-title')?.textContent});") {
+                    if let Ok(state) = session.script("return JSON.stringify({events: window.__dcEvents, status: document.querySelector('[data-dnacalc=status]')?.textContent, seam: window.__dnaProbe?.().seam, stamp: window.__dnaProbe?.().stamp, isolated: window.crossOriginIsolated, bar: document.querySelector('[data-dnacalc=formula-bar]')?.value, title: document.querySelector('.dna-book-title')?.textContent});") {
                         println!("{} STATE AT FAILURE: {}", app.label, state.as_str().unwrap_or_default());
                     }
                     if case

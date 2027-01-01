@@ -129,7 +129,11 @@ impl Panel {
     pub fn leave(self) {
         let asked = self.asked.try_update_value(|asked| { *asked += 1; *asked }).unwrap_or_default();
         set_timeout(move || {
-            let inside = self.node.try_get_untracked().flatten().zip(document().active_element()).is_some_and(|(panel, active)| panel.contains(Some(&active)));
+            // A press on a choice doesn't bring Safari's keyboard to it, so the pointer holds the card open too.
+            let inside = self.node.try_get_untracked().flatten().is_some_and(|panel| {
+                document().active_element().is_some_and(|active| panel.contains(Some(&active)))
+                    || panel.closest(".dna-notice:hover").is_ok_and(|under| under.is_some())
+            });
             if self.asked.try_get_value() == Some(asked) && !inside {
                 self.close();
             }

@@ -8,8 +8,10 @@ See the measurements and reproduction commands for
 [blocked spills and linked arrays](WAVE.md),
 [sorting with calculated keys](RANK.md),
 [shared ranges and changing spills](INTERLEAVE.md),
-[whole-row and whole-column dependencies](SPAN.md) and
-[conditional aggregation](CRITERIA.md).
+[whole-row and whole-column dependencies](SPAN.md),
+[conditional aggregation](CRITERIA.md),
+[GROUPBY and PIVOTBY](GROUPING.md) and
+[repeated use of defined names](NAMES.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -572,3 +574,83 @@ empty set has no average. For every pair except `-number`, append
 `-k1` to give every row the same ID. For wild, reverse, negative,
 exact and eight, also try `-k4`, `-k16`, `-k64`, `-k256` or `-k1024`. The IDs cycle
 after that many rows. Without a limit every ID is distinct.
+
+## GROUPBY and PIVOTBY
+
+```powershell
+./tools/scale-suite/run.ps1 -Grouping -Distinct '64,256,1024' -Extra '0,512,4096' -Shapes 'sum-first,sum-last,sum-switch' -Excel
+```
+
+Use N = 4–4096 distinct keys and M = 0–65536 extra rows with N × (N + M)
+at most 16,777,216. The CSV fields rows and cols carry N and M. Growth
+from zero extra rows has a timing ratio and no size exponent.
+
+The first N input rows introduce each key once. The next M repeat key 1.
+For SUM, the first amount for that key is 1 − M, then each extra row
+contributes 1. All other amounts equal their key. The formula in B1
+extracts sorted totals and adds A1. Both engines check every output for
+its row number plus A1 after calculations and each edit (1 → 2 → 1 → 2).
+DNA must publish one anchor. Excel also checks the first cell below B.
+
+| Prefix | Operation |
+| --- | --- |
+| sum, text | GROUPBY with SUM on numeric keys or fixed-width labels |
+| max | GROUPBY with MAX. All amounts equal their key |
+| pair, prefix | GROUPBY with two fields. Put a constant field after or before the numeric key |
+| pivot, across | PIVOTBY with the keys on rows or columns and a constant on the other axis. Remove headers and return a vertical result |
+| unique | SORT of UNIQUE on the numeric keys alone. This control omits the aggregation |
+
+For each prefix, add `-first`, `-second`, `-quarter`, `-half` or `-last`.
+Swap the first record with the record at that position in the first N
+(rounded up). All subsequent repeats are unchanged.
+
+* `sum-switch`, `text-switch`, `pivot-switch` include one extra candidate
+  for key 1 just after the first N. A filter admits only one candidate.
+  Changing A1 from 1 to 2 makes key 1 appear last among distinct keys
+  and adds 10,000 to its total. The formula subtracts this exact change
+  from just the first output before adding A1.
+* `sum-toggle`, `pivot-toggle`, `across-toggle` keep key 1 first. They
+  start with amounts equal to the keys. A1 = 2 includes the M repeats
+  and A1 = 1 excludes them. The formula removes the expected increase
+  of M from just the first output when included.
+
+## Repeated use of defined names
+
+```powershell
+./tools/scale-suite/run.ps1 -Names -Readers '4,16' -Levels '4,7,10' -Shapes 'guard,local,split,shared,cells-guard' -Excel
+```
+
+N readers use a chain of D workbook names above `Step_0`, which is
+`Sheet1!$A$1+0`. Start small. N must be 4–2048, D must be 1–16 and
+N × 2^D must be at most 262,144. The CSV uses rows for readers and
+cols for levels.
+
+Each level returns 1 for A1 = 1, or its level number plus 2 for A1 = 2.
+A1 goes from 1 to 2 to 1 to 2. Column B removes the expected increase
+of D when A1 = 2 and adds the row number. All N cells must equal their
+row plus A1 after every calculation. Below, P means the preceding name
+and X means the absolute reference to A1.
+
+| Shape | Definition or layout |
+| --- | --- |
+| guard | `IF(P=1,1,P+1)` |
+| input | `IF(X=1,1,P+1)` |
+| local | `LET(term,P,IF(term=1,1,term+1))` |
+| split, shared, atK | As guard, with C1 holding the middle level rounded down, the last level or level K (0 through D). Later uses of that level read C1 |
+| chain | `P+(X-1)` |
+| branch, choose | `IF(X=1,P,P+1)` or `CHOOSE(X,P,P+1)` |
+| lazy | `IF(X=1,P,X+level)` |
+| both, let | `MIN(P,P)+(X-1)` directly or using one LET binding for P |
+| gated | `MIN(P,IF(X=1,1000,P))+(X-1)` |
+| cells-guard, cells-branch, cells-both, cells-gated | Same expressions in C1 through C(D+1). The workbook keeps the equivalent names unused |
+
+The array shapes below use guard definitions and one anchor. Each adds
+a check of the final name to SEQUENCE and A1. An incorrect result adds
+1,000. The harness checks all N spill values and Excel also checks the
+first cell below the spill.
+
+| Shape | Where the check runs |
+| --- | --- |
+| vector | Once alongside SEQUENCE |
+| map | Inside the MAP lambda on each element |
+| capture | Once in LET, then the MAP lambda uses the bound value |
