@@ -785,6 +785,8 @@ pub(crate) struct Sweep {
 struct Sought {
     cyclic: BTreeSet<NodeId>,
     below: BTreeSet<NodeId>,
+    /// Those of both that are sure to wait, in order ([`surely_wait`]).
+    sure: Vec<NodeId>,
 }
 
 /// The value of a formula of the [`Sweep`]; `None` when its result is no value.
@@ -1544,7 +1546,9 @@ impl RecalcWork {
             && !cyclic.iter().chain(&below).any(calls)
         {
             self.below.clear();
-            self.sought = Some(Sought { cyclic, below });
+            let open = |node: &NodeId| self.progress.is_scheduled(*node) && !self.progress.is_evaluated(*node);
+            let sure = surely_wait(state, cyclic.union(&below).copied().filter(open).collect());
+            self.sought = Some(Sought { cyclic, below, sure });
         } else {
             self.add_cyclic(state, cyclic);
             self.below = below;
@@ -1555,7 +1559,8 @@ impl RecalcWork {
     fn sweep_what_waits(&mut self, state: &EngineState, sought: Sought) {
         let progress = &self.progress;
         let open = |node: &NodeId| progress.is_scheduled(*node) && !progress.is_evaluated(*node);
-        let Sought { mut cyclic, mut below } = sought;
+        let Sought { mut cyclic, mut below, sure } = sought;
+        debug_assert!(sure.iter().all(open), "each waited");
         cyclic.retain(open);
         below.retain(open);
         self.order.retain(open);
@@ -1580,6 +1585,38 @@ impl RecalcWork {
             self.iterates.add(node, held);
         }
     }
+}
+
+/// The formulas among `nodes`, in order and not calculated yet, that wait for themselves or for one that does,
+/// whatever the cells hold: each surely reads another of them.
+fn surely_wait(state: &EngineState, mut nodes: Vec<NodeId>) -> Vec<NodeId> {
+    let mut reads = vec![0u32; nodes.len()];
+    let mut edges: Vec<(usize, usize)> = Vec::with_capacity(nodes.len());
+    for (reader, node) in nodes.iter().enumerate() {
+        if let Some(Binding::Placed(instance, ArrayRole::Cell)) = state.bindings.get(node) {
+            instance.surely_reads(&mut |cell| {
+                if let Some(read) = state.node_at(cell).and_then(|read| nodes.binary_search(&read).ok()) {
+                    edges.push((read, reader));
+                    reads[reader] += 1;
+                }
+            });
+        }
+    }
+    edges.sort_unstable();
+    // Those that read none of the others may be calculated, and then those that read only these.
+    let mut free: Vec<usize> = (0..nodes.len()).filter(|at| reads[*at] == 0).collect();
+    while let Some(read) = free.pop() {
+        let from = edges.partition_point(|edge| edge.0 < read);
+        for &(_, reader) in edges[from..].iter().take_while(|edge| edge.0 == read) {
+            reads[reader] -= 1;
+            if reads[reader] == 0 {
+                free.push(reader);
+            }
+        }
+    }
+    let mut reads = reads.into_iter();
+    nodes.retain(|_| reads.next().is_some_and(|reads| reads > 0));
+    nodes
 }
 
 /// The value a formula on a cycle starts iterating from: the value the cell holds, as Excel's
@@ -6856,7 +6893,11 @@ fn next_node(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) -> 
         if work.next < work.order.len() {
             let node = work.order[work.next];
             work.next += 1;
-            if work.range_refused.contains(&node)
+            // A debug build evaluates the formulas sure to wait as well, to see that they do.
+            let waits = !cfg!(debug_assertions)
+                && work.sought.as_ref().is_some_and(|sought| sought.sure.binary_search(&node).is_ok());
+            if waits
+                || work.range_refused.contains(&node)
                 || work.progress.is_evaluated(node)
                 || work.waits_on.contains_key(&node)
             {
@@ -6865,7 +6906,7 @@ fn next_node(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) -> 
             return Some(node);
         }
         if let Some(sought) = work.sought.take()
-            && !work.waits_on.is_empty()
+            && !(work.waits_on.is_empty() && sought.sure.is_empty())
         {
             work.sweep_what_waits(state, sought);
             continue;
