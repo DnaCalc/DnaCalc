@@ -368,6 +368,9 @@ fn xml(rng: &mut Rng) -> [Value; 2] {
     let tag = format!("{prefix}{}", rng.pick(&["item", "price", "entry"]));
     let count = 2 + rng.gen_range(3);
     let choice = rng.gen_range(9);
+    // Each position after the prefix should find two items, so either
+    // filter tests both which items match and how their IDs spill.
+    let count = if choice == 7 { 4 } else { count };
     let suffix = if choice == 7 { *rng.pick(&["A", "Pro", "-12"]) } else { "" };
     let path = match choice {
         0 => format!("//{tag}/@id"),
@@ -377,7 +380,7 @@ fn xml(rng: &mut Rng) -> [Value; 2] {
         4 => format!("//{tag}/@id | //{tag}/@amount"),
         5 => format!("//{tag}[@amount>0]"),
         6 => format!("//{tag}[.>0]"),
-        7 => format!("//{tag}[substring(.,2)='{suffix}']/@id"),
+        7 => format!("//{tag}[substring(.,{})='{suffix}']/@id", rng.pick(&[2, 3])),
         8 if rng.chance(0.8) => return xml_times(rng),
         _ => format!("//{tag}"),
     };
@@ -392,8 +395,8 @@ fn xml(rng: &mut Rng) -> [Value; 2] {
         };
         // The same code after a one-unit and a two-unit UTF-16 prefix.
         let value = match (choice, id) {
-            (7, 1) => format!("{}{suffix}", rng.pick(&["📦", "𠀀", "😀"])),
-            (7, 2) => format!("{}{suffix}", rng.pick(&["X", "é", "4"])),
+            (7, 1 | 4) => format!("{}{suffix}", rng.pick(&["📦", "𠀀", "😀"])),
+            (7, 2 | 3) => format!("{}{suffix}", rng.pick(&["X", "é", "4"])),
             (6, _) => amount.to_owned(),
             _ => (*rng.pick(&values)).to_owned(),
         };
@@ -1002,6 +1005,13 @@ mod tests {
         assert!(spills("[.>0]"));
         assert!(spills("[@amount>0]"));
         assert!(spills("[substring("));
+        for (case, answer) in cases.iter().zip(&answers) {
+            let path = case.args[1].as_str().unwrap_or_default();
+            if path.contains("[substring(") && answer["spill"].is_array() {
+                let ids = if path.contains(".,2)") { [2.0, 3.0] } else { [1.0, 4.0] };
+                assert_eq!(answer["spill"], serde_json::json!(ids.map(|id| [super::hex_f64(id)])), "{path}");
+            }
+        }
         assert!(cases.iter().zip(&answers).any(|(case, answer)| {
             let list = case.args[0].as_str().unwrap_or_default();
             case.args[1].as_str().is_some_and(|path| path.contains(" | "))
