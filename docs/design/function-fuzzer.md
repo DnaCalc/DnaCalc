@@ -48,7 +48,9 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    GROUPBY, BYROW, BYCOL, SCAN, REDUCE and MAP can take a built-in function. The fuzzer writes one of
    SUM, MAX, MIN, COUNT, COUNTA and AVERAGE in that argument and uses a sheet even during exploration.
    Each change or cut must keep the named function and small ranges. GROUPBY tries missing and repeated
-   categories, filters, totals and both sort directions. MAP pairs two ranges, sometimes of different sizes.
+   categories, filters, totals and both sort directions. When two regions tie on the
+   same product, the filter has a flag for each sale. A single flag for the two
+   fields gives #VALUE! before the sort. MAP pairs two ranges, sometimes of different sizes.
    SCAN and REDUCE try a starting value, a blank cell or an omitted start.
 
    Some questions put SUM around TRIMRANGE or GROUPBY. They supply two or

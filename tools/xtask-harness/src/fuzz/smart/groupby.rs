@@ -20,7 +20,8 @@ fn tied(rng: &mut Rng) -> Vec<Value> {
         hex_f64(0.0),
         hex_f64(0.0),
         hex_f64(if rng.chance(0.5) { -3.0 } else { 3.0 }),
-        json!(true),
+        // With two fields a single TRUE fails before GROUPBY sorts the rows.
+        json!({"range": [[true], [true], [true]]}),
         hex_f64(1.0),
     ]
 }
@@ -68,6 +69,19 @@ pub fn arguments(rng: &mut Rng) -> Vec<Value> {
 mod tests {
     use super::*;
     use crate::fuzz::smart::{Case, excel, explore, functions, named, visit};
+
+    #[test]
+    fn tied_sales_keep_all_three_rows_in_the_table() {
+        let mut rng = Rng::from_seed(71);
+        let cases: Vec<_> = (0..12)
+            .map(|_| Case { function: "GROUPBY".to_owned(), args: tied(&mut rng), typed: 0, edge: false })
+            .collect();
+        for (case, answer) in cases.iter().zip(excel::ours(&cases, &excel::usual_settings())) {
+            let rows = answer["spill"].as_array().expect("a sales table");
+            assert_eq!(rows.len(), 3, "{}", case.shown());
+            assert!(rows.iter().all(|row| row[2].as_str().is_some_and(|v| v.starts_with("0x"))));
+        }
+    }
 
     #[test]
     fn table_sort_reaches_ties_between_different_regions() {
