@@ -284,7 +284,8 @@ jobs:
           mkdir -p target/minisign
           curl -sSfL -o target/minisign/minisign.zip https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-win64.zip
           echo "37b600344e20c19314b2e82813db2bfdcc408b77b876f7727889dbd46d539479  target/minisign/minisign.zip" | sha256sum -c
-          unzip -q target/minisign/minisign.zip -d target/minisign
+          # Git's shell there has no unzip. The tar of Windows reads zip files.
+          /c/Windows/System32/tar.exe -xf target/minisign/minisign.zip -C target/minisign
           PATH=$PWD/target/minisign/minisign-win64/x86_64:$PATH tools/release/update-trial.sh target/page/calc-page.block target/kit
           for book in One Two; do cp apps/dna-calc-preview/tests/fixtures/bands.xlsx "target/kit/books/$book.xlsx"; done
       - name: The steps of a person
