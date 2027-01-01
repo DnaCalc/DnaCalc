@@ -102,6 +102,15 @@ pub struct EditSession {
     pub over: bool,
     /// The mode Point returns to when the person types again: Enter, or Edit after F2.
     point_from: InputMode,
+    /// Whether the person has changed the text since the draft was opened.
+    typed: bool,
+}
+
+impl EditSession {
+    /// Notes that the text is the person's now: [`Changes::typed`] for the first time.
+    fn type_in(&mut self) -> bool {
+        !std::mem::replace(&mut self.typed, true)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -147,6 +156,8 @@ pub struct Changes {
     /// The marked copy was told: [`Client::copy_mark`] is what is marked now. It counts even when nothing was marked
     /// before, because it also ends a mark this page made.
     pub copy_mark: bool,
+    /// The person typed the first of an entry. It ends a copy or cut, also when Esc follows (Excel 16.0.20729, 1 January 2027).
+    pub typed: bool,
     /// A host surface opened, changed or ended ([`Client::take_surface_messages`]), or the debug facts moved.
     pub surfaces: bool,
 }
@@ -169,6 +180,7 @@ impl Changes {
         self.look |= other.look;
         self.status |= other.status;
         self.copy_mark |= other.copy_mark;
+        self.typed |= other.typed;
         self.surfaces |= other.surfaces;
     }
 }
@@ -582,6 +594,7 @@ impl Client {
                 wrap_on_commit,
                 over,
                 point_from: InputMode::Edit,
+                typed: false,
             });
         }
         Changes { edit: true, ..Changes::default() }
@@ -764,8 +777,17 @@ impl Client {
 
     /// End the marked copy or cut, whoever made it.
     pub fn clear_copy_mark(&mut self) {
+        self.end_mark(false);
+    }
+
+    /// End the marked copy or cut, and leave nothing to paste.
+    pub fn end_copy(&mut self) {
+        self.end_mark(true);
+    }
+
+    fn end_mark(&mut self, all: bool) {
         if let Some(stamp) = self.stamp() {
-            self.mark(Operation::ClearCopyMark { workbook: stamp.workbook }, || {});
+            self.mark(Operation::ClearCopyMark { workbook: stamp.workbook, all }, || {});
         }
     }
 
@@ -1352,6 +1374,7 @@ impl Client {
             edit.wrap_on_commit = false;
             edit.over = false;
             changes.edit = true;
+            changes.typed |= edit.type_in();
         }
         changes
     }
@@ -1389,6 +1412,7 @@ impl Client {
         };
         // Backspace opens an empty draft, and a number typed there gets no percent sign.
         let over = text.as_ref().is_some_and(|text| !text.is_empty()) && surface == EditSurface::Cell;
+        let typed = text.is_some();
         self.edit = Some(EditSession {
             at,
             mode: if text.is_some() {
@@ -1410,8 +1434,10 @@ impl Client {
             wrap_on_commit: false,
             over,
             point_from: InputMode::Enter,
+            typed,
         });
         changes.edit = true;
+        changes.typed = typed;
         changes
     }
 
@@ -1446,6 +1472,7 @@ impl Client {
                 Changes {
                     edit: true,
                     seam,
+                    typed: edit.type_in(),
                     ..Changes::default()
                 }
             }
@@ -1469,7 +1496,7 @@ impl Client {
         edit.text = text;
         edit.copied_value = None;
         edit.wrap_on_commit = true;
-        Changes { edit: true, ..Changes::default() }
+        Changes { edit: true, typed: edit.type_in(), ..Changes::default() }
     }
 
     /// Keep the text and selection that the latest F9 replacement can restore.
@@ -1581,7 +1608,7 @@ impl Client {
         let Some(draft) = self.held.remove(&at) else {
             return Changes::default();
         };
-        self.edit = Some(draft);
+        self.edit = Some(EditSession { typed: false, ..draft });
         Changes { edit: true, ..Changes::default() }
     }
 
@@ -2977,9 +3004,10 @@ mod tests {
     fn a_clean_edit_previews_then_commits_and_keeps_the_draft_when_refused() {
         let mut client = opened();
         let changes = client.begin_edit(A1, Some("=21*2".into()), "old");
+        assert!(changes.typed);
         assert!(changes.edit && !changes.selection);
         assert_eq!(client.mode(), InputMode::Enter);
-        client.edit_text("=21*2+0".into());
+        assert!(!client.edit_text("=21*2+0".into()).typed, "only the first of an entry");
         assert!(!client.changing());
         client.commit_edit();
         assert_eq!(client.seam(), &Seam::Previewing);

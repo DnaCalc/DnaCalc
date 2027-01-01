@@ -444,6 +444,9 @@ impl Session {
         {
             self.set_skin_layer(None).expect("the built-in keymap is valid");
         }
+        if changes.typed {
+            crate::paste_special::end_copy(self);
+        }
         if changes.copy_mark {
             crate::paste_special::follow_mark(self, self.peek(Client::copy_mark));
         }
@@ -1274,6 +1277,14 @@ impl Session {
     pub(crate) fn clear_copy_mark(self) {
         self.update(|client| {
             client.clear_copy_mark();
+            Changes::default()
+        });
+    }
+
+    /// Ends the marked copy or cut, and leaves nothing to paste; see [`Client::end_copy`].
+    pub(crate) fn end_copy(self) {
+        self.update(|client| {
+            client.end_copy();
             Changes::default()
         });
     }

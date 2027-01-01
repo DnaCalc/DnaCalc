@@ -196,7 +196,11 @@ impl Window {
     /// answers at once, so a question asked here is mostly answered when this returns.
     pub(crate) fn update(&self, call: impl FnOnce(&mut Client) -> Changes) {
         let changes = call(&mut self.0.client.borrow_mut());
+        let typed = changes.typed;
         self.changed(changes);
+        if typed {
+            self.end_copy();
+        }
         self.pump();
     }
 

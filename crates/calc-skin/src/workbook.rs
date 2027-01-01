@@ -3759,8 +3759,13 @@ pub enum Operation {
     /// The page put its copy or cut on the system clipboard. The application's other pages hear it as
     /// [`Event::ClipboardWritten`]. New in 1.121.
     WroteCopy { workbook: WorkbookId, written: WrittenCopy },
-    /// End the marked copy or cut, whoever made it. The page can still paste its own last copy.
-    ClearCopyMark { workbook: WorkbookId },
+    /// End the marked copy or cut, whoever made it. The page can still paste its own last copy, unless `all` is set.
+    ClearCopyMark {
+        workbook: WorkbookId,
+        /// Nothing is left to paste either, as when the person types an entry. New in 1.123.
+        #[serde(default)]
+        all: bool,
+    },
     /// Pin the current publication for these page bindings without editing the workbook.
     PinBaseline { expected: Stamp, bounds: Vec<Bound>, budget: Budget },
     /// Protect a worksheet or the workbook's structure, with the password `credential` names or without one.
