@@ -1,0 +1,71 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "ms-offsetname-array",
+ "shape": [
+  "offsetname"
+ ],
+ "source": {
+  "author": "Microsoft",
+  "section": "OFFSET function",
+  "url": "https://support.microsoft.com/en-us/excel/functions/offset-function",
+  "statement": "OFFSET returns a reference to one cell or a rectangle. Pass multiple offsets and test which references reach the range, intersection and union operators."
+ },
+ "description": "OFFSET inside a name takes its offsets from StepsHere, a name of an array, read from three rows, before and after the formula is cut to another sheet",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": 0,
+     "A2": 1,
+     "B1": 11,
+     "B2": 29,
+     "B3": 53,
+     "D1": "=SUM(BirdArea)",
+     "E1": "=SUM(BirdArea)",
+     "D2": "=SUM(BirdArea)",
+     "E2": "=SUM(BirdArea)",
+     "D3": "=SUM(BirdArea)",
+     "E3": "=SUM(BirdArea)"
+    }
+   },
+   {
+    "name": "Out",
+    "cells": {}
+   }
+  ],
+  "names": [
+   {
+    "name": "StepsHere",
+    "refers_to": "={0;1}"
+   },
+   {
+    "name": "BirdArea",
+    "refers_to": "=OFFSET(Grid!$B$1,StepsHere,0,2)"
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "Grid!B3",
+   54
+  ],
+  [
+   "cut",
+   "Grid!D1:D3",
+   "Out!D1:D3"
+  ],
+  [
+   "set",
+   "Grid!B3",
+   57
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "calculate-rebuild"
+  ]
+ ]
+}

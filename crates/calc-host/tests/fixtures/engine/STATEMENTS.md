@@ -26,11 +26,11 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 2772 or select a group](#run-from-the-repository-root).
+[Run all 2805 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
-This snapshot covers all 2780 workbooks on 1 January 2027. 2553 agree with Excel and 227 differ: the last rows under "Open" count them by group. Three cases (`countblank-blocks`, `whole-column`, `outside-countblank`) are an older fault of Excel's own COUNTBLANK. The figures under [further experiments](#further-experiments) are from the day each round was made.
+This snapshot covers all 2805 workbooks on 1 January 2027. 2577 agree with Excel and 228 differ: the last rows under "Open" count them by group. Three cases (`countblank-blocks`, `whole-column`, `outside-countblank`) are an older fault of Excel's own COUNTBLANK. The figures under [further experiments](#further-experiments) are from the day each round was made.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -140,11 +140,11 @@ This snapshot covers all 2780 workbooks on 1 January 2027. 2553 agree with Excel
 | FORECAST.ETS with a year or a month missing | Gaps of whole years are filled in whole periods. Monthly dates with one missing are still read as months. A distance of exactly nine or eleven tenths of the step counts. | `ms-fitedit-*` |
 | Range.Calculate on a formula that can read its own cell, with iteration on | The formula is worked out, and keeps its old value only when this time it does read its own cell. | `ms-distedit-*`, `ms-flowedit-partial`, `ms-rankties-manualone`, `cw-loopoff-range` |
 | A name of `={"-",":"}` as the delimiter in an ordinary formula | `=TEXTBEFORE(A1,@SepHere)` uses the first delimiter. | `ms-delimgrid-named` |
-| A name that gives several references | Between `:`, a space or a comma it gives its first one, so `=SUM(B1:TipHere)` works where the name holds INDEX or IFERROR of an array. OFFSET over a range of offsets in a name takes the offset in the formula's row. | `ms-lastrows-*` |
+| A name that gives several references | Between `:`, a space or a comma it gives its first one, so `=SUM(B1:TipHere)` works where the name holds INDEX or IFERROR of an array. OFFSET over a range of offsets in a name takes the offset in the formula's row, also where another name stands for that range. | `ms-lastrows-*`, `ms-offsetname-*` |
 | A spill that grows over a cell it reads | It fills its cells once and then stands on a circle, whatever calculates it: it and what reads it keep their values. It is the same when it reads the cell through another formula. An entry into the spill ends it, and the formula is calculated anew. | `ms-spillturn-*` |
 | Range.Calculate over a spill and its readers | It goes by rows. A formula above the spill that reads a range of its new cells finds them blank and keeps that, unless it or a formula before it reads the spill as it was. | `ms-spillturn-*` |
 | A what-if table whose formula reads the table | It is no circular reference. The table's cells are calculated once, row by row, each with what the others hold at that moment, and the formula after them. Each calculation that reaches them goes on from there. | `ms-trialself-*` |
-| A what-if table that follows from another one | A change that reaches it only through the other table leaves it as it is in that calculation, and the next one, whatever starts it, calculates it. Except in `creator-trial-linked`, for a reason we don't know yet: a formula beside, which we took for it, makes no difference in `cw-triallink-sum-beside`. Ten variants are ready for Excel (set 28). | `cw-triallink-*`, `creator-trial-linked` |
+| A what-if table that follows from another one | A change that reaches it only through the other table leaves it as it is in that calculation, and the next one, whatever starts it, calculates it. So it is left behind every other time. Which time comes first depends on the first change after the file is opened: one of the table's own input cell, or of anything else that its formula reads past the other table, calculates it at once. A table made since begins behind. What stands beside the tables makes no difference. | `cw-triallink-*`, `creator-trial-linked` |
 | A circle through cells that INDEX or XLOOKUP picks by a list | With iteration on it is none: the formula is calculated once for each edit and full calculation, and not at F9. With INDIRECT or OFFSET in INDEX it is one. | `ms-dotorder-*` |
 | A cell of another sheet cut onto the first cell of a range | The range stays as it is. | `ms-recalcmap-across` |
 | A workbook saved under manual calculation | It keeps its values as it opens, and what is calculated then goes on from them: a spill on a circle, a sort of spilled cells, and a spill of the file in another one's way. `xtask-harness scenario --saved` replays all workbooks like this. | test `a_workbook_that_keeps_its_saved_values_goes_on_from_them` |
