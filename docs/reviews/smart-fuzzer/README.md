@@ -10,6 +10,7 @@ After `6d0093030`, all 21 questions for TEXTJOIN, TEXTSPLIT and PROB agreed on `
 |---|---|---|---|
 | Open | [Two sales count for 40 instead of zero](two-fields-one-flag.md) when a two-field summary uses one filter cell | GROUPBY | `590d9a79f` |
 | Open | [A total doubles from 20 to 40](options-from-cells.md) when two cells supply the options | TRIMRANGE, GROUPBY | `782a3f6b5` |
+| Open | [A forecast check gives #VALUE! instead of zero](earlier-error.md) when a blank hides an earlier #N/A | SUMXMY2, CORREL, PEARSON, SLOPE, PROB | `69c9f7cb8` |
 | Open | [A report shows East twice](group-filter-options.md) when two total settings share a filter | GROUPBY | `590d9a79f` |
 | Repaired | [A sale worth 12 drops out of a total](join-missing-flag.md) when the argument for ignoring empty cells is left out | TEXTJOIN | `782a3f6b5` |
 | Repaired | [A report hides an invalid delimiter list](split-first-error.md) when a blank comes before an unavailable value | TEXTSPLIT | `782a3f6b5` |
