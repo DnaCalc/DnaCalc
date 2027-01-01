@@ -65,7 +65,6 @@ impl Place {
             }
         }
     }
-
 }
 
 fn text_of(formula: &str) -> Option<FormulaText> {
