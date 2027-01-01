@@ -780,6 +780,19 @@ fn totals_of_a_line_take_the_same_cells() {
     assert_eq!(at(&window), ("C1".into(), "=SUM(B1)".into()), "{}", window.screen());
 }
 
+/// Excel 16.0.20729: a name on a hidden sheet leads nowhere.
+#[test]
+fn go_to_stays_where_it_is_when_the_sheet_is_hidden() {
+    let window = window();
+    press(&window, "Shift+F11");
+    assert!(line(&window, 22).contains("Sheet2"), "{}", line(&window, 22));
+    palette(&window, "hide sheet");
+    press(&window, "Ctrl+G");
+    enter(&window, &["Sheet2!C4"]);
+    assert!(status(&window).contains("hidden sheet Sheet2"), "{}", status(&window));
+    assert_eq!(at(&window).0, "A1");
+}
+
 #[test]
 fn a_range_that_was_pointed_at_is_fixed_at_both_ends() {
     let window = window();

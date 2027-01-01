@@ -1591,6 +1591,18 @@ impl WorkbookPort for Connection {
 
     fn navigate(&self, target: Target) -> Result<(), Refusal> {
         let mut state = self.host.borrow_mut();
+        // Excel 16.0.20729 stays where it is when a name leads to a hidden sheet.
+        if let Target::Typed(SourceRef::Cells { sheet, .. }) = &target {
+            let held = state.session();
+            let host = held.host();
+            let id = query::checked_sheet(host, *sheet)?;
+            let hidden = host.model().sheet_by_id(id).filter(|tab| tab.visibility() != calc_doc_model::SheetVisibility::Visible);
+            if let Some(tab) = hidden {
+                return Err(Refusal::Excel {
+                    reason: format!("These cells are on the hidden sheet {}. Unhide the sheet to go there.", tab.name().text().to_string_lossy()),
+                });
+            }
+        }
         // A sheet comes back with its own selection, a key goes where protection lets it, and the Name Box anywhere.
         let checked = !matches!(target, Target::Sheet(_) | Target::LimitedKey(_) | Target::Typed(_));
         let (source, active) = match target {
