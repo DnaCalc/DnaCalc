@@ -2610,7 +2610,8 @@ impl HostSession {
             SkinIntent::EnterCell { at, text } => {
                 let was_blank = self.host.model().cell(at).is_none();
                 let done = self
-                    .prepare_typed(at, &text, &[GridArea::cell(at)])
+                    .open_to_entry(&[GridArea::cell(at)])
+                    .and_then(|()| self.prepare_typed(at, &text, &[GridArea::cell(at)]))
                     .and_then(|mut typed| {
                         self.finish_entry(at, &mut typed)?;
                         self.enter(typed.edits, &mut receipt)
@@ -2673,7 +2674,8 @@ impl HostSession {
             }
             SkinIntent::EnterSelection { text } => match self.selection().active {
                 Some(at) => self
-                    .prepare_typed(at, &text, &self.selection().areas)
+                    .open_to_entry(&self.selection().areas)
+                    .and_then(|()| self.prepare_typed(at, &text, &self.selection().areas))
                     .and_then(|mut typed| {
                         self.finish_entry(at, &mut typed)?;
                         self.enter(typed.edits, &mut receipt)
@@ -3460,6 +3462,13 @@ impl HostSession {
         self.prepare_entries_from(origin, areas, CellEntry::Typed(text))
     }
 
+    /// [`HostSession::prepare_typed`] for one cell of several that go in together. The rules of data validation are not
+    /// asked yet: they judge all the entries at once ([`HostState::check_entries_in`]), so that a limit in one field
+    /// counts for the amount in another.
+    pub fn prepare_typed_together(&self, at: CellKey, text: &str) -> Result<TypedEntry, IntentError> {
+        self.prepare_entries_from_with(at, &[GridArea::cell(at)], CellEntry::Typed(text), false)
+    }
+
     /// What Excel makes of `text` typed over the cell `at` (not begun with F2, nor pasted): in a percent cell a text
     /// that starts with a digit, or a sign and a digit, gets a percent sign ([`crate::entry_format::percent_entry`]).
     pub fn typed_over<'a>(&self, at: CellKey, text: &'a str) -> std::borrow::Cow<'a, str> {
@@ -3472,6 +3481,16 @@ impl HostSession {
         let forced = text.starts_with('\'').then(|| format!("'{text}"));
         let entry = CellEntry::Pasted(forced.as_deref().unwrap_or(text));
         self.prepare_entries_from(at, &[GridArea::cell(at)], entry)
+    }
+
+    /// Refuses an entry in a locked cell of a protected sheet, whoever types it: a page, a command line or a program
+    /// that uses the library.
+    fn open_to_entry(&self, areas: &[GridArea]) -> Result<(), IntentError> {
+        let refuses = |area: &GridArea| self.host.protection_refuses(area.sheet(), crate::ProtectedEdit::Cells(&[*area])).unwrap_or(true);
+        if areas.iter().any(refuses) {
+            return Err(IntentError::Workbook("The cell is on a protected sheet. To make a change, unprotect the sheet.".into()));
+        }
+        Ok(())
     }
 
     /// What an entry in one cell changes beside the cell: its format, or in the header or total row of a table the
@@ -3519,11 +3538,32 @@ impl HostSession {
         Ok(self.prepare_entries_from(origin, areas, CellEntry::Literal(input))?.edits)
     }
 
+    /// [`HostSession::prepare_literal_entries`] for one cell of several that go in together, as
+    /// [`HostSession::prepare_typed_together`].
+    pub fn prepare_literal_together(&self, at: CellKey, input: CellInput) -> Result<Vec<CellEdit>, IntentError> {
+        if matches!(input, CellInput::Formula(_)) {
+            return Err(IntentError::Workbook("Choose a literal cell value.".into()));
+        }
+        Ok(self.prepare_entries_from_with(at, &[GridArea::cell(at)], CellEntry::Literal(input), false)?.edits)
+    }
+
     fn prepare_entries_from(
         &self,
         origin: CellKey,
         areas: &[GridArea],
         entry: CellEntry<'_>,
+    ) -> Result<TypedEntry, IntentError> {
+        // Excel's rules are for what a person enters: a macro writes what it likes, and nothing pasted is judged.
+        let checked = !matches!(entry, CellEntry::Program { .. } | CellEntry::Pasted(_));
+        self.prepare_entries_from_with(origin, areas, entry, checked)
+    }
+
+    fn prepare_entries_from_with(
+        &self,
+        origin: CellKey,
+        areas: &[GridArea],
+        entry: CellEntry<'_>,
+        checked: bool,
     ) -> Result<TypedEntry, IntentError> {
         let count = areas.iter().map(|area| area.cell_count()).sum::<u64>();
         if count == 0 {
@@ -3673,8 +3713,7 @@ impl HostSession {
                 _ => None,
             })
             .collect();
-        // Excel's rules are for what a person enters; a macro writes what it likes.
-        if program {
+        if !checked {
             return Ok(TypedEntry { text: text.unwrap_or_default().to_owned(), format, edits, route });
         }
         for (_, failure) in self.host.check_entries(&entries, &[]) {
@@ -3915,6 +3954,18 @@ impl HostSession {
                 let written = crate::shown::written_references(model, text).map(|text| format!("{equals}{text}"))
                     .or_else(|| Some(format!("{equals}{}", numbered.as_deref()?)));
                 CellEdit::SetName { name, scope, formula: Some(written.unwrap_or(formula)) }
+            }
+            // A rule holds its formulas as a file does, too: XLOOKUP( by itself names no function.
+            CellEdit::Validations { sheet, mut rules } => {
+                for rule in &mut rules {
+                    for text in [&mut rule.formula1, &mut rule.formula2].into_iter().flatten().filter(|text| text.contains('(')) {
+                        let Ok(formula) = FormulaText::new(ExcelText::from_utf16_code_units(text.encode_utf16().collect())) else { continue };
+                        if let Some((written, _)) = file_form(&formula, sheet) {
+                            *text = written.text().to_string_lossy();
+                        }
+                    }
+                }
+                CellEdit::Validations { sheet, rules }
             }
             edit => edit,
         }

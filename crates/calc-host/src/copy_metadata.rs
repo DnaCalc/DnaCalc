@@ -211,6 +211,16 @@ pub(crate) fn relocate(
         .text()
         .to_string_lossy())
 }
+/// [`relocate`] for a copy that swaps rows and columns: a rule's references turn with it as a cell's formula does, so a
+/// limit in the next column is in the next row.
+fn turned(model: &ModelRoot, text: &str, copied: GridArea, from: CellKey, to: CellKey) -> Result<String, CopyRefusal> {
+    let formula = FormulaText::new(ExcelText::from_utf16_code_units(text.encode_utf16().collect()))
+        .map_err(|_| CopyRefusal::Unrelocatable { at: from })?;
+    Ok(calc_engine::relocate_formula_transposed(model, &formula, copied, from, to)
+        .ok_or(CopyRefusal::Unrelocatable { at: from })?
+        .text()
+        .to_string_lossy())
+}
 fn moved(
     model: &ModelRoot,
     text: &str,
@@ -742,7 +752,7 @@ pub(crate) fn append(
             let mut rule = original.clone();
             rule.areas = target;
             let at = rule.origin().unwrap();
-            rule_texts(&mut rule, |f| relocate(source, f, origin, at))?;
+            rule_texts(&mut rule, |f| if transpose { turned(source, f, from, origin, at) } else { relocate(source, f, origin, at) })?;
             vec![rule]
         };
         for mut rule in copies {
@@ -802,7 +812,7 @@ pub(crate) fn append(
                 let at = target[0].first();
                 let mut rule = original.clone();
                 rule.areas = tuples(&target);
-                valid_texts(&mut rule, |f| relocate(source, f, origin, at))?;
+                valid_texts(&mut rule, |f| if transpose { turned(source, f, from, origin, at) } else { relocate(source, f, origin, at) })?;
                 vec![rule]
             };
             for rule in copies {

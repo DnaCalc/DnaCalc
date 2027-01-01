@@ -1644,9 +1644,16 @@ impl<'j> Rewrite<'_, 'j> {
                 // individual formulas gets its own text.
                 let cache = self.formula_cache(row, column);
                 let kind = cache.as_ref().and_then(|(kind, _, _)| *kind);
-                let vm = cache
-                    .as_ref()
-                    .and_then(|(_, _, vm)| vm.map(|vm| vm.to_string()))
+                // An error that stays keeps the reason that the file gives for it: which field, which kind of #CALC!.
+                let stays = |error: &CachedValue| {
+                    let (row, column) = self.job.loaded_at(row, column)?;
+                    (self.job.loaded.formula(row, column)?.cache()?.value() == error).then(|| element.attribute("vm").map(str::to_owned))?
+                };
+                let reason = self.job.values.and_then(|values| values.get(&(row, column)))
+                    .filter(|value| matches!(value, CachedValue::Error(_)))
+                    .and_then(stays);
+                let vm = reason
+                    .or_else(|| cache.as_ref().and_then(|(_, _, vm)| vm.map(|vm| vm.to_string())))
                     .or_else(|| {
                         // The metadata of a cube member's or a data type's value stays with the value it is of.
                         // An error's says which error it stands for, and a plain error has none.

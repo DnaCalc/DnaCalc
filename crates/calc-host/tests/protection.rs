@@ -146,3 +146,17 @@ fn dc_7z17s__protecting_a_sheet_ends_undo_and_protecting_the_book_does_not() {
     book.unprotect_sheet(sheet, None).unwrap();
     assert_eq!(book.history_depth(), (0, 0));
 }
+
+/// A locked cell of a protected sheet takes no entry, from a command line or a library either, and an unlocked one does.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_locked_formula_is_not_typed_over() {
+    let mut book = open(calc_doc::blank_package_for_sheets(&["One"]).unwrap());
+    let sheet = first(&book);
+    let at = calc_host::value::CellKey::new(sheet, 1, 1).unwrap();
+    let enter = |book: &mut HostSession, text: &str| book.dispatch(SkinIntent::EnterCell { at, text: text.to_owned() }).accepted();
+    assert!(enter(&mut book, "=1+1"));
+    book.protect_sheet(sheet, &ProtectSheet { contents: true, ..Default::default() }).unwrap();
+    assert!(!enter(&mut book, "7"));
+    assert!(matches!(book.host().model().cell(at), Some(calc_host::CellInput::Formula(_))));
+}

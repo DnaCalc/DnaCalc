@@ -659,6 +659,44 @@ fn column_formulas_follow(host: &HostState, tables: &mut [Table], own: usize, ce
     }
     Ok(())
 }
+/// Lets what the tables keep of their own follow cells that move elsewhere on the worksheets: the formulas of their
+/// calculated columns, which new rows get, and those of a total row that is switched off (Excel 16.0.20729, 1 January
+/// 2027). `follow` gives the new text of a formula in a cell, or nothing where it stays; the tables in `moved` went
+/// along with the cells and are right already.
+pub(crate) fn kept_formulas_follow(
+    host: &HostState,
+    moved: &[GridArea],
+    edits: &mut Vec<CellEdit>,
+    mut follow: impl FnMut(CellKey, &FormulaText) -> Result<Option<String>, String>,
+) -> Result<(), String> {
+    let held = edits.iter().rposition(|edit| matches!(edit, CellEdit::Tables(_)));
+    let mut tables = match held.map(|at| &edits[at]) {
+        Some(CellEdit::Tables(tables)) => tables.clone(),
+        _ => host.model().definitions().tables().to_vec(),
+    };
+    let mut any = false;
+    for table in tables.iter_mut().filter(|table| !moved.iter().any(|area| area.contains(table.area.first()))) {
+        let (first, sheet) = (table.area.first(), table.sheet);
+        let (top, bottom, hidden) = (first.row() + table.header_rows, table.area.last().row(), table.totals_rows == 0);
+        let columns = table.column_formulas.iter_mut().enumerate().map(|(index, slot)| (top, index, slot));
+        let totals = table.totals_formulas.iter_mut().enumerate().filter(|_| hidden).map(|(index, slot)| (bottom, index, slot));
+        for (row, index, slot) in columns.chain(totals) {
+            let Some(source) = slot else { continue };
+            let Ok(at) = CellKey::new(sheet, row, first.column() + index as u32) else { continue };
+            if let Some(next) = follow(at, &formula_text(source.trim_start_matches('='))?)? {
+                *source = next.trim_start_matches('=').to_owned();
+                any = true;
+            }
+        }
+    }
+    if any {
+        match held {
+            Some(at) => edits[at] = CellEdit::Tables(tables),
+            None => edits.push(CellEdit::Tables(tables)),
+        }
+    }
+    Ok(())
+}
 fn relocated(host: &HostState, source: &str, from: CellKey, to: CellKey) -> Result<String, String> {
     let source = source.trim_start_matches('=');
     if from == to {

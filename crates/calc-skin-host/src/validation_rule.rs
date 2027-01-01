@@ -73,7 +73,7 @@ fn boxed(formula: Option<&str>, list: bool) -> String {
     {
         return inner.replace("\"\"", "\"");
     }
-    if formula.parse::<f64>().is_ok() { formula.to_owned() } else { format!("={formula}") }
+    if formula.parse::<f64>().is_ok() { formula.to_owned() } else { calc_formula_kernel::display::formula(&format!("={formula}")) }
 }
 
 /// What a box holds as the file's formula.

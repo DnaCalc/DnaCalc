@@ -339,8 +339,8 @@ impl HostSession {
         let held = self.host.model.definitions().external_book_named(file);
         // A file with the same name in another folder is another workbook.
         let elsewhere = |book: &ExternalBook| {
-            let target = book.target.as_deref().or(book.absolute_target.as_deref());
-            target.and_then(|target| full_path(target, &own)).is_some_and(|held| !workbook_names_equal(&held, &path))
+            let mut held = [&book.target, &book.absolute_target].into_iter().flatten().filter_map(|target| full_path(target, &own)).peekable();
+            held.peek().is_some() && !held.any(|held| workbook_names_equal(&held, &path))
         };
         let held = held.filter(|number| folder.is_empty() || !books[*number as usize - 1].as_ref().is_some_and(&elsewhere)).or_else(|| {
             let mut same = books.iter().enumerate().filter_map(|(index, book)| Some((index as u32 + 1, book.as_ref()?)));

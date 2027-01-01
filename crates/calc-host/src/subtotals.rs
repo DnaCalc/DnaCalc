@@ -60,7 +60,31 @@ fn text(text: &str) -> ExcelText {
     ExcelText::from_utf16_code_units(text.encode_utf16().collect())
 }
 
-/// The rows below the labels that hold a SUBTOTAL formula.
+/// Whether the formula is one SUBTOTAL and nothing more. A row whose formula only uses one, as `=SUBTOTAL(9,B3)*2`, is a
+/// row of data, which Excel keeps (Excel 16.0.20729, 1 January 2027).
+fn is_summary(formula: &str) -> bool {
+    let text = formula.trim_start_matches('=').trim();
+    let Some(head) = text.get(.."SUBTOTAL(".len()).filter(|head| head.eq_ignore_ascii_case("SUBTOTAL(")) else { return false };
+    let (mut open, mut quote) = (1, None);
+    for (at, letter) in text[head.len()..].char_indices() {
+        match letter {
+            _ if quote == Some(letter) => quote = None,
+            _ if quote.is_some() => {}
+            '"' | '\'' => quote = Some(letter),
+            '(' => open += 1,
+            ')' => {
+                open -= 1;
+                if open == 0 {
+                    return head.len() + at + 1 == text.len();
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The rows below the labels that hold a summary: a SUBTOTAL formula.
 fn summaries(host: &HostState, area: GridArea) -> Vec<u32> {
     let mut rows: Vec<u32> = host
         .model()
@@ -70,7 +94,7 @@ fn summaries(host: &HostState, area: GridArea) -> Vec<u32> {
         .filter(|(at, input)| {
             at.row() > area.first().row()
                 && matches!(input, CellInput::Formula(formula)
-                    if formula.text().to_string_lossy().trim_start_matches('=').trim_start().to_ascii_uppercase().starts_with("SUBTOTAL("))
+                    if is_summary(&formula.text().to_string_lossy()))
         })
         .map(|(at, _)| at.row())
         .collect();

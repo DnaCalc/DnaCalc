@@ -216,8 +216,6 @@ pub struct ModelMeasure {
 const UNNUMBERED: u32 = 1 << 31;
 
 impl Table {
-    /// The id of a new column, one that no column of this table has had: a record of the file that a deleted column left
-    /// goes to no other one.
     /// What tells the column at `index` from the others while columns come, go and are renamed.
     pub fn column_key(&self, index: u32) -> u32 {
         match self.column_ids.get(index as usize) {
@@ -230,6 +228,8 @@ impl Table {
     pub fn column_place(&self, key: u32) -> Option<u32> {
         (0..self.columns.len() as u32).find(|index| self.column_key(*index) == key)
     }
+    /// The id of a new column, one that no column of this table has had: a record of the file that a deleted column left
+    /// goes to no other one.
     pub fn new_column_id(&mut self) -> u32 {
         let last = self.column_ids.iter().copied().fold(self.last_column_id, u32::max);
         self.last_column_id = last.saturating_add(1);
@@ -939,8 +939,15 @@ impl Definitions {
     pub fn with_conditional_rules(
         mut self,
         sheet: SheetId,
-        rules: Vec<crate::ConditionalRuleSource>,
+        mut rules: Vec<crate::ConditionalRuleSource>,
     ) -> Self {
+        // A rule that an edit split, or copied, is one more rule from now on.
+        let mut held = std::collections::HashSet::new();
+        for rule in &mut rules {
+            if !held.insert(rule.serial.get()) {
+                rule.serial = crate::Serial::new();
+            }
+        }
         self.conditional.insert(sheet, rules);
         self
     }
@@ -1413,12 +1420,12 @@ impl Definitions {
             .map(|((sheet, row), why)| (*sheet, *row, *why))
     }
 
-    /// These definitions with `names` as the defined names.
     /// The names of `before` as an edit left them: each keeps the identity that a macro or a dependent holds it by.
     pub(crate) fn with_names_of(mut self, before: &Definitions, names: Vec<DefinedName>) -> Self {
         self.names = before.names.replaced(names);
         self
     }
+    /// These definitions with `names` as the defined names.
     pub fn with_names(mut self, names: Vec<DefinedName>) -> Self {
         self.names = self.names.replaced(names);
         self

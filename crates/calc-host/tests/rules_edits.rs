@@ -691,3 +691,22 @@ fn dc_3zb90__formats_are_pasted_where_a_condition_reads_another_sheet() {
     let xml = super::round_trip::part_text(&saved(&mut book), SHEET);
     assert!(xml.contains("A4") && xml.contains("Other!$B$1:$B$3"), "{xml}");
 }
+
+/// An empty cell in a list's source is no 0: a typed 0, =0 or =7-7 is refused, and allowed beside a 0 that is there. An
+/// empty text allows none either (Excel 16.0.20729, en-ZA, 1 January 2027).
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn a_list_with_an_empty_cell_refuses_a_typed_zero() {
+    for (cell, zeros) in [("", false), ("0", true), ("=1-1", true), ("=\"\"", false)] {
+        let mut book = book("");
+        put(&mut book, &[("A1", "11"), ("A3", "33")]);
+        if !cell.is_empty() {
+            put(&mut book, &[("A2", cell)]);
+        }
+        list(&mut book, "$A$1:$A$3", vec![(1, 2, 1, 2)]);
+        let at = at(&book, "B1");
+        for (text, allowed) in [("0", zeros), ("=0", zeros), ("=7-7", zeros), ("11", true), ("77", false)] {
+            assert_eq!(book.dispatch(SkinIntent::EnterCell { at, text: text.into() }).accepted(), allowed, "{text} beside {cell:?}");
+        }
+    }
+}

@@ -1745,6 +1745,9 @@ pub(crate) fn move_outside_references(
         let moved = held.moved(Some, |at| moving.cell(at).filter(|to| to.sheet() == at.sheet()));
         edits.extend(moved.filter(|moved| moved != held).map(CellEdit::SetDataTable));
     }
+    crate::tables::kept_formulas_follow(host, &[from, to], edits, |at, formula| {
+        Ok(calc_engine::move_references(model, formula, at, moving).map(|formula| formula.text().to_string_lossy()))
+    })?;
     // Definition edits rebind their graph users through scoped name watches.
     let mut moved_names: Vec<(String, calc_doc_model::NameScope, String)> = Vec::new();
     for name in definitions.name_table().definitions() {

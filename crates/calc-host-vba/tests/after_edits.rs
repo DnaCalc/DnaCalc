@@ -155,3 +155,83 @@ fn a_fill_and_one_copied_row_leave_the_rows_that_a_filter_hides() {
     // Without a filter every row takes it.
     is(&format!("{list}\n s.AutoFilterMode = False\n s.Range(\"B2\").Copy s.Range(\"B2:B4\")\n r = s.Range(\"B3\").Value\n"), "Pay");
 }
+
+/// Native-only: it runs whole macro projects for seconds.
+#[test]
+fn a_transposed_rule_and_warning_read_the_limit_that_turned_with_them() {
+    // Orders beside what is there; turned, each limit is under its order.
+    is(r#"
+ Dim s As Object
+ Set s = Worksheets("Data")
+ s.Range("A1:C1").Value = Array("Item", "Order", "There")
+ s.Range("A2:C2").Value = Array("Red", 4, 6)
+ s.Range("A3:C3").Value = Array("Blue", 12, 20)
+ s.Range("B2:B3").Validation.Add 1, 1, 8, "=C2"
+ s.Range("B2:B3").FormatConditions.Add 2, , "=B2>C2"
+ s.Range("B2:B3").FormatConditions.Add 2, , "=$E$1=1"
+ s.Range("A1:C3").Copy
+ s.Range("A7").PasteSpecial -4104, , , True
+ s.Range("B8").Select
+ r = s.Range("B8").Validation.Formula1 & " " & s.Range("B8").FormatConditions(1).Formula1 & " " & s.Range("B8").FormatConditions(2).Formula1
+ s.Range("B8").Value = 10
+ s.Range("C8").Value = 16
+ r = r & " " & s.Range("B8").Validation.Value & s.Range("C8").Validation.Value & s.Range("B3").Validation.Value
+"#, "=B9 =B8>B9 =$E$1=1 FalseTrueTrue");
+}
+
+/// Native-only: it runs whole macro projects for seconds.
+#[test]
+fn a_rule_may_use_a_function_newer_than_excel_2007() {
+    is(r#"
+ Dim s As Object
+ Set s = Worksheets("Data")
+ s.Range("A2:B2").Value = Array("Milk", 10)
+ s.Range("A3:B3").Value = Array("Tea", 6)
+ s.Range("E1").Value = "Tea"
+ s.Range("E2").Value = 3
+ s.Range("E2").Validation.Add 1, 1, 8, "=IFERROR(XLOOKUP(E1,A2:A3,B2:B3),20)"
+ r = s.Range("E2").Validation.Formula1 & " " & s.Range("E2").Validation.Value
+ s.Range("E2").Value = 10
+ r = r & s.Range("E2").Validation.Value
+ s.Range("E1").Value = "Milk"
+ r = r & s.Range("E2").Validation.Value
+"#, "=IFERROR(XLOOKUP(E1,A2:A3,B2:B3),20) TrueFalseTrue");
+}
+
+/// Native-only: it runs whole macro projects for seconds.
+#[test]
+fn rows_copied_by_advanced_filter_look_like_their_source() {
+    is(r#"
+ Dim s As Object
+ Set s = Worksheets("Data")
+ s.Range("A1:B1").Value = Array("Paid", "Sum")
+ s.Range("A2").Value = 46023: s.Range("A2").NumberFormat = "yyyy-mm-dd": s.Range("B2").Value = 5
+ s.Range("A3").Value = 46024: s.Range("A3").NumberFormat = "yyyy-mm-dd": s.Range("B3").Value = 0.5
+ s.Range("B3").NumberFormat = "0%"
+ s.Range("E1:F3").NumberFormat = "0.00"
+ s.Range("H1").Value = "Sum": s.Range("H2").Value = "<1"
+ s.Range("A1:B3").AdvancedFilter 2, s.Range("H1:H2"), s.Range("E1")
+ r = s.Range("E2").NumberFormat & " " & s.Range("F2").NumberFormat & " " & s.Range("F2").Value
+"#, "yyyy-mm-dd 0% 0.5");
+}
+
+/// Native-only: it runs whole macro projects for seconds.
+#[test]
+fn a_column_formula_of_a_table_follows_a_cut_input_into_new_rows() {
+    for way in ["s.Range(\"E1\").Cut s.Range(\"F1\")", "s.Range(\"E1\").Insert -4161"] {
+        is(&format!(r#"
+ Dim s As Object, t As Object
+ Set s = Worksheets("Data")
+ s.Range("A1:B1").Value = Array("Hours", "Pay")
+ s.Range("A2").Value = 2
+ s.Range("E1").Value = 100
+ Set t = s.ListObjects.Add(1, s.Range("A1:B2"), , 1)
+ s.Range("B2").Formula = "=[@Hours]*$E$1"
+ {way}
+ s.Range("E1").Value = 7
+ t.ListRows.Add
+ s.Range("A3").Value = 3
+ r = s.Range("B2").Value & " " & s.Range("B3").Value
+"#), "200 300");
+    }
+}
