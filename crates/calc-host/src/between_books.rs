@@ -295,9 +295,8 @@ pub(crate) fn sheets_leave(host: &HostState, gone: &[(SheetId, &str)], full: &st
 }
 
 /// The worksheets of the workbook at `full` that `came` lists are here now, each under the name given with it: what the
-/// worksheets `readers` read of them there they read here, and so do the rules, text boxes and table columns of the
-/// worksheets `added`.
-pub(crate) fn sheets_came(host: &HostState, came: &[(String, String)], full: &str, readers: &dyn Fn(SheetId) -> bool, added: &[SheetId]) -> Vec<CellEdit> {
+/// worksheets `readers` read of them there they read here: their formulas, rules, text boxes and table columns.
+pub(crate) fn sheets_came(host: &HostState, came: &[(String, String)], full: &str, readers: &dyn Fn(SheetId) -> bool) -> Vec<CellEdit> {
     let definitions = host.model().definitions();
     let own = host.full_name();
     let qualify = |written: &WrittenQualifier| {
@@ -306,7 +305,11 @@ pub(crate) fn sheets_came(host: &HostState, came: &[(String, String)], full: &st
             Some(ExternalBookRef::Number(number)) => Some(*number),
             Some(ExternalBookRef::File(name)) => definitions.external_book_named(name),
         };
-        let there = number.and_then(|number| definitions.external_book(number)).and_then(|book| linked_name(book, &own));
+        let there = match (number, &written.book) {
+            // Only formulas and names make a link: a workbook that a rule or a text box alone reads has just its file's name.
+            (None, Some(ExternalBookRef::File(name))) => workbook_names_equal(name, split(full).1).then(|| full.to_owned()),
+            _ => number.and_then(|number| definitions.external_book(number)).and_then(|book| linked_name(book, &own)),
+        };
         let here = came.iter().find(|(name, _)| written.last.is_none() && workbook_names_equal(&written.sheet, name))
             .filter(|_| there.is_some_and(|there| workbook_names_equal(&there, full)));
         match (here, &written.book) {
@@ -316,7 +319,8 @@ pub(crate) fn sheets_came(host: &HostState, came: &[(String, String)], full: &st
         }
     };
     let mut edits = rewritten(host, readers, &[], &qualify);
-    edits.extend(rules_rewritten(host, added, &qualify));
+    let sheets: Vec<_> = host.model().sheets().iter().map(|sheet| sheet.id()).filter(|sheet| readers(*sheet)).collect();
+    edits.extend(rules_rewritten(host, &sheets, &qualify));
     edits
 }
 
