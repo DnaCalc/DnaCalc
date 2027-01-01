@@ -52,7 +52,7 @@ pub fn says(missing: &[String]) -> Option<String> {
 }
 
 /// The whole text that is sent, no more and no less.
-pub fn text(about: &About, runs_in: &str, note: &str, email: &str) -> String {
+pub fn text(about: &About, runs_in: &str, doing: &str, note: &str, email: &str) -> String {
     let mut lines = Vec::new();
     let members = members(&about.missing);
     if members.is_empty() {
@@ -72,6 +72,23 @@ pub fn text(about: &About, runs_in: &str, note: &str, email: &str) -> String {
     if !note.trim().is_empty() {
         lines.push(String::new());
         lines.push(note.trim().to_owned());
+    }
+    if !doing.trim().is_empty() {
+        lines.push(String::new());
+        lines.push("What I was doing:".to_owned());
+        lines.push(doing.trim().to_owned());
+    }
+    lines.join("\n")
+}
+
+/// What we think the person was doing, as the box offers it to them: the view, their last steps if they had them kept,
+/// and the last message on show. They can change it, and it goes only if they add it.
+pub fn doing(view: &str, steps: &[String], message: &str) -> String {
+    let mut lines = vec![format!("View: {view}")];
+    lines.extend(steps.iter().enumerate().map(|(at, step)| format!("{}. {step}", at + 1)));
+    let message: String = message.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(400).collect();
+    if !message.is_empty() {
+        lines.push(format!("Last message: {message}"));
     }
     lines.join("\n")
 }
@@ -212,7 +229,7 @@ mod tests {
 
     #[test]
     fn a_report_names_each_member_as_excel_does_and_holds_no_more_than_it_shows() {
-        let report = text(&about(&["_Workbook.CustomXMLParts", "Range.Find LookIn comments", "_Workbook.CustomXMLParts"]), "0.1.0 in a browser", "", "");
+        let report = text(&about(&["_Workbook.CustomXMLParts", "Range.Find LookIn comments", "_Workbook.CustomXMLParts"]), "0.1.0 in a browser", "", "", "");
         assert_eq!(
             report,
             "Missing in DNA Calc: Workbook.CustomXMLParts\nMissing in DNA Calc: Range.Find LookIn comments\n\
@@ -222,8 +239,16 @@ mod tests {
 
     #[test]
     fn a_note_and_an_address_are_lines_only_when_the_person_gave_them() {
-        let report = text(&About::default(), "0.1.0 in a browser", "  Sorting is odd.\n", " a@b.example ");
+        let report = text(&About::default(), "0.1.0 in a browser", "", "  Sorting is odd.\n", " a@b.example ");
         assert_eq!(report, "About DNA Calc\nDNA Calc: 0.1.0 in a browser\nEmail for a reply: a@b.example\n\nSorting is odd.");
+    }
+
+    #[test]
+    fn what_the_person_was_doing_goes_only_when_they_add_it() {
+        let doing = doing("Grid", &["Undo, 2 times".to_owned(), "Bold".to_owned()], "The command is\nnot available here.");
+        assert_eq!(doing, "View: Grid\n1. Undo, 2 times\n2. Bold\nLast message: The command is not available here.");
+        assert!(text(&About::default(), "0.1.0", &doing, "", "").ends_with(&format!("\n\nWhat I was doing:\n{doing}")));
+        assert_eq!(text(&About::default(), "0.1.0", " ", "", ""), "About DNA Calc\nDNA Calc: 0.1.0");
     }
 
     #[test]

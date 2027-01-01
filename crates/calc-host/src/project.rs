@@ -284,10 +284,11 @@ pub fn project(
             let held = matches!(
                 &value,
                 ProjectedValue::Stale(stale) if stale.last_value.is_some()
-            );
+            ) || matches!(&value, ProjectedValue::FileCached(_));
             let spill = if held {
                 host.engine
                     .spill_covering(at)
+                    .or_else(|| host.engine.cached_array_covering(at).filter(|spill| spill.area().cell_count() > 1))
                     .filter(|spill| !spill.is_fixed())
                     .map(|spill| ProjectedSpill::Filled(spill.area()))
             } else if let ProjectedValue::Calculated { value, .. } = &value {

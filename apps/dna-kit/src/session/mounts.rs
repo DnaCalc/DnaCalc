@@ -218,6 +218,20 @@ impl Session {
         self.view_document(view)?.look.clone()
     }
 
+    /// The view on the stage in words of this program: a view that somebody made or named is not named.
+    pub fn view_in_words(self) -> String {
+        let id = self.view.get();
+        let inner = self.inner();
+        let customized = if inner.mounts.documents.borrow().contains_key(&id) { ", customized" } else { "" };
+        let title = inner.opening_views.borrow().as_ref()
+            .and_then(|opening| opening.views.iter().find(|known| known.spec().id == id).map(|known| known.spec().title.clone()));
+        match title {
+            Some(std::borrow::Cow::Borrowed(title)) => format!("{}{customized}", shown_name(&id.0, title)),
+            _ if id.0 == "custom.retro" => format!("{}{customized}", shown_name(&id.0, "Retro")),
+            _ => "one that somebody made".to_owned(),
+        }
+    }
+
     pub fn find_view(self, view: &ViewId) -> Option<Rc<dyn View>> {
         self.placed.documents.track();
         let inner = self.inner();
