@@ -82,9 +82,7 @@ fn fit(texts: Vec<Text>) {
             shrink(&text.span, at.width, at.unit);
             continue;
         }
-        // The box of a number is wider than its cell's content by the slack (`.dna-number > .dna-fit-text`): a number
-        // that needs it is still shown, but a shortened one and the mask leave it free.
-        let content = (at.inside - at.icon - text.number.map_or(0., |fit| fit.slack)).max(1.);
+        let content = (at.inside - at.icon).max(1.);
         if let Some(fit) = text.number.filter(|fit| {
             at.unit > at.width || (!text.shrink && fit.minimum(&text.text) > fit.available(content)) || text.text == "#####"
         }) {

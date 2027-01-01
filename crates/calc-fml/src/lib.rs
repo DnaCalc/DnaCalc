@@ -63,7 +63,7 @@ pub use eval::{
     NameInvocation, NameMemoBlocker, NameMemoCandidate, NameMemoEligibility, NameResultKind,
     ObservableFacets, PassServices, PlanCache, PlanCacheStats, ReadDenial, ReadPolicy, ReadPurpose,
     ReadRequest, Rejection, ResolvedReference, SemanticEnvironment, UdfVolatility, UserCallRecord,
-    UserFunctionEffects, UserFunctionSource, Why, LocalSlopes, SlopeSource, SumOf, Warning, analyze_loaded_names, check_entry, check_entry_in, compile, entry_notation,
+    UserFunctionEffects, UserFunctionSource, Why, LocalSlopes, Part, SlopeSource, SumOf, Total, Warning, analyze_loaded_names, check_entry, check_entry_in, compile, entry_notation,
     compile_loaded, compile_loaded_traced_with_bindings, compile_loaded_with, compile_loaded_with_bindings,
     compile_loaded_with_functions, compile_with, compile_with_functions, evaluate, instantiate,
 };
@@ -90,7 +90,7 @@ pub use calc_func::{
 mod callable;
 pub mod rtd;
 pub use calc_func::{
-    BeyondArguments, ReferenceRead, UserFunction, UserFunctionContext, UserFunctionInvocation, UserFunctionStep,
+    BeyondArguments, CallPurpose, ReferenceRead, UserFunction, UserFunctionContext, UserFunctionInvocation, UserFunctionStep,
     UserInvocationFrame, UserReevaluationReason, UserView, AppSettings,
 };
 pub use callable::{

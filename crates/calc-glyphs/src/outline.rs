@@ -165,6 +165,6 @@ mod tests {
         assert_eq!((glyph.left, glyph.top, glyph.width, glyph.height, glyph.advance), (1, -2, 3, 2, 5));
         assert_eq!(glyph.levels[..3], [[1, 3, 5], [6, 6, 6], [5, 3, 1]]);
         assert_eq!(glyph.levels[..3], glyph.levels[3..]);
-        assert!(draw(b"no font", 0, &Wanted { family: String::new(), pixels: 9, bold: false, italic: false, characters: vec![] }).is_err());
+        assert!(draw(b"no font", 0, &Wanted { family: String::new(), pixels: 9, bold: false, italic: false, characters: vec![], stand_in: false }).is_err());
     }
 }

@@ -1,0 +1,19 @@
+{
+ "invocation": "Application.Run to define the model; Excel Names and Worksheets COM interfaces to edit and delete; no solve",
+ "names_before_edit": {
+  "solver_adj": "=Capture!$A$1",
+  "solver_eng": "=2",
+  "solver_lhs1": "=Capture!$A$1",
+  "solver_neg": "=1",
+  "solver_num": "=1",
+  "solver_opt": "=Capture!$B$1",
+  "solver_rel1": "=1",
+  "solver_rhs1": "=Data!$A$1",
+  "solver_typ": "=1",
+  "solver_val": "=0",
+  "solver_ver": "=3"
+ },
+ "names_after_edit": { "solver_future": "=\"retained\"", "solver_num": "=1+1" },
+ "names_after_delete": { "solver_rhs1": "=#REF!$A$1" },
+ "names_after_save_reopen": { "solver_rhs1": "=#REF!#REF!" }
+}

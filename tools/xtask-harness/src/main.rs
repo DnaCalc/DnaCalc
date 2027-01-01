@@ -360,6 +360,7 @@ fn main() -> ExitCode {
             usages.push(bench::USAGE);
             #[cfg(not(target_arch = "wasm32"))]
             usages.push(bench::GROWTH_USAGE);
+            usages.push(bench::SURFACE_USAGE);
             usages.push(bench::MODELS_USAGE);
             #[cfg(not(target_arch = "wasm32"))]
             usages.push(fidelity::USAGE);

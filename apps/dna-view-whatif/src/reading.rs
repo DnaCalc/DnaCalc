@@ -300,13 +300,20 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
     });
     let way = session.following_with_budget::<query::FastCalcOf>(BUDGET);
     Effect::new(move |_| {
+        // While the functions are called anyway, there is nothing to compare.
+        let calls = state.calling.get() == calls::Calling::On && !state.anyway.get() && state.calls.with(|calls| !calls.is_empty());
         let asked = offer.with(|offer| offer.as_ref().map(|offer| query::FastCalcOf {
+            calls,
             inputs: offer.inputs.iter().map(|input| input.at).collect(), results: offer.results.iter().map(|result| result.at).collect(),
         }));
         if let Live::Ready(answer) = way.at(asked) {
             let names = calls::names(&answer.body);
             if state.calls.with_untracked(|own| *own != names) {
                 state.calls.set(names);
+            }
+            let unlike = answer.body.remarks.iter().find(|note| note.code == "UnlikeTheSheet").map(|note| note.text.clone());
+            if calls && state.unlike.with_untracked(|own| *own != unlike) {
+                state.unlike.set(unlike);
             }
         }
     });

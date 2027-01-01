@@ -30,7 +30,7 @@ host level (skin 0). The Formula Explorer is also a tool inside DNA Calc.
 
 | Directory | Packages |
 |---|---|
-| `crates/` | `calc-value`, `calc-catalogue` and `calc-func` (CalcFunc); `calc-fml` (CalcFml); `calc-doc-model`, `calc-xml` and `calc-doc` (CalcDoc; `calc-xml` is the XML reader and RibbonX grammar the add-in host reads too); `calc-engine` (CalcEngine); `calc-host` (CalcHost); `calc-addin-host` (the loaded add-in set both desktop applications share); `calc-surrogate-wire` (the add-in surrogate's message envelope); `calc-identity` (who a build is: name, updates, reports, folders, COM class; a fork changes its `this.rs`, we never do); `calc-vba-debug` (DNA Calc's host of the CalcVBA debug agent, native-only) |
+| `crates/` | `calc-value`, `calc-catalogue` and `calc-func` (CalcFunc); `calc-fml` (CalcFml); `calc-doc-model`, `calc-xml` and `calc-doc` (CalcDoc; `calc-xml` is the XML reader and RibbonX grammar the add-in host reads too); `calc-engine` (CalcEngine); `calc-solver` (the Solver's methods, which know no cells); `calc-host` (CalcHost); `calc-addin-host` (the loaded add-in set both desktop applications share); `calc-surrogate-wire` (the add-in surrogate's message envelope); `calc-identity` (who a build is: name, updates, reports, folders, COM class; a fork changes its `this.rs`, we never do); `calc-vba-debug` (DNA Calc's host of the CalcVBA debug agent, native-only) |
 | `apps/` | `dna-onecalc`; `dna-calc-preview` (DNA Calc's page: Classic and the other views on `dna-shell`, `dna-grid`, `dna-kit` and `dna-view-*`); `dna-calc-desktop` (DNA Calc with its own window: Windows, and Linux with `--features window`) and `dna-onecalc-desktop` (Windows); `dna-formula-ui` (the formula UI both show) and `dna-strand` (design tokens) |
 | `platform/` | `calc-platform-desktop` (window, web view, dialogs, HTTP: WebView2 on Windows, WebKitGTK and WKWebView in `src/window/`; no product dependency), `calc-oracle-excel` (native-only adapters) |
 | `tools/` | `calc-verdict` (capture records and the verdict path), `xtask` (repository tooling) |
@@ -176,6 +176,7 @@ command or document, look for the one that already exists and extend it. There i
   changed only by commit with its tests passing, never while it runs.
 - one list of every case where we and Excel differ, `crates/calc-func/differences.tsv`, each with a cause and a decision; how
   results are tested again, repaired, explained and published: docs/maintenance/RESULTS.md;
+- one policy for where we are not as Excel, and one sign for it in the UI: docs/design/COMPATIBILITY.md;
 - one list of the worksheet functions whose code has been reviewed, `crates/calc-func/function-sweep.tsv` (dc-mdn6p); only
   `cargo xtask cells sweep` sets a tick in it.
 

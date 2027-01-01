@@ -74,6 +74,41 @@ EXPORT double __stdcall DnaTrialLooks(double x) {
     return x;
 }
 
+/* One of DNA Calc's own functions through xlUDF: what the call is for, or 0 where the name isn't known. */
+static int ask(LPXLOPER12 result, const wchar_t *name, const wchar_t *reason) {
+    XLOPER12 function, because;
+    int status;
+    text(&function, name);
+    text(&because, reason);
+    status = Excel12(xlUDF, result, reason[0] ? 2 : 1, &function, &because);
+    free(function.val.str);
+    free(because.val.str);
+    return status == xlretSuccess && result->xltype != xltypeErr;
+}
+
+/* 1 calculation, 2 search, 3 exploring, 4 entry, by the second letter of the word. */
+EXPORT double __stdcall DnaTrialPurpose(double x) {
+    XLOPER12 word;
+    double which = -1.0;
+    if (!ask(&word, L"DNACALC.PURPOSE", L"")) return 0.0;
+    if (word.xltype & xltypeStr) {
+        switch (word.val.str[2]) {
+        case 'a': which = 1.0; break;
+        case 'e': which = 2.0; break;
+        case 'x': which = 3.0; break;
+        case 'n': which = 4.0; break;
+        }
+    }
+    Excel12(xlFree, 0, 1, &word);
+    return x + which / 10.0;
+}
+
+EXPORT double __stdcall DnaTrialHolds(double x) {
+    XLOPER12 held;
+    ask(&held, L"DNACALC.HOLDBACK", L"it asks the bank");
+    return x;
+}
+
 EXPORT void __stdcall DnaTrialLater(double x, LPXLOPER12 handle) {
     XLOPER12 value, done;
     number(&value, x);
@@ -105,6 +140,7 @@ EXPORT int __stdcall xlAutoOpen(void) {
          register_function(&dll, L"DnaTrialElsewhere", L"BB#") && register_function(&dll, L"DnaTrialLooks", L"BB#") &&
          register_function(&dll, L"DnaTrialLater", L">BX");
     ok = ok && register_function(&dll, L"DnaTrialMacro", L"BU#");
+    ok = ok && register_function(&dll, L"DnaTrialPurpose", L"BB$") && register_function(&dll, L"DnaTrialHolds", L"BB");
     Excel12(xlFree, 0, 1, &dll);
     return ok;
 }

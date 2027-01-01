@@ -87,6 +87,7 @@ pub struct WebView {
     scripts: Rc<RefCell<(usize, Option<String>)>>,
     /// The address of the page that [`Self::navigate`] loaded. The view stays on its origin, and only it is heard.
     page: Rc<RefCell<String>>,
+    characters: Rc<Cell<Option<crate::Characters>>>,
 }
 
 /// A browser on its way: its processes start while the program does something else ([`WebView::begin`]).
@@ -316,6 +317,7 @@ impl WebView {
             controller,
             environment,
             scripts: Rc::default(),
+            characters: Rc::default(),
             page: Rc::default(),
         };
         this.stay_on_page()?;
@@ -571,8 +573,8 @@ impl WebView {
     }
 
     /// Serves `assets` as `https://<host>/`, answering the page's requests from memory: a page
-    /// that is embedded in the executable loads with no folder and no server. The worksheet's characters are drawn
-    /// when the page asks for them. A request for a file the block does not hold gets a 404.
+    /// that is embedded in the executable loads with no folder and no server. The worksheet's characters
+    /// ([`Self::draw_characters`]) and the fonts of Office are there when the page asks for them. A request for a file the block does not hold gets a 404.
     pub fn serve_assets(&self, host: &str, assets: Arc<Assets>) -> Result<(), String> {
         let filter = format!("https://{host}/*");
         let wide = CoTaskMemPWSTR::from(filter.as_str());
@@ -585,6 +587,7 @@ impl WebView {
         .map_err(|e| e.to_string())?;
         let environment = self.environment.clone();
         let prefix = format!("https://{host}");
+        let characters = self.characters.clone();
         let mut token = 0i64;
         unsafe {
             self.view
@@ -597,13 +600,15 @@ impl WebView {
                         let uri = take_pwstr(uri);
                         let path = uri.strip_prefix(&prefix);
                         note(&format!("the page asks for {}", path.unwrap_or(&uri).chars().take(60).collect::<String>()));
-                        let drawn = path
-                            .and_then(|path| path.strip_prefix("/characters?"))
-                            .and_then(calc_glyphs::Wanted::parse)
-                            .and_then(|wanted| crate::characters::draw(&wanted))
-                            .map(|set| set.write());
-                        let found = match &drawn {
-                            Some(bytes) => Some(("characters".to_owned(), bytes.as_slice())),
+                        let asked = |name: &str| path.and_then(|path| path.strip_prefix('/')?.strip_prefix(name)?.strip_prefix('?'))
+                            .and_then(calc_glyphs::Wanted::parse);
+                        let made = match asked("characters") {
+                            Some(wanted) => characters.get().and_then(|draw| draw(&wanted)).map(|set| ("characters", set.write())),
+                            None => asked(crate::fonts::OFFICE_FONT).and_then(|wanted| crate::fonts::office_font(&wanted))
+                                .map(|font| (crate::fonts::OFFICE_FONT, font)),
+                        };
+                        let found = match &made {
+                            Some((name, bytes)) => Some(((*name).to_owned(), bytes.as_slice())),
                             None => path
                                 .and_then(requested_name)
                                 .and_then(|name| assets.get(&name).map(|bytes| (name, bytes))),
@@ -632,6 +637,11 @@ Cache-Control: no-store
                 )
                 .map_err(|e| e.to_string())
         }
+    }
+
+    /// Answers the page's requests for a worksheet's characters.
+    pub fn draw_characters(&self, characters: crate::Characters) {
+        self.characters.set(Some(characters));
     }
 
     /// Calls `handler` with the page's title, each time it changes (`document.title`).

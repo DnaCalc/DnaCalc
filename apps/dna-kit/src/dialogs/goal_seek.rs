@@ -1,5 +1,6 @@
 //! Goal Seek: the number for one cell with which the formula in another gives the value asked for.
 
+use super::goal_seek_status;
 use crate::Session;
 use crate::dialog::{self, Commit, Family, Field, FieldId, Kind, Own, Picks, Spec, State, Tab, Target, piece::Piece};
 use calc_skin::{ModelChange, query};
@@ -25,7 +26,7 @@ static WAY: Own = Own {
         Effect::new(move |_| {
             let asked = cells.get();
             let Some((seen, changing)) = asked else { return said.set(String::new()) };
-            session.ask_once(query::FastCalcOf { inputs: vec![changing], results: vec![seen] }, move |answer| {
+            session.ask_once(query::FastCalcOf { inputs: vec![changing], results: vec![seen], calls: false }, move |answer| {
                 if cells.try_get_untracked() != Some(asked) {
                     return;
                 }
@@ -49,7 +50,7 @@ static WAY: Own = Own {
 };
 
 #[derive(Clone, Copy, Default)]
-struct Said(RwSignal<String>);
+struct Said(RwSignal<String>, RwSignal<u32>);
 
 pub static FAMILY: Family = Family {
     id: "goal-seek",
@@ -100,7 +101,32 @@ fn commit(state: &State, target: &Target) -> Result<Commit, String> {
     if goal.is_empty() {
         return Err("Enter a number for the value to reach.".into());
     }
-    Ok(Commit::Edit(target.batch("Goal Seek", ModelChange::GoalSeek { target: seen, goal, changing })))
+    Ok(Commit::Seek(target.batch("Goal Seek", ModelChange::GoalSeek { target: seen, goal, changing, found: None })))
+}
+
+/// After OK. A search that calls macros or add-in functions beside the worksheet goes on in its window, because it can
+/// take long. Any other is one edit: this dialog stays until a solution is entered.
+pub(crate) fn proceed(session: Session, target: &Target, batch: calc_skin::Batch) -> Option<Commit> {
+    let [calc_skin::Change::Model(ModelChange::GoalSeek { target: seen, goal, changing, .. })] = &batch.changes[..] else {
+        return Some(Commit::Edit(batch));
+    };
+    let sought = goal_seek_status::Sought { target: *seen, goal: goal.clone(), changing: *changing };
+    let (target, number) = (target.clone(), session.local::<Said>().1);
+    number.update(|number| *number += 1);
+    let asked = number.get_untracked();
+    let question = query::FastCalcOf { inputs: vec![*changing], results: vec![*seen], calls: false };
+    session.ask_in_turn(question, move |answer| {
+        // The dialog was closed, or OK was pressed again.
+        if number.try_get_untracked() != Some(asked) || dialog::open(session) != Some(FAMILY.id) {
+            return;
+        }
+        let calls = answer.is_ok_and(|answer| answer.body.calls > 0 && answer.body.slower_goal_seek.is_none());
+        let done = if calls { goal_seek_status::open(session, target, sought) } else { dialog::complete(session, Commit::Edit(batch)) };
+        if let Err(why) = done {
+            dialog::say(session, why);
+        }
+    });
+    None
 }
 
 /// The dialog closes only when a solution was found and entered.

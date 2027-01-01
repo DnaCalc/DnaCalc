@@ -25,7 +25,8 @@ pub mod find_replace;
 pub mod format_cells;
 pub mod go_to;
 mod data_table;
-mod goal_seek;
+pub(crate) mod goal_seek;
+pub(crate) mod goal_seek_status;
 mod remove_duplicates;
 mod error_checking;
 pub mod edit_ranges;
@@ -68,6 +69,7 @@ pub(crate) mod paste_name;
 pub mod sparklines;
 pub mod held_macro;
 pub mod macro_security;
+pub mod compatibility;
 pub mod processor;
 pub mod report;
 pub mod protection;
@@ -155,6 +157,7 @@ pub const FAMILIES: &[&Family] = &[
     &fill_series::FAMILY,
     &zoom::FAMILY,
     &custom_lists::FAMILY,
+    &compatibility::FAMILY,
     &processor::FAMILY,
     &macro_security::FAMILY,
     &held_macro::FAMILY,

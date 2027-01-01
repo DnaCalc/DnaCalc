@@ -1,0 +1,185 @@
+# Calculation and navigation at scale
+
+See the measurements and reproduction commands for
+[spills and navigation](FINDINGS.md), [repeated aggregates](AGGREGATES.md)
+and [UNIQUE on mixed keys](UNIQUE.md).
+
+Run from the repository root on Windows with PowerShell 7. Start small. The suite
+makes its own single-sheet, macro-free workbooks and never needs a user workbook.
+
+```powershell
+cargo build --locked --profile perf -p xtask-harness
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Rows '64,256' -Runs 1
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Rows '256,1024,4096' -Columns '2,8' -Runs 3 -Excel -Out target/scale-first
+```
+
+Use a **new** folder for each run. Supply comma-separated lists without spaces.
+The Cartesian product of shapes, rows and columns runs once per repetition.
+The default is all seven shapes, 256/1024/4096 rows, four columns, three runs,
+one requested DNA worker. Use `-Threads` to rerun with another worker count.
+`-Excel` adds the installed Excel via the repository's guarded private desktop.
+It uses the same files, checks their hashes and opens them read-only. Check
+`guard.json` and the number of successful samples before interpreting a run.
+
+## Controlled changes
+
+Every sheet has inputs A1 and A2, B1 = A2 × 2 and a rectangle starting at B3.
+The A2 edit has one dependent. The A1 edit changes the entire rectangle.
+All shapes of a given size have the same number of result cells.
+
+| -Shapes | What fills the rectangle | Comparison |
+| --- | --- | --- |
+| grid | One scalar formula per output | Many dependents of A1 |
+| spill | One rectangular SEQUENCE | Same values as grid |
+| strips | One horizontal SEQUENCE per row | Same values, vary spill count |
+| resize | SEQUENCE with A1 rows | Halve height, check cleared tail, regrow |
+| direct | One SEQUENCE column and per-row references to its cells | Reader control |
+| index | Same, with INDEX of a fixed range | Vary referenced length and reader count |
+| hash | Same, with INDEX of B3# | Change only reference form from index |
+
+For readers the first column is part of the requested width. The other columns
+add multiples of the height. Each phase checks **every** result against exact
+small integers, the local dependent and the active bottom edge. DNA also checks
+the reverse and short jumps after each phase. A wrong value, uncleared tail or
+wrong jump fails the point. These probes cover exact integer values and blanks,
+not general floating-point equivalence.
+
+## Reading results
+
+* `meta.json` records revision, executable hash and settings. Rebuild after a
+  source change. A custom `-Runner` may have a different revision.
+* `dna.jsonl` and optional `excel.jsonl` store samples. Each DNA point uses a
+  fresh process. Excel uses a fresh private session per suite, closing each
+  workbook before opening the next. The reported Excel thread count comes
+  from its own settings. Generation and disk writes are outside the clocks.
+* DNA `open` imports bytes. Excel open can include calculation and disk access.
+  DNA `first` drains initial calculation. Excel does a warm-up CalculateFull.
+  Then both measure a full calculation, an A2 edit (`local`), an A1 change
+  (`edit`) and reversal of the A1 change (`restore`). Edits include calculation
+  and publication. DNA also reports the request (including edit dispatch),
+  ordering step and remaining evaluation with publication separately.
+  Full-output checks are outside those intervals.
+* After restoration, `near` jumps from A1 to A2, while `down` and `up` traverse
+  column B from B3 to the last output and back. Times are per call. Excel
+  Range.End includes COM overhead. DNA calls the host directly and also
+  measures Ctrl+End (`used_end`). Compare the first and last four outputs in
+  column B (`head4`, `tail4`) via DNA projection or Excel Range.Value2.
+  No UI rendering or human input is timed.
+* `medians.csv` gives sample count, median and range in microseconds or bytes.
+  DNA memory is the process lifetime peak including generation, import and
+  checks. `growth.csv` compares adjacent sizes along each axis with the other
+  fixed. An exponent of 2 means the measured cost quadrupled per doubling
+  over that interval. Compare trends and controls, repeat interesting cases,
+  and inspect noise before inferring complexity. Small timings have fixed
+  overheads. Different API boundaries preclude direct engine speed ratios.
+
+Use 4 or more rows, 1–1024 columns (2 or more for readers) and at most one
+million outputs. The default DNA limits are `-Seconds 45 -PrivateMiB 1536` per
+process, sampled every 80 ms. A failure skips equal or larger heights in that
+shape and width. Failed samples go to `failures.jsonl` or `excel-errors.jsonl`,
+outside the summaries. Partial runs return an error. Only successful DNA
+points are sent to Excel. The private Excel job has a separate session timeout
+and no per-point memory limit. Keep the Excel batch modest. A stopped run
+is a bound on what was tested, never a timing sample or proof of a hang.
+
+For a targeted test of the spill index, try
+`-Shapes 'strips,spill' -Rows '16,64,256' -Columns '255,256'`.
+Starting at B, an individual horizontal strip then touches 64 or 65 blocks
+of four columns. Compare the head and tail reads as strip count increases.
+The adjacent-width ratio is more useful here than its exponent.
+
+To repeat the analysis of recorded results use
+`pwsh -NoProfile -File tools/scale-suite/report.ps1 -Folder target/scale-first`.
+For diagnosis the single-point interface below writes a new file and one JSON
+record. It has **no parent resource limits**.
+
+```powershell
+target/perf/xtask-harness.exe bench --surface grid 128 4 1 target/example.xlsx
+```
+
+## Repeated totals and reference placement
+
+`-Aggregate` uses a separate layout. The two axes are **readers** (the number
+of formulas in B) and **inputs** (the length of the range in C). The existing
+CSV fields `rows` and `cols` record those axes respectively. All the workbooks
+in this family are three columns wide. As with the rectangular suite, give
+each invocation a fresh output folder.
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Aggregate -Shapes 'sum,zero' -Readers '128,512' -Inputs '128,512,2048' -Runs 3 -Excel
+```
+
+Use 4–100,000 per axis with at most 32 million reader × input pairs for
+dense data, or 8,192² for the two-value sparse controls below. Each
+dense input is 1. Every formula in B normalizes the aggregate to give A1
+plus its row number. These are exact integer checks for these inputs only.
+For instance, `sum` subtracts the input length from the total and adds A1
+and ROW(). Moving A1 inside SUM gives `inside`. The edit changes A1 from
+1 to 2, leaving the entire input column untouched.
+
+| Shapes | Aggregate expression, where R is the fixed range |
+| --- | --- |
+| sum, zero, leading-zero | SUM(R), SUM(R,0), SUM(0,R) |
+| inside, leading-input | SUM(R,A1), SUM(A1,R) |
+| split | SUM of the two adjacent halves as separate arguments |
+| average, extra-one, averagea | AVERAGE(R), AVERAGE(R,1), AVERAGEA(R) |
+| count, max, sumif | COUNT(R), MAX(R), SUMIF(R,1) |
+| indirect, offset, index | SUM of the same range constructed three ways |
+
+The sparse pairs use `subtotal9`, `subtotal109`, `aggregate0`, `aggregate4`
+or `sparse`, each suffixed with `-aligned` or `-below`. Each file contains two
+copies of the same sparse data, a 1 at each end and blanks in between.
+Only the reference changes. The first copy starts at C1. The second starts
+after the last reader and the end of the first copy. The operations are
+SUBTOTAL with selector 9 or 109, AGGREGATE with function 9 and option 0 or 4,
+and ordinary SUM. All rows are visible, and neither referenced area contains
+a subtotal.
+
+These workbooks use the existing [growth benchmark](../xtask-harness/src/bench_growth.rs#L1038)
+with its `fan` answer check. DNA verifies all B cells after initial calculation,
+full calculation, edit, reopening the saved cache and recalculating the saved
+file. The raw `growth` object retains those worker metrics. Save time includes
+writing the file. Excel checks the same B cells after warm-up, full calculation
+and automatic edit. These probes omit navigation and restore. The DNA process
+has the usual sampled memory limit, but this worker reports no Windows peak
+private memory. Use `meta.json` to identify the checkout and binary separately
+when reusing an earlier build.
+
+## UNIQUE with mixed numeric and text keys
+
+See the [measurements and source explanation](UNIQUE.md). Use `-Unique`
+with `-Distinct` for the number of distinct numeric IDs and `-Copies` for
+the number of repetitions of the input block. The CSV columns `rows` and
+`cols` record those axes. ID count ranges from 4 to 8,192. Copies range
+from 1 to 64, with IDs² × copies capped at 67,108,864. The output is one
+vertical spill regardless of the number of input columns.
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Unique -Shapes 'shadda,medial' -Distinct '512,2048,8192' -Copies 1 -Runs 3 -Excel
+```
+
+C:D holds an ID and a label per row. Each input block repeats IDs 1 to N.
+Labels are B except for the last ID unless noted. The code uses literal
+Unicode code points. These test names select the label or operation.
+
+| Shape | Change |
+| --- | --- |
+| latin, shadda, medial | A, U+0651, U+FE7D |
+| expanded, ligature | U+064E followed by U+0651, or U+FC60 |
+| medial-first | U+FE7D on the first ID instead of the last |
+| id-only | Keep U+FE7D on the sheet, pass only IDs to UNIQUE |
+| text-shadda, text-medial | Put text first, then IDs |
+| axis-shadda, axis-medial | Transpose, deduplicate by column, transpose the IDs back |
+| once-shadda, once-medial | Return only rows seen exactly once, one copy required |
+| paired-shadda, paired-medial, paired-expanded, paired-ligature, paired-distinct | Compare two spellings of the last label and check the group count, two copies required |
+
+A tiny generated spill workbook supplies the dynamic array metadata. The
+suite replaces the sheet data before either engine opens a measured file.
+The regular variants project the numeric IDs from UNIQUE. The paired ones
+encode the difference between actual and expected group counts in the
+starting value of SEQUENCE. A1 is added to the result, then edited from
+1 to 2. The same [fan checks](#repeated-totals-and-reference-placement)
+apply. The raw growth record's `shape` and `formulas` describe the fan
+oracle. Each measured workbook actually has one formula in B1 and the
+runner requires one published anchor per phase. All N expected numbers
+are checked in both engines. Excel also checks that B(N+1) is empty.

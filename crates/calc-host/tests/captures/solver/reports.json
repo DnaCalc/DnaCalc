@@ -1,0 +1,290 @@
+{
+ "runs": [
+  {
+   "case": "answer",
+   "setup_calls": [
+    { "call": "SolverReset()", "result": 0 },
+    { "call": "SolverOk(\"$B$1\", 1, , \"$A$1\", 2)", "result": 0 },
+    { "call": "SolverAdd(\"$A$1\", 1, 5)", "result": 0 }
+   ],
+   "solve_call": { "call": "SolverSolve(True)", "result": 0 },
+   "finish_call": {
+    "call": "SolverFinish(1, reports)",
+    "result": 0,
+    "report_array": { "lower_bound": 0, "upper_bound": 0, "element_value": 1 }
+   },
+   "before_solve": {
+    "sheets": [
+     {
+      "name": "Capture",
+      "used_range": "A1:B1",
+      "cells": { "A1": 1, "B1": "3  =2*A1+1" }
+     }
+    ],
+    "names": {
+     "solver_adj": "=Capture!$A$1",
+     "solver_eng": "=2",
+     "solver_lhs1": "=Capture!$A$1",
+     "solver_neg": "=1",
+     "solver_num": "=1",
+     "solver_opt": "=Capture!$B$1",
+     "solver_rel1": "=1",
+     "solver_rhs1": "=5",
+     "solver_typ": "=1",
+     "solver_val": "=0",
+     "solver_ver": "=3"
+    }
+   },
+   "after_solve": {
+    "sheets": [
+     {
+      "name": "Capture",
+      "used_range": "A1:B1",
+      "cells": { "A1": 5, "B1": "11  =2*A1+1" }
+     }
+    ],
+    "names": "same"
+   },
+   "after_finish": {
+    "sheets": [
+     {
+      "name": "Answer Report 1",
+      "used_range": "A1:G26",
+      "cells": {
+       "A1": "Microsoft Excel 16.0 Answer Report",
+       "A2": "Worksheet: [solver-report-fixture.xlsx]Capture",
+       "A3": "Report Created: 2027/01/01 05:42:01",
+       "A4": "Result: Label1",
+       "A5": "Solver Engine",
+       "B6": "Engine: 單純 LP",
+       "B7": "Solution Time: 0.016 Seconds.",
+       "B8": "Iterations: 1 Subproblems: 0",
+       "A9": "Solver Options",
+       "B10": "Max Time Unlimited,  Iterations Unlimited, Precision 0.000001",
+       "B11": "Max Subproblems Unlimited, Max Integer Sols Unlimited, Integer Tolerance 1%, Assume NonNegative",
+       "A14": "Objective Cell (Max)",
+       "B15": "Cell",
+       "C15": "Name",
+       "D15": "Original Value",
+       "E15": "Final Value",
+       "B16": "$B$1",
+       "D16": 3,
+       "E16": 11,
+       "A19": "Variable Cells",
+       "B20": "Cell",
+       "C20": "Name",
+       "D20": "Original Value",
+       "E20": "Final Value",
+       "F20": "Integer",
+       "B21": "$A$1",
+       "D21": 1,
+       "E21": 5,
+       "F21": "Contin",
+       "A24": "Constraints",
+       "B25": "Cell",
+       "C25": "Name",
+       "D25": "Cell Value",
+       "E25": "Formula",
+       "F25": "Status",
+       "G25": "Slack",
+       "B26": "$A$1",
+       "D26": 5,
+       "E26": "$A$1<=5",
+       "F26": "Binding",
+       "G26": 0
+      }
+     },
+     {
+      "name": "Capture",
+      "used_range": "A1:B1",
+      "cells": { "A1": 5, "B1": "11  =2*A1+1" }
+     }
+    ],
+    "names": "same"
+   },
+   "after_save_reopen": {
+    "sheets": [
+     {
+      "name": "Answer Report 1",
+      "used_range": "A1:G26",
+      "cells": {
+       "A1": "Microsoft Excel 16.0 Answer Report",
+       "A2": "Worksheet: [solver-report-fixture.xlsx]Capture",
+       "A3": "Report Created: 2027/01/01 05:42:01",
+       "A4": "Result: Label1",
+       "A5": "Solver Engine",
+       "B6": "Engine: 單純 LP",
+       "B7": "Solution Time: 0.016 Seconds.",
+       "B8": "Iterations: 1 Subproblems: 0",
+       "A9": "Solver Options",
+       "B10": "Max Time Unlimited,  Iterations Unlimited, Precision 0.000001",
+       "B11": "Max Subproblems Unlimited, Max Integer Sols Unlimited, Integer Tolerance 1%, Assume NonNegative",
+       "A14": "Objective Cell (Max)",
+       "B15": "Cell",
+       "C15": "Name",
+       "D15": "Original Value",
+       "E15": "Final Value",
+       "B16": "$B$1",
+       "D16": 3,
+       "E16": 11,
+       "A19": "Variable Cells",
+       "B20": "Cell",
+       "C20": "Name",
+       "D20": "Original Value",
+       "E20": "Final Value",
+       "F20": "Integer",
+       "B21": "$A$1",
+       "D21": 1,
+       "E21": 5,
+       "F21": "Contin",
+       "A24": "Constraints",
+       "B25": "Cell",
+       "C25": "Name",
+       "D25": "Cell Value",
+       "E25": "Formula",
+       "F25": "Status",
+       "G25": "Slack",
+       "B26": "$A$1",
+       "D26": 5,
+       "E26": "$A$1<=5",
+       "F26": "Binding",
+       "G26": 0
+      }
+     },
+     {
+      "name": "Capture",
+      "used_range": "A1:B1",
+      "cells": { "A1": 5, "B1": "11  =2*A1+1" }
+     }
+    ],
+    "names": "same"
+   }
+  },
+  {
+   "case": "sensitivity",
+   "setup_calls": [
+    { "call": "SolverReset()", "result": 0 },
+    { "call": "SolverOk(\"$B$1\", 1, , \"$A$1\", 2)", "result": 0 },
+    { "call": "SolverAdd(\"$A$1\", 1, 5)", "result": 0 }
+   ],
+   "solve_call": { "call": "SolverSolve(True)", "result": 0 },
+   "finish_call": {
+    "call": "SolverFinish(1, reports)",
+    "result": 0,
+    "report_array": { "lower_bound": 0, "upper_bound": 0, "element_value": 2 }
+   },
+   "before_solve": {
+    "sheets": [
+     {
+      "name": "Capture",
+      "used_range": "A1:B1",
+      "cells": { "A1": 1, "B1": "3  =2*A1+1" }
+     }
+    ],
+    "names": {
+     "solver_adj": "=Capture!$A$1",
+     "solver_eng": "=2",
+     "solver_lhs1": "=Capture!$A$1",
+     "solver_neg": "=1",
+     "solver_num": "=1",
+     "solver_opt": "=Capture!$B$1",
+     "solver_rel1": "=1",
+     "solver_rhs1": "=5",
+     "solver_typ": "=1",
+     "solver_val": "=0",
+     "solver_ver": "=3"
+    }
+   },
+   "after_solve": {
+    "sheets": [
+     {
+      "name": "Capture",
+      "used_range": "A1:B1",
+      "cells": { "A1": 5, "B1": "11  =2*A1+1" }
+     }
+    ],
+    "names": "same"
+   },
+   "after_finish": {
+    "sheets": [
+     {
+      "name": "Sensitivity Report 1",
+      "used_range": "A1:H12",
+      "cells": {
+       "A1": "Microsoft Excel 16.0 Sensitivity Report",
+       "A2": "Worksheet: [solver-report-fixture.xlsx]Capture",
+       "A3": "Report Created: 2027/01/01 05:42:26",
+       "A6": "Variable Cells",
+       "D7": "Final",
+       "E7": "Reduced",
+       "F7": "Objective",
+       "G7": "Allowable",
+       "H7": "Allowable",
+       "B8": "Cell",
+       "C8": "Name",
+       "D8": "Value",
+       "E8": "Cost",
+       "F8": "Coefficient",
+       "G8": "Increase",
+       "H8": "Decrease",
+       "B9": "$A$1",
+       "D9": 5,
+       "E9": 2,
+       "F9": 2,
+       "G9": 1e+30,
+       "H9": 2,
+       "A11": "Constraints",
+       "B12": "NONE"
+      }
+     },
+     {
+      "name": "Capture",
+      "used_range": "A1:B1",
+      "cells": { "A1": 5, "B1": "11  =2*A1+1" }
+     }
+    ],
+    "names": "same"
+   },
+   "after_save_reopen": {
+    "sheets": [
+     {
+      "name": "Sensitivity Report 1",
+      "used_range": "A1:H12",
+      "cells": {
+       "A1": "Microsoft Excel 16.0 Sensitivity Report",
+       "A2": "Worksheet: [solver-report-fixture.xlsx]Capture",
+       "A3": "Report Created: 2027/01/01 05:42:26",
+       "A6": "Variable Cells",
+       "D7": "Final",
+       "E7": "Reduced",
+       "F7": "Objective",
+       "G7": "Allowable",
+       "H7": "Allowable",
+       "B8": "Cell",
+       "C8": "Name",
+       "D8": "Value",
+       "E8": "Cost",
+       "F8": "Coefficient",
+       "G8": "Increase",
+       "H8": "Decrease",
+       "B9": "$A$1",
+       "D9": 5,
+       "E9": 2,
+       "F9": 2,
+       "G9": 1e+30,
+       "H9": 2,
+       "A11": "Constraints",
+       "B12": "NONE"
+      }
+     },
+     {
+      "name": "Capture",
+      "used_range": "A1:B1",
+      "cells": { "A1": 5, "B1": "11  =2*A1+1" }
+     }
+    ],
+    "names": "same"
+   }
+  }
+ ]
+}

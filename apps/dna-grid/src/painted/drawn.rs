@@ -73,9 +73,9 @@ pub(super) fn draw(wanted: &Wanted) -> Option<Set> {
         for (at, &c) in some.iter().enumerate() {
             let levels: Vec<[u8; 3]> = (0..high).flat_map(|y| (0..wide).map(move |x| 4 * (y * across * wide + at * wide + x)))
                 .map(|place| std::array::from_fn(|part| steps[usize::from(picture[place + part])])).collect();
-            let advance = match face.digit(em) {
-                Some(digit) if c.is_ascii_digit() => digit,
-                _ => width(c.encode_utf8(&mut [0; 4]))?.round(),
+            let advance = match face.known_advance(c, em, !wanted.bold && !wanted.italic) {
+                Some(known) => known,
+                None => width(c.encode_utf8(&mut [0; 4]))?.round(),
             };
             set.glyphs.insert(c, Glyph::trimmed(-(side as i32), -(above as i32), wide, &levels, advance as i32));
         }
