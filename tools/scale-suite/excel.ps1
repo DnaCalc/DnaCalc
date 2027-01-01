@@ -54,17 +54,22 @@ foreach($job in (Get-Content "$Folder/jobs.json" -Raw|ConvertFrom-Json)){
         $xl.Calculation=-4105
         $sheet=$book.Worksheets.Item(1)
         $a1=$sheet.Range('A1')
-        if($job.aggregate -or $job.unique -or $job.slice -or $job.lookup){
-            $block=$sheet.Range("B1:B$n")
+        if($job.outputs -or $job.aggregate -or $job.unique -or $job.slice -or $job.lookup){
+            $count=if($job.outputs){[int]$job.outputs}else{$n}
+            $block=$sheet.Range("B1:B$count")
             $phases=[ordered]@{}
-            foreach($phase in 'warmup','full','edit'){
+            $steps='warmup','full','edit'
+            if($job.window){$steps+='restore','reedit'}
+            foreach($phase in $steps){
+                $write=$phase -in 'edit','restore','reedit'
+                $v=if($phase -in 'edit','reedit'){2}else{1}
                 $watch.Restart()
-                if($phase -eq 'edit'){$a1.Value2=[double]2}else{$xl.CalculateFull()}
+                if($write){$a1.Value2=[double]$v}else{$xl.CalculateFull()}
                 $phases[$phase]=$watch.Elapsed.TotalMicroseconds
                 if($xl.CalculationState -ne 0){throw 'Calculation still pending'}
-                $first=if($phase -eq 'edit'){3}else{2}
-                [ScaleCheck]::Verify($block.Value2,$n,1,$first,$false)
-                if(($job.unique -or $job.slice) -and $null -ne $sheet.Range("B$($n+1)").Value2){throw 'Unexpected extra result'}
+                $first=$v+1
+                [ScaleCheck]::Verify($block.Value2,$count,1,$first,$false)
+                if(($job.unique -or $job.slice) -and $null -ne $sheet.Range("B$($count+1)").Value2){throw 'Unexpected extra result'}
             }
             [ordered]@{shape=$job.shape;rows=$n;cols=$c;sample=$job.sample
                 version=$xl.Version;build=$xl.Build;threads=$xl.MultiThreadedCalculation.ThreadCount

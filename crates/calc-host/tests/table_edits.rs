@@ -840,7 +840,7 @@ fn dc_h97ny__the_blank_input_of_a_what_if_table_is_in_use_when_read() {
 }
 
 /// Excel 16.0.20729.20116, 1 January 2027, `TotalsRowFormats` in bundle 3: a new total row shows only its totals as their
-/// columns do. A total chosen later is shown so too.
+/// columns do. A total chosen later is shown so too, but a count as a plain number.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_p1ef1__only_the_totals_of_a_new_total_row_get_a_number_format() {
@@ -851,6 +851,11 @@ fn dc_p1ef1__only_the_totals_of_a_new_total_row_get_a_number_format() {
     done(table_action(&mut book, options(&part, true, true)));
     let seen = |book: &HostSession| ["A4", "B4"].map(|cell| book.host().number_format(at(book.host().sheets()[0].id(), cell)).unwrap_or("General").to_owned());
     assert_eq!(seen(&book), ["General", "0.00"]);
-    done(table_action(&mut book, Change::Total { part, column: 1, function: "count".into() }));
+    done(table_action(&mut book, Change::Total { part: part.clone(), column: 1, function: "max".into() }));
     stays(&mut book, ["General", "0.00"].map(str::to_owned), ["0.00", "0.00"].map(str::to_owned), seen);
+    // A count is a plain number, until the cell sums again.
+    for (function, shown) in [("count", "General"), ("sum", "0.00")] {
+        done(table_action(&mut book, Change::Total { part: part.clone(), column: 2, function: function.into() }));
+        assert_eq!(seen(&book)[1], shown, "{function}");
+    }
 }

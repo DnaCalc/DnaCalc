@@ -3,7 +3,8 @@
 See the measurements and reproduction commands for
 [spills and navigation](FINDINGS.md), [repeated aggregates](AGGREGATES.md),
 [UNIQUE on mixed keys](UNIQUE.md), [sparse range selection](SLICE.md),
-[shared text lookups](LOOKUP.md) and [runs of blank cells](GAPS.md).
+[shared text lookups](LOOKUP.md), [runs of blank cells](GAPS.md) and
+[sliding references between formulas](WINDOW.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own single-sheet, macro-free workbooks and never needs a user workbook.
@@ -297,3 +298,44 @@ Every query has an exact hit, including in these last two modes.
 
 Only the first three pairs are available with `binary`, `smaller` and
 `larger`. They keep the same prefix throughout the sorted table.
+
+## Sliding references between formulas
+
+Use `-Window` with N readers (`-Readers`, 4–4,096) and an initial width
+M (`-Width`, 1–4,096). These are `rows` and `cols` in the runner output.
+N × M is capped at 4,194,304. See [measurements and commands](WINDOW.md).
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Window -Shapes 'growing,sliding,extent,extent-literals' -Readers '64,256' -Width '64,256' -Runs 3 -Excel
+```
+
+Every workbook has M + N formulas in B and the same number of literal
+row numbers in C. The M seed formulas compute A1 + ROW(). Each reader
+also returns A1 plus its own row. The sliding range covers the M preceding
+B cells. The fixed range covers the first M cells. The growing range
+starts at B1 and ends just before the current row.
+
+| Shape | What the reader does |
+| --- | --- |
+| direct, point | Add one to the preceding result directly or via INDEX of one cell |
+| sliding, growing | Add one to INDEX of the last cell of the indicated range |
+| first, fixed | Select the first cell of the sliding range or last cell of the fixed range and add the row distance |
+| block2, block4, block8, block16, block64, block256 | Keep the start fixed for this many readers. Always select the preceding cell |
+| literals | Select the last cell of the sliding range in C and add one and A1 |
+| extent, extent-fixed, extent-literals | Use only ROWS of the range and subtract its known length |
+| skipped, skipped-fixed, skipped-literals | Place SUM of the range in an unselected IF branch |
+| reverse, reverse-direct, reverse-growing | Put the seeds last and subtract one from the following result using a forward range, one cell or a range ending at the last seed |
+| indirect, relative | Construct the sliding range via INDIRECT in A1 or relative R1C1 notation and select its last cell |
+| indirect-point, indirect-fixed | Use INDIRECT for the preceding cell or the fixed range |
+| offset | Use OFFSET to construct the sliding range and select its last cell |
+| rows-c, index-c, skip-c | Place four identical literal columns in C:F and reference C with ROWS, INDEX or the unselected SUM branch |
+
+For the last group, change the suffix to `-d`, `-e` or `-f` to change
+just the column letter in the reader formulas. B always holds the formulas.
+
+The growth worker's optional `--edit-cycle` is required here. A1 changes
+from 1 to 2, back to 1, then to 2 again without reopening the workbook.
+Both engines check all M + N values after each change. DNA must publish
+M + N results each time and pass both saved-file checks. The three DNA
+`*_dispatch` timings are included in `edit`, `restore` and `reedit`
+respectively. These cases omit navigation.

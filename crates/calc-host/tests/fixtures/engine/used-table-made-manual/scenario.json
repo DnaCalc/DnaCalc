@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "used-table-made-manual",
+  "shape": [
+    "sharedrows"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Questions left by the repairs of 1 January 2027",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "statement": "A what-if table is made under manual calculation. Does its formula wait, and does the blank input count as used then?"
+  },
+  "description": "A what-if table is made under manual calculation. Does its formula wait, and does the blank input count as used then?",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "K",
+          "A2": 1,
+          "E1": "K",
+          "C2": 5,
+          "C3": 8,
+          "D1": "=DCOUNT(A1:A12,,E1:E2)+0*B10"
+        }
+      }
+    ]
+  },
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "data-table",
+      "Grid!C1:D3",
+      null,
+      "Grid!B10"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}
