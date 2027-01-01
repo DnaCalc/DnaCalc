@@ -339,6 +339,14 @@ impl HostState {
         self.prepare_conditional_formats(sheet, None, None)
     }
 
+    /// The rules that give cells of `area` another number format; `None` where there is none.
+    pub(crate) fn ruled_number_formats(&self, area: GridArea) -> Option<ConditionalFormats> {
+        let rules = self.model.definitions().conditional_rules(area.sheet());
+        rules.iter().any(|rule| rule.areas.iter().any(|own| own.intersection(area).is_some()))
+            .then(|| self.prepare_conditional_formats(area.sheet(), Some(area), None))
+            .filter(|formats| formats.rules.iter().any(|rule| rule.dxf.number_format.is_some()))
+    }
+
     /// Prepare an authoring range through the same evaluator as painting, in its current context.
     pub(crate) fn conditional_formats_for(
         &self,

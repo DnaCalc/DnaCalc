@@ -376,6 +376,11 @@ fn declarations_start(source: &str) -> usize {
 /// A worksheet's module with the controls on the sheet as its members.
 pub fn compose_sheet(source: &str, controls: &SheetControls) -> Result<String, String> {
     let (declarations, procedures) = controls.members()?;
+    // The cells of a control are read as its own sheet reads them, whichever workbook is active. A name can be of cells on
+    // another sheet, which `Range` of a sheet does not give (Excel 16.0.20729).
+    let procedures = procedures
+        .replace("If InStr(Address, \"!\") > 0 Then", "If InStr(Address, \"[\") > 0 Then")
+        .replace("= Me.Range(Address)", "= Me.Evaluate(Address)");
     let at = declarations_start(source);
     let mut out = String::with_capacity(source.len() + 2 * (declarations.len() + procedures.len()));
     out.push_str(&source[..at]);
@@ -483,6 +488,7 @@ pub fn new_sheets_module() -> Result<ProjectModule, String> {
     let controls = SheetControls { module: NEW_SHEETS_CLASS.into(), controls: Vec::new() };
     let source = compose_sheet("Option Explicit\n", &controls)?
         .replace("Me.Range(", "CalcFormsHostSheet.Range(")
+        .replace("Me.Evaluate(", "CalcFormsHostSheet.Evaluate(")
         .replace("Me.OLEObjects(", "CalcFormsHostSheet.OLEObjects(");
     let (options, rest) = source.split_at(declarations_start(&source));
     let mut source = options.to_owned();
