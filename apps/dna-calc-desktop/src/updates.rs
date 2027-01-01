@@ -4,6 +4,7 @@
 //! page is inside. A trial of the whole way, on a computer of the project, is built with a key and a site of its own
 //! (`DNACALC_TRIAL_UPDATE_KEY`, `DNACALC_TRIAL_UPDATE_SITE`); `cargo xtask package update` refuses to publish such a build.
 use calc_update::{Program, finish};
+use calc_identity::places;
 use std::path::{Path, PathBuf};
 
 const PRODUCT: Option<&str> = if cfg!(all(windows, target_arch = "x86_64")) {
@@ -17,8 +18,6 @@ const PRODUCT: Option<&str> = if cfg!(all(windows, target_arch = "x86_64")) {
 /// The product of the folder that DNA Calc was installed in before, `Programs\DNA Calc`. Its last update brings this program
 /// there, and that one says that there is a new installer (docs/plan/ONE_FOLDER.md).
 const FORMERLY: Option<&str> = if cfg!(windows) { Some("dna-calc-windows-x64") } else { None };
-const FOLDER: &str = "DnaCalc";
-const OLD_FOLDER: &str = "DNA Calc";
 
 fn is_in(exe: &Path, folder: &str) -> bool {
     let mut above = exe.ancestors().skip(1).filter_map(Path::file_name);
@@ -27,13 +26,13 @@ fn is_in(exe: &Path, folder: &str) -> bool {
 
 /// Whether this program is in the folder of before, where no more updates come.
 pub fn in_old_folder(exe: &Path) -> bool {
-    cfg!(windows) && is_in(exe, OLD_FOLDER)
+    cfg!(windows) && is_in(exe, places::BEFORE)
 }
 
 /// Where the program was before the installer moved it to this one's folder.
 fn moved_from(exe: &Path) -> Option<PathBuf> {
-    let old = exe.parent()?.with_file_name(OLD_FOLDER).join(exe.file_name()?);
-    (is_in(exe, FOLDER) && !old.exists()).then_some(old)
+    let old = exe.parent()?.with_file_name(places::BEFORE).join(exe.file_name()?);
+    (is_in(exe, places::MAIN) && !old.exists()).then_some(old)
 }
 
 /// The installer moved DNA Calc to this folder: what named the old one follows, and what was kept for it goes.
@@ -68,7 +67,7 @@ pub fn program() -> Option<Program> {
     };
     let product = PRODUCT.filter(|_| !keys.is_empty())?;
     Some(Program {
-        product: product.to_owned(), formerly: FORMERLY.map(str::to_owned), helpers: vec!["CalcVBA".to_owned()], build, keys,
+        product: product.to_owned(), formerly: FORMERLY.map(str::to_owned), helpers: vec![places::CALCVBA.to_owned()], build, keys,
         site: format!("{site}{product}/"),
     })
 }
@@ -96,10 +95,11 @@ mod tests {
     #[test]
     fn a_program_knows_the_folder_that_it_moved_from() {
         let root = std::env::temp_dir().join(format!("dna-moved-{}", std::process::id()));
-        let (new, old) = (root.join("Programs/DnaCalc/dna-calc-desktop.exe"), root.join("Programs/DNA Calc/dna-calc-desktop.exe"));
+        let program = |folder: &str| root.join("Programs").join(folder).join("dna-calc-desktop.exe");
+        let (new, old) = (program(places::MAIN), program(places::BEFORE));
         assert_eq!(moved_from(&new), Some(old.clone()));
         assert_eq!(moved_from(&old), None);
-        assert_eq!(moved_from(&root.join("target/DnaCalc/dna-calc-desktop.exe")), None, "a folder of somebody's own");
+        assert_eq!(moved_from(&root.join("target").join(places::MAIN).join("dna-calc-desktop.exe")), None, "a folder of somebody's own");
         std::fs::create_dir_all(old.parent().unwrap()).unwrap();
         std::fs::write(&old, "").unwrap();
         assert_eq!(moved_from(&new), None, "it is still there");

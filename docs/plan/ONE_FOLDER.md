@@ -1,8 +1,9 @@
 # One folder for DNA Calc, its IDE, CalcVBA and CalcDb (dc-iqu0m)
 
 Written 29 December 2026, last changed 1 January 2027. This is DNA Calc's part of a layout that is agreed with the IDE's project.
-**It stands on the branch `one-folder`, and goes to master only after the owner has confirmed the layout.** The first public update
-waits for it too: the updater never deletes a file, so a folder that goes out under a wrong name stays on people's computers.
+**The install locations are not final.** On 1 January 2027 the owner agreed to install below `%LOCALAPPDATA%`, and keeps the exact
+locations open until the release: "we might want to revise". **No installer and no update with this layout is published before the owner
+has settled them.** The updater never deletes a file, so a folder that goes out under a wrong name stays on people's computers.
 
 The IDE's name was settled on 1 January 2027: people see **DNA Calc IDE**, its files, settings and repository are called **CalcIDE**.
 
@@ -24,7 +25,35 @@ whose `InstallDir` is the full path of the folder `IDE`. The Start menu starts `
 Settings stay where they are (`platform/calc-platform-desktop/src/folders.rs`). `%LOCALAPPDATA%\DnaCalc` is the settings folder and
 not the program's, which is below `Programs`.
 
-Not confirmed by the owner on 1 January: that the main folder is the one without a space, and the names for WinGet.
+### To settle before the release
+
+- the main folder, now `%LOCALAPPDATA%\Programs\DnaCalc`;
+- the folders below it, now `IDE`, `CalcVBA` and later `CalcDb`;
+- the names for WinGet.
+
+The names of the folders stand in one place, `crates/calc-identity/src/places.rs`, which the installer, the updater and the program read.
+
+### What a later change costs
+
+**Before the first release with this layout**, a small change here and in the IDE's project, and one more run of the trials. Nobody notices:
+1. The names in `places.rs`. With another main folder, also new Guids for the components in `deploy/windows/dna-calc.wxs`; the test
+   `the_components_belong_to_the_main_folder` fails until they are there. A place outside `%LOCALAPPDATA%\Programs` is more: the
+   directories in `dna-calc.wxs`, and `is_in` in `updates.rs`. A folder for all users of a computer is
+   another kind of installer, because installing and updating then need an administrator.
+2. The trial's own copies: `$folder` and the names in `tools/release/Try-OneFolder.ps1`, `tools/release/Try-WithIde.ps1`,
+   `tools/release/stand-ins/`, and the names that tests write out.
+3. The IDE's project changes its own installer, and where the IDE looks for CalcVBA.
+4. This page, `apps/PACKAGING.md`, `docs/plan/INSTALLATION.md` and the user guide. Then `program.yml`, part `one-folder`, runs again.
+
+**After people have installed it**, a move of the main folder costs what the move from `Programs\DNA Calc` costs now, once more:
+- everybody has to run a new installer, because the updater stays in its folder. Who does not stays on the old version;
+- the updater gets a third product address, and a last update for the second one, which the owner signs;
+- the program has to know one more old folder: for CreateObject, Visual Studio's entries and the state of the old installation;
+- what people made themselves breaks: pinned shortcuts, scripts and add-in projects that name the path;
+- DNA Calc's installer and the IDE's have to change in step, and every row of the tests on Windows is run again.
+
+Another name for a folder below the main one needs no move, but an update leaves the old folder and its files behind until DNA Calc is
+uninstalled or its installer is run, and the program has to prefer the new one.
 
 ## What changes, by file
 
@@ -85,7 +114,7 @@ and not tried on Windows.
 
 ## The order
 
-1. The owner confirms the layout. The IDE's rename is done and tested on its side.
+1. The owner settles the install locations. The IDE's rename is done and tested on its side.
 2. The program, the updater and the installer change here, in one series, with the version. Until it is complete nothing is published.
 3. The IDE and DNA Calc are tested together from a package of both.
 4. The tests on Windows below pass.
@@ -132,12 +161,12 @@ does not name `DnaCalc`.
 
 ## Where this stands, 1 January 2027
 
-No installer and no update is published before the layout is confirmed.
+No installer and no update is published before the owner has settled the locations.
 
 On master, in no published version yet: an installer that fails leaves the old version in place, and Restore no longer puts changes
 into an empty workbook when a workbook of the same name is open in another window.
 
-On the branch `one-folder`:
+On master since the evening of 1 January, as version 0.3.1, in no published version:
 - the installer, with a trial on GitHub's Windows machine (`program.yml`, part `one-folder`): small stand-in programs in installers with the
   real folders and identities, made by `tools/release/stand-ins/make.sh`, and `tools/release/Try-OneFolder.ps1`. It passed on 1 January (run 53133582018), also where the
   installation over the IDE alone fails near its end: the IDE is then as it was;
@@ -148,15 +177,15 @@ On the branch `one-folder`:
 - the program: **New version** in the old folder, CreateObject, Visual Studio's entry, the state of the old installation,
   and the code that finds and starts the IDE and CalcVBA, with the name people see.
 
-Tried on the owner's computer, 1 January, on a hidden desktop and with settings of its own (`tools/release/Try-WithIde.ps1`): the branch's DNA Calc
+Tried on the owner's computer, 1 January, on a hidden desktop and with settings of its own (`tools/release/Try-WithIde.ps1`): this DNA Calc
 beside the IDE's first build with the new names. Visual Basic starts `IDE\CalcIDE.exe` by its loader, the IDE shows the workbook's project and modules,
 both use `CalcVBA\calcvba-service.exe`, and an edit of a module's file calculates in the sheet. Not tried: what the IDE looks like (the
 pictures of a hidden desktop stay white), typing in the IDE, its debugger, and the IDE started on its own.
 
 Next, in this order:
 1. The IDE looks in `..\CalcVBA` first when it starts on its own; today DNA Calc tells it where CalcVBA is.
-2. The owner confirms the layout. The branch is merged, with the version 0.3.1 in the same push.
-3. A first installer with the real IDE, tried with `program.yml`, part `installer`, before it is published.
+2. A first installer with the real IDE, tried with `program.yml`, part `installer`.
+3. The owner settles the install locations. Nothing with this layout is published before.
 4. Better behaviour when an installer finds DNA Calc open: close without the question, keep the changes in the journal, and start
    again after the update with the changes offered. Today a person sees the question behind the installer and waits half a minute.
 5. The first update from within DNA Calc: the steps are in APP_UPDATES.md, "Before the first use". The owner signs it.

@@ -2,6 +2,7 @@
 //! (workshop.rs).
 #![cfg_attr(not(any(windows, feature = "window")), allow(dead_code))]
 
+use calc_identity::places::{CALCVBA, IDE};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -9,13 +10,11 @@ use std::time::Duration;
 
 /// The folders beside this program in which its installer puts DNA Calc IDE. The second is of before 2027, when the IDE was
 /// called DnaKode.
-const FOLDERS: [&str; 2] = ["IDE", "DnaKode"];
+const FOLDERS: [&str; 2] = [IDE, "DnaKode"];
 /// DNA Calc IDE's own program, and the small one that starts it: that one finds .NET, offers it where there is none, and
 /// needs none itself. Older ones come without it. The new names go first: an update deletes no files, so both can be there.
 const NAMES: [(&str, &str); 2] = [("CalcIDE.exe", "CalcIDE.Loader.exe"), ("DnaKode.IDE.exe", "DnaKode.Loader.exe")];
-/// The folder beside this program that has CalcVBA's programs. A build of a developer has them beside itself.
-const CALCVBA: &str = "CalcVBA";
-/// CalcVBA's programs, and how editors are told where they are. An editor has to use the same ones: they
+/// CalcVBA's programs, in their own folder or, in a build of a developer, beside this one, and how editors are told where they are. An editor has to use the same ones: they
 /// share the text as it is typed, and a debugger of another version may not find a running macro.
 const TOOLS: [(&str, &str); 2] = [("CALCVBA_SERVICE", "calcvba-service.exe"), ("CALCVBA_CLI", "calcvba-cli.exe")];
 

@@ -200,7 +200,7 @@ fn try_one(options: &Options, program: &str, keys: &[String], folder: &Path, tri
         let path = install.join(name);
         fs::create_dir_all(path.parent().unwrap_or(&install)).and_then(|()| fs::write(&path, bytes)).map_err(|why| format!("{name}: {why}"))?;
     }
-    let of = Program { product: options.product.clone(), formerly: None, helpers: vec!["CalcVBA".into()], build: was.build, keys: keys.to_vec(), site: String::new() };
+    let of = Program { product: options.product.clone(), formerly: None, helpers: vec![calc_identity::places::CALCVBA.into()], build: was.build, keys: keys.to_vec(), site: String::new() };
     let place = Place::new(of, &install.join(program), &trial.join("updates")).map_err(|why| why.to_string())?;
     let fetched = std::cell::Cell::new(0);
     let found = place.check(&|name, most| {

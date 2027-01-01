@@ -73,6 +73,7 @@ fn execute(raw: &[String]) -> Result<(), String> {
         // The folder's files beyond those that the source names are added to a copy of it.
         let copy = out.join(format!("{source}.wxs"));
         let fork = calc_identity::THIS != calc_identity::OURS;
+        let main_folder = if fork { calc_identity::THIS.windows_folder } else { places::MAIN };
         let mut whole = String::new();
         if !extra.is_empty() || fork {
             whole = fs::read_to_string(&source_file).map_err(|e| e.to_string())?;
@@ -95,7 +96,7 @@ fn execute(raw: &[String]) -> Result<(), String> {
                     "-D",
                     &format!("Commit={commit}"),
                 ])
-                .args(["-D", &format!("ProductCode={code}")])
+                .args(["-D", &format!("ProductCode={code}"), "-D", &format!("Folder={main_folder}")])
                 .arg("-D")
                 .arg(format!("Src={}", package_dir.join(folder).display()))
                 .arg("-D")
@@ -233,8 +234,8 @@ const IDE_ALONE: &str = "EAC504F9-6564-471A-9C0F-CEE5EA919EFF";
 
 /// A file that comes with the IDE: CalcVBA's programs, and all of the IDE's own folder.
 fn is_extra(name: &str) -> bool {
-    MACRO_TOOLS.contains(&name)
-        || name.strip_prefix(IDE_FOLDER).and_then(|rest| rest.strip_prefix('/')).is_some_and(calc_update::release::can_be_a_file)
+    macro_tool_files().iter().any(|tool| tool == name)
+        || name.strip_prefix(places::IDE).and_then(|rest| rest.strip_prefix('/')).is_some_and(calc_update::release::can_be_a_file)
 }
 
 fn extra_names(rows: &Value) -> Vec<String> {
@@ -274,7 +275,7 @@ fn with_extra_files(source: &str, names: &[String]) -> Result<String, String> {
         if !names.iter().any(|name| name.rsplit_once('/').map_or("", |(within, _)| within) == *folder) {
             continue;
         }
-        let hash = calc_verdict::sha256_hex(format!("dnacalc-msi-component:DnaCalc/{folder}").as_bytes());
+        let hash = calc_verdict::sha256_hex(format!("dnacalc-msi-component:{}/{folder}", places::MAIN).as_bytes());
         let guid = guid_of(&hash);
         components += &format!("    <DirectoryRef Id=\"{id}\"><Component Id=\"Files{at}\" Guid=\"{guid}\">\n");
         for (file, name) in names.iter().enumerate() {
@@ -292,13 +293,13 @@ fn with_extra_files(source: &str, names: &[String]) -> Result<String, String> {
         features += &format!("      <ComponentRef Id=\"Files{at}\" />\n");
     }
     let mut replaces = String::new();
-    let ide = folder_id(&folders, IDE_FOLDER);
+    let ide = folder_id(&folders, places::IDE);
     let mut add = |id: &str, folder: &str, what: &str| {
-        let guid = guid_of(&calc_verdict::sha256_hex(format!("dnacalc-msi-component:DnaCalc:{id}").as_bytes()));
+        let guid = guid_of(&calc_verdict::sha256_hex(format!("dnacalc-msi-component:{}:{id}", places::MAIN).as_bytes()));
         components += &format!("    <DirectoryRef Id=\"{folder}\"><Component Id=\"{id}\" Guid=\"{guid}\">\n{what}    </Component></DirectoryRef>\n");
         features += &format!("      <ComponentRef Id=\"{id}\" />\n");
     };
-    if names.iter().any(|name| *name == format!("{IDE_FOLDER}/{IDE_EXE}")) {
+    if names.iter().any(|name| *name == format!("{}/{IDE_EXE}", places::IDE)) {
         // Written after the installation of the IDE alone is removed, which takes this key with it.
         add("IdeKey", &ide, &format!(
             "      <RegistryValue Root=\"HKCU\" Key=\"Software\\DNA Calc\\IDE\" Name=\"InstallDir\" Type=\"string\" Value=\"[{ide}]\" KeyPath=\"yes\" />\n"
@@ -307,7 +308,7 @@ fn with_extra_files(source: &str, names: &[String]) -> Result<String, String> {
             "    <Upgrade Id=\"{IDE_ALONE}\"><UpgradeVersion Minimum=\"0.0.0\" IncludeMinimum=\"yes\" Property=\"IDE_ALONE\" /></Upgrade>\n"
         );
     }
-    if names.iter().any(|name| *name == format!("{IDE_FOLDER}/{IDE_LOADER}")) {
+    if names.iter().any(|name| *name == format!("{}/{IDE_LOADER}", places::IDE)) {
         // The IDE on its own. Its loader looks for .NET first; without one there is nothing that can start alone.
         add("IdeShortcut", "ProgramMenuFolder", &format!(
             "      <Shortcut Id=\"IdeStartMenu\" Name=\"DNA Calc IDE\" Target=\"[{ide}]{IDE_LOADER}\" WorkingDirectory=\"{ide}\" />\n      \
@@ -336,8 +337,7 @@ fn of_a_fork(source: &str, fork: &calc_identity::Identity) -> String {
     }
     text += rest;
     let program = fork.com.prog_id.strip_suffix(".Application").unwrap_or(fork.com.prog_id);
-    text.replace("Name=\"DnaCalc\"", &format!("Name=\"{}\"", fork.windows_folder))
-        .replace("Manufacturer=\"DNA Kode\"", &format!("Manufacturer=\"{}\"", fork.name))
+    text.replace("Manufacturer=\"DNA Kode\"", &format!("Manufacturer=\"{}\"", fork.name))
         .replace("DnaCalc.Workbook", &format!("{program}.Workbook"))
         .replace("DNA OneCalc", &format!("{} OneCalc", fork.name))
         .replace("DNA Calc", fork.name)
@@ -428,9 +428,10 @@ fn verify_payload(dir: &Path, rows: &Value, folder: &str) -> Result<(), String> 
         names.push(name);
     }
     let has = |name: &str| names.contains(&name);
-    let macros = MACRO_TOOLS.iter().any(|tool| has(tool)) || names.iter().any(|name| name.contains('/'));
+    let tools = macro_tool_files();
+    let macros = tools.iter().any(|tool| has(tool)) || names.iter().any(|name| name.contains('/'));
     if !expected.iter().all(|name| has(name))
-        || macros && !(MACRO_TOOLS.iter().all(|tool| has(tool)) && has(&format!("{IDE_FOLDER}/{IDE_EXE}")))
+        || macros && !(tools.iter().all(|tool| has(tool)) && has(&format!("{}/{IDE_EXE}", places::IDE)))
     {
         return Err(format!("incomplete {folder} payload"));
     }
@@ -470,6 +471,15 @@ mod tests {
             assert!(!own.contains("DNA Calc") && !own.contains("DnaCalc.Workbook") && !own.contains("\"DnaCalc\"") && !own.contains("DNA Kode") && own.contains("Name=\"Acme Calc"));
             assert_eq!(own, of_a_fork(source, &fork));
         }
+    }
+
+    /// Native-only: a component belongs to its folder. Who changes the main folder gives these two new Guids, here and in the source.
+    #[test]
+    fn the_components_belong_to_the_main_folder() {
+        let source = include_str!("../../../../deploy/windows/dna-calc.wxs");
+        let guid = |id: &str| source.split_once(&format!("<Component Id=\"{id}\" Guid=\"")).unwrap().1.split('"').next().unwrap();
+        let now = (places::MAIN, guid("App"), guid("Clock"));
+        assert_eq!(now, ("DnaCalc", "B3A0C1D4-52E7-4F0B-8C6E-1D9B7A2F4E31", "4E6F2B97-0A3C-4D15-9B82-C7D1E5A8F360"));
     }
 
     #[test]

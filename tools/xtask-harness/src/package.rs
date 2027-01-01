@@ -27,6 +27,7 @@
 
 use crate::app::{APPS, CALC_FONT_LICENCE, bundle};
 use crate::cargo::{self, Workspace};
+use calc_identity::places;
 use calc_platform_desktop::assets;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -51,13 +52,17 @@ pub const CALC_FOLDER: &str = "DNA-Calc";
 const CLOCK: &str = "DnaCalc.Clock.xll";
 /// The function DNACALC.UNCERTAIN for Excel (calc-uncertain-addin), in DNA Calc's folder. A person opens it in Excel.
 const UNCERTAIN: &str = "DnaCalc.Uncertain.xll";
-/// DNA Calc IDE in DNA Calc's folder, where the program looks for it (`code_editor.rs`).
-const IDE_FOLDER: &str = "IDE";
+/// DNA Calc IDE, in the folder `places::IDE`, where the program looks for it (`code_editor.rs`).
 const IDE_EXE: &str = "CalcIDE.exe";
 /// Finds .NET for the IDE, and starts it.
 const IDE_LOADER: &str = "CalcIDE.Loader.exe";
-/// CalcVBA's programs for a code editor. They stand once, in a folder of their own, and DNA Calc tells the IDE where they are.
-const MACRO_TOOLS: [&str; 2] = ["CalcVBA/calcvba-service.exe", "CalcVBA/calcvba-cli.exe"];
+/// CalcVBA's programs for a code editor. They stand once, in the folder `places::CALCVBA`, and DNA Calc tells the IDE where they are.
+const MACRO_TOOLS: [&str; 2] = ["calcvba-service.exe", "calcvba-cli.exe"];
+
+/// Their names in DNA Calc's folder.
+fn macro_tool_files() -> [String; 2] {
+    MACRO_TOOLS.map(|tool| format!("{}/{tool}", places::CALCVBA))
+}
 /// The application icons each executable embeds (version.rc) and each MSI shows (dc-9oe02).
 pub const ONECALC_ICON: &str = "apps/dna-onecalc-desktop/icon/onecalc.ico";
 pub const CALC_ICON: &str = "apps/dna-calc-desktop/icon/calc.ico";
@@ -488,13 +493,13 @@ fn ide_files(folder: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
         return Err(format!("{} has no {IDE_EXE}: it is not a build of DNA Calc IDE", folder.display()));
     }
     // CalcVBA's programs of another version beside the IDE would be used in place of DNA Calc's.
-    if let Some(other) = files.keys().find(|name| MACRO_TOOLS.iter().any(|tool| name.rsplit('/').next() == tool.rsplit('/').next())) {
+    if let Some(other) = files.keys().find(|name| name.rsplit('/').next().is_some_and(|own| MACRO_TOOLS.contains(&own))) {
         return Err(format!("the IDE's folder has a {other} of its own: it uses DNA Calc's"));
     }
     if let Some(bad) = files.keys().find(|name| !calc_update::release::can_be_a_file(name)) {
         return Err(format!("no update could carry the IDE's {bad:?}: a name has only letters, digits and . _ -"));
     }
-    Ok(files.into_iter().map(|(name, bytes)| (format!("{IDE_FOLDER}/{name}"), bytes)).collect())
+    Ok(files.into_iter().map(|(name, bytes)| (format!("{}/{name}", places::IDE), bytes)).collect())
 }
 
 /// CalcVBA's programs for a code editor, built from the commit that DNA Calc is built with: a debugger of another one may
@@ -523,11 +528,11 @@ fn macro_tools(ws: &Workspace) -> Result<Vec<(String, Vec<u8>)>, String> {
     MACRO_TOOLS
         .iter()
         .map(|name| {
-            let bytes = fs::read(release.join(name.rsplit('/').next().unwrap_or(name))).map_err(|why| format!("{name}: {why}"))?;
+            let bytes = fs::read(release.join(name)).map_err(|why| format!("{name}: {why}"))?;
             if let Some(runtime) = pe_imports(&bytes)?.iter().find(|dll| needs_redistributable(dll)) {
                 return Err(format!("{name} imports {runtime}: the folder would need the Visual C++ redistributable"));
             }
-            Ok(((*name).to_owned(), bytes))
+            Ok((format!("{}/{name}", places::CALCVBA), bytes))
         })
         .collect()
 }
