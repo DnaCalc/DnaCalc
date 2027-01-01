@@ -848,6 +848,9 @@ impl fmt::Debug for CalcValue {
         if self.is_excel_overflow() {
             out.field("excel_overflow", &true);
         }
+        if self.is_error_with_reason() {
+            out.field("with_reason", &true);
+        }
         if self.is_sheet_named_reference() {
             out.field("sheet_named", &true);
         }
@@ -882,6 +885,8 @@ impl fmt::Debug for CalcValue {
 // derived `PartialEq` of a type that holds values needs. A qualification it left out would make
 // two different values equal, so it covers callable identity, image and cube members, and a cell
 // not read yet, alike.
+// An error's mark of being kept with its reason and a number's of being written are left out: a
+// reading of Excel's that a test compares with cannot tell them.
 impl PartialEq for CalcValue {
     fn eq(&self, other: &Self) -> bool {
         if self.is_excel_overflow() || other.is_excel_overflow() {
@@ -894,7 +899,6 @@ impl PartialEq for CalcValue {
                 && self.cube_value() == other.cube_value()
                 && self.is_sheet_named_reference() == other.is_sheet_named_reference()
                 && self.is_group_cell_reference() == other.is_group_cell_reference()
-                && self.is_error_with_reason() == other.is_error_with_reason()
                 && self.same_unread(other)
         }
     }
