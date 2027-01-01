@@ -81,6 +81,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Repaired [11da31b5c][january] | [Solver calls zero the maximum when the sheet already shows four](solver-spill-maximum.md). A sum over cells a spill can reach later also makes a reachable target look impossible | DNA Calc 4505ac9e8 |
 | Repaired [11da31b5c][january] | [Goal Seek accepts 48 while the sheet still calculates 49](seek-length.md) after a format or worksheet copy. The file keeps 49 | DNA Calc 073e73bef |
 | Open | [Select Current Array misses a count or includes the next one](current-array-counts.md). The same two cells total 33 but Paste Values can leave 13 or 130 after reopening | DNA Calc 60257dfb0 |
+| Open | [Select Current Region stops at a visible count](region-counts.md). Starting at the first of three counts copies 11 instead of 60. Starting at the second gets all three | DNA Calc 60257dfb0 |
 | Open | [Ctrl-drag clears a cell where Copy Cells puts 29](fill-spilled-count.md) when a neighboring formula supplies one of two counts. The total reopens as 11 instead of 40 | DNA Calc e43000ac9 |
 | Open | [Cutting a sum to the same address on another sheet changes 40 to 82](cut-named-offset.md). Adding the sheet name to an OFFSET argument does the same even on one sheet | DNA Calc 448c1aee7 |
 | Open | [A what-if table keeps 30 when its formula gives 58](linked-trial.md) after an edit and Undo in Manual. Paste Values keeps 30 after reopening | DNA Calc 4b7a232a7 |

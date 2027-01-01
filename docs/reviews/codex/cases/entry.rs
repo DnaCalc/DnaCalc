@@ -3218,3 +3218,46 @@ fn current_array_counts() {
     }
     for result in &results[1..] { assert_eq!(result, &results[0]); }
 }
+
+// A2 holds 20. It cannot be a blank row between 11 and 29.
+#[test]
+fn region_counts() {
+    use calc_skin::query::Query;
+    let mut results = Vec::new();
+    for (spill, direct) in [(false, false), (true, true), (true, false)] {
+        let (host, sheet) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&host, &port);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        let mut cells = vec![put(3, 1, "29"), put(1, 5, "=COUNTBLANK(A1:A3)"), put(2, 5, "=SUM(A1:A3)"), put(3, 5, "=SUM(C1:C3)")];
+        if spill { cells.push(put(1, 1, "=SEQUENCE(2,1,11,9)")); }
+        else { cells.extend([put(1, 1, "11"), put(2, 1, "20")]); }
+        edit(cells).unwrap();
+        let full = Area(at(1, 1), at(3, 1));
+        let picks = [1, 2, 3].map(|row| {
+            let active = at(row, 1);
+            let q = query::SpecialCellsOf { areas: vec![Area(active, active)], active, kind: SpecialCells::CurrentRegion };
+            let found = query::SpecialCellsOf::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap().body;
+            let [area] = found.areas.as_slice() else { panic!("Expected one region") };
+            *area
+        });
+        let from = if direct { full } else { picks[0] };
+        let workbook = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+        port.run(Operation::CopyCells { workbook, copy: 1, from }).unwrap();
+        edit(vec![Change::Model(ModelChange::PasteCopied {
+            copy: 1, to: Area(at(1, 3), at(1, 3)), contents: PasteContents::Values,
+        })]).unwrap();
+        let read = |h: &SkinHost| h.with_session(SelectionCause::Open, |b| {
+            [1, 2, 3].map(|r| calculated(b, CellKey::new(b.host().sheets()[0].id(), r, 5).unwrap()))
+        });
+        let counts = read(&host);
+        assert_eq!(read(&reopen_survey(&host)), counts);
+        println!("Spill {spill}, direct {direct}, regions {picks:?}, blanks, original and copied totals {counts:?}");
+        assert_eq!(&counts[..2], &[0., 60.]);
+        if !spill { assert_eq!(picks, [full; 3]); }
+        if !spill || direct { assert_eq!(counts[2], 60.); }
+        results.push((picks, counts));
+    }
+    assert_eq!(results[2], results[0]);
+}
