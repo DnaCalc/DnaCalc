@@ -256,6 +256,41 @@ impl HostRuntime {
         Some((clip.page_of(workbook)?.clone(), clip.snapshots()))
     }
 
+    /// The cells `marked` in an open workbook as they are now, which `taken` was copied from.
+    pub(crate) fn marked_beside(self: &Rc<Self>, marked: MarkedArea, taken: &crate::CopySnapshot) -> Option<crate::CopySnapshot> {
+        let book = self.open_beside(None).into_iter().find(|book| book.id == marked.workbook)?;
+        book.look(|source| {
+            let host = source.host();
+            taken.is_of(host).then(|| crate::CopySnapshot::capture(host, marked.area()).ok()).flatten()
+        })?
+    }
+
+    /// Takes the marked cells of a page's copy again when they changed since Copy, as a calculation or a macro changes them:
+    /// a paste gives them as they are then. `session` is the page's own workbook.
+    pub fn renew_page_copy(self: &Rc<Self>, workbook: u64, session: &crate::HostSession) {
+        let (marked, snapshots) = {
+            let clipboard = self.app.clipboard.borrow();
+            let Some(clip) = clipboard.as_ref().filter(|clip| !clip.is_cut()) else { return };
+            let (Some(page), Some(marked)) = (clip.page_of(workbook), clip.marked()) else { return };
+            if page.areas.len() != 1 {
+                return;
+            }
+            (marked, clip.snapshots())
+        };
+        let [taken] = &*snapshots else { return };
+        let now = if marked.workbook == workbook {
+            let host = session.host();
+            (taken.is_of(host) && !taken.is_as_copied(host)).then(|| crate::CopySnapshot::capture(host, marked.area()).ok()).flatten()
+        } else {
+            let source = self.open_beside(None).into_iter().find(|book| book.id == marked.workbook);
+            let changed = source.and_then(|book| book.look(|source| !taken.is_as_copied(source.host()))) == Some(true);
+            changed.then(|| self.marked_beside(marked, taken)).flatten()
+        };
+        if let (Some(now), Some(clip)) = (now, self.app.clipboard.borrow_mut().as_mut()) {
+            clip.renew(now);
+        }
+    }
+
     /// The number of the page copy or cut that is held, `None` when anyone else made what is held.
     pub fn page_copy_id(&self) -> Option<u64> {
         Some(self.app.clipboard.borrow().as_ref()?.page()?.id)

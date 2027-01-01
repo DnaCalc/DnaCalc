@@ -2417,6 +2417,7 @@ impl HostSession {
             }
             return receipt;
         }
+        self.followed.by_person = ingress == CommandIngress::UserInterface;
         self.link_entered(&intent);
         let seq = self.next_seq;
         self.next_seq = self
@@ -4339,6 +4340,9 @@ impl HostSession {
         trail: Vec<calc_doc_model::ViewTrailEvent>,
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
+        for unit in &units {
+            self.mark_unread(&unit.edits);
+        }
         let mut model = self.host.model.clone();
         let mut all = Vec::new();
         let mut steps = Vec::new();
@@ -4510,6 +4514,7 @@ impl HostSession {
         skin: Option<calc_session_types::HistoryEntry>,
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
+        self.mark_unread(&edits);
         let before = self.shown();
         edits.extend(crate::pivot::returning(&self.host, &edits));
         crate::pivot_slicers::follow(&self.host, &mut edits);
