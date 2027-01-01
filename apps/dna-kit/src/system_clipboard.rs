@@ -311,10 +311,9 @@ type Gathered = Result<Vec<Vec<String>>, String>;
 fn shown_bands(bands: Vec<(u32, u32)>, hidden: &[(u32, u32)]) -> Vec<(u32, u32)> {
     let mut shown = Vec::new();
     for (mut first, last) in bands {
-        for &(from, to) in hidden {
-            if to < first || from > last {
-                continue;
-            }
+        // A filtered list has as many hidden bands as rows, and a selection of what it shows has thousands of areas.
+        let next = hidden.partition_point(|&(_, to)| to < first);
+        for &(from, to) in hidden[next..].iter().take_while(|&&(from, _)| from <= last) {
             if from > first {
                 shown.push((first, from - 1));
             }
@@ -516,6 +515,10 @@ mod tests {
         assert_eq!(shown(&[(1, 2), (4, 4), (6, 9)]), [(3, 3), (5, 5)]);
         assert_eq!(shown(&[(3, 3), (4, 4)]), [(2, 2), (5, 6), (9, 9)]);
         assert_eq!(shown(&[(1, 20)]), []);
+        // Every second row of a long filtered list, with as many areas selected as Alt+; gives.
+        let hidden: Vec<_> = (1..=500_000).map(|row| (row * 2, row * 2)).collect();
+        let areas: Vec<_> = (0..8192).map(|row| (row * 2 + 1, row * 2 + 1)).collect();
+        assert_eq!(shown_bands(areas.clone(), &hidden), areas);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
