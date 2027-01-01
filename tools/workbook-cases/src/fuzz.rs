@@ -308,14 +308,14 @@ mod tests {
         assert!(trouble.is_empty(), "\n{}", trouble.join("\n"));
     }
 
-    /// Five differences between two ways to the same workbook that Excel has too (fuzzer-against-excel).
+    /// What differs between two ways to the same workbook, or from the formula's text, in Excel too (fuzzer-against-excel).
     #[test]
     fn what_excel_does_too_is_no_finding() {
         quiet_panics();
         let sheet = |cells: Value, names: Value, steps: Value| {
             let document = serde_json::json!({"workbook": {"names": names, "sheets": [{"name": "Grid", "cells": cells}]}, "steps": steps});
             let case = Case::read(&document).expect("a case");
-            let properties = [Property::Fresh, Property::Loaded, Property::Reopened, Property::Save, Property::Undo];
+            let properties = [Property::Explained, Property::Fresh, Property::Loaded, Property::Reopened, Property::Save, Property::Undo];
             let told: Vec<_> = check(&case, &properties).failures.into_iter().map(|failure| failure.detail).collect();
             assert!(told.is_empty(), "{told:?}");
         };
@@ -330,6 +330,8 @@ mod tests {
         sheet(records, none(), serde_json::json!([["hide-rows", "Grid", 11, 1], ["calculate-full"], ["show-rows", "Grid", 11, 1], ["calculate-full"]]));
         let rate = serde_json::json!([{"name": "Rate", "refers_to": "=0.25"}]);
         sheet(serde_json::json!({"E2": "=Rate"}), rate, serde_json::json!([["name", "Rate", "=Grid!$B$4:$B$4"]]));
+        let fee = serde_json::json!([{"name": "Fee", "refers_to": "=Grid!$H$5"}]);
+        sheet(serde_json::json!({"C2": "=Fee"}), fee, serde_json::json!([["name", "Fee", "=Grid!$H$5:$H$6"]]));
     }
 
     /// A file holds 0 for a subnormal result, as Excel writes it. The saved workbook is still calculated, and shows the
