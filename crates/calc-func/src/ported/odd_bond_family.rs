@@ -14,7 +14,7 @@ use crate::locale::{
 };
 use crate::ported::bond_core_family::{BondDiscount, years_to_maturity, yield_seed, yield_slope};
 use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
-use crate::ported::real_policy::{excel_stored_div, excel_stored_mul};
+use crate::ported::real_policy::{excel_last_sum, excel_stored_div, excel_stored_mul};
 use crate::value::CalcValue;
 use crate::value::WorksheetErrorCode;
 
@@ -492,7 +492,8 @@ fn oddfprice_inner(
         let p2 = discount(excel_x87_add(nq, y))?;
         let mut term3 = 0.0;
         for index in aggr_indices(1, n as i64) {
-            term3 = excel_x87_add(term3, div(coupon, discount(excel_x87_add(index as f64 + nq, y))?));
+            let value = div(coupon, discount(excel_x87_add(index as f64 + nq, y))?);
+            term3 = if index == n as i64 { excel_last_sum(term3, value) } else { excel_x87_add(term3, value) };
         }
         (div(redemption, p1), div(mul(coupon, first), p2), term3, mul(coupon, accrued))
     } else {
@@ -500,13 +501,17 @@ fn oddfprice_inner(
         let p2 = discount(y)?;
         let mut term3 = 0.0;
         for index in aggr_indices(2, n as i64) {
-            term3 = excel_x87_add(term3, div(coupon, discount(excel_x87_add(index as f64 - 1.0, y))?));
+            let value = div(coupon, discount(excel_x87_add(index as f64 - 1.0, y))?);
+            term3 = if index == n as i64 { excel_last_sum(term3, value) } else { excel_x87_add(term3, value) };
         }
         let term4 = mul(mul(accrued, div(rate, m)), 100.0);
         (div(redemption, p1), div(div(mul(coupon, first), e), p2), term3, term4)
     };
 
-    let price = excel_x87_sub(excel_x87_add(excel_x87_add(term1, term2), term3), term4);
+    // The coupons' sum and the sum of the three terms each lose an overflow in their last step
+    // ([`excel_last_sum`]): at a rate of 1E+306 the later coupons are left out, and at 2^1016 only the accrued
+    // coupon is left, a negative price (Excel 16.0.20729, engine cases ms-cpdays-odd and -odddecimal).
+    let price = excel_x87_sub(excel_last_sum(excel_x87_add(term1, term2), term3), term4);
     if price.is_finite() {
         Ok(price)
     } else {

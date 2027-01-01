@@ -44,6 +44,14 @@ pub fn lines(visits: &[Visit], open: &BTreeMap<String, u64>) -> Vec<Line> {
     out.into_values().collect()
 }
 
+/// The same lines with the findings open today.
+pub fn with_open(mut lines: Vec<Line>, open: &BTreeMap<String, u64>) -> Vec<Line> {
+    for line in &mut lines {
+        line.open = open.get(&line.function).copied().unwrap_or(0);
+    }
+    lines
+}
+
 pub fn text(lines: &[Line]) -> String {
     let line = |l: &Line| {
         let counts = [l.visits, l.asked, l.agreed, l.last_bits, l.open, l.settled, l.seen].map(|n| n.to_string()).join("\t");
@@ -91,6 +99,8 @@ mod tests {
         assert_eq!((sum.visits, sum.asked, sum.agreed, sum.open, sum.settled, sum.last.as_str()), (2, 30, 28, 2, 7, "2026-12-24"));
         assert_eq!(read(&text(&made)).unwrap(), made);
         assert!(read("function\tsweeps\n").is_err());
+        let handed_over = with_open(made.clone(), &BTreeMap::from([("PV".to_owned(), 1)]));
+        assert_eq!(handed_over.iter().map(|l| (l.visits, l.open)).collect::<Vec<_>>(), [(1, 1), (2, 0)]);
     }
 
     #[test]
