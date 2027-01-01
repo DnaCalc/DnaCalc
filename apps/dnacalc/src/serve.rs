@@ -287,7 +287,7 @@ fn response(
 /// The worksheet's characters: drawn by Windows there, elsewhere from the font files of this computer.
 #[cfg(windows)]
 fn characters(wanted: &calc_glyphs::Wanted) -> Option<calc_glyphs::Set> {
-    calc_platform_desktop::characters::draw(wanted)
+    calc_platform_desktop::characters::draw(wanted, &calc_chart_render::BROUGHT)
 }
 
 #[cfg(not(windows))]
@@ -387,6 +387,14 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
         let set = calc_glyphs::Wanted::parse(query).and_then(|wanted| characters(&wanted));
         return match &set {
             Some(set) => response(&mut stream, "200 OK", "application/octet-stream", &set.write(), policy),
+            None => response(&mut stream, "404 Not Found", "text/plain", b"Not found", policy),
+        }.map_err(|e| e.to_string());
+    }
+    // The listener answers this computer only, so Office's fonts stay on it.
+    if name == calc_platform_desktop::fonts::OFFICE_FONT {
+        let font = calc_glyphs::Wanted::parse(query).and_then(|wanted| calc_platform_desktop::fonts::office_font(&wanted));
+        return match &font {
+            Some(font) => response(&mut stream, "200 OK", "font/ttf", font, policy),
             None => response(&mut stream, "404 Not Found", "text/plain", b"Not found", policy),
         }.map_err(|e| e.to_string());
     }

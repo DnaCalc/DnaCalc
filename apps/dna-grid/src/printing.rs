@@ -1237,7 +1237,6 @@ fn region(
             let shrink = align.shrink && piece.is_none();
             let general = cell.filter(|c| matches!(c.shown.value,RawValue::Number{..})).map(|c| alignment::NumberFit {
                 general: c.general_number, digit: super::headings::digit(doc.geometry.default_digit_px), zoom: 1.,
-                slack: face.or(normal).map_or(0., |face| face.number_slack()),
                 icon: alignment::number_beside_icon(cell, horizontal, normal, 1.),
             });
             let pieces = cell.filter(|c| !c.pieces.is_empty() && !text.is_empty())

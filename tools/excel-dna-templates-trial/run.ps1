@@ -7,6 +7,10 @@ if ($env:GITHUB_ACTIONS -ne 'true') { throw 'This removes .NET from the PC. It i
 . "$PSScriptRoot\..\release\Installer-Tools.ps1"
 $Pictures = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\templates\result").FullName; $at = Split-Path $Pictures
 . "$PSScriptRoot\..\release\Screen-Tools.ps1"
+# A page that lacks something is shown in the picture, so its words are cut.
+function Check([string] $what, [scriptblock] $body) {
+    try { Write-Host "right: $what $(& $body)" } catch { $script:failed++; $why = "$_"; Write-Host "WRONG: $what. $($why.Substring(0, [Math]::Min(600, $why.Length)))" }
+}
 Add-Type -Namespace Front -Name Native -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();'
 
 if (-not $Program) {
@@ -14,6 +18,7 @@ if (-not $Program) {
     Invoke-WebRequest $release -OutFile "$at\dna-calc.msi"; "DNA Calc: $release"; Invoke-Installer '/i' "$at\dna-calc.msi"
     $Program = $exe
 }
+$env:DNACALC_DEBUGGING = '1' # This script ends DNA Calc each time, and wants no recovery.
 $first = if ($Assets) { "--assets `"$Assets`" " } else { '' }
 
 # The projects, exactly as the templates make them, and with one setting more.
@@ -78,7 +83,7 @@ function Whole($name, $language) {
     $page = Wait-Page "!!$cell && !!$bar" 'the sheet'
     Check "$name =SayHello" { Type-In $page 'H3' '=SayHello("World")'; Wait-Page "$(Cell 'H3') === 'Hello World'" 'Hello World' 20 | Out-Null }
     Check "$name has its ribbon tab" { Wait-Page "!!$(Shows $name)" "the tab $name" 20 | Out-Null; Set-Click $page (Shows $name); Start-Sleep 2; Save-Picture "$name-ribbon" }
-    $buttons = if ($language -eq 'fs') { @('Run a macro', 'Hello from a macro!'), @('Run a class member', 'Hello from F#!') } else { , @('My Button', 'Hello!') }
+    $buttons = if ($language -eq 'fs') { @{ on = 'Run a macro'; says = 'Hello from a macro!' }, @{ on = 'Run a class member'; says = 'Hello from F#!' } } else { @{ on = 'My Button'; says = 'Hello!' } }
     if ($language -ne 'fs') {
         Check "$name the button's picture" {
             $about = Get-FromPage $page "(() => { const b = $(Shows 'My Button').closest('button,[role=button]'); return b.outerHTML.slice(0, 900) + ' ## ' + [...b.querySelectorAll('img')].map(i => i.naturalWidth + 'x' + i.naturalHeight).join() + ' ## ' + [...b.querySelectorAll('*')].map(e => getComputedStyle(e).backgroundImage).filter(x => x !== 'none').map(x => x.slice(0, 60)).join() })()"
@@ -86,10 +91,10 @@ function Whole($name, $language) {
         }
     }
     foreach ($b in $buttons) {
-        Check "$name $($b[0])" {
-            Set-Click $page (Shows $b[0]); $n = "$name-$($b[0] -replace ' ', '-')"
-            try { $box = Box ([regex]::Escape($b[1])) 15; Save-Picture $n; $said = $box.Words; Shut $box; "a window: $said" }
-            catch { if ((Get-FromPage $page "document.body.innerText.includes('$($b[1])')") -ne $true) { Save-Picture "$n-missing"; throw }; Save-Picture $n; Set-Click $page (Shows 'OK'); Start-Sleep 1; 'in the page' }
+        Check "$name $($b.on)" {
+            Set-Click $page (Shows $b.on); $n = "$name-$($b.on -replace ' ', '-')"
+            try { $box = Box ([regex]::Escape($b.says)) 15; Save-Picture $n; $said = $box.Words; Shut $box; "a window: $said" }
+            catch { if ((Get-FromPage $page "document.body.innerText.includes('$($b.says)')") -ne $true) { Save-Picture "$n-missing"; throw }; Save-Picture $n; Set-Click $page (Shows 'OK'); Start-Sleep 1; 'in the page' }
         }
     }
     if ($language -ne 'fs') {
@@ -98,7 +103,8 @@ function Whole($name, $language) {
         function Await($count) { for ($end = (Get-Date).AddSeconds(20); (Get-Date) -lt $end; Start-Sleep -Milliseconds 400) { if ((Filled) -ge $count) { return }; if (Boxes) { throw "a box: $((Boxes).Words)" } }; throw "$(Filled) filled. Pages: $(foreach ($p in Get-Pages) { (Get-FromPage $p "document.title + ': ' + ['A1','B1','C1','A2','B2'].map(c => document.querySelector('[data-cell=' + c + ']')?.textContent).join(' ; ')") + ' // ' })" }
         Check "$name Ctrl+Shift+D, pressed on the keyboard" {
             Set-Click $page $cell
-            $main = (Windows | Where-Object Class -eq 'XLMAIN' | Select-Object -First 1).Handle; [void][Front.Native]::SetForegroundWindow($main); Start-Sleep 1
+            $main = (Windows | Where-Object Class -eq 'XLMAIN' | Select-Object -First 1).Handle; # Windows lets a program to the front only after a key.
+            [Windows.Forms.SendKeys]::SendWait('%'); [void][Front.Native]::SetForegroundWindow($main); Start-Sleep 1; Set-Click $page $cell
             $front = [Front.Native]::GetForegroundWindow() -eq $main; [Windows.Forms.SendKeys]::SendWait('^+d')
             try { Await 1 } catch { Save-Picture "$name-keys-missing"; throw "window in front: $front. $_" }
             Save-Picture "$name-keys"; "(in front: $front) $(foreach ($p in Get-Pages) { (Get-FromPage $p "document.title + ': ' + $(Cell 'B2')") + ' // ' })"
