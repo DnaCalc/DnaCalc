@@ -739,7 +739,7 @@ impl HeardClicks {
     }
 }
 
-/// The reply to a committed change to the workbook's sheets: the stamp it produced, with the sheet and
+/// The reply to a committed change to the workbook's sheets, or to one with a notice: the stamp it produced, with the sheet and
 /// selection the host left this window on. A client shows them as they are and selects nothing itself.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EditReceipt {
@@ -748,6 +748,9 @@ pub struct EditReceipt {
     pub sheet: Option<Sheet>,
     /// The selection on it. Its `seq` is the one the frame's selection event carries.
     pub selection: Selection,
+    /// What the person should know about what they entered, such as that a linked workbook has to be opened for its values.
+    #[serde(default)]
+    pub notice: Option<String>,
 }
 
 /// Excel's status-bar figures over a selection: Count is the cells that are not empty, the

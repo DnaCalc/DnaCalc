@@ -445,7 +445,7 @@ impl WorkbookAutomation {
         if cut && !own {
             return Err(AutoError::not_modelled(format!("{} of cells cut in another workbook", call.label()), OWNER));
         }
-        if let Some(now) = self.with_access(|access| Ok(Self::marked_now(Self::session_of(&access, call)?, clip)))? {
+        if let Some(now) = self.with_access(|access| Ok(self.marked_now(Self::session_of(&access, call)?, clip)))? {
             snapshots = std::rc::Rc::from([now]);
         }
         Ok(Some(InsertedClip { snapshots, area, cut, own }))

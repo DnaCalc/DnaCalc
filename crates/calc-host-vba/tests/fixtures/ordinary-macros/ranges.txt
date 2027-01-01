@@ -159,6 +159,15 @@ r = Str(Range("A1").Value) & "/" & Range("B1").Value & "/" & Range("C1").Value: 
 # range_paste_values | 7.5/False
 Call Seed: Range("D2").Copy: Range("G2").PasteSpecial Paste:=xlPasteValues, Operation:=xlNone, SkipBlanks:=False, Transpose:=False: Application.CutCopyMode = False
 r = Range("G2").Value & "/" & Range("G2").HasFormula
+# paste_gives_the_source_as_it_is_then | 31 13 62 =C4*2 255/31 13 62 =C4*2 255/31 13 62 62 16777215
+Dim b, k, s, d: Set b = Workbooks.Add(xlWBATWorksheet): b.Worksheets.Add After:=b.Worksheets(1): Set s = b.Worksheets(1): Set k = Workbooks.Add(xlWBATWorksheet)
+For i = 1 To 3
+If i = 1 Then Set d = b.Worksheets(2) Else Set d = k.Worksheets(1)
+s.Cells.Clear: d.Range("C4:D6").Clear: s.Parent.Activate: s.Activate: s.Range("A1").Value = 7: s.Range("A2").Value = 13: s.Range("B1").Formula = "=A1*2": s.Range("A1").Interior.Color = 123
+s.Range("A1:B2").Copy: s.Range("A1").Value = 31: s.Range("A1").Interior.Color = 255: d.Parent.Activate: d.Activate
+If i = 3 Then d.Range("C4").PasteSpecial xlPasteValues Else d.Paste Destination:=d.Range("C4")
+r = r & IIf(i > 1, "/", "") & d.Range("C4").Text & " " & d.Range("C5").Text & " " & d.Range("D4").Text & " " & d.Range("D4").Formula & " " & d.Range("C4").Interior.Color
+Next
 # range_paste_formats | True
 Range("A1").Font.Bold = True: Range("A1").Copy: Range("B1").PasteSpecial xlPasteFormats: r = Range("B1").Font.Bold
 # range_paste_widths | 20
@@ -584,3 +593,7 @@ Set c = Cells.Find("tea", LookIn:=k, LookAt:=xlWhole)
 If c Is Nothing Then r = r & "- " Else r = r & c.Address & " "
 Next
 Next
+# a_filled_series_of_dates_keeps_the_time_only_where_it_shows | 46364.75 46366.75/46364 46366
+Dim s, a: Set s = ThisWorkbook.Worksheets("Data"): Set a = s.Range("H2"): a.Value2 = 46363.75: a.NumberFormat = "dd mmm yyyy hh:mm": a.AutoFill s.Range("H2:H5"), xlFillSeries
+r = s.Range("H3").Value2 & " " & s.Range("H5").Value2: Set a = s.Range("J2"): a.Value2 = 46363.75: a.NumberFormat = "dd mmm yyyy": a.AutoFill s.Range("J2:J5"), xlFillSeries
+r = r & "/" & s.Range("J3").Value2 & " " & s.Range("J5").Value2
