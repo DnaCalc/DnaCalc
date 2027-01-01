@@ -30383,6 +30383,13 @@ const GREET: &[Action] = &[
         const greet = document.querySelector('.dnacalc-uf-window [data-control=Greet]');
         if (!greet) return false;
         greet.click();
+        const at = Math.round(performance.now());
+        setTimeout(() => {
+            const output = document.querySelector('.dnacalc-uf-window [data-control=Output]');
+            if (output?.textContent === 'Hello, Ada') return;
+            codeProbe.postMessage("traffic");
+            setTimeout(() => reportError(new Error(`The click at ${at} of the page did nothing: ${JSON.stringify(window.traffic?.traffic)}`)), 500);
+        }, 5000);
         return true;
     })()"#,
     )),
@@ -30604,7 +30611,7 @@ pub(crate) const PREVIEW_LATENCY_CASES: &[Case] = &[
             Action::KeyChord("\u{e009}", "i"),
             Action::KeyChord("\u{e009}", "u"),
             Action::KeyChord("\u{e009}", "5"),
-            Action::Keys("[data-cell=D5] [data-dna-editor] textarea", "\u{e009}\u{e008}5\u{e000}"),
+            Action::Keys("[data-cell=D5] [data-dna-editor] textarea", "\u{e009}\u{e008}%\u{e000}"),
             Action::Wait(Check::Js("Enter has not yet been acknowledged", "window.__dcHeldReplies.length > 0")),
             Action::HoldWorkerReplies(false),
             Action::Wait(Check::Value("name-box", "D5")),
