@@ -738,16 +738,6 @@
         "leptos"
       ],
       "reason": "the applications bring their fonts and their clock; what lays out the pages of a file knows no application"
-    },
-    {
-      "package": "calc-hosting-ffi",
-      "scope": "closure",
-      "forbidden": [
-        "js-sys",
-        "wasm-bindgen",
-        "web-sys"
-      ],
-      "reason": "library.js gives the JavaScript library all its imports; with those of wasm-bindgen it doesn't load (cargo xtask libraries)"
     }
   ],
   "view_rules": {

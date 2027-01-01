@@ -102,6 +102,21 @@ impl Outcome {
     }
 }
 
+/// Whether the libraries have no dependency in WebAssembly that wants its imports from wasm-bindgen: library.js doesn't
+/// give them. Takes a second; building the libraries ([`ONLY_OUR_IMPORTS`]) finds whatever else a dependency may want.
+pub fn stays_plain(root: &Path) -> Result<(), String> {
+    let mut tree = Command::new(cargo::cargo_program());
+    tree.current_dir(root).args(["tree", "--locked", "--target", WASM_TARGET, "--edges", "normal"]);
+    for library in CRATES {
+        tree.args(["-p", library]);
+    }
+    let found = run(tree.args(["--invert", "wasm-bindgen"]))?;
+    if found.trim().is_empty() {
+        return Ok(());
+    }
+    Err(format!("the JavaScript library would not load, because a dependency brings wasm-bindgen:\n{found}"))
+}
+
 /// The program's standard output, or everything it said.
 fn run(command: &mut Command) -> Result<String, String> {
     let out = cargo::output(command)?;
@@ -1031,6 +1046,11 @@ mod tests {
         let found = examples(page, "js");
         let seen: Vec<_> = found.iter().map(|one| (one.line, one.code.as_str(), one.output.as_deref())).collect();
         assert_eq!(seen, [(1, "one();\n", Some("1\n")), (8, "two();\n", None)]);
+    }
+
+    #[test]
+    fn the_javascript_library_needs_no_wasm_bindgen() {
+        assert_eq!(stays_plain(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")), Ok(()));
     }
 
     #[test]
