@@ -13,12 +13,9 @@ pub fn sheet_boundary(host: &HostState, at: CellKey, boundary: SheetBoundary) ->
             let panes = host.model().definitions().frozen_panes(sheet);
             let (first_row, first_column) =
                 panes.map_or((1, 1), |panes| (panes.rows() + 1, panes.columns() + 1));
-            let row = if boundary == SheetBoundary::RowStart {
-                at.row()
-            } else {
-                first_row
-            };
-            (row, first_column)
+            // Hidden rows and columns are passed over: with column A hidden Ctrl+Home goes to B1 (Excel 16.0.20729).
+            let first = host.on_to_visible(CellKey::new(sheet, first_row, first_column).ok()?)?;
+            (if boundary == SheetBoundary::RowStart { at.row() } else { first.row() }, first.column())
         }
         SheetBoundary::UsedEnd => {
             return host

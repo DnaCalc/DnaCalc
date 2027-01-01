@@ -203,14 +203,10 @@ impl WorkbookAutomation {
         })
     }
 
-    /// The cells of an address, which is on the object's own sheet unless it names another.
+    /// The cells of an address, which is on the object's own sheet unless it names another, or of a name, which can be of
+    /// cells on any sheet.
     fn cells_named(&self, target: &ObjectRef, text: &str) -> Reply {
-        let owner = if text.contains('!') {
-            self.application()
-        } else {
-            let AutoValue::Object(sheet) = self.invoke_named(target, "Parent", Get, &[])? else { return Err(geometry::type_mismatch()) };
-            sheet
-        };
-        self.invoke_named(&owner, "Range", Get, &[AutoValue::text(text)])
+        let (_, sheet, _) = Self::report_key(target)?;
+        self.own_cells(text, (!text.contains('!')).then_some(sheet))
     }
 }

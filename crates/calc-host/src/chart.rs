@@ -1750,10 +1750,19 @@ impl HostState {
     /// Names that stand in several lines of cells as one text for each point, the outermost name first.
     pub(crate) fn joined_names(&self, series: &ChartSeries, origin: CellKey, layouts: Option<&AxisLayouts>) -> Option<Vec<Option<String>>> {
         let (leaves, outer) = self.category_levels(series, origin, layouts)?;
+        // An outer name holds for the empty cells below it, until a level above it has another one (Excel 16.0.20729).
+        let mut held: Vec<Option<String>> = vec![None; outer.len()];
         Some(leaves.values.iter().enumerate().map(|(at, leaf)| {
-            let above = outer.iter().rev().filter_map(|level| level.get(at).cloned().flatten());
-            let names: Vec<_> = above.chain(leaf.as_ref().map(text_of)).collect();
-            (!names.is_empty()).then(|| names.join(" "))
+            let leaf = leaf.as_ref().map(text_of).filter(|name| !name.is_empty());
+            let mut given = leaf.is_some();
+            for level in (0..outer.len()).rev() {
+                if let Some(name) = outer[level].get(at).cloned().flatten() {
+                    held[level] = Some(name);
+                    held[..level].fill(None);
+                    given = true;
+                }
+            }
+            given.then(|| held.iter().rev().flatten().cloned().chain(leaf).collect::<Vec<_>>().join(" "))
         }).collect())
     }
 
@@ -2258,9 +2267,9 @@ pub(crate) fn put_series(
         }
     });
     let origin = CellKey::new(sheet, 1, 1).unwrap();
-    let range = |text: &str, numeric: bool| range_data(host, origin, text, numeric, false);
-    let source_data = |source: crate::ChartSeriesSource, numeric| match source {
-        crate::ChartSeriesSource::Reference(text) => range(&text, numeric),
+    let range = |text: &str, numeric: bool, cells| range_data(host, origin, text, numeric, cells);
+    let source_data = |source: crate::ChartSeriesSource, numeric, cells| match source {
+        crate::ChartSeriesSource::Reference(text) => range(&text, numeric, cells),
         crate::ChartSeriesSource::Literal(data) => {
             if data.formula.is_some()
                 || data.cache.is_empty()
@@ -2287,7 +2296,7 @@ pub(crate) fn put_series(
             None
         } else if text.starts_with('=') {
             // A name may stand in several cells.
-            Some(range(&text, false)?)
+            Some(range(&text, false, SourceCells::Line)?)
         } else {
             Some(ChartData {
                 cache: vec![Some(text)],
@@ -2301,7 +2310,8 @@ pub(crate) fn put_series(
             source => {
                 // X values may be texts, which then count 1, 2, 3 (Excel 16.0.20729).
                 let texts = matches!(&source, crate::ChartSeriesSource::Literal(data) if !data.numeric);
-                Some(source_data(source, matches!(p.kind.as_str(), "scatterChart" | "bubbleChart") && !texts)?)
+                let along = matches!(p.kind.as_str(), "scatterChart" | "bubbleChart");
+                Some(source_data(source, along && !texts, if along { SourceCells::Line } else { SourceCells::Levels })?)
             }
         };
         if next.as_ref().map(|data| &data.formula) != changed.categories.as_ref().map(|data| &data.formula) {
@@ -2314,7 +2324,7 @@ pub(crate) fn put_series(
         changed.values = match source {
             // A macro may take the values away, `Values = ""`, and its new series has none (Excel 16.0.20729).
             crate::ChartSeriesSource::Literal(data) if data.formula.is_none() && data.cache.is_empty() => None,
-            source => Some(source_data(source, true)?),
+            source => Some(source_data(source, true, SourceCells::Line)?),
         };
     }
     if no_values && position.is_none() {
@@ -2323,6 +2333,7 @@ pub(crate) fn put_series(
     if p.kind == "bubbleChart" && changed.bubble_sizes.is_none() {
         changed.bubble_sizes = one_size(host, sheet, changed.values.as_ref());
     }
+    take_levels(host, &mut changed, origin);
     let index = changed.index;
     if let Some(i) = position {
         p.series[i] = changed;
@@ -2335,11 +2346,21 @@ pub(crate) fn put_series(
     Ok(index)
 }
 
+/// Reads the names of a series that stand in several lines of cells. Whether they do.
+fn take_levels(host: &HostState, series: &mut ChartSeries, origin: CellKey) -> bool {
+    let Some((names, outer)) = host.category_levels(series, origin, None) else { return false };
+    if let Some(held) = &mut series.categories {
+        held.cache = names.values.iter().map(|name| name.as_ref().map(text_of).filter(|name| !name.is_empty())).collect();
+    }
+    series.outer_levels = outer;
+    true
+}
+
 /// The sizes of a bubble series. An empty text draws all bubbles in one size.
 pub(crate) fn sizes_of_text(host: &HostState, sheet: SheetId, text: &str, values: Option<&ChartData>) -> Result<Option<ChartData>, String> {
     Ok(match source_of_text(text, true)? {
         None => one_size(host, sheet, values),
-        Some(crate::ChartSeriesSource::Reference(text)) => Some(range_data(host, CellKey::new(sheet, 1, 1).unwrap(), &text, true, false)?),
+        Some(crate::ChartSeriesSource::Reference(text)) => Some(range_data(host, CellKey::new(sheet, 1, 1).unwrap(), &text, true, SourceCells::Line)?),
         Some(crate::ChartSeriesSource::Literal(data)) => Some(data),
     })
 }
@@ -2348,7 +2369,7 @@ pub(crate) fn sizes_of_text(host: &HostState, sheet: SheetId, text: &str, values
 pub(crate) fn amounts_of_text(host: &HostState, sheet: SheetId, text: &str) -> Result<Option<ChartData>, String> {
     Ok(match source_of_text(text.strip_prefix('=').unwrap_or(text), true)? {
         None => None,
-        Some(crate::ChartSeriesSource::Reference(text)) => Some(range_data(host, CellKey::new(sheet, 1, 1).unwrap(), &text, true, false)?),
+        Some(crate::ChartSeriesSource::Reference(text)) => Some(range_data(host, CellKey::new(sheet, 1, 1).unwrap(), &text, true, SourceCells::Line)?),
         Some(crate::ChartSeriesSource::Literal(data)) => Some(data),
     })
 }
@@ -2368,7 +2389,7 @@ fn one_size(host: &HostState, sheet: SheetId, values: Option<&ChartData>) -> Opt
 
 /// The one cell that `=Sheet1!A1` names, as `Sheet1!$A$1`.
 pub(crate) fn one_cell(host: &HostState, sheet: SheetId, formula: &str) -> Result<String, String> {
-    Ok(range_data(host, CellKey::new(sheet, 1, 1).unwrap(), formula, false, true)
+    Ok(range_data(host, CellKey::new(sheet, 1, 1).unwrap(), formula, false, SourceCells::One)
         .map_err(|_| "A title shows the text of one cell, as in =Sheet1!A1.")?.formula.unwrap_or_default())
 }
 
@@ -3780,16 +3801,26 @@ fn reference_text(host: &HostState, area: calc_value::GridArea) -> Option<String
     Some(excel_reference(&format!("'{sheet_name}'!{cells}")))
 }
 
+/// Which cells a part of a chart can read.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SourceCells {
+    One,
+    /// One row or one column.
+    Line,
+    /// Names may stand in several lines, the outermost first.
+    Levels,
+}
+
 fn range_data(
     host: &HostState,
     origin: CellKey,
     text: &str,
     numeric: bool,
-    single: bool,
+    cells: SourceCells,
 ) -> Result<ChartData, String> {
     let text = text.trim().trim_start_matches('=').trim();
     // Several ranges in brackets are one source, read one after the other.
-    let areas = if text.starts_with('(') && !single { host.chart_areas(text, origin) } else { Vec::new() };
+    let areas = if text.starts_with('(') && cells != SourceCells::One { host.chart_areas(text, origin) } else { Vec::new() };
     if areas.len() > 1 {
         let lines = areas.iter().all(|area| area.row_count() == 1 || area.column_count() == 1);
         if !lines || areas.iter().map(|area| area.cell_count()).sum::<u64>() > crate::validation::LIST_LIMIT as u64 {
@@ -3805,8 +3836,8 @@ fn range_data(
     };
     let count = u64::from(area.row_count()) * u64::from(area.column_count());
     if count > crate::validation::LIST_LIMIT as u64
-        || (area.row_count() > 1 && area.column_count() > 1)
-        || (single && count != 1)
+        || (cells != SourceCells::Levels && area.row_count() > 1 && area.column_count() > 1)
+        || (cells == SourceCells::One && count != 1)
     {
         return Err("Chart ranges must be one row or column with at most 32,767 cells; a title reference must be one cell (dc-zjsg)".into());
     }
@@ -4081,7 +4112,7 @@ pub(crate) fn make_series(
             area.first(),
             &format!("{}:{}", cell_a1(first), cell_a1(last)),
             numeric,
-            false,
+            SourceCells::Line,
         )
     };
     // A scatter chart's X values are numbers, unless they are text, which Excel keeps as text
@@ -4161,11 +4192,9 @@ pub(crate) fn make_series(
     }
     if levels {
         for series in &mut series {
-            let (names, outer) = host.category_levels(series, area.first(), None).ok_or_else(|| fail("Select the names beside the values"))?;
-            if let Some(held) = &mut series.categories {
-                held.cache = names.values.iter().map(|name| name.as_ref().map(text_of).filter(|name| !name.is_empty())).collect();
+            if !take_levels(host, series, area.first()) {
+                return Err(fail("Select the names beside the values"));
             }
-            series.outer_levels = outer;
         }
     }
     Ok(series)

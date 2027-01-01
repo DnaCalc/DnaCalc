@@ -102,8 +102,8 @@ impl std::error::Error for EntryRefusal {}
 /// - A text starting with `'` is the text after it.
 /// - `TRUE` and `FALSE`, in any case, are logicals.
 /// - A classic error literal (`#DIV/0!`, `#N/A` and the others, in any case) is that error;
-///   `#GETTING_DATA` is `#N/A`, and the newer errors (`#SPILL!`, `#CALC!` and the others) are
-///   text, as Excel stores them when typed.
+///   the newer errors (`#SPILL!`, `#CALC!` and the others) are text, as a program's `Range.Formula`
+///   leaves them (Excel 16.0.20729). Typed by a person they are errors: [`newer_error`].
 /// - A plain decimal number (optional sign, digits, an optional point and exponent) is its value
 ///   cut to 15 significant digits; 1e308 or more in size, and what is below 1e-309, stays text,
 ///   and what is below the smallest normal number down to 1e-309 is 0 (dc-itgfz).
@@ -290,10 +290,18 @@ fn error_literal(text: &str) -> Option<Entry> {
         "#REF!" => Ref,
         "#NAME?" => Name,
         "#NUM!" => Num,
-        "#N/A" | "#GETTING_DATA" => NA,
+        "#N/A" => NA,
+        "#GETTING_DATA" => GettingData,
         _ => return None,
     };
     Some(Entry::Error(code))
+}
+
+/// The newer error that a person's `text` is, in any case of its letters (Excel 16.0.20729: `#CALC!`, `#calc!`, `#SPILL!`
+/// and `#FIELD!`). `#BUSY!` is one in Excel too; it stays text, because how a file holds it is not known.
+pub fn newer_error(text: &str) -> Option<WorksheetErrorCode> {
+    use WorksheetErrorCode::*;
+    [Calc, Spill, Field, Blocked, Connect].into_iter().find(|code| code.excel_spelling().eq_ignore_ascii_case(text))
 }
 
 /// Whether `text` is a plain decimal number: an optional sign, digits with at most one point

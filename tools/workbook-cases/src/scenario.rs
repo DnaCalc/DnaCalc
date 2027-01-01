@@ -1646,7 +1646,7 @@ pub(crate) fn apply(
         // Range.Formula, which reads the text as US English whatever the region is.
         Step::Type { cell, text } => {
             let at = key_of(session.host(), cell)?;
-            let entries = vec![(GridArea::cell(at), text.clone())];
+            let entries = vec![(GridArea::cell(at), text.as_str().into())];
             let (form, regional) = (FormulaForm::Legacy, false);
             send(
                 session,

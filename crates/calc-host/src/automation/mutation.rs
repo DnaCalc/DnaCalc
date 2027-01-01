@@ -1594,7 +1594,7 @@ fn put_value(value: &AutoValue, date_system: Option<DateSystem>) -> Result<Put, 
     }))
 }
 
-fn put_number(value: f64) -> Result<FiniteNumber, AutoError> {
+pub(super) fn put_number(value: f64) -> Result<FiniteNumber, AutoError> {
     // Excel cell writes flush negative zero and signed subnormals to positive zero
     // (NUM.SUBNORMAL.CELL-WRITE, NUM.NEGZERO.CELL, dc-0610x).
     let value = if value == 0.0 || value.is_subnormal() { 0.0 } else { value };
