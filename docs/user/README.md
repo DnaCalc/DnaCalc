@@ -162,7 +162,7 @@ names that hold a LAMBDA get the same card, with the words their author gave the
 **Processor.** Some functions, such as LN and TAN, can give results in Excel that are 1 ULP apart on a computer with an Intel processor and one with
 an AMD processor. An ULP, a unit in the last place, is the step from one number that a cell can hold to the next. The two results look the same
 at 15 digits, but such a difference can grow in later formulas or change what an IF decides. DNA Calc can calculate as either: **File**,
-**Options**, **Processor and Excel Version…**. Choose the one whose results you need to reproduce.
+**Options**, **Compatibility…**, on the **Calculation** tab. Choose the one whose results you need to reproduce.
 
 **Excel version.** Microsoft now and then changes what a function gives. `=DATE(10000,0,31)`, for example, is 31 December 9999 up to version 2609 of
 Excel and `#NUM!` from version 2610 on. DNA Calc gives the results of the newest version it knows. To reproduce those of an older one, choose it in
@@ -170,7 +170,8 @@ the same place, from 2606 on. In Excel, **File**, **Account** shows which versio
 and add others as we find them.
 
 **The amber (i).** A small amber (i) on the corner of the font box means that your computer doesn't have the cell's font, and that you see
-another in its place. Point at it to learn which one, and to choose. [Where DNA Calc differs from Excel](compatibility.md) has this and
+another in its place. Point at it, and a card says which one and lets you choose. All such choices are together under **File**,
+**Options**, **Compatibility…**. [Where DNA Calc differs from Excel](compatibility.md) has this and
 the functions that are missing.
 
 **Updates.** DNA Calc on your computer looks for a newer version of itself when it starts and every few hours, and fetches it while you work.
@@ -188,5 +189,6 @@ Excel saved, and reads or changes cells. `dnacalc tui book.xlsx` opens a workboo
 - [Macros in DNA Calc](macros.md)
 - [Add-ins in DNA Calc](add-ins.md)
 - [Where DNA Calc differs from Excel](compatibility.md)
+- [Where Excel's answer can change and DNA Calc's stays the same](steady-answers.md)
 - [Your own agent in a workbook](your-own-agent.md)
 - [What an AI agent can use](agents.md)
