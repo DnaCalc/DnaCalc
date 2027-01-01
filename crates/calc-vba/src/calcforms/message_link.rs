@@ -33,6 +33,11 @@ impl MessageLink {
         self.inputs.borrow_mut().push_back(message);
         Ok(true)
     }
+
+    /// Whether input waits that no form has taken.
+    pub fn has_input(&self) -> bool {
+        !self.inputs.borrow().is_empty()
+    }
 }
 
 impl PageLink for MessageLink {
