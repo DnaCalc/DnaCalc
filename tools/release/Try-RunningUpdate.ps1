@@ -48,9 +48,10 @@ function Get-Count([string]$script) {
     $yes
 }
 
-# `old` or `new` when every file is of that version, else what each one is.
+# `old` or `new` when every file is of that version, else what each one is. What the exchange put aside (.old) stays until
+# the next start of DNA Calc takes it away, which has a check of its own.
 function Get-Version {
-    $files = @(& $try Status | Where-Object { $_ -match '^(\S+)\s+(old|new|old and new|NEITHER VERSION)$' })
+    $files = @(& $try Status | Where-Object { $_ -match '^(\S+)\s+(old|new|old and new|NEITHER VERSION)$' -and $_ -notmatch '^\S+\.old\s' })
     foreach ($version in 'old', 'new') {
         if ($files.Count -and -not @($files | Where-Object { $_ -notmatch "\b$version\b" }).Count) { return $version }
     }

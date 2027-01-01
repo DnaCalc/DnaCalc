@@ -179,7 +179,6 @@ fn page(
     web.add_script(include_str!("../../../dna-calc-preview/web/desktop-bridge.js"))?;
     #[cfg(windows)]
     web.add_script(include_str!("../sheet-controls.js"))?;
-    #[cfg(not(windows))]
     web.draw_characters(super::characters::draw);
     if let Some(folder) = &options.save_dir {
         std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;

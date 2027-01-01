@@ -22,6 +22,25 @@ pub const FONTS: [&[u8]; 4] = [
     include_bytes!("../fonts/Carlito-BoldItalic.ttf"),
 ];
 
+/// The fonts a program brings along, by family, for a computer that has them not. Morrow Sans is as wide as Aptos, which
+/// only Office has, and Carlito as Calibri (SIL Open Font License: `fonts/OFL-Morrow.txt`, with the files of
+/// github.com/open-metric-fonts/open-metric-fonts at 491434e, and `fonts/OFL-Carlito.txt`).
+#[cfg(any(test, not(target_arch = "wasm32")))]
+pub const BROUGHT: [(&str, &[&[u8]]); 4] = [
+    ("Carlito", &FONTS),
+    ("Morrow Sans Narrow", &[
+        include_bytes!("../fonts/MorrowSansNarrow-Regular.ttf"),
+        include_bytes!("../fonts/MorrowSansNarrow-Bold.ttf"),
+        include_bytes!("../fonts/MorrowSansNarrow-Italic.ttf"),
+        include_bytes!("../fonts/MorrowSansNarrow-BoldItalic.ttf"),
+    ]),
+    ("Morrow Sans", &[include_bytes!("../fonts/MorrowSans-Regular.ttf"), include_bytes!("../fonts/MorrowSans-Bold.ttf")]),
+    ("Morrow Sans Display", &[
+        include_bytes!("../fonts/MorrowSansDisplay-Regular.ttf"),
+        include_bytes!("../fonts/MorrowSansDisplay-Bold.ttf"),
+    ]),
+];
+
 static SOURCE: OnceLock<fn(&str) -> Result<Vec<u8>, String>> = OnceLock::new();
 
 /// Where a program without the fonts in it gets the file of that name, one of [`FONT_FILES`].

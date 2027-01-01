@@ -12,6 +12,15 @@ shorten_paths() {
   export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$(rustc --print sysroot)=rust --remap-path-prefix=$root=dnacalc --remap-path-prefix=$1=build"
 }
 
+# Fails when a file in $@, or in a folder of it, names a folder of the builder: what shorten_paths should have left out.
+no_builders_folders() {
+  local folder found
+  for folder in "$HOME" "$root"; do
+    found=$(LC_ALL=C grep -rlF "$folder/" "$@" || true)
+    [ -z "$found" ] || { echo "ERROR: these name $folder:" "$found" >&2; return 1; }
+  done
+}
+
 # The page's block for the executables, built into $1 unless DNACALC_CALC_PAGE names one that is there already.
 page_block() {
   if [ -n "${DNACALC_CALC_PAGE:-}" ]; then
@@ -19,6 +28,7 @@ page_block() {
     return
   fi
   cargo xtask app bundle classic-preview --out "$1/page" --pack "$1/calc-page.block" >&2 || return
+  no_builders_folders "$1/page" || return
   existing "$1/calc-page.block"
 }
 

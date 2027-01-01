@@ -63,10 +63,50 @@ fn slopes_by_rules_and_sums_are_the_derivatives() {
             }
         }
         assert!(matches!(point.backward(&[0., 0., 0., 0., 0., 0., 1., 0., 0., 0., 0., 0., 0., 0., 0.])[0], Slope::By { warning: Some(Warning::Branch), .. }));
-        assert!(!point.is_linear());
+        let linear: Vec<_> = (0..names.len()).filter(|result| point.is_linear(*result)).map(|result| names[result]).collect();
+        assert_eq!(linear, ["B6", "C1", "C3"]);
     });
-    assert!(point(&book, &[("A1", x), ("A3", z)], &["B1", "C1", "B6", "C3"], |point| point.is_linear()));
-    assert!(!point(&book, &[("A1", x), ("A2", y)], &["B1"], |point| point.is_linear()));
+    assert!(point(&book, &[("A1", x), ("A3", z)], &["B1", "C1", "B6", "C3"], |point| (0..4).all(|result| point.is_linear(result))));
+    assert!(!point(&book, &[("A1", x), ("A2", y)], &["B1"], |point| point.is_linear(0)));
+}
+
+/// A sum over a range with more around it has its slopes without a step, and is linear where nothing that moves is
+/// multiplied with another. What stands behind one result says nothing about the others.
+#[test]
+fn a_result_is_linear_whatever_stands_behind_the_others() {
+    let formulas = [
+        "=SUM(A1:A2)-C1", "=C1-SUM(A1:A2)", "=SUM(A1:A2)*D1", "=SUM(A1:A2)+SUM(B1:B2)", "=SUMPRODUCT(A1:A2,D1:D2)+C1", "=-AVERAGE(A1:A3)/D2+50%*C1",
+        "=SUM(A1:A2,C1)-D1", "=D1*D2", "=SUM(F1:F2)-SUM(F3:F4)", "=SUM(A1:A2)*D9-SUM(A1:A2)",
+        // Not these.
+        "=SUM(A1:A2)*A1", "=C1/SUM(A1:A2)", "=SUMPRODUCT(A1:A2,A1:A2)+C1", "=IF(A1>-100,A1,0)", "=SUM(F11:F12)-C1", "=1/(SUM(A1:A2)-5)", "=A1&\"x\"",
+    ];
+    let mut cells = vec![("A1", "2"), ("A2", "3"), ("A3", "text"), ("B1", "=A1*D1"), ("B2", "=A2-7"), ("C1", "5"), ("D1", "4"), ("D2", "0.25"), ("D9", "0")];
+    let names: Vec<String> = (1..=formulas.len()).map(|row| format!("F{row}")).collect();
+    cells.extend(names.iter().map(String::as_str).zip(formulas));
+    let book = typed(&cells);
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let inputs = [("A1", 2.0), ("A2", 3.0), ("C1", 5.0)];
+    point(&book, &inputs, &names, |here| {
+        for (result, formula) in formulas.iter().enumerate() {
+            assert_eq!(here.is_linear(result), result < 10, "{formula}");
+            let Ok(before) = here.value(result) else { continue };
+            for input in 0..if result < 10 { 3 } else { 0 } {
+                let mut direction = [0.0; 3];
+                direction[input] = 1.0;
+                let forward = here.forward(&direction)[result].clone();
+                assert!(matches!(forward, Slope::By { from: Source::Rules, .. }), "{formula} {forward:?}");
+                let mut weights = vec![0.0; formulas.len()];
+                weights[result] = 1.0;
+                assert!(near(slope(&here.backward(&weights)[input]), slope(&forward), 1e-12), "{formula}");
+                // The slope holds far away.
+                let mut far = inputs;
+                far[input].1 += 1000.0;
+                let after = point(&book, &far, &[names[result]], |far| far.value(0).clone()).unwrap().as_number().unwrap();
+                let by = (after - before.as_number().unwrap()) / 1000.0;
+                assert!(near(by, slope(&forward), 1e-9) || (by - slope(&forward)).abs() < 1e-9, "{formula} by input {input}: {by}, {forward:?}");
+            }
+        }
+    });
 }
 
 /// Functions without a rule, arrays, texts on the way and an address that is worked out.

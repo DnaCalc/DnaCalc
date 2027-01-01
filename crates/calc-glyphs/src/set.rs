@@ -65,6 +65,8 @@ pub struct Wanted {
     pub bold: bool,
     pub italic: bool,
     pub characters: Vec<char>,
+    /// Draw them in the face that stands in for the family, also where the family is installed.
+    pub stand_in: bool,
 }
 
 impl Wanted {
@@ -75,7 +77,8 @@ impl Wanted {
     /// As the query of an address: `face=43.61&size=15&style=1&of=41.42`, with every character by its number.
     pub fn query(&self) -> String {
         let numbers = |list: &mut dyn Iterator<Item = char>| list.map(|c| format!("{:x}", u32::from(c))).collect::<Vec<_>>().join(".");
-        format!("face={}&size={}&style={}&of={}", numbers(&mut self.family.chars()), self.pixels,
+        let stand_in = if self.stand_in { "&own=1" } else { "" };
+        format!("face={}&size={}&style={}{stand_in}&of={}", numbers(&mut self.family.chars()), self.pixels,
             u8::from(self.bold) + 2 * u8::from(self.italic), numbers(&mut self.characters.iter().copied()))
     }
 
@@ -90,7 +93,7 @@ impl Wanted {
         let pixels = field("size")?.parse().ok().filter(|size| (1..=Self::TALLEST).contains(size))?;
         let characters = characters("of")?;
         (characters.len() <= Self::MOST && family.chars().count() < 64 && !family.chars().any(char::is_control))
-            .then_some(Self { family, pixels, bold: style & 1 != 0, italic: style & 2 != 0, characters })
+            .then_some(Self { family, pixels, bold: style & 1 != 0, italic: style & 2 != 0, characters, stand_in: field("own") == Some("1") })
     }
 }
 
@@ -177,8 +180,9 @@ mod tests {
         huge.extend([0u16, 0, 40960, 34953, 0].iter().flat_map(|v| v.to_le_bytes()));
         assert_eq!(Set::read(&huge), None);
 
-        let wanted = Wanted { family: "Yu Göthic & Co".into(), pixels: 15, bold: true, italic: false, characters: vec!['A', '€'] };
-        assert_eq!(Wanted::parse(&wanted.query()), Some(wanted));
+        let wanted = Wanted { family: "Yu Göthic & Co".into(), pixels: 15, bold: true, italic: false, characters: vec!['A', '€'], stand_in: false };
+        let other = Wanted { stand_in: true, ..wanted.clone() };
+        assert_eq!([&wanted, &other].map(|wanted| Wanted::parse(&wanted.query())), [Some(wanted.clone()), Some(other.clone())]);
         assert_eq!(Wanted::parse("face=41&size=0&style=0&of=41"), None);
         assert_eq!(Wanted::parse("face=0&size=9&style=0&of=41"), None);
     }

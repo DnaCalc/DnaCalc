@@ -1,0 +1,196 @@
+//! The sign for a gap between DNA Calc and Excel that a person can do something about: a small amber (i) on the corner of
+//! the control it concerns. The pointer on it, or the keyboard in that control, opens a panel that says what differs, with
+//! the choice, the way to more help, and the way to be rid of the sign. Every such gap uses this one sign, and has its
+//! entry in docs/design/COMPATIBILITY.md.
+use crate::ViewCommand;
+use calc_skin::site::SitePage;
+use dna_skin_runtime::commands::Args;
+use leptos::prelude::*;
+use leptos::wasm_bindgen::JsCast;
+use std::time::Duration;
+use web_sys::js_sys;
+
+/// One of the answers a person can give.
+#[derive(Clone, Copy)]
+pub struct Choice {
+    pub label: &'static str,
+    pub chosen: bool,
+    pub choose: fn(),
+}
+
+impl PartialEq for Choice {
+    fn eq(&self, other: &Self) -> bool {
+        (self.label, self.chosen) == (other.label, other.chosen)
+    }
+}
+
+/// What a sign says.
+#[derive(Clone, Default, PartialEq)]
+pub struct Gap {
+    /// The name its hiding is remembered under.
+    pub notice: &'static str,
+    pub title: String,
+    pub text: String,
+    pub choices: Vec<Choice>,
+    /// Something to get elsewhere: its name, its address, and what to do with it.
+    pub link: Option<(&'static str, &'static str, &'static str)>,
+}
+
+thread_local! {
+    static REVISION: ArcRwSignal<u64> = ArcRwSignal::new(0);
+}
+
+/// Whether the person still wants this sign, read reactively.
+pub fn shown(notice: &str) -> bool {
+    REVISION.with(ArcRwSignal::track);
+    #[cfg(target_arch = "wasm32")]
+    return window().local_storage().ok().flatten().and_then(|storage| storage.get_item(&key(notice)).ok().flatten()).as_deref() != Some("off");
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = notice;
+        true
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn key(notice: &str) -> String {
+    format!("dnacalc.notice.{notice}")
+}
+
+/// Shows a sign or hides it, and remembers that in this browser.
+pub fn show(notice: &str, on: bool) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(storage) = window().local_storage().ok().flatten() {
+        let _ = if on { storage.remove_item(&key(notice)) } else { storage.set_item(&key(notice), "off") };
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (notice, on);
+    REVISION.with(|revision| revision.update(|revision| *revision += 1));
+}
+
+/// The same levers for a key, a macro or an agent.
+pub fn commands() -> Vec<ViewCommand> {
+    vec![
+        ViewCommand::global("compatibility.aptos", "Show Aptos in this font", &[], |invocation| {
+            crate::fonts::choose(invocation.args.as_str() == Some("morrow"));
+            Ok(())
+        })
+        .args(Args::Schema(serde_json::json!({ "type": "string", "enum": ["aptos", "morrow"] }))),
+        ViewCommand::global("compatibility.font-sign", "Show the sign for a missing font", &[], |invocation| {
+            show(crate::fonts::NOTICE, invocation.args.as_bool().unwrap_or(true));
+            Ok(())
+        })
+        .args(Args::Schema(serde_json::json!({ "type": "boolean" }))),
+    ]
+}
+
+/// Whether the panel is open. Something that leaves it waits a little, so that the pointer can cross to it.
+#[derive(Clone, Copy)]
+pub(crate) struct Panel {
+    open: RwSignal<bool>,
+    /// Opened from the control by the keyboard, which then needs a way in.
+    by_keys: RwSignal<bool>,
+    asked: StoredValue<u32>,
+    pressed: StoredValue<f64>,
+    node: NodeRef<leptos::html::Div>,
+}
+
+impl Panel {
+    pub fn new() -> Self {
+        Self { open: RwSignal::new(false), by_keys: RwSignal::new(false), asked: StoredValue::new(0),
+            pressed: StoredValue::new(f64::NEG_INFINITY), node: NodeRef::new() }
+    }
+
+    fn stay(self) {
+        self.asked.update_value(|asked| *asked += 1);
+        self.open.set(true);
+    }
+
+    pub fn leave(self) {
+        let asked = self.asked.try_update_value(|asked| { *asked += 1; *asked }).unwrap_or_default();
+        set_timeout(move || {
+            let inside = self.node.try_get_untracked().flatten().zip(document().active_element()).is_some_and(|(panel, active)| panel.contains(Some(&active)));
+            if self.asked.try_get_value() == Some(asked) && !inside {
+                self.close();
+            }
+        }, Duration::from_millis(250));
+    }
+
+    fn close(self) {
+        self.open.try_set(false);
+        self.by_keys.try_set(false);
+    }
+
+    /// The pointer went down somewhere in the form: what has the keyboard next got it from the pointer.
+    pub fn pressed(self) {
+        self.pressed.set_value(js_sys::Date::now());
+    }
+
+    /// The control has the keyboard now.
+    pub fn reached(self) {
+        if js_sys::Date::now() - self.pressed.get_value() > 400. {
+            self.by_keys.set(true);
+            self.stay();
+        }
+    }
+
+    /// Takes the keyboard into the open panel. Gives whether there is one.
+    pub fn enter(self) -> bool {
+        let first = self.node.get_untracked().and_then(|panel| panel.query_selector("input, a, button").ok().flatten())
+            .and_then(|first| first.dyn_into::<web_sys::HtmlElement>().ok());
+        let entered = first.is_some_and(|first| first.focus().is_ok());
+        if entered {
+            self.by_keys.set(false);
+        }
+        entered
+    }
+}
+
+/// The sign and its panel, at the upper right corner of the control that stands at `place` (left, top, width, height).
+pub(crate) fn sign(panel: Panel, gap: Memo<Option<Gap>>, place: impl Fn() -> Option<[f64; 4]> + Copy + Send + Sync + 'static, back: Callback<()>) -> impl IntoView {
+    let is_there = Memo::new(move |_| gap.with(Option::is_some) && place().is_some());
+    let said = move |read: fn(&Gap) -> String| move || gap.with(|gap| gap.as_ref().map(read).unwrap_or_default());
+    let choices = Memo::new(move |_| gap.with(|gap| gap.as_ref().map(|gap| gap.choices.clone()).unwrap_or_default()));
+    let link = Memo::new(move |_| gap.with(|gap| gap.as_ref().and_then(|gap| gap.link)));
+    let side = move |at: fn([f64; 4]) -> f64| move || place().map(|place| format!("{}px", at(place)));
+    view! {
+        <Show when=move || is_there.get()>
+            <div class="dna-notice" data-dnacalc="notice" style:left=side(|[x, _, w, _]| x + w - 7.) style:top=side(|[_, y, ..]| y - 7.)
+                on:pointerenter=move |_| panel.stay() on:pointerleave=move |_| panel.leave()
+                on:focusin=move |_| panel.stay() on:focusout=move |_| panel.leave()
+                on:keydown=move |event| if event.key() == "Escape" {
+                    event.stop_propagation();
+                    panel.close();
+                    back.run(());
+                }>
+                <button type="button" class="dna-notice-sign" aria-label=said(|gap| format!("Compatibility: {}", gap.title))
+                    aria-expanded=move || panel.open.get().to_string() on:click=move |_| panel.stay()>"i"</button>
+                <Show when=move || panel.open.get()>
+                    <div class="dna-notice-panel" role="dialog" aria-label=said(|gap| gap.title.clone()) node_ref=panel.node>
+                        <strong>{said(|gap| gap.title.clone())}</strong>
+                        <p>{said(|gap| gap.text.clone())}</p>
+                        {move || choices.get().into_iter().map(|choice| view! {
+                            <label><input type="radio" name="dna-notice-choice" prop:checked=choice.chosen
+                                on:change=move |_| (choice.choose)()/>{choice.label}</label>
+                        }).collect_view()}
+                        {move || link.get().map(|(label, address, then)| view! {
+                            <p><a href=address target="_blank" rel="noopener">{label}</a>". "{then}</p>
+                        })}
+                        <label class="dna-notice-hide"><input type="checkbox" on:change=move |_| {
+                            if let Some(notice) = gap.with_untracked(|gap| gap.as_ref().map(|gap| gap.notice)) {
+                                panel.close();
+                                show(notice, false);
+                                back.run(());
+                            }
+                        }/>"Don't show this sign again"</label>
+                        <div class="dna-notice-foot">
+                            <a href=SitePage::CompatibilityGuide.url() target="_blank" rel="noopener">"More about compatibility"</a>
+                            <button type="button" on:click=move |_| { panel.close(); back.run(()); }>"Dismiss"</button>
+                        </div>
+                        <Show when=move || panel.by_keys.get()><small>"Press F1 to go into this panel."</small></Show>
+                    </div>
+                </Show>
+            </div>
+        </Show>
+    }
+}
