@@ -128,29 +128,10 @@ fn calendar_months(step: f64, first: f64, last: f64, intervals: &[f64], slotting
     if !(first >= 0.0 && last <= 2_958_465.0) {
         return None;
     }
-    // A year contributes 365 days and each complete group of four adds a
-    // leap day. The accepted band starts at two days on either side and
-    // grows by a day at each doubling of the period. Excel 16.0.20625,
-    // fb1 yr10d/yr10e: inclusive through 100 years, day steps from 101.
-    let years = (step / 365.0).round() as i64;
-    if (1..=100).contains(&years) {
-        let days = calendar_days(years * 12);
-        let band = f64::from(2 + years.ilog2());
-        let bin = match slotting {
-            Slotting::BinStart(width) => width,
-            _ => 0.0,
-        };
-        if step <= days + band && step + bin >= days - band {
-            return Some(years * 12);
-        }
-    }
-    // A selected step can denote a histogram bin rather than a point.
-    // Its upper edge can reach the lower calendar bound even when the
-    // step itself is shorter (29 and 30 give STAT 8 = 29 but forecast
-    // in months). A bin is at most 1/25 of the shortest interval.
-    if step * 1.04 < 30.0 || step > 184.5 * 1.04 {
-        return None;
-    }
+    // A selected step can denote a histogram bin rather than a point. Its upper edge can reach the lower
+    // calendar bound even when the step itself is shorter (29 and 30 give STAT 8 = 29 but forecast in months;
+    // gaps of 350, 700 and 350 forecast in years, of 349, 698 and 349 in days: Excel 16.0.20729, engine case
+    // ms-fitedit-yearstep). A bin is at most 1/25 of the shortest interval.
     let minimum = intervals.iter().copied().fold(f64::INFINITY, f64::smaller);
     let maximum = intervals.iter().copied().fold(0.0, f64::larger);
     // A step that is the start of a bin has that bin's width.
@@ -161,13 +142,28 @@ fn calendar_months(step: f64, first: f64, last: f64, intervals: &[f64], slotting
     } else {
         (maximum - minimum) / ((25.0 * (maximum - minimum) / minimum).floor() + 1.0)
     };
+    // A year contributes 365 days and each complete group of four adds a
+    // leap day. The accepted band starts at two days on either side and
+    // grows by a day at each doubling of the period. Excel 16.0.20625,
+    // fb1 yr10d/yr10e: inclusive through 100 years, day steps from 101.
+    let years = (step / 365.0).round() as i64;
+    if (1..=100).contains(&years) {
+        let days = calendar_days(years * 12);
+        let band = f64::from(2 + years.ilog2());
+        if step <= days + band && step + width >= days - band {
+            return Some(years * 12);
+        }
+    }
+    if step * 1.04 < 30.0 || step > 184.5 * 1.04 {
+        return None;
+    }
     let (months, _) = [(1, 0.5), (3, 1.0), (6, 1.5)]
         .into_iter()
         .find(|&(months, band)| {
             let days = calendar_days(months);
             step <= days + band && step + width >= days - band
         })?;
-    subannual_grid(months, step, minimum, width, intervals).then_some(months)
+    subannual_grid(months, step, (minimum, maximum), width, intervals).then_some(months)
 }
 
 /// Test the gap lengths separately from the step reported by STAT 8.
@@ -176,14 +172,17 @@ fn calendar_months(step: f64, first: f64, last: f64, intervals: &[f64], slotting
 /// A 90-day quarter occurs at most once, a 91-day quarter twice in
 /// leap years. The half-day tie belongs to the shorter quarter. Four
 /// equal gaps always keep the day grid.
-fn subannual_grid(months: i64, step: f64, minimum: f64, width: f64, intervals: &[f64]) -> bool {
+fn subannual_grid(months: i64, step: f64, (minimum, maximum): (f64, f64), width: f64, intervals: &[f64]) -> bool {
     if intervals.len() < 3 {
         return true;
     }
     if width == 0.0 {
         return intervals.len() == 3 && (months == 1 || (months == 3 && step > 90.5));
     }
-    if months == 6 {
+    // Beside a missing month the bins are wider than a day and tell no lengths apart: ten month ends on working days,
+    // the fourth missing, forecast in months though 28 and two of 29 share a bin (Excel 16.0.20729, engine cases
+    // ms-fitedit-workday and -worklong).
+    if months == 6 || maximum > 1.5 * step {
         return true;
     }
 
@@ -305,9 +304,10 @@ const LAST_BIN: f64 = 2999.0;
 /// The shortest interval that sets the width of the bins.
 const MINIMUM_BIN_SCALE: f64 = 1e-5;
 
-/// Whether an interval is within a tenth of the step.
+/// Whether an interval is within a tenth of the step, both ends included: 9 and 11 are beside 10, one bit further
+/// out they are not (Excel 16.0.20729, engine cases ms-fitedit-lower and -upper).
 fn run_interval(distance: f64, step: f64) -> bool {
-    distance > 0.9 * step && distance < 1.1 * step
+    distance >= 0.9 * step && distance <= 1.1 * step
 }
 
 /// The first of the intervals in timeline order when the others are all within 3e-7 of it: a bin of
@@ -506,7 +506,7 @@ fn three_interval_step(intervals: &[f64], minimum: f64, maximum: f64, bins: f64)
         let includes_longest = 10.0 * (upper - k) - k <= minimum / width;
         let held = intervals.iter().filter(|&&gap| {
             index(gap) == k
-                || index(gap) > k && if gap == maximum { includes_longest } else { gap < 1.1 * start(k) }
+                || index(gap) > k && if gap == maximum { includes_longest } else { gap <= 1.1 * start(k) }
         });
         if held.count() >= 2 {
             return in_bin(k).next();
@@ -666,7 +666,9 @@ fn anchored_positions(
     if let Some(months) = months.filter(|&k| k < 12) {
         let final_time = times.len() - 1;
         if end < final_time && !matches!(slotting, Slotting::BinStart(_)) {
-            let slot = slots[end] + calendar_horizon(times[end], times[final_time], months)?.round();
+            // Half a period goes to the earlier slot: 30 days, 30 days and 76 days to 14 July are five slots (Excel
+            // 16.0.20729, 1 January 2027).
+            let slot = slots[end] + (calendar_horizon(times[end], times[final_time], months)? - 0.5).ceil();
             if slot >= slots[final_time - 1] {
                 slots[final_time] = slot;
             }
@@ -874,13 +876,13 @@ fn prepare(y: Vec<f64>, t: Vec<f64>, completion: f64, aggregation: f64) -> Step<
         completed.resize(start + gap - 1, 0.0);
         if completion != 0.0 && gap > 1 {
             // Fill along the line between the readings on either side: by date, or in whole periods on
-            // a calendar step shorter than a year. Excel counts back one step at a time and stores
-            // each time, the change and the filled value.
+            // a calendar step, also when whole years are missing (Excel 16.0.20729, engine case
+            // ms-fitedit-yearly). Excel counts back one step at a time and stores each time, the change and
+            // the filled value.
             use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_sub};
             let ends = grid
                 .as_ref()
-                .filter(|_| calendar.is_none() || !matches!(slotting, Slotting::BinStart(_)))
-                .filter(|_| calendar.is_none_or(|months| months >= 12))
+                .filter(|_| calendar.is_none())
                 .map(|grid| (grid.times[i], grid.times[i + 1], step));
             let (previous, next, stride) = ends.unwrap_or((0.0, gap as f64, 1.0));
             let change = stored(excel_x87_sub(after, before));

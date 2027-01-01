@@ -573,6 +573,10 @@ pub struct RecalcWork {
     /// Manual iterative Range targets whose calculation is not established.
     /// They retain their old results and unmet requirements, outside Progress.
     range_refused: BTreeSet<NodeId>,
+    /// Those of `range_refused` that are worked out all the same, and keep their result only when the way through
+    /// the formula reads a refused value: `=IF(B1,A4+1,4)` in A4 is 4 while B1 is 0, `=SMALL(A3:A4,B1)` `#VALUE!`
+    /// while B1 is a text (Excel 16.0.20729, engine cases cw-loopoff-range, ms-distedit-small, ms-flowedit-partial).
+    range_trials: BTreeSet<NodeId>,
     /// Whether a formula of this recalculation got the value it had: only then can a reader keep its result.
     same_values: bool,
     /// With iteration on, the formulas of the sweep and their values.
@@ -2133,7 +2137,7 @@ fn begin_with_scope(
     order.retain(|node| scope.contains(live_anchor(state, *node)));
     cyclic.retain(|node| scope.contains(live_anchor(state, *node)));
     swept.retain(|node| scope.contains(live_anchor(state, *node)));
-    let mut range_refused = BTreeSet::new();
+    let (mut range_refused, mut range_trials) = (BTreeSet::new(), BTreeSet::new());
     if iteration.enabled()
         && !cyclic.is_empty()
         && matches!(&scope, CalcScope::Range(_))
@@ -2151,7 +2155,8 @@ fn begin_with_scope(
             return Err(iterative_range_refusal());
         }
         range_refused.extend(cyclic.iter().copied());
-        order.retain(|node| !range_refused.contains(node));
+        range_trials.extend(cyclic.iter().copied().filter(|node| pure_range_scalar(state, inputs, *node)));
+        order.retain(|node| !range_refused.contains(node) || range_trials.contains(node));
     }
     if cyclic.is_empty()
         && selection.forces_all()
@@ -2168,7 +2173,7 @@ fn begin_with_scope(
         order = full_observation_order(state, inputs, order);
     }
     let mut progress = Progress::with_capacity(state.nodes.len(), order.len());
-    for node in &order {
+    for node in order.iter().filter(|node| !range_trials.contains(node)) {
         progress.schedule(*node);
         #[cfg(feature = "growth-counts")]
         crate::work_count::visit(1);
@@ -2344,6 +2349,7 @@ fn begin_with_scope(
         iteration,
         cyclic: BTreeSet::new(),
         range_refused,
+        range_trials,
         same_values: false,
         iterates: Sweep {
             ranks: if iteration.enabled() {
@@ -2921,6 +2927,9 @@ fn apply(
             }
         }
         Ok(Attempt::Done(done)) => {
+            if work.range_trials.contains(&node) && !admit_range_trial(work, node, &done) {
+                return;
+            }
             stage(state, inputs, work, node, done);
             if work.async_resumed.remove(&node) {
                 work.open_pass(PassReason::AsyncDependents);
@@ -3126,6 +3135,28 @@ fn exclude_range_reader(state: &EngineState, work: &mut RecalcWork, node: NodeId
     );
 }
 
+/// Takes the result of a formula on a circle whose way this time read no refused value. The others on circles are
+/// tried again, for they may read this one. A refusal, and a result of several cells, leave the formula as it was.
+fn admit_range_trial(work: &mut RecalcWork, node: NodeId, done: &Done) -> bool {
+    let several = |area: GridArea| area.cell_count() > 1;
+    if matches!(done.result, FormulaResult::NotModeled { .. })
+        || done.spill.as_ref().is_some_and(|spill| several(spill.area()))
+        || done.blocked.is_some_and(several)
+    {
+        work.local = EvalLocal::default();
+        return false;
+    }
+    work.range_trials.remove(&node);
+    work.range_refused.remove(&node);
+    work.progress.schedule(node);
+    for &other in &work.range_trials {
+        if !work.waits_on.contains_key(&other) && !work.ready.contains(&other) {
+            work.ready.push_back(other);
+        }
+    }
+    true
+}
+
 fn exclude_range_target(
     state: &EngineState,
     work: &mut RecalcWork,
@@ -3133,6 +3164,7 @@ fn exclude_range_target(
     construct: &'static str,
 ) {
     if !work.range_refused.insert(node) {
+        work.local = EvalLocal::default();
         return;
     }
     work.progress.exclude(node);
@@ -6886,7 +6918,7 @@ fn next_node(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) -> 
             }
         }
         if let Some(node) = work.ready.pop_front() {
-            if work.range_refused.contains(&node) {
+            if work.range_refused.contains(&node) && !work.range_trials.contains(&node) {
                 continue;
             }
             return Some(node);
@@ -6898,7 +6930,7 @@ fn next_node(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) -> 
             let waits = !cfg!(debug_assertions)
                 && work.sought.as_ref().is_some_and(|sought| sought.sure.binary_search(&node).is_ok());
             if waits
-                || work.range_refused.contains(&node)
+                || work.range_refused.contains(&node) && !work.range_trials.contains(&node)
                 || work.progress.is_evaluated(node)
                 || work.waits_on.contains_key(&node)
             {
