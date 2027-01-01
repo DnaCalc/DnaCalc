@@ -76,6 +76,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Repaired [7b845bb04][batch] | [A SUBTOTAL entered under a table can switch columns](subtotal-space.md) and silently sum the wrong amounts | DNA Calc 846a73c0e |
 | Open | [Classic sends a hidden amount to another program](visible-total.md) so the receiving total is 49 instead of 9 | DNA Calc ddf86ae38 |
 | Open | [Copying a SUMIF total into an excluded row gives zero](sumif-copy.md) until Calculate, even in automatic mode | DNA Calc 8016095dc |
+| Open | [Reapply reverses a custom sort after reopening](saved-site-order.md) when a site name contains a comma, changing the first count from 29 to 11 | DNA Calc 95af0946d |
 | Open | [Classic saves the previous sort column](saved-sort-column.md) when the rows already happen to be in the new order | DNA Calc 2bba8acff |
 | Open | [Reapply leaves 30 above 20 in a table sorted smallest first](reapply-sales.md) even though the saved sort column is right | DNA Calc 2bba8acff |
 | Open | [The same filter on two tables leaves 48 instead of 5](second-filter.md) until the second filter is applied again or calculation is rebuilt | DNA Calc 8404e2875 |

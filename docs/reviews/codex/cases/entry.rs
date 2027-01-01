@@ -2324,3 +2324,53 @@ fn filter_wednesday() {
         assert_eq!(results, [29., 29.]);
     }
 }
+
+// Reapplying the last sort without editing either row should leave the first sighting first.
+#[test]
+fn saved_site_order() {
+    use calc_skin::query::Query;
+    let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut differences = Vec::new();
+    for table in [true, false] {
+        for site in ["Wood East", "Wood, East"] {
+            let (host, sheet) = blank();
+            let port = connect(&host);
+            let mut commit = edits(&host, &port);
+            let at = |r, c| Key(sheet.0, sheet.1, r, c);
+            let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+            commit(vec![
+                put(1, 1, "Site"), put(1, 2, "Birds"), put(1, 4, "=B2+0"),
+                put(2, 1, "Hill"), put(2, 2, "11"), put(3, 1, site), put(3, 2, "29"),
+            ]).unwrap();
+            let selected = Area(at(1, 1), at(3, 2));
+            commit(vec![Change::Model(if table {
+                ModelChange::CreateTable { selected, headers: true, style: None, name: Some("Sightings".into()) }
+            } else {
+                ModelChange::ToggleAutoFilter { selected }
+            })]).unwrap();
+            commit(vec![Change::Model(ModelChange::SortRows {
+                selected, keys: vec![RowSort { column: 0, descending: false }], header: true,
+                case_sensitive: false, orders: vec![vec![site.into(), "Hill".into()]],
+            })]).unwrap();
+            let read = |h: &SkinHost| {
+                let q = query::Cells { interest: Interest::Area(Area(at(2, 1), at(3, 1))) };
+                let cells = query::Cells::decode(connect(h).ask(q.request(), BUDGET).unwrap()).unwrap().body.cells;
+                let sites = [2, 3].map(|r| cells.iter().find(|c| c.at == at(r, 1)).unwrap().input.clone());
+                let first = h.with_session(SelectionCause::Open, |b| calculated(b, CellKey::new(b.host().sheets()[0].id(), 1, 4).unwrap()));
+                (sites, first)
+            };
+            let sorted = ([site.to_owned(), "Hill".to_owned()], 29.);
+            let back = reopen_survey(&host);
+            for (reopened, h) in [(false, &host), (true, &back)] {
+                assert_eq!(read(h), sorted);
+                let p = connect(h);
+                edits(h, &p)(vec![Change::Model(ModelChange::ReapplyFilter { at: at(1, 1) })]).unwrap();
+                let after = read(h);
+                println!("table={table} reopened={reopened} sorted={sorted:?} reapplied={after:?}");
+                assert_eq!(read(&reopen_survey(h)), after);
+                if after != sorted { differences.push((table, site, reopened, after)); }
+            }
+        }
+    }
+    assert!(differences.is_empty(), "Reapply changed the order: {differences:?}");
+}
