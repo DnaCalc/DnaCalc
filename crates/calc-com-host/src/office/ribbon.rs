@@ -314,11 +314,45 @@ fn said_text(said: &VARIANT) -> Result<Option<String>> {
         VT_BOOL => Ok(Some(bool::try_from(said).map_err(status)?.to_string())),
         VT_BSTR => Ok(Some(BSTR::try_from(said).map_err(status)?.to_string())),
         // A picture. One that the page cannot show is as good as none.
-        VT_DISPATCH | VT_UNKNOWN => Ok(windows::core::IUnknown::try_from(said).ok().and_then(|object| picture_file(&object).ok()).and_then(crate::picture::address)),
+        VT_DISPATCH | VT_UNKNOWN => {
+            // A VARIANT gives its object only as the kind it says.
+            let object = windows::core::IUnknown::try_from(said).or_else(|_| IDispatch::try_from(said)?.cast());
+            let picture = object.and_then(|object| picture_file(&object));
+            if let Err(why) = &picture {
+                calc_xll_abi::log(|| format!("a picture of the ribbon: {why}"));
+            }
+            Ok(picture.ok().and_then(crate::picture::address))
+        }
         _ => {
             let mut told = VARIANT::default();
             unsafe { VariantChangeType(&mut told, said, VAR_CHANGE_FLAGS(0), VT_BSTR) }.map_err(status)?;
             Ok(Some(BSTR::try_from(&told).map_err(status)?.to_string()))
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_picture_comes_as_either_kind_of_object() {
+    use windows::Win32::System::Ole::{IPictureDisp, OleInitialize, OleLoadPicture};
+    // One red pixel, of 24 bits.
+    let mut file = b"BM".to_vec();
+    for word in [58u32, 0, 54, 40, 1, 1, 1 | 24 << 16, 0, 4, 0, 0, 0, 0, 0x00ff_0000] {
+        file.extend(word.to_le_bytes());
+    }
+    unsafe {
+        let _ = OleInitialize(None);
+        let stream = CreateStreamOnHGlobal(Default::default(), true).unwrap();
+        stream.Write(file.as_ptr().cast(), file.len() as u32, None).ok().unwrap();
+        stream.Seek(0, STREAM_SEEK_SET, None).unwrap();
+        let mut made = std::ptr::null_mut();
+        OleLoadPicture(&stream, file.len() as i32, false, &IPictureDisp::IID, &mut made).unwrap();
+        let picture = IPictureDisp::from_raw(made);
+        let dispatch: IDispatch = picture.cast().unwrap();
+        let unknown: windows::core::IUnknown = picture.cast().unwrap();
+        for said in [VARIANT::from(dispatch), VARIANT::from(unknown)] {
+            let shown = said_text(&said).unwrap().expect("a picture");
+            assert!(shown.starts_with("data:image/bmp;base64,Qk"), "{shown}");
         }
     }
 }

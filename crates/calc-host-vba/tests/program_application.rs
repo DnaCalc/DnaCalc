@@ -74,6 +74,28 @@ impl EventSource for Heard {
     }
 }
 
+/// Asks the workbook of each application event for its application and sheets, through the object model `asked`.
+#[derive(Default)]
+struct Asks {
+    asked: RefCell<Option<Rc<WorkbookAutomation>>>,
+    answers: RefCell<Vec<(String, bool)>>,
+}
+
+impl EventSource for Asks {
+    fn raise(&self, _: &ObjectRef, _: &str, event: &str, args: &[AutoValue]) -> Result<(), AutoError> {
+        if let (Some(model), Some(AutoValue::Object(book))) = (&*self.asked.borrow(), args.first())
+            && matches!(book.key, ObjectKey::Workbook(_))
+        {
+            let answered = ["Application", "Worksheets"].iter().all(|name| {
+                let member = Descriptor::get().member(book.interface, name, InvokeKind::Get).unwrap();
+                matches!(model.invoke(book, &Call { interface: book.interface, member, args: vec![], lcid: 0 }), Ok(AutoValue::Object(_)))
+            });
+            self.answers.borrow_mut().push((event.into(), answered));
+        }
+        Ok(())
+    }
+}
+
 struct Client {
     model: ProgramAutomation,
     runtime: Rc<HostRuntime>,
@@ -314,6 +336,32 @@ fn dc_jiaqa__a_listener_of_every_workbook_hears_of_a_new_one_from_its_start() {
     let before = count();
     client.call(&first, "Close", "call", vec![AutoValue::Bool(false)]).unwrap();
     assert_eq!(count(), before - 1);
+}
+
+/// An add-in keeps the object model of one workbook, and an event of another one gives it that workbook. Closing a
+/// workbook activates the one before it, which was busy for the add-in then.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_add_in_reads_the_workbook_of_an_event_through_its_model_of_another() {
+    let client = client();
+    let asks = Rc::new(Asks::default());
+    let (before, closing) = (client.add(), client.add());
+    let mut models = Vec::new();
+    for book in [&before, &closing] {
+        let ObjectKey::Workbook(id) = book.key else { panic!("{book:?}") };
+        let host = Rc::new(Program { disk: client.disk.clone(), events: Cell::new(true) });
+        let model = Rc::new(WorkbookAutomation::with_runtime(host, &client.runtime));
+        let session = client.runtime.session_of(id).unwrap();
+        let mut session = session.borrow_mut();
+        model.context_changed_from_host_in(session.host(), session.file_full_name(), Some(id));
+        session.set_workbook_event_observer(Some(model.observer(asks.clone())));
+        models.push(model);
+    }
+    asks.asked.replace(models.pop());
+    client.call(&closing, "Close", "call", vec![AutoValue::Bool(false)]).unwrap();
+    let answers = asks.answers.take();
+    assert!(answers.contains(&("WorkbookActivate".into(), true)), "{answers:?}");
+    assert!(answers.iter().all(|(_, answered)| *answered), "{answers:?}");
 }
 
 /// `Application.DnaCalcProcessor` is ours, so the type library has no such member and a client asks for it by name.

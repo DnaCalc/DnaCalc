@@ -1,4 +1,10 @@
 /* DNA Calc's own forms (apps/dna-forms): a canvas, and the unseen elements of its controls over it. */
+/* The canvas has whole device pixels and moves to whole ones (calcforms.js), so it can reach a pixel past its form. What
+   is around the form may not notice. Scroll bars for that pixel would make a dialog larger and so move it, or leave a
+   panel less room; then the canvas has another place, the scroll bars go, and all begins again, without end. */
+.dna-form { overflow: clip; }
+/* These draw their own edge and stand in nothing that scrolls for them. */
+:is(.dna-ribbon-form, .dna-worksheet-menu) > .dna-form { overflow: visible; }
 .dna-form-controls { position: absolute; inset: 0; overflow: hidden; outline: none; }
 .dna-form-controls *:not(option) {
   position: absolute; box-sizing: border-box; margin: 0; padding: 1px 3px; border: 0; outline: none; resize: none;

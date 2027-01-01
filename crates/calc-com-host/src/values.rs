@@ -259,13 +259,7 @@ pub(crate) fn from_variant(
                 Some(unknown) => objects.identify(&unknown.cast::<IDispatch>().map_err(status)?)?,
                 None => AutoValue::Empty,
             },
-            kind if kind == VT_ARRAY | VT_VARIANT => from_array(objects, data.parray)?,
-            kind if kind.0 & VT_ARRAY.0 != 0 => {
-                return Err(AutoError::not_modelled(
-                    "Automation SAFEARRAY element type (E11)",
-                    "dc-1nbp.6",
-                ));
-            }
+            kind if kind.0 & VT_ARRAY.0 != 0 => from_array(objects, data.parray)?,
             kind => {
                 calc_xll_abi::log(|| format!("argument of VARIANT type {:#x} refused", kind.0));
                 return mismatch();
@@ -287,7 +281,7 @@ pub(crate) unsafe fn from_array(
         return mismatch();
     }
     if unsafe { SafeArrayGetDim(array) } == 1 {
-        unsafe { variant_array_type(array)? };
+        unsafe { element_type(array)? };
         let (lower, upper) = unsafe { array_dimension(array, 1)? };
         let count = dimension_len(lower, upper)?;
         let mut values = Vec::new();
@@ -339,26 +333,20 @@ pub(crate) unsafe fn array_bounds(
             "dc-1nbp.6",
         ));
     }
-    unsafe { variant_array_type(array)? };
+    unsafe { element_type(array)? };
     let (r, end_r) = unsafe { array_dimension(array, 1)? };
     let (c, end_c) = unsafe { array_dimension(array, 2)? };
     Ok((r, c, end_r, end_c))
 }
 
 /// An array made without a recorded element type (PyXLL's, from `SafeArrayAllocDescriptor`) is one of VARIANTs
-/// when its elements have their size; the VARIANT that brought it already said so.
-unsafe fn variant_array_type(array: *const SAFEARRAY) -> Result<(), AutoError> {
-    let kind = match unsafe { SafeArrayGetVartype(array) } {
-        Err(_) if unsafe { (*array).cbElements } as usize == size_of::<VARIANT>() => VT_VARIANT,
-        kind => kind.map_err(status)?,
-    };
-    if kind != VT_VARIANT {
-        return Err(AutoError::not_modelled(
-            "Automation SAFEARRAY element type (E11)",
-            "dc-1nbp.6",
-        ));
+/// when its elements have their size. com4j passes a Java `String[]` as one of BSTRs, and a `double[]` as one of R8.
+unsafe fn element_type(array: *const SAFEARRAY) -> Result<VARENUM, AutoError> {
+    match unsafe { SafeArrayGetVartype(array) } {
+        Err(_) if unsafe { (*array).cbElements } as usize == size_of::<VARIANT>() => Ok(VT_VARIANT),
+        Ok(VT_RECORD) => Err(AutoError::not_modelled("Automation SAFEARRAY element type (E11)", "dc-1nbp.6")),
+        kind => kind.map_err(status),
     }
-    Ok(())
 }
 
 unsafe fn array_dimension(array: *const SAFEARRAY, dimension: u32) -> Result<(i32, i32), AutoError> {
@@ -380,7 +368,15 @@ unsafe fn variant_element(array: *const SAFEARRAY, indices: &[i32]) -> Result<VA
     let mut place = std::ptr::null_mut();
     unsafe { SafeArrayPtrOfIndex(array, indices.as_ptr(), &mut place) }.map_err(status)?;
     let mut value = VARIANT::default();
-    unsafe { VariantCopy(&mut value, place.cast::<VARIANT>()) }.map_err(status)?;
+    match unsafe { element_type(array)? } {
+        VT_VARIANT => unsafe { VariantCopy(&mut value, place.cast::<VARIANT>()) },
+        kind => {
+            // Not dropped: it owns nothing, and its type may be one that VariantClear refuses.
+            let element = ManuallyDrop::new(tagged(kind | VT_BYREF, VARIANT_0_0_0 { byref: place }));
+            unsafe { VariantCopyInd(&mut value, &*element) }
+        }
+    }
+    .map_err(status)?;
     Ok(value)
 }
 

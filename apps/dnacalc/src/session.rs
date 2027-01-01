@@ -14,6 +14,7 @@ use calc_macro_security::{MacroSecurity, VbaPolicy};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -405,7 +406,7 @@ fn load_addins(cli: &Cli, session: &HostSession) -> Result<Rc<ApplicationAddins>
     };
     let addins = ApplicationAddins::load_with(&cli.addins, cli.level, cli.windows_compatibility, &document).map_err(fail)?;
     for (file, note) in addins.notes() {
-        eprintln!("dnacalc: {file}: {note}");
+        let _ = writeln!(calc_platform_desktop::own_stderr(), "dnacalc: {file}: {note}");
     }
     Ok(Rc::new(addins))
 }
@@ -669,7 +670,7 @@ fn write(session: &mut HostSession, relocation: Option<SaveRelocation>, path: &s
     let mut report = json!({"path": path, "bytes": bytes.len()});
     if macros_left_out {
         report["macros_left_out"] = json!(true);
-        eprintln!("dnacalc: {path} was saved without the workbook's macros, which this kind of file cannot hold. Save to a name ending in .xlsm to keep them.");
+        let _ = writeln!(calc_platform_desktop::own_stderr(), "dnacalc: {path} was saved without the workbook's macros, which this kind of file cannot hold. Save to a name ending in .xlsm to keep them.");
     }
     Ok(report)
 }

@@ -30,6 +30,8 @@ pub(crate) struct ProgramView {
     pub(crate) windows: Vec<WindowView>,
     /// The settings of the program that a macro changed.
     pub(crate) kept: BTreeMap<String, CalcValue>,
+    /// The functions of the loaded XLLs in lower case, since a workbook taken from a calculation has none.
+    pub(crate) xll_functions: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -63,6 +65,7 @@ impl Default for ProgramView {
             books: Vec::new(),
             windows: Vec::new(),
             kept: BTreeMap::new(),
+            xll_functions: BTreeSet::new(),
         }
     }
 }

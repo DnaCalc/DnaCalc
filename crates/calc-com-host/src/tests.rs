@@ -1666,7 +1666,7 @@ fn unsupported_safearray_forms_record_e11_refusals_before_value2_put() {
         )
         .unwrap(),
     );
-    for (rank, kind) in [(3, VT_VARIANT), (2, VT_R8)] {
+    for (rank, kind) in [(3, VT_VARIANT), (3, VT_R8)] {
         let bounds = vec![
             SAFEARRAYBOUND {
                 cElements: 2,
@@ -1722,6 +1722,46 @@ fn unsupported_safearray_forms_record_e11_refusals_before_value2_put() {
         assert!(description.contains("dc-1nbp.6"), "{description}");
     }
     assert_eq!(model.refusals.get(), 2);
+}
+
+/// com4j passes Java's `String[]`, `double[]` and the like as arrays of that type, not of VARIANT.
+#[cfg(feature = "xll")]
+#[test]
+fn arrays_of_one_plain_type_arrive_as_their_values() {
+    let _apartment = Apartment::new();
+    fn read<T: Copy>(kind: VARENUM, rows: Option<u32>, columns: u32, mut elements: Vec<T>) -> AutoArray {
+        let bound = |cElements| SAFEARRAYBOUND { cElements, lLbound: 0 };
+        let bounds: Vec<_> = rows.map(bound).into_iter().chain([bound(columns)]).collect();
+        let array = unsafe { SafeArrayCreate(kind, bounds.len() as u32, bounds.as_ptr()) };
+        for (at, element) in elements.iter_mut().enumerate() {
+            let (row, column) = ((at as u32 / columns) as i32, (at as u32 % columns) as i32);
+            let index = if rows.is_some() { vec![row, column] } else { vec![column] };
+            // A BSTR is itself the pointer that SafeArrayPutElement wants; it copies the text.
+            let mut place = std::ptr::from_mut(element).cast::<std::ffi::c_void>();
+            if kind == VT_BSTR {
+                place = unsafe { *place.cast::<*mut std::ffi::c_void>() };
+            }
+            unsafe { SafeArrayPutElement(array, index.as_ptr(), place) }.unwrap();
+        }
+        let value = values::tagged(VT_ARRAY | kind, VARIANT_0_0_0 { parray: array });
+        match unsafe { values::from_variant(&values::NoObjects, &value) }.unwrap() {
+            AutoValue::Array(array) => *array,
+            other => panic!("{other:?}"),
+        }
+    }
+    let is = |array: &AutoArray, values: &[AutoValue]| {
+        assert_eq!(format!("{:?}", array.values), format!("{values:?}"));
+    };
+    let names = [BSTR::from("Ticker"), BSTR::from("Price")];
+    let texts = read(VT_BSTR, None, 2, names.iter().map(|name| name.as_ptr()).collect());
+    assert_eq!(texts.shape, calc_object_model::AutoArrayShape::Vector { lower: 0 });
+    is(&texts, &["Ticker", "Price"].map(|text| AutoValue::Text(ExcelText::from_utf16_code_units(text.encode_utf16().collect::<Vec<_>>()))));
+    let numbers = read(VT_R8, Some(2), 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.5]);
+    assert_eq!(numbers.shape, calc_object_model::AutoArrayShape::Matrix { rows: 2, columns: 3, lower: (0, 0) });
+    is(&numbers, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.5].map(AutoValue::R8));
+    is(&read(VT_I4, None, 2, vec![7i32, -8]), &[AutoValue::I4(7), AutoValue::I4(-8)]);
+    is(&read(VT_BOOL, None, 2, vec![-1i16, 0]), &[AutoValue::Bool(true), AutoValue::Bool(false)]);
+    is(&read(VT_DATE, None, 1, vec![45000.5f64]), &[AutoValue::Date(45000.5)]);
 }
 
 #[windows::core::interface("00024412-0000-0000-C000-000000000046")]

@@ -389,12 +389,13 @@ pub unsafe fn run_process(args: Vec<String>) -> u8 {
             return write_result(&args, &mut std::io::stdout(), &mut std::io::stderr(), Err(error));
         }
     };
+    calc_platform_desktop::keep_output();
     // The VBA runtime and evaluator need a larger stack than the main thread provides.
     let child = std::thread::Builder::new()
         .stack_size(256 * 1024 * 1024)
         .spawn(move || {
             calc_host::use_deep_stack_evaluation();
-            let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
+            let (mut out, mut err) = (calc_platform_desktop::own_stdout(), calc_platform_desktop::own_stderr());
             #[cfg(target_os = "linux")]
             if let Some(cli) = setup {
                 return write_result(&args, &mut out, &mut err, workbook_command(cli));

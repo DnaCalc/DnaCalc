@@ -277,9 +277,11 @@ fn com_settings(library: &Path) -> Option<PathBuf> {
     Some(library.with_file_name(format!("{stem}.runtimeconfig.json")))
 }
 
-/// Before Windows creates an object of this COM library: see that it finds the .NET it needs. Does nothing for other libraries.
+/// Before Windows creates an object of this COM library: see that it finds the .NET it needs, if any, and that its
+/// mistakes don't end the program.
 #[cfg(windows)]
 pub fn prepare_com_library(library: &Path) {
+    crate::sys::outlive_invalid_arguments();
     let settings = com_settings(library).and_then(|file| std::fs::read(file).ok());
     if let Some(need) = settings.and_then(|settings| Need::of_settings(&settings, everywhere().as_deref())) {
         prepare(&need);

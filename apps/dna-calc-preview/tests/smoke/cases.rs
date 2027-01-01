@@ -16143,6 +16143,27 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e03a}hii"),
             Action::Wait(Check::Rendered("[data-dialog='insert'][data-dialog-ready='true']", true)),
             Action::Wait(Check::Count("[data-dialog='insert'] input[type='radio']", 4)),
+            // dc-n8fqx: wherever its middle falls between the pixels, nothing of the form reaches past the dialog. Scroll
+            // bars for that would move the dialog, and so the canvas, without end. A browser under test hides the bars, so
+            // this asks for what brings them.
+            Action::Wait(Check::Js("the dialog stands still", "(() => {
+                const dialog = document.querySelector('[data-dialog=insert]');
+                if (!window.dnaRest) {
+                    const rest = window.dnaRest = { place: 0, frame: 0, moved: [] };
+                    const look = () => {
+                        if (rest.frame === 0) { dialog.style.paddingLeft = rest.place % 4 * 0.55 + 'px'; dialog.style.paddingTop = Math.floor(rest.place / 4) * 0.55 + 'px'; }
+                        const at = dialog.getBoundingClientRect(), now = [at.left, at.top, at.width, at.height].join();
+                        const past = dialog.scrollWidth > dialog.clientWidth || dialog.scrollHeight > dialog.clientHeight;
+                        if (rest.frame > 4 && (past || now !== rest.was)) { rest.moved.push(rest.place); }
+                        rest.was = now;
+                        rest.frame += 1;
+                        if (rest.frame === 8) { rest.frame = 0; rest.place += 1; }
+                        if (rest.place < 16) { requestAnimationFrame(look); } else { dialog.style.paddingLeft = dialog.style.paddingTop = ''; }
+                    };
+                    look();
+                }
+                return dnaRest.place === 16 && dnaRest.moved.length === 0;
+            })()")),
             Action::Wait(Check::Js(
                 "a single cell defaults to Shift cells down",
                 "window.__dnaProbe().dialog.fields.shift === 'down'",

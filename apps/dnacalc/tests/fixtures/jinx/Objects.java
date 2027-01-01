@@ -51,6 +51,16 @@ public class Objects {
         });
     }
 
+    /** Arrays of texts and numbers, which com4j passes as arrays of that type, not of any value. */
+    @ExcelMacro("jo.plain")
+    public void plain() {
+        with(excel -> {
+            excel.getRange("K1:L1").setValue(new String[] {"Ticker", "Price"});
+            excel.getRange("K2:L2").setValue(new double[] {1.5, 2.5});
+            excel.getRange("K3:L3").setValue(new int[] {3, 4});
+        });
+    }
+
     @ExcelMacro("jo.look")
     public void look() {
         with(excel -> {

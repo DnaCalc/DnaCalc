@@ -46,6 +46,37 @@ pub fn end_process(code: u8) {
     }
 }
 
+/// A function of the C library that is given an impossible argument, such as the number of a file that isn't open, ends the
+/// program unless the program has said otherwise. An add-in's mistake must not: the function fails with EINVAL and the
+/// add-in goes on. Jinx makes one when it is reloaded in a program that was started with its output going elsewhere.
+pub(crate) fn outlive_invalid_arguments() {
+    static ONCE: OnceLock<()> = OnceLock::new();
+    type Handler = unsafe extern "C" fn(*const u16, *const u16, *const u16, u32, usize);
+    unsafe extern "C" fn told(_: *const u16, _: *const u16, _: *const u16, _: u32, _: usize) {
+        calc_xll_abi::log(|| "an add-in gave a function of the C library an impossible argument".into());
+    }
+    ONCE.get_or_init(|| unsafe {
+        // The C library that add-ins share, which may not be the one in this program.
+        let library = LoadLibraryExW(wide("ucrtbase.dll".as_ref()).as_ptr(), std::ptr::null_mut(), 0x800);
+        let set = if library.is_null() { library } else { GetProcAddress(library, c"_set_invalid_parameter_handler".as_ptr().cast()) };
+        if !set.is_null() {
+            let set: unsafe extern "C" fn(Option<Handler>) -> Option<Handler> = std::mem::transmute(set);
+            set(Some(told));
+        }
+    });
+}
+#[cfg(test)]
+#[test]
+fn an_impossible_argument_to_the_c_library_does_not_end_the_program() {
+    outlive_invalid_arguments();
+    unsafe {
+        let close = GetProcAddress(GetModuleHandleW(wide("ucrtbase.dll".as_ref()).as_ptr()), c"_close".as_ptr().cast());
+        let close: unsafe extern "C" fn(i32) -> i32 = std::mem::transmute(close);
+        assert_eq!(close(-5), -1);
+        assert_eq!(close(1000), -1);
+    }
+}
+
 /// With the add-in call log on, a memory fault of this process is written there with the module it happened in: add-ins
 /// take over stderr, and a fault while the program ends leaves no other trace.
 fn log_faults() {
@@ -598,6 +629,7 @@ impl Module {
     }
     pub(crate) fn load(path: &Path) -> Result<Rc<Self>, String> {
         log_faults();
+        outlive_invalid_arguments();
         LOADED.store(true, Ordering::Relaxed);
         let path = std::fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
         // Framework add-ins use System.IO.Path, which rejects the extended Win32 prefix.
