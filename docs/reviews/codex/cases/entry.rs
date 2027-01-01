@@ -3392,3 +3392,43 @@ fn count_after_sum() {
     assert_eq!((again.1.as_str(), again.2), ("General", 2.));
     assert_eq!(first, again);
 }
+
+// Filter by Selected Cell's Value should find the same heading above four nonblank counts.
+#[test]
+fn filter_region_counts() {
+    let results = [(false, false), (true, true), (true, false)].map(|(spill, select_list)| {
+        let (host, sheet) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&host, &port);
+        let at = |r| Key(sheet.0, sheet.1, r, 1);
+        let put = |at, text: &str| Change::Model(ModelChange::Enter { at, text: text.into(), over: false });
+        let mut cells = vec![put(at(1), "Birds"), put(at(4), "29"), put(at(5), "38"),
+            put(Key(sheet.0, sheet.1, 1, 3), "=SUBTOTAL(109,A2:A5)"),
+            put(Key(sheet.0, sheet.1, 2, 3), "=COUNTBLANK(A2:A5)"),
+        ];
+        if spill {
+            cells.push(put(at(2), "=SEQUENCE(2,1,11,9)"));
+        } else {
+            cells.extend([put(at(2), "11"), put(at(3), "20")]);
+        }
+        edit(cells).unwrap();
+        if select_list {
+            edit(vec![Change::Model(ModelChange::ToggleAutoFilter { selected: Area(at(1), at(5)) })]).unwrap();
+        }
+        edit(vec![Change::Model(ModelChange::FilterByCell { at: at(5), by: CellFilter::Value })]).unwrap();
+        let read = |h: &SkinHost| h.with_session(SelectionCause::Open, |b| {
+            let id = b.host().sheets()[0].id();
+            assert_eq!(calculated(b, CellKey::new(id, 2, 3).unwrap()), 0.);
+            let f = b.host().model().definitions().auto_filter(id).unwrap();
+            assert_eq!(f.area.last().row(), 5);
+            (f.area.first().row(), f.filtered_rows.iter().copied().collect::<Vec<_>>(), calculated(b, CellKey::new(id, 1, 3).unwrap()))
+        });
+        let live = read(&host);
+        assert_eq!(read(&reopen_survey(&host)), live);
+        println!("Spill {spill}, explicit list {select_list}: header row, hidden rows, subtotal {live:?}");
+        live
+    });
+    assert_eq!(results[0], (1, vec![2, 3, 4], 38.));
+    assert_eq!(results[1], results[0]);
+    assert_eq!(results[2], results[0]);
+}

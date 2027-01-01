@@ -9,7 +9,7 @@
 3. Show the Total Row. A4 starts with a label and B4 with a sum. Choose Average from the arrow in A4, then from the arrow in B4.
 4. Enter `=A4=B4` in D1. A4 has General and gives **12.5**. B4 has `0` and gives **13**. D1 gives **FALSE**. Reopen the XLSX file and recalculate. All three results persist.
 
-The unrounded average is 12.5 in both columns. The [test based on Excel](../../../crates/calc-host/tests/table_edits.rs#L842-L863) says a total chosen later takes its column's number format, except for counts. Both averages should therefore use `0` and give 13 with this option on. The [register](../findings.tsv) entry `totals-row-formats` covers which cells get a format **when the row first appears**. That part works. The difference starts when the user chooses a function later.
+The unrounded average is 12.5 in both columns. The [test based on Excel](../../../crates/calc-host/tests/table_edits.rs#L842-L861) says a total chosen later takes its column's number format, except for counts. Both averages should therefore use `0` and give 13 with this option on. The [register](../findings.tsv) entry `totals-row-formats` covers which cells get a format **when the row first appears**. That part works. The difference starts when the user chooses a function later.
 
 ## Count gives zero for two observations
 
@@ -34,7 +34,7 @@ bash docs/reviews/codex/cases/entry.sh matching_averages target/matching-average
 bash docs/reviews/codex/cases/entry.sh count_after_sum target/matching-averages-review
 ```
 
-The [average case](cases/entry.rs#L2899-L2949) and [count case](cases/entry.rs#L3345-L3394) use the menu query and workbook edits that Classic sends. Both failed their final comparisons on a clean Linux x86-64 build of `bcb661bf9f3fe29a632c1571985a41aaf449e2c5`. No browser or live Excel run.
+The [average case](cases/entry.rs#L2899-L2949) and [count case](cases/entry.rs#L3345-L3394) use the menu query and workbook edits that Classic sends. Both failed their final comparisons on clean Linux x86-64 builds of `bcb661bf9` and `7862f2cfe43ebe2fb82415835810cce9bab9c730`. No browser or live Excel run.
 
 The average case passed on `4b7a232a7` with 13, 13 and TRUE. It failed on `009d0fbfd` and `33be52944`. In 256 trials per build I varied the column, precision, reopening first, Average, Sum and Count, and General, `0`, `0.00` and `0%`. On the two newer builds 72 of 128 menu choices differed from the column format. **24 were correct** because Count needs General. The other 48 were averages and sums. Twelve averages changed value. In the last column 12 choices of Count wrongly kept the format. The table command also kept it for 36 counts before the repair.
 
