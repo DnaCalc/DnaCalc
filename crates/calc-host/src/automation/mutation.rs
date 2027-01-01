@@ -115,7 +115,7 @@ impl WorkbookAutomation {
                     return Ok(CalcValue::reference(ReferenceLike::area(area)));
                 }
                 let open = session.host().inspect_formula(anchor).map_err(|why| refused(why.to_string()))?;
-                match open.evaluate_reference(&format!("={text}")) {
+                match open.with_calls_for_program().evaluate_reference(&format!("={text}")) {
                     Ok(value) => Ok(value),
                     Err(InspectionRefusal::NotModeled(NotModeled::Compile(calc_fml::CompileError::Rejected { .. }))) => {
                         Ok(CalcValue::error(WorksheetErrorCode::Value))

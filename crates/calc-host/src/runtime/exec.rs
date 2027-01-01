@@ -381,6 +381,36 @@ impl HostRuntime {
         (!asked.is_empty()).then(|| asked.remove(0))
     }
 
+    /// This program calls [`crate::automation::WorkbookAutomation::close_for_programs`] between its other work. So an
+    /// add-in or another program can close a workbook while it is in use, as in a handler of the workbook's own event.
+    pub fn close_for_programs_later(&self) {
+        self.app.closes_by_programs.borrow_mut().get_or_insert_default();
+    }
+
+    pub(crate) fn closes_for_programs_later(&self) -> bool {
+        self.app.closes_by_programs.borrow().is_some()
+    }
+
+    /// Whether workbook `id` waits to close.
+    pub(crate) fn closes_when_free(&self, id: u64) -> bool {
+        self.app.closes_by_programs.borrow().as_ref().is_some_and(|closes| closes.contains(&id))
+    }
+
+    /// Workbook `id` closes when nothing uses it any more.
+    pub(crate) fn close_when_free(&self, id: u64) {
+        let mut closes = self.app.closes_by_programs.borrow_mut();
+        let closes = closes.get_or_insert_default();
+        if !closes.contains(&id) {
+            closes.push(id);
+        }
+    }
+
+    /// The workbooks of [`Self::close_when_free`] that are free now.
+    pub(crate) fn take_free_closes(&self) -> Vec<u64> {
+        let free = |id: &mut u64| self.session_of(*id).is_none_or(|session| session.try_borrow_mut().is_ok());
+        self.app.closes_by_programs.borrow_mut().as_mut().map_or_else(Vec::new, |closes| closes.extract_if(.., free).collect())
+    }
+
     /// Tell every subscriber that `actor` changed workbook `workbook`'s selection.
     pub fn announce_selection(&self, actor: Actor, workbook: u64) {
         self.publish(actor, super::feed::RuntimeEvent::Selection { workbook, window: 1 });

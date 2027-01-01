@@ -18,6 +18,7 @@ param(
     [switch]$Rank,
     [switch]$Interleave,
     [switch]$Criteria,
+    [switch]$Roles,
     [switch]$Histogram,
     [switch]$Gather,
     [switch]$Names,
@@ -31,13 +32,18 @@ if (!$IsWindows -or !(Test-Path tools/excel-session/submit.ps1)) {throw 'Use Win
 $exe=(Resolve-Path -LiteralPath $Runner).Path
 $Out=[IO.Path]::GetFullPath($Out)
 if(Test-Path -LiteralPath $Out){throw 'Choose a new output folder.'}
-$families=@($Aggregate,$Unique,$Slice,$Lookup,$Window,$Wave,$Rank,$Interleave,$Histogram,$Gather,$Names,$Grouping,$Criteria,$WholeAxis|Where-Object {$_})
+$families=@($Aggregate,$Unique,$Slice,$Lookup,$Window,$Wave,$Rank,$Interleave,$Roles,$Histogram,$Gather,$Names,$Grouping,$Criteria,$WholeAxis|Where-Object {$_})
 if($families.Count -gt 1){throw 'Choose one benchmark family.'}
 if($families.Count){
     . "$PSScriptRoot/aggregate.ps1"
 }
-if($Histogram -or $Gather -or $Names -or $Grouping -or $Unique -or $Slice -or $Wave -or $Rank -or $Interleave){. "$PSScriptRoot/spill-book.ps1"}
-if($Histogram){
+if($Roles -or $Histogram -or $Gather -or $Names -or $Grouping -or $Unique -or $Slice -or $Wave -or $Rank -or $Interleave){. "$PSScriptRoot/spill-book.ps1"}
+if($Roles){
+    . "$PSScriptRoot/roles.ps1"
+    if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='sum-plain,sum-marked,sum-legacy,point-plain,point-marked'}
+    if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='16,64,256'}
+    if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='128,1024,8192'}
+}elseif($Histogram){
     . "$PSScriptRoot/histogram.ps1"
     if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='cycle,cycle-down,above,boundary,generated'}
     if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='64,256,1024'}
@@ -109,7 +115,11 @@ if($Histogram){
     if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='128,512,2048'}
 }
 $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
-    if($Histogram){
+    if($Roles){
+        if($shape -cnotin $RoleShapes -and $shape -cnotmatch '^(twice|reverse)-(plain|marked|legacy)-k[1-9][0-9]{0,4}$'){
+            throw "Unknown role shape $shape"
+        }
+    }elseif($Histogram){
         if($shape -cnotin $HistogramShapes){throw "Unknown histogram shape $shape"}
     }elseif($Gather){
         if($shape -cnotin $GatherShapes){throw "Unknown gather shape $shape"}
@@ -140,7 +150,14 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
     }elseif($shape -cnotin 'grid','spill','strips','resize','direct','index','hash'){throw "Unknown shape $shape"}
     foreach($c in ($Columns.Split(',')|ForEach-Object {[int]$_}|Sort-Object -Unique)){
         foreach($n in ($Rows.Split(',')|ForEach-Object {[int]$_}|Sort-Object -Unique)){
-            if($Histogram){
+            if($Roles){
+                if($shape -match '-k([0-9]+)$' -and ([int]$Matches[1] -lt 2 -or [int]$Matches[1] -gt $c)){
+                    throw "Expected 2 through $c different keys"
+                }
+                if($n -lt 4 -or $n -gt 4096 -or $c -lt 4 -or $c -gt 65536 -or [long]$n*$c -gt 4194304){
+                    throw "Invalid role sizes, $n readers and $c inputs"
+                }
+            }elseif($Histogram){
                 $method=$shape.Split('-')[0]
                 $limit=if($method -eq 'map'){4194304}elseif($method -in $HistogramCounters){16777216}else{268435456}
                 if($shape -match '-k([0-9]+)$' -and [int]$Matches[1] -gt $n){throw "Period exceeds $n bins"}
@@ -228,7 +245,7 @@ $null=New-Item -ItemType Directory -Path $Out
 $meta=[ordered]@{revision=(git rev-parse HEAD);exe_sha256=(Get-FileHash -LiteralPath $exe).Hash
     started=[datetime]::UtcNow.ToString('O');shapes=$Shapes;rows=$Rows;columns=$Columns
     threads=$Threads;runs=$Runs;seconds=$Seconds;private_mib=$PrivateMiB;excel=[bool]$Excel;aggregate=[bool]$Aggregate;unique=[bool]$Unique;slice=[bool]$Slice
-    lookup=[bool]$Lookup;window=[bool]$Window;wave=[bool]$Wave;rank=[bool]$Rank;interleave=[bool]$Interleave;span=[bool]$WholeAxis;criteria=[bool]$Criteria;grouping=[bool]$Grouping;histogram=[bool]$Histogram;gather=[bool]$Gather;names=[bool]$Names;cpu=$env:PROCESSOR_IDENTIFIER;logical_cores=[Environment]::ProcessorCount;units='microseconds'}
+    lookup=[bool]$Lookup;window=[bool]$Window;wave=[bool]$Wave;rank=[bool]$Rank;interleave=[bool]$Interleave;span=[bool]$WholeAxis;roles=[bool]$Roles;criteria=[bool]$Criteria;grouping=[bool]$Grouping;histogram=[bool]$Histogram;gather=[bool]$Gather;names=[bool]$Names;cpu=$env:PROCESSOR_IDENTIFIER;logical_cores=[Environment]::ProcessorCount;units='microseconds'}
 $meta|ConvertTo-Json|Set-Content -LiteralPath "$Out/meta.json"
 $jobs=[Collections.Generic.List[object]]::new()
 $blocked=@{}
@@ -239,7 +256,8 @@ function Invoke-ScalePoint($Job){
     $psi.RedirectStandardOutput=$true
     $psi.RedirectStandardError=$true
     if($Job.outputs){
-        if($Job.histogram){New-HistogramBook $Job $template}
+        if($Job.roles){New-RoleBook $Job $template}
+        elseif($Job.histogram){New-HistogramBook $Job $template}
         elseif($Job.gather){New-GatherBook $Job $template}
         elseif($Job.names){New-NamesBook $Job $template}
         elseif($Job.grouping){New-GroupingBook $Job $template}
@@ -255,7 +273,7 @@ function Invoke-ScalePoint($Job){
         elseif($Job.shape -cin $GapShapes){New-GapBook $Job}
         else{New-AggregateBook $Job}
         $arguments='bench','--one-growth','--fixture',$Job.path,'--shape','fan','--rung',$Job.outputs,'--threads',$Threads
-        if($Job.window -or $Job.wave -or $Job.rank -or $Job.interleave -or $Job.span -or $Job.criteria -or $Job.grouping -or $Job.histogram -or $Job.gather -or $Job.names){$arguments+='--edit-cycle'}
+        if($Job.window -or $Job.wave -or $Job.rank -or $Job.interleave -or $Job.span -or $Job.roles -or $Job.criteria -or $Job.grouping -or $Job.histogram -or $Job.gather -or $Job.names){$arguments+='--edit-cycle'}
     }else{
         $arguments='bench','--surface',$Job.shape,$Job.rows,$Job.cols,$Threads,$Job.path
     }
@@ -286,7 +304,7 @@ function Invoke-ScalePoint($Job){
     }
 }
 $spillNames=$Names -and ($points.shape|Where-Object {$_ -in $NameArrayShapes})
-if($spillNames -or $Histogram -or $Gather -or $Grouping -or $Unique -or $Slice -or $Wave -or $Rank -or $Interleave){
+if($spillNames -or $Roles -or $Histogram -or $Gather -or $Grouping -or $Unique -or $Slice -or $Wave -or $Rank -or $Interleave){
     $template=Join-Path $Out 'template.xlsx'
     $null=Invoke-ScalePoint @{shape='spill';rows=4;cols=1;path=$template}
 }
@@ -300,6 +318,7 @@ foreach($sample in 1..$Runs){
         if($Lookup){$job.lookup=$true}
         if($families.Count){$job.outputs=$point.rows}
         if($WholeAxis){$job.span=$true}
+        if($Roles){$job.roles=$true}
         if($Criteria){$job.criteria=$true}
         if($Grouping){$job.grouping=$true}
         if($Histogram){

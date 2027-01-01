@@ -12,8 +12,9 @@ See the measurements and reproduction commands for
 [conditional aggregation](CRITERIA.md),
 [GROUPBY and PIVOTBY](GROUPING.md),
 [repeated use of defined names](NAMES.md),
-[many searches in one spill](GATHER.md) and
-[histograms and bin counts](HISTOGRAM.md).
+[many searches in one spill](GATHER.md),
+[histograms and bin counts](HISTOGRAM.md) and
+[shared ranges in single-cell arrays](ROLES.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -752,3 +753,47 @@ For cycle and count, append `-k4`, `-k16`, `-k64`, `-k256`, `-k1024`,
 `-k2048` or `-k4096` to shorten the cycle to that number of distinct
 inputs before the edit. The period cannot exceed N. A series shorter
 than the period ends before all those values appear.
+
+## Shared ranges in single-cell arrays
+
+```powershell
+./tools/scale-suite/run.ps1 -Roles -Readers '16,64,256' -Inputs '256,1024,4096' -Shapes 'twice-plain,twice-marked,reverse-plain,reverse-marked' -Excel
+```
+
+[Measurements and reproductions](ROLES.md) · [Workbook generator](roles.ps1)
+
+Use N readers (4–4,096) and M inputs (4–65,536), with N × M at
+most 4,194,304. Every workbook has N separate formulas in B and
+M numbers in each of A and C. Change A1 from 1 to 2, restore 1
+and repeat the change. Every B row i must equal i + A1 after each
+calculation. DNA checks N publications and saved results. Excel also
+checks that the cell below the last result stays blank.
+
+Pick a method and a suffix. For example, `sum-plain` and `sum-marked`
+have identical formula text. Only the XML tags on the B cells differ.
+
+| Suffix | Formula storage |
+| --- | --- |
+| plain | Ordinary formulas |
+| marked | Every formula has a one-cell array reference and dynamic array metadata |
+| legacy | Same one-cell array references without the metadata index on the cell |
+| one, quarter, half | Mark just the first cell, first quarter or first half. Round down |
+| tail | Mark the cells after the first half |
+
+| Method | Work before adding the row number and adjusting the result to match A1 |
+| --- | --- |
+| point | Direct reference to A1 |
+| sum, average, max | Reduce A, initially all ones. Round the average times M to the nearest integer |
+| sequence | Add SEQUENCE(1) to the sum over A |
+| countif, sumif | Count or sum the twos in A |
+| fixed | Sum C, all ones except for a final 2 |
+| head, match, binary | Find the first 1 or the last cell's 2 with exact MATCH, or use approximate MATCH for 2 |
+| single | Exact MATCH for M in C containing 1 through M |
+| twice, reverse | Exact MATCH for 1 then M on that same table, or swap the two terms |
+| jump, lead | Search for 1 and a key that moves from 1 to M. Normalize the moving position to 0 or 1. Put the moving lookup second or first |
+| back | Like jump, but the key starts at M and moves to 1. Reverse the normalization |
+
+For `twice` and `reverse` with `plain`, `marked` or `legacy`, append
+`-kK` to hold the search positions fixed with K distinct keys, from
+2 through M. For example, `twice-marked-k128` keeps 1 through 127
+at the start and M at the end. It fills the intervening cells with 1.

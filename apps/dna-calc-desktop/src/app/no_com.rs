@@ -98,6 +98,9 @@ impl App {
 
     pub(super) fn bind_sheets(&self) {}
 
+    /// No other program reaches a workbook.
+    pub(super) fn close_for_programs(&self) {}
+
     pub(super) fn publish_workbook(&self) {}
 
     pub(super) fn publish_automation(&self) -> Result<(), String> {

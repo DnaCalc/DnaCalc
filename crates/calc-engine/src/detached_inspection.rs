@@ -31,7 +31,7 @@ pub struct FormulaInspection<'a> {
     context: DetachedEvaluationContext<'a>,
     functions: &'a calc_fml::CallableTable,
     at: CellKey,
-    calls: bool,
+    calls: Option<calc_fml::CallPurpose>,
 }
 
 impl<'a> FormulaInspection<'a> {
@@ -44,13 +44,20 @@ impl<'a> FormulaInspection<'a> {
     ) -> Result<Self, NotModeled> {
         let context =
             DetachedEvaluationContext::new(state, inputs, DetachedReadPolicy::DisplayedValues)?;
-        Ok(Self { context, functions, at, calls: false })
+        Ok(Self { context, functions, at, calls: None })
     }
 
     /// With calls of macros and add-in functions, for a person who types a formula and wants to see what it gives, as
     /// Excel's Function Arguments calls them.
     pub fn with_calls(mut self) -> Self {
-        self.calls = true;
+        self.calls = Some(calc_fml::CallPurpose::Entry);
+        self
+    }
+
+    /// With calls of macros and add-in functions, for a program that has a formula evaluated. To a function that is no
+    /// call from the function wizard, which some answer without working.
+    pub fn with_calls_for_program(mut self) -> Self {
+        self.calls = Some(calc_fml::CallPurpose::Calculation);
         self
     }
 

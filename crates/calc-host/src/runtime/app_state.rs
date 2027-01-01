@@ -98,6 +98,9 @@ pub(crate) struct AppState {
     pub(super) quit_asked: Cell<Option<bool>>,
     /// The workbooks whose own macros closed them, and whether the person is asked about their changes.
     pub(super) closes_asked: RefCell<Vec<(u64, bool)>>,
+    /// The workbooks that an add-in or another program closed while they were in use, where this program closes them
+    /// afterwards ([`crate::automation::HostRuntime::close_for_programs_later`]).
+    pub(super) closes_by_programs: RefCell<Option<Vec<u64>>>,
     /// `Application.EnableCancelKey`: an active macro's setting. Idle Excel reads xlInterrupt.
     pub(crate) cancel_key: Cell<Option<CancelKey>>,
     /// `Application.StatusBar`: the text set, or None for the default status.
@@ -222,6 +225,7 @@ impl Default for AppState {
             can_quit: Cell::new(false),
             quit_asked: Cell::new(None),
             closes_asked: RefCell::default(),
+            closes_by_programs: RefCell::default(),
             cancel_key: Cell::new(None),
             status_bar: RefCell::new(None),
             caption: RefCell::default(),

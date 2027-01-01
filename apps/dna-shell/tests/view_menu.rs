@@ -5,6 +5,7 @@
 
 use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, blank_package};
 use calc_skin::{Arrangement, ViewId, ViewRequest};
+use calc_skin_host::SkinHost;
 use dna_kit::arrange::{self, Startup};
 use dna_kit::commands::{CommandId, Invocation};
 use dna_kit::session::ViewCause;
@@ -107,6 +108,30 @@ fn dc_u103c__the_menu_follows_the_arrangement_and_marks_what_is_shown() {
     session.command("studio.new-view").unwrap();
     // A locked window has nothing to choose, and so no menu.
     assert_eq!(menu(start(Some(Arrangement::app_only()), true).session), Value::Null);
+}
+
+/// Native-only: mounts the shell on the real workbook service. Found in Firefox on Windows, where the menu is there
+/// 0.3 seconds before the workbook.
+#[test]
+fn a_view_chosen_before_the_workbook_is_there_stays() {
+    let starting = |choose: &str| {
+        let blank = Arc::new(MemorySource::new(blank_package()));
+        let host = SkinHost::new(HostSession::open(blank, &OpenPolicy::default(), HostOptions::default()).unwrap());
+        let install = |registry: &mut dna_kit::Registry| {
+            dna_view_classic::install(registry);
+            dna_view_map::install(registry);
+        };
+        let page = Page::starting(host, install, Startup::default());
+        assert!(page.session.stamp().is_none());
+        if !choose.is_empty() {
+            page.session.run(&Invocation { command: CommandId::from(choose), args: Value::Null }).unwrap();
+        }
+        page.settle();
+        assert!(page.session.stamp().is_some());
+        page.session.view()
+    };
+    assert_eq!(starting(""), id("classic"));
+    assert_eq!(starting("view.map"), id("map"));
 }
 
 /// Native-only: mounts the shell on the real workbook service.

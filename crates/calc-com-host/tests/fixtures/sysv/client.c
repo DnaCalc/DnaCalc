@@ -141,7 +141,7 @@ typedef struct {
     uint32_t cargs, cnamed;
     uint16_t vt0;
     int32_t named0;
-    int32_t cancel_on_call; /* set the trailing ByRef Boolean to TRUE */
+    int32_t cancel_on_call; /* 1: set the trailing ByRef Boolean to TRUE. 2: handle no event (DISP_E_MEMBERNOTFOUND) */
 } Sink;
 static int32_t sink_qi(IDispatch* s, const GUID* iid, void** out) { *out = s; ((Sink*)s)->refs++; return 0; }
 static uint32_t sink_addref(IDispatch* s) { return (uint32_t)++((Sink*)s)->refs; }
@@ -155,7 +155,8 @@ static int32_t sink_invoke(IDispatch* s, int32_t id, const GUID* g, uint32_t l, 
     k->calls++; k->last_dispid = id; k->cargs = p->cArgs; k->cnamed = p->cNamed;
     k->vt0 = p->cArgs ? p->rgvarg[0].vt : 0xFFFF;
     k->named0 = p->cNamed ? p->named[0] : -1;
-    if (k->cancel_on_call && p->cArgs && (p->rgvarg[p->cArgs - 1].vt == (0x4000 | 11)))
+    if (k->cancel_on_call == 2) return -2147352573;
+    if (k->cancel_on_call == 1 && p->cArgs && (p->rgvarg[p->cArgs - 1].vt == (0x4000 | 11)))
         *p->rgvarg[p->cArgs - 1].u.pb = -1;
     return 0;
 }

@@ -162,7 +162,7 @@ impl WorkbookAutomation {
             let sheet = Self::session_active_sheet(session).ok_or_else(failed)?;
             let open = session.host().inspect_formula(CellKey::new(sheet, 1, 1).expect("A1 is a cell"))
                 .map_err(|why| AutoError::not_modelled(format!("ExecuteExcel4Macro: {why}"), RANGES))?;
-            found = Some(open.evaluate_reference(&formula).map_err(|_| failed())?);
+            found = Some(open.with_calls_for_program().evaluate_reference(&formula).map_err(|_| failed())?);
             Ok(AutoValue::Empty)
         })?;
         found.ok_or_else(failed)
