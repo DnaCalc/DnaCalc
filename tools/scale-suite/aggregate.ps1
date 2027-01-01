@@ -118,8 +118,8 @@ function Read-FanPoint($Job,[string]$Line,$Threads){
         if($phase -ne 'save'){$phases[$phase+'_published']=$r.($phase+'_published')}
     }
     # The fan oracle counts checked B cells. A wave also publishes one C anchor per row.
-    if($Job.window -or $Job.wave){
-        $expected=if($Job.wave){2*$Job.outputs}else{$Job.outputs}
+    if($Job.window -or $Job.wave -or $Job.rank){
+        $expected=if($Job.wave){2*$Job.outputs}elseif($Job.rank){$Job.anchors}else{$Job.outputs}
         foreach($phase in 'edit','restore','reedit'){
             $seconds=$r.($phase+'_s')
             $sent=$r.($phase+'_dispatch_s')
@@ -129,6 +129,9 @@ function Read-FanPoint($Job,[string]$Line,$Threads){
             $phases[$phase+'_published']=$r.($phase+'_published')
             $phases[$phase+'_dispatch']=1e6*$sent
         }
+    }
+    if($Job.rank -and ($r.first_published -ne $expected -or $r.full_published -ne $expected)){
+        throw 'Unexpected published formula count in rank case'
     }
     if($Job.wave -and ($r.first_published -ne $expected -or $r.full_published -ne $expected)){
         throw 'Expected two formulas per spill row'
