@@ -827,7 +827,13 @@ pub fn prepare_edit_showing<'s, 'r>(
         .iter()
         .filter_map(|op| match op {
             WorkbookOp::SetFormat { at, .. } => Some(GridArea::cell(*at)),
-            WorkbookOp::Clear { area } => Some(*area),
+            // Clearing cells that are blank already changes nothing for their readers, so these aren't calculated:
+            // DCOUNT without a field keeps the count it has (Excel 16.0.20729, engine cases ms-dbedit-entered and
+            // -beside, where the cell is cleared a second time).
+            WorkbookOp::Clear { area } => (after.range(area.first()..=area.last()).any(|(at, _)| area.contains(*at))
+                || state.spills().any(|spill| spill.area().intersection(*area).is_some())
+                || inputs.definitions().arrays_meeting(*area).next().is_some())
+            .then_some(*area),
             WorkbookOp::SetArray { array, .. } => Some(array.area()),
             WorkbookOp::SetDataTable(table) => Some(table.area()),
             _ => None,

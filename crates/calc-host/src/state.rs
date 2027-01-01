@@ -9,6 +9,7 @@ use calc_doc_model::value::{CellKey, GridArea, IdAllocator, NumericMode, SheetId
 use calc_doc_model::{AuthoredRevision, ModelRoot, SheetEntry, SheetKind, SheetVisibility};
 use calc_engine::{CacheWithoutFormula, EngineState, RecalcWork};
 use calc_fml::{CalcEnvironment, DateSystem as FmlDateSystem, FormatProfile};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
@@ -372,6 +373,12 @@ pub struct HostState {
     /// ([`HostState::sheet_geometry`], [`HostState::number_format`]) and what a save moves the
     /// package's rows and columns by.
     pub(crate) axis_edits: Vec<calc_doc_model::AxisEdit>,
+    /// Each sheet's last row with an input before the edit of this revision cleared or deleted it: the calculation the
+    /// edit starts still takes it for the sheet's last used row (see [`HostState::keep_last_rows`]).
+    pub(crate) last_rows_before: Option<(calc_doc_model::AuthoredRevision, BTreeMap<SheetId, u32>)>,
+    /// The sheets whose last rows were cleared or deleted since the file was opened. Empty rows the file held count
+    /// for the last used row no more.
+    pub(crate) last_rows_cleared: BTreeSet<SheetId>,
     /// Those edits together with the cuts and shifts of cells since then, in order: what a range that a program holds
     /// goes back through when an earlier revision comes back whole.
     pub(crate) moves: Vec<calc_fml::reference::StructuralEdit>,
@@ -969,6 +976,8 @@ impl HostState {
             calculation_demanded: false,
             clock: None,
             axis_edits: Vec::new(),
+            last_rows_before: None,
+            last_rows_cleared: BTreeSet::new(),
             moves: Vec::new(),
             file: None,
             application: Some(crate::facts::excel_application()),

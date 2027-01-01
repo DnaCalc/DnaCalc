@@ -499,10 +499,14 @@ fn declining_interval_depreciation(
             let final_fraction = 1.0 - unused.larger(0.0);
             // Both products pass through an extended-precision store. Their
             // separate rounding is visible when adjacent endpoints cancel.
-            let final_part = publish_depreciation(crate::ported::excel_numeric::excel_x87_mul(
-                dep,
-                final_fraction,
-            ))?;
+            // A whole year before the last keeps an amount below the normal range (Excel 16.0.20729, engine cases
+            // ms-dep-endpoint, -split and -second: `=VDB(1.5*2^-1022,2^-1022,2,0,2,2,TRUE)` is 2^-1023 and 0 to
+            // period 1), as it does with the switch.
+            let final_part = if final_fraction == 1.0 && year + 1.0 < end_period {
+                dep
+            } else {
+                publish_depreciation(crate::ported::excel_numeric::excel_x87_mul(dep, final_fraction))?
+            };
             let initial_part = publish_depreciation(crate::ported::excel_numeric::excel_x87_mul(
                 dep,
                 (start_period - year).larger(0.0),
@@ -620,9 +624,10 @@ fn switched_interval_depreciation(
             } else {
                 remaining.smaller(1.0)
             };
-            // A whole clipped year preserves a subnormal amount. Fractional
+            // A whole clipped year before the last preserves a subnormal amount (Excel 16.0.20729, engine cases
+            // ms-dep-endpoint and -second: 2^-1023 past period 1 and 0 up to it). Fractional
             // products publish separately, so a blanket final flush is wrong.
-            let part = if take == 1.0 {
+            let part = if take == 1.0 && !(requested && remaining <= 1.0) {
                 amount
             } else {
                 publish_depreciation(mul(amount, take))?
@@ -752,7 +757,10 @@ fn ddb_period_depreciation(
         let power = depreciation_power(base, period - 1.0);
         if power.abs() < f64::MIN_POSITIVE { 0.0 } else { power }
     };
+    // The book is stored below the normal range as 0: `=DDB(2^-1022,0,8,6,4)` (Excel 16.0.20729, engine cases
+    // ms-dep-sixth, -fraction and -threshold).
     let book = crate::ported::excel_numeric::excel_x87_mul(cost, power);
+    let book = if book.abs() < f64::MIN_POSITIVE { 0.0 } else { book };
     // The product underflows or overflows before salvage clipping. The
     // subtraction can still return a subnormal. A positive remainder below
     // 2^-1026 compares as zero and wins even a tie with a zero charge.

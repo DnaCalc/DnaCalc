@@ -18,7 +18,7 @@ use calc_fml::{
     ApplicationFacts, CalculationMode, CellFormatFacts, ColumnWidth, HorizontalAlignment,
     WorkbookFacts, WorkbookFile,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 /// `Application.OperatingSystem` and `INFO("osversion")` in the Excel captures.
@@ -51,6 +51,9 @@ pub(crate) struct HostFacts {
     pub(crate) information: Option<Arc<Snapshot>>,
     /// Each sheet's last row with formatting, worked out when a formula first asks for it.
     pub(crate) formatted_rows: Mutex<BTreeMap<SheetId, Option<u32>>>,
+    /// What [`HostState::keep_last_rows`] found.
+    pub(crate) last_rows_before: BTreeMap<SheetId, u32>,
+    pub(crate) last_rows_cleared: BTreeSet<SheetId>,
     /// Each sheet's merged areas, worked out when a spill first asks for them.
     pub(crate) merges: Mutex<BTreeMap<SheetId, Arc<[GridArea]>>>,
 }
@@ -774,12 +777,14 @@ impl WorkbookFacts for HostFacts {
             // DCOUNT stops at the last row before those that only a filter hides (Excel 16.0.20729, engine cases
             // ms-fitpaths-df*).
             let extent = extent_of_formats(&self.model, loaded, &self.axis_edits, sheet, true, true, false);
-            let read = loaded.map(LoadedSheet::last_row).filter(|row| *row > 0).and_then(|last| {
+            let read = loaded.filter(|_| !self.last_rows_cleared.contains(&sheet)).map(LoadedSheet::last_row);
+            let read = read.filter(|row| *row > 0).and_then(|last| {
                 let edits = self.axis_edits.iter();
                 let mut edits = edits.filter(|edit| edit.sheet() == sheet && edit.axis() == calc_doc_model::Axis::Rows);
                 edits.try_fold((1, last), |(first, last), edit| calc_doc_model::moved_run(*edit, first, last))
             });
-            extent.rows.into_iter().chain(read).map(|(_, last)| last).max()
+            let before = self.last_rows_before.get(&sheet).copied();
+            extent.rows.into_iter().chain(read).map(|(_, last)| last).chain(before).max()
         })
     }
 
@@ -855,8 +860,40 @@ impl HostState {
             active_sheet: self.loaded.active_sheet(),
             information: Snapshot::of(self, self.current_facts.as_ref().and_then(|facts| facts.information.as_ref())),
             formatted_rows: Mutex::default(),
+            last_rows_before: self
+                .last_rows_before
+                .as_ref()
+                .filter(|(revision, _)| *revision == self.model.revision())
+                .map(|(_, rows)| rows.clone())
+                .unwrap_or_default(),
+            last_rows_cleared: self.last_rows_cleared.clone(),
             merges: Mutex::default(),
         })
+    }
+
+    /// Notes where the last inputs of `sheets` were in `before`, where this edit cleared or deleted them. The
+    /// calculation an edit starts still counts the rows down to there as used, a later one doesn't: DCOUNT without a
+    /// field over blank records is 4 after the last cell was cleared and 1 once something else makes it calculate
+    /// (Excel 16.0.20729, engine cases ms-dbedit-entered, -saved, -deleted and -manualsaved).
+    pub(crate) fn keep_last_rows(&mut self, before: &ModelRoot, sheets: BTreeSet<SheetId>) {
+        let last_row = |model: &ModelRoot, sheet| {
+            let mut last = 0;
+            for page in model.pages(sheet).into_iter().flatten() {
+                if page.last_row() > last {
+                    last = last.max(page.iter().map(|(row, _, _)| row).max().unwrap_or(0));
+                }
+            }
+            last
+        };
+        let mut kept = BTreeMap::new();
+        for sheet in sheets {
+            let row = last_row(before, sheet);
+            if row > last_row(&self.model, sheet) {
+                kept.insert(sheet, row);
+                self.last_rows_cleared.insert(sheet);
+            }
+        }
+        self.last_rows_before = (!kept.is_empty()).then(|| (self.model.revision(), kept));
     }
 
     /// Share the existing owner snapshot while all of its sources still match.

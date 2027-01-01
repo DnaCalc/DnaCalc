@@ -619,7 +619,10 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             let refused = class == Some(ParameterClass::Value)
                 && parameter_lifting(entry, position, LiftingMode::Dynamic, LiftingOrigin::Range)
                     == Some(Lifting::Rejected);
-            let shape = self.visit(argument, under, if refused { Admission::Lift } else { admission }, depth + 1)?;
+            let one_choice = admission == Admission::IntersectReferences
+                && calc_catalogue::arguments::takes_one_choice(entry.spelling(), position)
+                && gives_a_choice(argument);
+            let shape = self.visit(argument, under, if refused || one_choice { Admission::Lift } else { admission }, depth + 1)?;
             shapes.push(match shape {
                 Shape::Range if refused => Shape::Scalar,
                 // Nor before a call that gives a range: `=EDATE(OFFSET(A1,0,0,3),B1)` (engine case toolpak-shown).
@@ -629,6 +632,10 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
                     Shape::Scalar
                 }
                 Shape::Range if is_xlookup(argument) => Shape::Array,
+                Shape::Range | Shape::Array | Shape::Untold if one_choice => {
+                    self.intersections.push(argument.span().start);
+                    Shape::Scalar
+                }
                 shape => shape,
             });
         }
@@ -792,6 +799,17 @@ fn is_xlookup(node: &SyntaxNode) -> bool {
     matches!(node.children(), [SyntaxChild::Token(name), SyntaxChild::Node(_)]
         if node.kind() == SyntaxKind::CallExpr
             && super::without_prefix(name.text(), calc_catalogue::FUTURE_FUNCTION_PREFIX).unwrap_or(name.text()).eq_ignore_ascii_case("XLOOKUP"))
+}
+
+/// Whether `node` is a call of IF or CHOOSE.
+pub(super) fn gives_a_choice(node: &SyntaxNode) -> bool {
+    match (node.kind(), node.children()) {
+        (SyntaxKind::GroupingExpr, _) => node.child_nodes().next().is_some_and(gives_a_choice),
+        (SyntaxKind::CallExpr, [SyntaxChild::Token(name), SyntaxChild::Node(_)]) => {
+            ["IF", "CHOOSE"].iter().any(|function| name.text().eq_ignore_ascii_case(function))
+        }
+        _ => false,
+    }
 }
 
 /// Whether `node` is a call of OFFSET or INDIRECT, whose result is a reference.

@@ -3475,13 +3475,16 @@ impl HostFacts for WorkbookReader<'_> {
             .spills()
             .filter(|spill| spill.anchor().sheet() == sheet)
             .map(|spill| spill.area().last().row());
+        // A list this recalculation has filled counts already (Excel 16.0.20729, engine cases ms-dbedit-growing and
+        // -last).
+        let filled = self.view.spills.iter().filter(|spill| spill.anchor().sheet() == sheet).map(|spill| spill.area().last().row());
         let pivots = definitions
             .pivots()
             .tables()
             .filter(|table| table.area.sheet() == sheet)
             .map(|table| table.area.last().row());
         let formatted = self.view.workbook_facts.and_then(|facts| facts.last_formatted_row(sheet));
-        arrays.chain(unloaded).chain(spills).chain(pivots).chain(formatted).chain([last]).max()
+        arrays.chain(unloaded).chain(spills).chain(filled).chain(pivots).chain(formatted).chain([last]).max()
     }
 
     fn workbook_facts(&mut self) -> Option<std::sync::Arc<dyn calc_fml::WorkbookFacts>> {
