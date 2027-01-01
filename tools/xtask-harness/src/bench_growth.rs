@@ -941,7 +941,7 @@ fn key(
     CellKey::new(*id, row, column).map_err(|e| format!("{name}!{}: {e:?}", a1(row, column)))
 }
 
-fn open(bytes: Vec<u8>) -> Result<HostState, String> {
+pub(super) fn open(bytes: Vec<u8>) -> Result<HostState, String> {
     let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes));
     HostState::open(
         source,
