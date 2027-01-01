@@ -8,9 +8,10 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
+| Open | [Calculate Sheet can displace the only Calculate Now](calculate-other-sheet.md). The other sheet still shows 40 instead of 52 after both runs finish. Paste Values saves 40 | DNA Calc b75e48f14 |
 | Open | [Retrying Restore drops the workbook that just came back](recovery-retry.md) when the second file was temporarily unavailable | DNA Calc 8016095dc |
 | Repaired [f580643eb][evening] | [Shifting cells erases a new entry where a formula once spilled](shifted-bird-count.md). Create Table above the counts also saves 11 instead of 40, even across a blank row | DNA Calc 76681e5c6 |
-| Open | [Remove Duplicates clears only half a record](duplicate-bird-counts.md). The site disappears but its 38 birds stay in the saved total of 67 instead of 29 | DNA Calc 34206e4b0 |
+| Repaired [19a9f2394][night] | [Remove Duplicates clears only half a record](duplicate-bird-counts.md). The site disappears but its 38 birds stay in the saved total of 67 instead of 29 | DNA Calc 34206e4b0 |
 | Open | [Menu Paste skips the new table](menu-price.md), clearing two cells in another workbook and overwriting a formula where Ctrl+V works | DNA Calc 879c2d2fa |
 | Open | [Pasting a new price completes an old Cut in another workbook](old-cut.md), clearing two cells there and overwriting a formula here | DNA Calc 879c2d2fa |
 | Open | [A quick Paste takes prices from the window opened last](quick-copy.md), overwriting a formula and saving 46 instead of 47 | DNA Calc df2690466 |
@@ -88,8 +89,8 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Repaired [f580643eb][evening] | [Select Current Region stops at a visible count](region-counts.md). Starting at the first of three counts copies 11 instead of 60. [Filtering for 38 leaves 98](region-counts.md#filtering-for-38-leaves-98) because the filter takes 29 as the heading | DNA Calc bcb661bf9 |
 | Repaired [f580643eb][evening] | [Ctrl-drag clears a cell where Copy Cells puts 29](fill-spilled-count.md) when a neighboring formula supplies one of two counts. The total reopens as 11 instead of 40 | DNA Calc e43000ac9 |
 | Repaired [f580643eb][evening] | [Cutting a sum to the same address on another sheet changes 40 to 82](cut-named-offset.md). Adding the sheet name to an OFFSET argument does the same even on one sheet | DNA Calc 448c1aee7 |
-| Open for names, cell edit [repaired][evening] | [A what-if table keeps 30 when its formula gives 58](linked-trial.md) after changing a defined name in Manual. Paste Values keeps 30 after reopening | DNA Calc 0e06372fd |
-| Open | [Three Calculate Now commands run twice in the active workbook](calculate-both-copies.md). Two identical copies reach 500 and 600. Switching the active copy reverses the answers | DNA Calc 644f7267b |
+| Repaired for [names][night] and [cell edits][evening] | [A what-if table keeps 30 when its formula gives 58](linked-trial.md) after changing a defined name in Manual. Paste Values keeps 30 after reopening | DNA Calc 0e06372fd |
+| Repaired [19a9f2394][night] | [Three Calculate Now commands run twice in the active workbook](calculate-both-copies.md). Two identical copies reach 500 and 600. Switching the active copy reverses the answers | DNA Calc 644f7267b |
 | Repaired [f580643eb][evening] | [The Finnish time shortcut enters November 1959 at 11:59](shortcut-time.md). All 1,440 minutes gave dates or a refusal. Typing a colon worked | DNA Calc c41695146 |
 | Repaired [f580643eb][evening] | [COUNT skips the date entered by Ctrl+;](shortcut-date.md) under Croatian, Hungarian and Korean settings. The file stores text instead of a date | DNA Calc a9c41e37c |
 | Repaired [f580643eb][evening] | [Changing the source of `#N/A` leaves a text length at 4 instead of 6](switched-error-length.md). A full calculation corrects the formula but the pasted number stays at 4 | DNA Calc e43000ac9 |
@@ -118,7 +119,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Selecting code 007 on the Board shows the task for 7](board-filter.md) and hides both tasks the overview counted | DNA Calc 851ef0fbf |
 | Repaired [f580643eb][evening] | [Insert Chart drops both selected counts](chart-spilled-counts.md) when a formula outside the selection fills them. A chart created before entering the formula plots both | DNA Calc 60257dfb0 |
 | Repaired [f580643eb][evening] | [A new chart plots two counts but saves only one with the series](saved-chart-counts.md). Both numbers remain on the worksheet | DNA Calc 60257dfb0 |
-| Open | [The worksheet says 7 but the saved chart still says 007](saved-chart-code.md) after editing a series name or category label in a reopened file | DNA Calc fd42fad4f |
+| Repaired [19a9f2394][night] | [The worksheet says 7 but the saved chart still says 007](saved-chart-code.md) after editing a series name or category label in a reopened file | DNA Calc fd42fad4f |
 | Repaired [75388e9f6](https://github.com/DnaCalc/DnaCalc/commit/75388e9f6c686fd6045426056dd8226d33fa1303) | [A chart keeps the old table rows](chart-table-rows.md) after an unrelated row insertion, omitting a new count or plotting one removed from the table even after reopening | DNA Calc 8c5e88cbc |
 | Repaired [de37b6b88](https://github.com/DnaCalc/DnaCalc/commit/de37b6b8888e7d25855d7f90683f47bfbf6d495f) | [A sparkline keeps a peak of 97 after filtering it out or collapsing its group](sparkline-filter.md) even though the visible counts only reach 23 and hidden data is off | DNA Calc 09dd44037 |
 | Repaired [b71c7dd8a](https://github.com/DnaCalc/DnaCalc/commit/b71c7dd8a6b62965ce7de946269eccd85f374037) | [Hiding one count moves later points to earlier dates](sparkline-dates.md) when the sparkline takes its dates from separate rows or columns | DNA Calc 4c6ce7aca |
@@ -176,10 +177,13 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 [batch]: https://github.com/DnaCalc/DnaCalc/commit/7b845bb04f371de796e6b7da8dcb590050d599cc
 [january]: https://github.com/DnaCalc/DnaCalc/commit/11da31b5c7795be03e29b6997f5bdc89b24977bd
 [evening]: https://github.com/DnaCalc/DnaCalc/commit/f580643ebf865068d6eea6a7ed7e1891b1838888
+[night]: https://github.com/DnaCalc/DnaCalc/commit/19a9f2394aaf637b15cd93aec986d7f4d7a8116c
 
 ## Calculation progress and parallel results
 
-**A workbook can finish without running every command.** [TLA+](cases/Requests.tla) found a sequence where [two identical copies complete different numbers of calculations](calculate-both-copies.md). All 40 three-request sequences matched the model. [Lean](cases/RequestBalance.lean) predicted the run counts and remaining work in 294 longer trials. Waiting for each calculation before requesting the next kept both workbooks in step.
+**Calculation can finish without updating the other sheet.** [SheetRequests](cases/SheetRequests.tla) found that [Calculate Sheet, Calculate Now, Calculate Sheet](calculate-other-sheet.md) can run just the two sheet calculations. The workbook request disappears when the first sheet finishes just as the second sheet command arrives. All 40 short trials matched TLC. [Lean](cases/RequestBalance.lean#L55-L86) predicted all 132 longer trials, including 44 stale results. Wait for Calculate Now to finish before requesting another sheet calculation.
+
+**Two identical copies now agree.** Before the [repair][night], [Requests](cases/Requests.tla) predicted [different run counts in the two copies](calculate-both-copies.md). All 40 three-request sequences and 294 longer trials matched the old model. DNA Calc now combines waiting requests in both copies. All 100 pairs agreed after the repair.
 
 **One edit changed the work for one result from 14 name calls to 16,383.** The [benchmark](../../../tools/scale-suite/NAMES.md) predicted this from timings. We checked it against [DNA Calc's invocation records](../../../crates/calc-host/src/names.rs#L483-L512), adding the count beyond the first 1,024 records. All 384 counts matched [Lean's prediction](cases/NameVisits.lean) on `9a935e5e5`, including after Undo and Redo. The answers were correct. This explains a slowdown, not a permanent hang.
 
@@ -187,7 +191,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | Question | What we checked |
 |---|---|
-| Can a calculation finish with an old table result? | **Yes.** [TrialDelay](cases/TrialDelay.tla) predicted [34 late answers in 120 edit sequences](linked-trial.md#a-name-edit-can-hide-a-later-cell-edit). All 120 second calculations gave the current answer. The two-edit example needs no Undo. |
+| Can a calculation finish with an old table result? | [TrialDelay](cases/TrialDelay.tla) predicted [34 late answers in 120 edit sequences](linked-trial.md#a-name-edit-can-hide-a-later-cell-edit). After the [name repair][night] all 120 first calculations gave the current answer. |
 | Does work finish when a spill needs a later formula? | [ArrayHandoff](cases/ArrayHandoff.tla) checks one chain of four formulas, all 24 orders, worker attempts and a return to the owner. With finite steps it allows one edit or cancellation followed by restart. Assuming enabled work continues to run, all 860 states satisfied freshness, completeness and eventual completion. Four deliberate faults broke those checks. |
 | Can workers skip or double-claim a formula? | [WorkerSlots](cases/WorkerSlots.lean) proves unique coverage of every slot by the [32-cell claims](../../../crates/calc-engine/src/recalc.rs#L3584-L3672), bounds, progress and a sufficient condition for the counter not to wrap. This assumes ordered atomic claims and workers returning from their evaluations. It is a proof about the model, not the Rust program. |
 | Can scrolling starve an off-screen formula? | While both classes remain eligible and A stays the oldest off-screen candidate, Lean predicts A on the eighth contested turn. The [evaluator trace](cases/handoff.rs#L87) agreed on all 256 ways to choose B or C for eight turns. |
@@ -217,6 +221,7 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [Can a sheet command displace a workbook calculation?](excel-questions/calculate-both-copies.md#can-a-sheet-command-displace-a-workbook-calculation)
 - [Do two open copies advance equally on consecutive F9 presses?](excel-questions/calculate-both-copies.md)
 - [What does TRIMRANGE show for two trim choices?](excel-questions/trimrange-spill.md)
 - [Does a sheet-local name in OFFSET behave like a workbook name after Cut and reopening?](excel-questions/cut-named-offset.md#does-a-sheet-local-name-behave-the-same-way)

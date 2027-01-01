@@ -1,5 +1,9 @@
 # Three Calculate Now commands run twice in the active workbook
 
+**The two copies now agree.** [The repair](../codex-answers.md#calculate-both-copiesmd) combines repeated requests in both copies. On `b75e48f14` both showed 500 without a pause and 600 with pauses. All 100 pairs agreed, including 20 with joined requests. The original comparison below expects three runs each, so it still fails on the joined count. Use `cargo test -p calc-skin-host --test reviewed_results calculate_both_copies` for the chosen policy. [A sheet-only command can still displace a workbook calculation](calculate-other-sheet.md).
+
+## Before the repair
+
 **Two identical workbooks start at 300. After three Calculate Now commands, the one on screen shows 500 and the other shows 600.** Switch which one is on screen and the difference follows it. Paste Values keeps the 500 through saving and reopening. Waiting for each calculation to finish before asking again gave 600 in both.
 
 ## One cell counts the calculations

@@ -3737,3 +3737,94 @@ fn calculate_both_copies() {
     });
     assert_eq!(results, [([3, 3], [300., 300.]); 4]);
 }
+
+// A narrower calculation must not discard the only request to refresh the other sheet.
+#[test]
+fn calculate_other_sheet() {
+    use calc_host::{CalcEvent, CalcScope, CompletionOutcome, ProjectedValue, ProjectionRequest};
+
+    let results = [(64, false), (65, true), (65, false)].map(|(rows, wait)| {
+        let window = WireSession::open_blank(Default::default()).unwrap();
+        window.welcome().unwrap();
+        let host = window.host();
+        host.follow_active_workbook();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        port.welcome().unwrap();
+        let sheet = |i: usize| host.read_session(|b| Sheet::of(b.host().sheets()[i].id())).unwrap();
+        let first = sheet(0);
+        let mut edit = edits(host, &port);
+        edit(vec![Change::Model(ModelChange::InsertWorksheetAfter { after: first })]).unwrap();
+        let other = sheet(1);
+        let at = |s: Sheet, r, c| Key(s.0, s.1, r, c);
+        let put = |at, text: &str| Change::Model(ModelChange::Enter { at, text: text.into(), over: false });
+        let mut cells: Vec<_> = (1..=rows).map(|r| put(at(first, r, 1), "=ROW()")).collect();
+        cells.extend([put(at(other, 1, 1), "11"), put(at(other, 1, 2), "=A1+29")]);
+        edit(cells).unwrap();
+        port.run(Operation::SetCalculation(CalculationMode::Manual)).unwrap();
+        port.run(Operation::Calculate { scope: SourceRef::Workbook }).unwrap();
+        settle(&window);
+        let total = CellKey::new(other.id(), 1, 2).unwrap();
+        let read = || host.read_session(|book| {
+            assert!(!book.has_unfinished_calculation());
+            let page = calc_host::project(book.host(), &ProjectionRequest { cells: vec![total] }).unwrap();
+            let value = page.cells()[0].value();
+            assert!(matches!(value, ProjectedValue::Stale(_) | ProjectedValue::Calculated { .. }));
+            (value.shown().unwrap().as_number().unwrap(), matches!(value, ProjectedValue::Stale(_)))
+        }).unwrap();
+        assert_eq!(read(), (40., false));
+        edit(vec![put(at(other, 1, 1), "23")]).unwrap();
+        assert_eq!(read(), (40., true));
+        let select = |sheet, seq| {
+            let a1 = at(sheet, 1, 1);
+            let target = SourceRef::Cells { sheet, areas: vec![Area(a1, a1)] };
+            port.select(Selection { seq: 0, target, active: Some(a1), grouped: vec![], item: None }, seq).unwrap();
+        };
+        select(first, 1);
+        host.with_session(SelectionCause::Open, |b| b.take_calculation_events());
+        let workbook = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+        for (id, scope) in [(1, SourceRef::Sheet(first)), (2, SourceRef::Workbook), (3, SourceRef::Sheet(first))] {
+            let msg = Message::WorkbookRequest(WorkbookRequest::Run(Operation::Calculate { scope }));
+            let reply = port.handle(Packet { envelope: Envelope::new(id, msg), bytes: None }).envelope;
+            assert_eq!(reply.request, id);
+            assert!(matches!(&reply.message, Message::WorkbookReply(WorkbookReply::Stamp(s)) if s.workbook == workbook), "{reply:?}");
+            if wait && id == 2 { settle(&window); }
+        }
+        settle(&window);
+        let mut runs = String::new();
+        let mut completed = 0;
+        for event in host.with_session(SelectionCause::Open, |b| b.take_calculation_events()) {
+            match event {
+                CalcEvent::Admitted(a) => runs.push(match a.scope {
+                    CalcScope::Sheet(s) if s == first.id() => 'S',
+                    CalcScope::Workbook => 'F',
+                    _ => panic!("unexpected scope"),
+                }),
+                CalcEvent::Completed(c) => {
+                    assert_eq!(c.outcome, CompletionOutcome::Complete);
+                    assert_eq!(c.coverage.refused, 0);
+                    completed += 1;
+                }
+                CalcEvent::Superseded(_) => panic!("unexpected supersession"),
+                _ => (),
+            }
+        }
+        assert_eq!(completed, runs.len());
+        select(other, 2);
+        let shown = read();
+        let one = |c| { let k = at(other, 1, c); Area(k, k) };
+        port.run(Operation::CopyCells { workbook, copy: 1, from: one(2) }).unwrap();
+        edit(vec![Change::Model(ModelChange::PasteCopied { copy: 1, to: one(3), contents: PasteContents::Values })]).unwrap();
+        port.run(Operation::Calculate { scope: SourceRef::Workbook }).unwrap();
+        settle(&window);
+        assert_eq!(read(), (52., false));
+        let copied = reopen_survey(host).read_session(|book| {
+            let id = book.host().sheets()[1].id();
+            assert_eq!(calculated(book, CellKey::new(id, 1, 2).unwrap()), 52.);
+            book.host().model().cell(CellKey::new(id, 1, 3).unwrap()).cloned()
+        }).unwrap();
+        println!("{rows} rows, wait {wait}: runs {runs}, B1 (value, stale) {shown:?}, reopened C1 {copied:?}");
+        assert_eq!(copied, calc_host::interpret_entry(&shown.0.to_string()).unwrap());
+        shown
+    });
+    assert_eq!(results, [(52., false); 3]);
+}

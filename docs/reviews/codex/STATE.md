@@ -8,9 +8,15 @@ Use only codex/findings in DnaCalc. No production edits. Only cases, scripts, ge
 
 ## Resume here
 
-Fetched both branches on January 1 from 21:19 through 21:37 UTC. Master advanced one commit to 644f7267b. [Report](STATUS.md) at 18:01, [look back](METHOD.md) at 09:48. **Of 24 confirmed faults since resuming, 20 are fully repaired.** [Calculate Now](calculate-both-copies.md) can run fewer times in the active workbook. [Remove Duplicates](duplicate-bird-counts.md) and [saved chart labels](saved-chart-code.md) still fail. [Linked what-if tables](linked-trial.md) work after a direct cell edit but can keep an old answer after a name edit. The [register](../findings.tsv) lists 171 `reviewer` reports, 168 repaired, two no-fault and one waiting for Excel. It lists the cell repair and does not yet include the other three open cases.
+Fetched both branches on January 1 from 21:49 through 22:32 UTC. Master advanced 20 commits to b75e48f14. [Report](STATUS.md) at 22:32, [look back](METHOD.md) at 09:48. **Of 25 confirmed faults since resuming, 24 are repaired.** [Calculate Sheet can displace the only Calculate Now](calculate-other-sheet.md). The [register](../findings.tsv) lists 174 `reviewer` reports, 171 repaired, two no-fault and one waiting for Excel. It does not yet include the new case.
 
-Next: check a Calculate Sheet request while a Calculate Now is waiting to start. Distinguish a refusal from a successful reply. Check which sheets actually get a calculation, with and without switching workbooks. The whole-axis sums beside a moving INDIRECT are still pending. Keep [Excel timing](excel-questions/calculate-both-copies.md), [TRIMRANGE](excel-questions/trimrange-spill.md), [linked tables](excel-questions/linked-trial.md) and [OFFSET](excel-questions/cut-named-offset.md) separate from the repairs.
+Next: check MATCH in one-cell arrays after changing the order and contents of the lookup range. Compare ordinary formulas, Undo, Redo and reopening. The whole-axis sums beside a moving INDIRECT are still pending. Keep [Excel timing](excel-questions/calculate-both-copies.md), [TRIMRANGE](excel-questions/trimrange-spill.md), [linked tables](excel-questions/linked-trial.md) and [OFFSET](excel-questions/cut-named-offset.md) separate from the repairs.
+
+- January 1, 22:19 round. **[Calculate Sheet, Calculate Now, Calculate Sheet](calculate-other-sheet.md) can leave 40 instead of 52 on another sheet.** The [case](cases/entry.rs#L3741-L3830) failed only its final comparison on clean isolated 14122ed4d and b75e48f14. With 65 formulas, both sheet runs finished and the workbook never ran. With 64 formulas or a wait after Calculate Now the pasted number reopened as 52. Native Linux, no physical keys, browser or live Excel.
+- [TLC](cases/SheetRequests.tla) checked progress in 97 states. Six of 20 completed histories lost the workbook calculation. Keeping that request separately passed progress and coverage in 103 states. On each build the page worker matched all 40 trials at the ends of the four size bands. In 448 more trials, 56 of 384 with Calculate Now saved 40. Checked 51,756 values in 488 files per build and compared the files part for part. All 132 further trials on b75e48f14 matched [Lean](cases/RequestBalance.lean#L55-L86) at five through eight steps per sheet. All 44 arrivals between runs saved 40. The 36 earlier arrivals got a refusal and the 52 later arrivals ran all three commands. Checked 53,070 saved values.
+- Verified all four [repairs](https://github.com/DnaCalc/DnaCalc/commit/19a9f2394aaf637b15cd93aec986d7f4d7a8116c). Five shipping tests passed. Twelve independent cases passed. Besides the new failure, [the old comparison](calculate-both-copies.md) still expects three runs. Both copies now combine waiting requests. All 100 pairs agreed, including 20 joined, with 10,400 formulas and 200 pasted values. [Linked tables](linked-trial.md) passed all 128 trials and 120 edit histories. All 720 readings matched the model with `RegisterNames` true, with no late answers against 34 previously. Checked all 960 chart points in 192 files and 180 Remove Duplicates previews. Of 60 edits, 36 were refused without changing the file and 24 removed whole records.
+
+- January 1, 21:49 round. On clean isolated 14122ed4d the four earlier cases still failed and nine controls passed. Checked [the histogram benchmark](../../../tools/scale-suite/HISTOGRAM.md) and narrowed the next case to one workbook with two independent sheets. Calculation ended even when the only workbook request went missing. The following round checked the model against both builds.
 
 - January 1, 21:19 round. **[Three Calculate Now requests gave 500 and 600 in two identical copies](calculate-both-copies.md).** The [case](cases/entry.rs#L3644-L3739) failed its final comparison on clean isolated 51c463445 and 644f7267b. The difference followed the active copy. Waiting after each request gave 600 in both. Remove Duplicates, the saved chart label and the linked table with a name still failed. Nine controls passed on each build. Native Linux, no physical keys, browser or live Excel.
 - [TLC](cases/Requests.tla) found a missed request even though the model reached idle. Checked progress alone in 229 states and the counter alternative in 264. Of 40 complete histories ten missed one run. [Lean](cases/RequestBalance.lean) predicted run counts and remaining steps in 294 more trials. Of 1,911 requests, 388 had no separate run. The workbook matched the predictions on both builds. In 100 two-workbook trials per build with the native page worker, 20 pairs had different calculation counts, including 16 with no iteration. Checked 10,400 formula results and 200 pasted values per build. All 200 pairs of workbooks and the 40 pairs from the model replay matched part for part between builds.
@@ -624,10 +630,10 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in Dna
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | 644f7267b0fbec9a5f83f87bd3e5bc3fbd13898b | 644f7267b | 1391 | 508 |
+| DnaCalc | b75e48f14ab3309fc0eaa9afaf08dfaa4b19837e | b75e48f14 | 1406 | 509 |
 | CalcVBA | 5d7083fb84148762dcb0fcd52b08416243b6150e | 5d7083fb8 | 53 | 0 |
 
-Of 1,960 DnaCalc commits, 61 exclusions sit outside both columns. See the completed groups below.
+Of 1,980 DnaCalc commits, 65 exclusions sit outside both columns. See the completed groups below.
 
 ## Work and proof
 
@@ -645,7 +651,11 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 
 ### DnaCalc
 
-621 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only`. These are mechanical checks. Keep both parents separate. January 1 added 290 to the previous 331. In `09dd44037..644f7267b`, 76 other merges and 432 of 555 non-merges remain to classify or review. Do not treat a review of one change in a mixed commit as clearing the rest.
+628 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only`. These are mechanical checks. Keep both parents separate. January 1 added 297 to the previous 331. In `09dd44037..b75e48f14`, 76 other merges and 433 of 567 non-merges remain to classify or review. Do not treat a review of one change in a mixed commit as clearing the rest.
+
+- January 1, 22:19: across both rounds, seven clean merges and 779a7e586 resolving register conflicts only. Checked the four repairs in 19a9f2394 and their register entries in 98920bfce. All eight native view menu tests passed, including choosing a view before loading the workbook (bdde4dbe6, fd17fbb28). Checked the nightly pointer d555d429d. All 146 figures in [the one-cell array benchmark](../../../tools/scale-suite/ROLES.md) ae9ed4750 matched the CSV: 11 commands, 257 configurations, 263 pairs and 789 paired trials. No independent Windows timings. Leave 289b035b5 pending for the long runs on Windows. Exclude ddac8c2b9, 0e6787ad0, 090b9ef5c and 50e112e68.
+
+- January 1, 21:49: checked FREQUENCY and COUNTIF in [the histogram benchmark](../../../tools/scale-suite/HISTOGRAM.md) 14122ed4d. All 92 result figures agreed with the CSV: eight commands, 196 configurations, 208 pairs and 624 paired trials. No independent Windows timings.
 
 - January 1, 21:19: the two native menu tests passed, including [the new test for a menu changing during a press](../../../apps/dna-forms/src/runtime.rs#L1968-L1999). Keep 644f7267b in the queue for the browser failure diagnostics. No calculation code changed.
 

@@ -52,4 +52,35 @@ def predict (extra : Nat) (actions : String) : Nat × Nat :=
 example : predict 1 "FFF" = (2, 1) := by decide
 example : predict 1 "FFaF" = (3, 2) := by decide
 
+-- SheetRequests.tla: a sheet is running. The only work that can start
+-- before the second sheet request is one single-step Calculate Now.
+def steps : Nat → State → State
+  | 0, s => s
+  | k+1, s => steps k (advance 0 s)
+
+theorem afterSteps (k : Nat) (s : State) :
+    (steps k s).left = s.left - k ∧
+    (steps k s).waiting = s.waiting - (k - s.left) := by
+  induction k generalizing s with
+  | zero => simp [steps]
+  | succ k ih =>
+    obtain ⟨l, w⟩ := ih (advance 0 s)
+    rw [steps, l, w]
+    rcases s with ⟨_|r, _|q, n⟩ <;> simp [advance] <;> omega
+
+-- Start S, give it `before` extra steps, send F (which gives one step),
+-- then give `later` more steps. Only an idle slot with F still waiting
+-- lets the final S replace F. This holds beyond the four costs in TLC.
+theorem sheetWindow (extra before later : Nat) :
+    let s := steps later (request 0 false (steps before ⟨extra, 0, 0⟩))
+    (s.left = 0 ∧ s.waiting = 1) ↔ extra = before + 1 + later := by
+  have l := (afterSteps before ⟨extra, 0, 0⟩).1
+  have one (x : Nat) : 1 - x = 1 ↔ x = 0 := by omega
+  dsimp only [request]
+  rw [← steps, (afterSteps (later + 1) _).1, (afterSteps (later + 1) _).2]
+  simp only [l]
+  change (extra - before - (later + 1) = 0 ∧ 1 - (later + 1 - (extra - before)) = 1) ↔ _
+  rw [one, Nat.sub_eq_zero_iff_le, Nat.sub_eq_zero_iff_le]
+  omega
+
 end RequestBalance
