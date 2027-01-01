@@ -1670,7 +1670,7 @@ impl ShownFrom {
                 spills.retain(|spill| target.contains(spill.anchor()));
                 (held, spills)
             }
-            Source::Moved { area, rows } => (shown_values_of_moved_rows(host, *area, rows, edits), Vec::new()),
+            Source::Moved { area, rows } => shown_values_of_moved_rows(host, *area, rows, edits),
         }
     }
 }
@@ -1729,7 +1729,7 @@ pub(crate) fn shown_values_of_moved_rows(
     area: GridArea,
     rows: &BTreeMap<u32, u32>,
     edits: &[CellEdit],
-) -> Vec<(CellKey, calc_engine::FormulaResult)> {
+) -> (Vec<(CellKey, calc_engine::FormulaResult)>, Vec<calc_engine::Spill>) {
     use calc_engine::FormulaResult::{Calculated, FileCached};
     let written: BTreeSet<CellKey> = edits
         .iter()
@@ -1738,7 +1738,7 @@ pub(crate) fn shown_values_of_moved_rows(
             _ => None,
         })
         .collect();
-    let mut held = Vec::new();
+    let (mut held, mut spills) = (Vec::new(), Vec::new());
     for (&source_row, &target_row) in rows {
         for column in area.first().column()..=area.last().column() {
             let (Ok(source), Ok(at)) = (
@@ -1754,10 +1754,13 @@ pub(crate) fn shown_values_of_moved_rows(
                 host.engine.result(source)
             {
                 held.push((at, result.clone()));
+                // The cells it filled go with it (Excel 16.0.20729, engine cases ms-sortkeys-children and -legacy).
+                let spill = host.engine.spill_covering(source).or(host.engine.cached_array_covering(source));
+                spills.extend(spill.filter(|spill| spill.anchor() == source).and_then(|spill| spill.moved_to(at)));
             }
         }
     }
-    held
+    (held, spills)
 }
 
 /// A cut moves every reference to the moved cells, in formulas outside the source and in charts as well.

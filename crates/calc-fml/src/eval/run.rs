@@ -2494,13 +2494,48 @@ impl Run<'_, '_> {
         scratch.abandon();
         self.calls.push(scratch);
         match result? {
-            Some(value) => Ok(value),
+            Some(value) => self.toolpak_error(target, arguments, value),
             None => {
                 self.stack.truncate(stack);
                 self.locals.truncate(locals);
                 Err(abandoned(callback.child.as_deref()))
             }
         }
+    }
+
+    /// What a function of the Analysis ToolPak shows for `value`, its result. They know only the older errors: #SPILL!
+    /// and #CALC! in a range or an array are #VALUE!, and so are they as the holidays of WORKDAY and NETWORKDAYS and as
+    /// any number of IMSUM and IMPRODUCT. Given as one value to another argument they stay. XIRR has it the other way
+    /// round: they stay in its ranges only (Excel 16.0.20729, engine cases ms-phasor-*).
+    fn toolpak_error(&self, target: Target, arguments: &[CalcValue], value: CalcValue) -> Result<CalcValue, EvalFault> {
+        let newer = |value: &CalcValue| match value.core_ref() {
+            CoreRef::Error(code @ (WorksheetErrorCode::Spill | WorksheetErrorCode::Calc)) => Some(code),
+            _ => None,
+        };
+        let name = target.0.spelling();
+        let Some(code) = newer(&value).filter(|_| calc_catalogue::arguments::toolpak(name)) else {
+            return Ok(value);
+        };
+        let holidays = match name {
+            "WORKDAY" | "NETWORKDAYS" => 2,
+            "WORKDAY.INTL" | "NETWORKDAYS.INTL" => 3,
+            _ => usize::MAX,
+        };
+        let mut single = false;
+        for argument in arguments.iter().take(holidays) {
+            single |= match argument.as_reference() {
+                Some(reference) if matches!(reference.areas(), [area] if area.cell_count() == 1) => {
+                    newer(&self.reader.value_of(reference)?) == Some(code)
+                }
+                _ => newer(argument) == Some(code),
+            };
+        }
+        let stays = match name {
+            "IMSUM" | "IMPRODUCT" => false,
+            "XIRR" => !single,
+            _ => single,
+        };
+        Ok(if stays { value } else { CalcValue::error(WorksheetErrorCode::Value) })
     }
 
     fn eager_chunk(

@@ -14043,6 +14043,7 @@ fn dc_971p__transpose_paste_preserves_formula_offsets_formats_history_and_xlsx()
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p__transpose_modes_keep_captured_values_and_refuse_unsupported_arrays() {
     use calc_host::{
+        ArrayFormula, ArrayKind,
         CopySnapshot, FormatPatch, PasteMode, PasteSource, WorkbookCommand as C,
         prepare_paste_oriented,
     };
