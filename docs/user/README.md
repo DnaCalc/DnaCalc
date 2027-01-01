@@ -163,6 +163,10 @@ Excel and `#NUM!` from version 2610 on. DNA Calc gives the results of the newest
 the same place, from 2606 on. In Excel, **File**, **Account** shows which version it is. We know of two such changes so far, in DATE and FIELDVALUE,
 and add others as we find them.
 
+**The amber (i).** A small amber (i) on the corner of the font box means that your computer doesn't have the cell's font, and that you see
+another in its place. Point at it to learn which one, and to choose. [Where DNA Calc differs from Excel](compatibility.md) has this and
+the functions that are missing.
+
 **Updates.** DNA Calc on your computer looks for a newer version of itself when it starts and every few hours, and fetches it while you work.
 When it is ready, a button **Update ready** stands in the title bar. The button shows what is new, and you choose: *Restart now* closes DNA Calc and
 opens your workbooks again in the new version, *When I close DNA Calc* installs it later, and with *Later* everything stays as it is. Nothing is
@@ -177,5 +181,6 @@ Excel saved, and reads or changes cells. `dnacalc tui book.xlsx` opens a workboo
 
 - [Macros in DNA Calc](macros.md)
 - [Add-ins in DNA Calc](add-ins.md)
+- [Where DNA Calc differs from Excel](compatibility.md)
 - [Your own agent in a workbook](your-own-agent.md)
 - [What an AI agent can use](agents.md)

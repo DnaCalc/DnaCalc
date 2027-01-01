@@ -35,6 +35,9 @@ mod f3_arrays;
 #[path = "f3_financial.rs"]
 mod f3_financial;
 
+#[path = "compatibility_policy.rs"]
+mod compatibility_policy;
+
 #[path = "import_excel.rs"]
 mod import_excel;
 
