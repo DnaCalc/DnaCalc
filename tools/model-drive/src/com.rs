@@ -38,7 +38,7 @@ fn raw(kind: VARENUM, value: VARIANT_0_0_0) -> VARIANT {
     VARIANT { Anonymous: VARIANT_0 { Anonymous: ManuallyDrop::new(inner) } }
 }
 
-fn given(cell: &Cell) -> VARIANT {
+pub fn given(cell: &Cell) -> VARIANT {
     match cell {
         Cell::Empty => VARIANT::default(),
         Cell::Number(number) => VARIANT::from(*number),
@@ -48,7 +48,7 @@ fn given(cell: &Cell) -> VARIANT {
     }
 }
 
-fn cell(value: &VARIANT) -> Result<Cell, String> {
+pub fn cell(value: &VARIANT) -> Result<Cell, String> {
     // SAFETY: the type says which member of the union holds.
     unsafe {
         let inner = &value.Anonymous.Anonymous;
@@ -67,7 +67,7 @@ fn cell(value: &VARIANT) -> Result<Cell, String> {
 }
 
 /// Rows of cells as a two-dimensional array of VARIANT, which COM keeps column by column.
-fn block(rows: u32, columns: u32, cells: &[Cell]) -> Result<VARIANT, String> {
+pub fn block(rows: u32, columns: u32, cells: &[Cell]) -> Result<VARIANT, String> {
     let bounds = [SAFEARRAYBOUND { cElements: rows, lLbound: 1 }, SAFEARRAYBOUND { cElements: columns, lLbound: 1 }];
     // SAFETY: the array is made here with room for rows * columns values, all of which are written before it is given away.
     unsafe {
@@ -131,6 +131,23 @@ impl Client {
         }
     }
 
+    /// The program whose workbook window, of the class EXCEL7, this is.
+    pub fn of_workbook_window(sheet: HWND) -> Result<Client, String> {
+        // SAFETY: the object is asked for as IDispatch.
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let mut found: *mut c_void = std::ptr::null_mut();
+            AccessibleObjectFromWindow(sheet, OBJID_NATIVEOM.0 as u32, &IDispatch::IID, &mut found).map_err(fault("the object model"))?;
+            let client = Client::new(IDispatch::from_raw(found), false);
+            let application = client.ask("Window", &client.application, "Application", DISPATCH_PROPERTYGET, vec![])?;
+            Ok(Client::new(object(&application)?, false))
+        }
+    }
+
+    pub fn application(&self) -> &IDispatch {
+        &self.application
+    }
+
     /// The Excel of this main window. It needs an open workbook, whose window has the object model.
     pub fn owned(window: isize) -> Result<Client, String> {
         // SAFETY: the windows are looked up by name inside the given one; the object is asked for as IDispatch.
@@ -138,11 +155,7 @@ impl Client {
             CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().map_err(fault("COM"))?;
             let desk = FindWindowExW(Some(HWND(window as *mut c_void)), None, w!("XLDESK"), PCWSTR::null()).map_err(fault("Excel's desk"))?;
             let sheet = FindWindowExW(Some(desk), None, w!("EXCEL7"), PCWSTR::null()).map_err(fault("a workbook's window"))?;
-            let mut found: *mut c_void = std::ptr::null_mut();
-            AccessibleObjectFromWindow(sheet, OBJID_NATIVEOM.0 as u32, &IDispatch::IID, &mut found).map_err(fault("Excel's object model"))?;
-            let client = Client::new(IDispatch::from_raw(found), false);
-            let application = client.ask("Window", &client.application, "Application", DISPATCH_PROPERTYGET, vec![])?;
-            Ok(Client::new(object(&application)?, false))
+            Client::of_workbook_window(sheet)
         }
     }
 
@@ -182,11 +195,12 @@ impl Client {
         }
     }
 
-    fn get(&self, kind: &'static str, on: &IDispatch, name: &str, arguments: Vec<VARIANT>) -> Result<VARIANT, String> {
+    /// Reads a property or calls a method; `kind` names the class of `on`.
+    pub fn get(&self, kind: &'static str, on: &IDispatch, name: &str, arguments: Vec<VARIANT>) -> Result<VARIANT, String> {
         self.ask(kind, on, name, DISPATCH_FLAGS(DISPATCH_PROPERTYGET.0 | DISPATCH_METHOD.0), arguments)
     }
 
-    fn put(&self, kind: &'static str, on: &IDispatch, name: &str, value: VARIANT) -> Result<(), String> {
+    pub fn put(&self, kind: &'static str, on: &IDispatch, name: &str, value: VARIANT) -> Result<(), String> {
         self.ask(kind, on, name, DISPATCH_PROPERTYPUT, vec![value]).map(drop)
     }
 
@@ -201,7 +215,7 @@ impl Client {
     }
 }
 
-fn object(value: &VARIANT) -> Result<IDispatch, String> {
+pub fn object(value: &VARIANT) -> Result<IDispatch, String> {
     IDispatch::try_from(value).map_err(fault("an object was expected"))
 }
 

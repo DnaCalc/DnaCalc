@@ -1690,3 +1690,74 @@ fn a_com_add_in_has_a_task_pane() {
     page.tick();
     assert_eq!((program.only().state, page.panes.borrow().len()), (AddinState::NotLoaded, 0));
 }
+
+/// Native-only: builds and loads a shared library. `Application.RegisterXLL` loads an XLL as the person's own choice for
+/// it says, or else the default, and never past them; the person's list stays as it was (dc-3z08o).
+#[cfg(unix)]
+#[test]
+fn register_xll_loads_what_the_macro_security_of_the_add_in_allows() {
+    use MacroSecurity::{Guarded, Off, Unguarded};
+    let folder = folder("register");
+    let library = build(&folder, "apps/dna-calc-preview/tests/fixtures/page_xll.c");
+    let settings = folder.join("settings");
+    let register = |program: &Program, default: MacroPolicy| {
+        program.policy.set(default);
+        program.addins().register_xll(&library, program)
+    };
+    let stored = MacroPolicy::stored;
+    let command = |id: &str, approved| AddinCommand::Load { id: id.into(), approved };
+
+    // The default asks first. What asks nobody gets no further, however often it comes.
+    let program = Program::start(&settings, Guarded);
+    for default in [Guarded, Off, Guarded] {
+        assert_eq!(register(&program, stored(default)), Ok(false));
+        let held = program.only();
+        assert_eq!(held.state, AddinState::Held);
+        assert!(held.approval.unwrap().contains("all your rights") && program.native.borrow().xlls().is_empty());
+    }
+    let id = program.only().id;
+    for nothing in [folder.join("none.xll"), folder.join("settings")] {
+        assert_eq!(program.addins().register_xll(&nothing, &program), Ok(false));
+    }
+    assert_eq!(program.list().addins.len(), 1, "a file that is not there is not on the list");
+
+    // The person's Off holds against a default that lets everything load, also at the next start.
+    program.ask(AddinCommand::MacroSecurity { id: id.clone(), level: Some(Off) }, Unguarded).unwrap();
+    assert_eq!(register(&program, stored(Unguarded)), Ok(false));
+    assert!(program.only().error.unwrap().contains("Off"));
+    drop(program);
+    let program = Program::start(&settings, Unguarded);
+    program.settle();
+    assert_eq!(register(&program, stored(Unguarded)), Ok(false));
+    assert!(program.native.borrow().xlls().is_empty());
+    // The person's yes holds too, whatever the default is, and for the file as it is now.
+    program.ask(AddinCommand::MacroSecurity { id: id.clone(), level: Some(Unguarded) }, Off).unwrap();
+    assert_eq!(register(&program, stored(Off)), Ok(true));
+    assert_eq!(register(&program, stored(Off)), Ok(true), "it is loaded");
+    program.ask(AddinCommand::Unload { id: id.clone() }, Off).unwrap();
+    // Started with a level of its own, the program loads none below Unguarded.
+    assert_eq!(register(&program, MacroPolicy::resolve(Unguarded, false, None, Some(Guarded))), Ok(false));
+    program.policy.set(stored(Off));
+    program.ask(command(&id, false), Off).unwrap();
+    assert_eq!(program.only().state, AddinState::Loaded);
+    drop(program);
+    // The person loaded it last, so it stays.
+    let program = Program::start(&settings, Off);
+    program.settle();
+    assert_eq!(program.only().state, AddinState::Loaded);
+    drop(program);
+
+    // Where the default allows it, it loads at once, and the next start does not load it again.
+    let settings = folder.join("others");
+    let program = Program::start(&settings, Unguarded);
+    program.enter(1, "=PAGE.HYPOTENUSE(3,4)");
+    assert_eq!(register(&program, stored(Unguarded)), Ok(true));
+    program.settle();
+    assert_eq!(program.only().state, AddinState::Loaded);
+    assert_eq!(program.shown(1), "5", "the workbook has its functions");
+    program.ask(AddinCommand::Unload { id: program.only().id }, Unguarded).unwrap();
+    assert_eq!(register(&program, stored(Unguarded)), Ok(true));
+    drop(program);
+    assert!(Program::start(&settings, Unguarded).list().addins.is_empty());
+    std::fs::remove_dir_all(folder).unwrap();
+}

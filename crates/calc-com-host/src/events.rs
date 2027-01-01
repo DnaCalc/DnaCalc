@@ -251,7 +251,10 @@ impl State {
                 )
             };
             unsafe { clear_exception(&mut exception) };
-            if let Err(e) = result {
+            // A program that handles some of the events alone says so of the others.
+            if let Err(e) = result
+                && e.code() != DISP_E_MEMBERNOTFOUND
+            {
                 first.get_or_insert_with(|| status(e));
             }
         }

@@ -6,6 +6,7 @@ testing	xtask	*
 testing	smart-fuzz	*
 testing	ui-fuzz	*
 testing	model-drive	*
+testing	long-run	*
 testing	touchstone-client	*
 testing	calc-verdict	*
 testing	calc-oracle-excel	*

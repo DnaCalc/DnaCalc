@@ -15,10 +15,7 @@ impl App {
     /// Once per tick, with no workbook held: the add-in the person asked for last, and what the list says of the
     /// COM add-ins; where there are none, the macros that native add-ins queued.
     pub(super) fn serve_addins(&self) {
-        let waits = HostRuntime::thread_default().macro_waits();
-        // A message loop inside a macro, a dialog or an add-in ticks too, and then the workbook is held.
-        let held = self.window().skin.try_borrow_mut().is_err() || self.with_shown_host(|host| host.busy()).unwrap_or(true);
-        if waits || held || super::HOLDING.get() || self.in_vba_break() {
+        if self.holds_workbook() {
             return;
         }
         #[cfg(not(windows))]
@@ -32,6 +29,18 @@ impl App {
         #[cfg(not(windows))]
         self.run_addin_macros();
         self.run_due_macro();
+    }
+
+    /// `Application.RegisterXLL` of a macro, an add-in or another program.
+    #[cfg(windows)]
+    pub(super) fn register_xll(&self, path: &str) -> Result<bool, String> {
+        let path = PathBuf::from(path);
+        let loaded = self.addin_list.register_xll(&path, self)?;
+        if !loaded && path.exists() {
+            // The page says so, and that the Add-ins window says why.
+            self.not_loaded.borrow_mut().push(path);
+        }
+        Ok(loaded)
     }
 
     /// Run one macro whose time has come (`OnTime`) or whose sheet calculated (`OnCalculate`).
@@ -155,5 +164,16 @@ impl AddinProgram for App {
 
     fn forget(&self, addin: &str) {
         self.forget_addin(addin);
+    }
+
+    fn holds_workbook(&self) -> bool {
+        let waits = HostRuntime::thread_default().macro_waits();
+        // A message loop inside a macro, a dialog or an add-in ticks too, and then the workbook is held.
+        let held = self.window().skin.try_borrow_mut().is_err() || self.with_shown_host(|host| host.busy()).unwrap_or(true);
+        let other = || self.open_windows().into_iter().any(|window| {
+            let _for = self.serving(&window);
+            self.with_shown_host(|host| host.busy()) == Some(true)
+        });
+        waits || held || super::HOLDING.get() || self.in_vba_break() || other()
     }
 }

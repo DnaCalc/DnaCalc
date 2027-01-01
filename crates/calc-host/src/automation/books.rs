@@ -1794,11 +1794,12 @@ impl WorkbookAutomation {
         runtime.tell_switched(before, told);
         Ok(reply)
     }
-    /// `Workbook.Close` of the workbook the call comes from. For an add-in or an outside program it closes at once. For a
+    /// `Workbook.Close` of the workbook the call comes from. For an add-in or an outside program it closes at once, or after
+    /// the event that it is being told of ([`Self::close_when_free`]). For a
     /// macro it is the one running: Excel stops the macro there. Here the macro goes on, and the
     /// workbook closes after it, with its `Workbook_BeforeClose`.
     fn workbook_close_own(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        if self.program_files().is_some() && !self.is_lent() {
+        if self.program_files().is_some() {
             let own = self.metadata()?.workbook;
             if let Some(book) = self.open_books()?.into_iter().find(|book| book.id == own) {
                 return self.close_book(&book, call);
@@ -2083,6 +2084,10 @@ impl WorkbookAutomation {
             )
         })?;
         let runtime = self.runtime();
+        let in_use = || runtime.session_of(book.id).is_some_and(|session| session.try_borrow_mut().is_err());
+        if self.program_files().is_some() && in_use() {
+            return self.close_when_free(book, save, filename);
+        }
         if self.code_is_referred_to(book.id, super::book_name(&book.full_name)) {
             return Err(AutoError::excel(1004, "This workbook is currently referenced by another workbook and cannot be closed."));
         }
@@ -2148,6 +2153,39 @@ impl WorkbookAutomation {
         }
         Ok(AutoValue::Empty)
     }
+    /// An add-in or another program closes a workbook that is in use: DNA Calc is telling it of an event of that workbook,
+    /// and the call came meanwhile, from the handler or from another thread. It is saved now, so that the caller finds
+    /// the file or hears why not, and it closes when the event has ended.
+    fn close_when_free(&self, book: &Listed, save: Option<bool>, filename: Option<String>) -> Reply {
+        if !self.runtime().closes_for_programs_later() {
+            return Err(AutoError::not_modelled("Workbook.Close of a workbook that is in use", "dc-oxh8w.75"));
+        }
+        let target = object("Workbook", ObjectKey::Workbook(book.id));
+        if save == Some(true) {
+            let other = filename.filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case(&book.full_name));
+            match other {
+                Some(name) => {
+                    self.invoke_named(&target, "SaveAs", InvokeKind::Method, &[AutoValue::text(&name)])?;
+                }
+                None if matches!(self.invoke_named(&target, "Saved", InvokeKind::Get, &[])?, AutoValue::Bool(true)) => {}
+                None => {
+                    self.invoke_named(&target, "Save", InvokeKind::Method, &[])?;
+                }
+            }
+        }
+        self.runtime().close_when_free(book.id);
+        Ok(AutoValue::Empty)
+    }
+    /// Closes the workbooks that add-ins and other programs closed while they were in use, where that has ended: with
+    /// their `Workbook_BeforeClose`, as at once. What could not be closed stays open, and why.
+    pub fn close_for_programs(&self) -> Vec<AutoError> {
+        let free = self.runtime().take_free_closes().into_iter();
+        let open = free.filter(|id| self.runtime().session_of(*id).is_some());
+        open.filter_map(|id| {
+            let target = object("Workbook", ObjectKey::Workbook(id));
+            self.invoke_named(&target, "Close", InvokeKind::Method, &[AutoValue::Bool(false)]).err()
+        }).collect()
+    }
     /// Writes a workbook that closes to `destination`, unless that is its own file and nothing changed.
     fn save_closing(
         &self, files: &dyn super::WorkbookFiles, book: &Listed, destination: &str, file_backed: bool, call: &Call<'_>,
@@ -2206,6 +2244,10 @@ impl WorkbookAutomation {
     }
     /// `Workbooks.Close`: closes every open workbook.
     fn books_close(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if self.program_files().is_some() {
+            no_args(call)?;
+            return self.books_close_by_program();
+        }
         self.with_target(target, |_, _| {
             no_args(call)?;
             let books: Vec<_> = self.open_books()?.into_iter().filter(|book| !book.is_addin).collect();
@@ -2228,6 +2270,27 @@ impl WorkbookAutomation {
             }
             Ok(AutoValue::Empty)
         })
+    }
+}
+
+impl WorkbookAutomation {
+    /// `Workbooks.Close` of an add-in or another program: each workbook closes as with its own `Close`, this one last. One
+    /// whose `Workbook_BeforeClose` cancels ends it, as in Excel.
+    fn books_close_by_program(&self) -> Reply {
+        let own = self.metadata().ok().map(|meta| meta.workbook);
+        let mut books: Vec<_> = self.open_books()?.into_iter().filter(|book| !book.is_addin).collect();
+        if books.iter().any(|book| !book.owned) {
+            return Err(AutoError::not_modelled("Workbooks.Close with a workbook the host opened", "dc-oxh8w.75"));
+        }
+        books.sort_by_key(|book| Some(book.id) == own);
+        let runtime = self.runtime();
+        for book in books {
+            self.invoke_named(&object("Workbook", ObjectKey::Workbook(book.id)), "Close", InvokeKind::Method, &[])?;
+            if runtime.open_workbook_ids().contains(&book.id) && !runtime.closes_when_free(book.id) {
+                break;
+            }
+        }
+        Ok(AutoValue::Empty)
     }
 }
 

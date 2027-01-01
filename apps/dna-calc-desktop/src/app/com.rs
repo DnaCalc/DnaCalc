@@ -60,6 +60,7 @@ impl Com {
         let sheet_controls = Rc::new(super::sheet_controls::SheetControlPanes::new(window));
         runtime.set_sheet_control_host(Some(addins.projection_handle().sheet_controls(sheet_controls.clone())));
         let access = SessionAccess::Session(Rc::downgrade(session));
+        runtime.close_for_programs_later();
         let (automation, observer) = crate::automation::bind_automation(addins, access, runtime, book)?;
         session.borrow_mut().set_workbook_event_observer(Some(observer.clone()));
         Ok(Self {
@@ -171,6 +172,14 @@ impl App {
         };
         if let Err(why) = registration.set_workbook(id, &path) {
             eprintln!("dna-calc-desktop: workbook COM registration: {why}");
+        }
+    }
+
+    /// Closes the workbooks that a program closed in an event of theirs, now that the event has ended.
+    pub(super) fn close_for_programs(&self) {
+        let model = self.com.automation.borrow().clone();
+        for why in model.close_for_programs() {
+            eprintln!("dna-calc-desktop: a workbook that a program closed stays open: {}", why.description());
         }
     }
 
