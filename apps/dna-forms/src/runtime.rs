@@ -1965,6 +1965,39 @@ mod tests {
     }
 
     #[test]
+    fn a_menu_that_changes_under_a_press_still_gives_the_row() {
+        use crate::MenuItem;
+        let rows = ["one", "two", "three"].map(|id| MenuRow::Item(MenuItem::new(id, id))).to_vec();
+        let (width, height) = menu_size(&rows);
+        let menu = Control { menu: rows, ..Control::new("menu", Kind::Menu, Place { x: 0.0, y: 0.0, w: width, h: height }) };
+        let form = Form { title: "Menu".into(), width, height, controls: vec![menu] };
+        let y = (menu_row_top(&form.controls[0].menu, 1) + 6.0) as i32;
+        let other = |change: &dyn Fn(&mut MenuItem)| {
+            let mut form = form.clone();
+            let MenuRow::Item(first) = &mut form.controls[0].menu[0] else { panic!() };
+            change(first);
+            form
+        };
+        let other_look = Look { ground: 0x202020, ..Look::default() };
+        let changes = [
+            ("nothing", form.clone(), Look::default()),
+            ("another row goes off", other(&|row| row.enabled = false), Look::default()),
+            ("another row is checked", other(&|row| row.checked = true), Look::default()),
+            ("the page's look", form.clone(), other_look),
+        ];
+        for (what, now, look) in changes {
+            let mut board = Board::open(&form, Look::default()).unwrap();
+            board.leave().unwrap();
+            board.drawing().unwrap();
+            board.mouse("mousedown", 20, y, 1, 0).unwrap();
+            board.update(&now, look).unwrap();
+            board.leave().unwrap();
+            let chosen = Event::Chosen { id: "menu".into(), row: "two".into() };
+            assert_eq!(board.mouse("mouseup", 20, y, 1, 0).unwrap(), [chosen], "{what}");
+        }
+    }
+
+    #[test]
     fn of_two_open_forms_each_keeps_its_own_drawing() {
         let mut first = Board::open(&sample(), Look::default()).unwrap();
         let drawn = first.drawing().unwrap().expect("a drawing");
