@@ -312,3 +312,33 @@ Next
     let once = "=Limits!$D$5 False =A1<=Limits!$D$5 =Limits!$D$5 15;";
     assert_eq!(super::ordinary_macros::run_with("", body, calc_vba::Backend::Jit), once.repeat(2));
 }
+
+/// The sheet of the limits goes to another workbook: cells and text boxes follow it there, validations and conditional
+/// formats lose the cell (Excel 16.0.20729, 1 January 2027, `limit-moved-away`).
+///
+/// Native-only: it runs whole macro projects for seconds.
+#[test]
+fn a_rule_loses_a_limit_that_moves_to_another_workbook() {
+    let body = r#"
+Dim m, l, b, moved, box, k
+Set b = Workbooks.Add(xlWBATWorksheet): Set m = b.Worksheets(1): m.Name = "Main"
+Set l = b.Worksheets.Add(After:=m): l.Name = "Limits": l.Range("D5").Value = 100
+m.Range("A1").Formula = "=Limits!$D$5": m.Range("B1").Value = 50
+m.Range("B1").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlLessEqual, "=Limits!$D$5"
+m.Range("C1").Value = 500: m.Range("C1").FormatConditions.Add xlCellValue, xlGreater, "=Limits!$D$5"
+m.Range("D1").Value = 50: m.Range("D1").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlLessEqual, "=Main!$C$1"
+m.Range("E1").Value = 100: m.Range("E1").Validation.Add xlValidateList, xlValidAlertStop, , "=Limits!$D$5:$D$6"
+Set box = m.TextBoxes.Add(20, 60, 100, 20): box.Formula = "=Limits!$D$5"
+m.Activate: l.Move: Set moved = ActiveWorkbook
+k = "[" & moved.Name & "]"
+r = Replace(m.Range("A1").Formula, k, "[B]") & " " & m.Range("A1").Text & ";" & Replace(m.Range("B1").Validation.Formula1, k, "[B]") & " " & m.Range("B1").Validation.Value
+m.Range("B1").Value = 500
+r = r & " " & m.Range("B1").Validation.Value & ";" & Replace(m.Range("C1").FormatConditions(1).Formula1, k, "[B]") & ";" & Replace(box.Formula, k, "[B]") & " " & box.Text
+r = r & ";" & m.Range("D1").Validation.Formula1 & " " & m.Range("D1").Validation.Value & " " & m.Range("E1").Validation.Value
+"#;
+    // Excel was not asked about D1 and the list in E1.
+    let excel = "=[B]Limits!$D$5 100;=[B]Limits!#REF! False False;=[B]Limits!#REF!;[B]Limits!$D$5  100;=Main!$C$1 True False";
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        assert_eq!(super::ordinary_macros::run_with("", body, backend), excel, "{backend:?}");
+    }
+}
