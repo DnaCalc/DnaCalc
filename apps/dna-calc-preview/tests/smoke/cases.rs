@@ -29844,7 +29844,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             )),
             Action::Wait(Check::Js(
                 "a page that starts in the same browser takes the next place",
-                "(window.__second ??= document.body.appendChild(Object.assign(document.createElement('iframe'), { src: location.href })), \
+                "(window.__second ??= document.body.appendChild(Object.assign(document.createElement('iframe'), { src: location.href + '?second' })), \
                  navigator.locks.query().then(all => window.__places = all.held.map(lock => lock.name)), \
                  ['dna-journal-0', 'dna-journal-1'].every(name => window.__places?.includes(name)))",
             )),

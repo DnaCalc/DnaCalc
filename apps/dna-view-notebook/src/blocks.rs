@@ -368,7 +368,7 @@ pub(super) fn input(
                 InputControl::Integer { .. } => Vec::new(),
             };
             let chosen = Memo::new(move |_| chosen(&listed, &value.get()));
-            let shown = move || chosen.get().unwrap_or_else(|| value.get());
+            let shown = Memo::new(move |_| chosen.get().unwrap_or_else(|| value.get()));
             let change = move |event: leptos::ev::Event| {
                 commands::invoke(
                     session,
@@ -376,13 +376,13 @@ pub(super) fn input(
                     (id, event_target_value(&event)),
                 );
                 // The control shows what the cell holds. A choice that the cell refuses never stands there as if taken.
-                settle(&event, &untrack(shown));
+                settle(&event, &shown.get_untracked());
             };
             match &control {
             InputControl::Choice { options } => {
                 let options = options.clone();
                 view! {
-                    <select disabled=move || !writable.get() prop:value=shown on:change=change>
+                    <select disabled=move || !writable.get() prop:value=move || shown.get() on:change=change>
                         // A value that is no choice is shown all the same.
                         {move || chosen.get().is_none().then(|| view! { <option value=value.get() disabled selected>{value.get()}</option> })}
                         {options.into_iter().map(|entry| {
@@ -394,7 +394,7 @@ pub(super) fn input(
             }
             InputControl::Integer { min, max } => view! {
                 <input type="range" min=*min max=*max step="1"
-                    disabled=move || !writable.get() prop:value=shown on:change=change />
+                    disabled=move || !writable.get() prop:value=move || shown.get() on:change=change />
                 <output>{move || value.get()}</output>
             }.into_any(),
         }
