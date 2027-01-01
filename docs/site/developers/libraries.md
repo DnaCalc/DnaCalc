@@ -174,10 +174,12 @@ console.log(PMT(0.0925 / 12, 240, -250_000).toFixed(2));
 2289.67
 ```
 
-It calculates in the browser itself, with WebAssembly. The functions alone are a file of 4 MB, and workbooks one of 44 MB.
+It calculates in the browser itself, with WebAssembly. The functions alone are a file of 4 MB, and workbooks one of 67 MB.
 [JavaScript guide]({{guide}}/javascript.md)
 
 ### C {#c}
+
+Save the program below as `loan.c` first.
 
 ```sh
 tar xzf dnacalc-libraries-{{version}}-linux-x64.tar.gz

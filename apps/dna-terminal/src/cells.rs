@@ -1,6 +1,6 @@
 //! A cell in characters: its text in the width of its column, and its colors in the terminal's.
 
-use calc_skin::{HorizontalAlignment, RawValue, SparklineKind, WorkbookCell, narrow_general};
+use calc_skin::{HorizontalAlignment, Provenance, RawValue, SparklineKind, WorkbookCell, narrow_general};
 use ratatui::style::{Color, Modifier, Style};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -46,6 +46,11 @@ pub(crate) fn shown(cell: &WorkbookCell, width: u16) -> Shown {
     }
     if mark.is_some_and(|mark| mark.hides_text) {
         return Shown { text: String::new(), side: Side::Left, runs_on: false };
+    }
+    if cell.text.is_empty() && matches!(cell.shown.provenance, Provenance::Refused { .. }) {
+        // It is not blank: DNA Calc has no value for it. The status line says why.
+        let text = if room >= 7 { "refused" } else { "?" };
+        return Shown { text: text.into(), side: Side::Center, runs_on: false };
     }
     let number = matches!(cell.shown.value, RawValue::Number { .. });
     let side = match cell.alignment.horizontal {

@@ -2,7 +2,7 @@
 
 **DNA Calc** in the browser opens, edits, recalculates, and saves Excel workbooks locally in WebAssembly without uploading files to a server.
 
-All behaviour described here is verified from the application code (`apps/dna-calc/`, `apps/dna-calc-worker/`, `apps/dna-formula-ui/`), the site header policy (`deploy/caddy/headers.caddy`), and the shipped site pages (`docs/site/pages/web.html`, `docs/site/pages/handbook.html`, `docs/site/pages/status.html`, `docs/site/release-notes/next.md`). This document is a draft for owner review and is not yet published on the site.
+The names of the views were checked on 1 January 2027; the rest was read from the code of an earlier page, whose buttons stood in other places. This document is a draft for owner review and is not yet published on the site.
 
 > **Platform note:** On macOS, `Cmd` (`Meta`) is accepted wherever `Ctrl` is listed below.
 
@@ -14,7 +14,7 @@ All behaviour described here is verified from the application code (`apps/dna-ca
 - **Startup workbook:** On load, DNA Calc creates a blank workbook (`Book1.xlsx`), or instantiates your saved browser default `Book.xltx` / `Book.xltm` personal template if you have set one.
 - **Local-only execution:** The site enforces `connect-src 'self'` (`deploy/caddy/headers.caddy`). Files you open are read in the browser and passed directly to `calc-host` inside a Web Worker; saved workbooks are generated locally and offered as browser downloads. No workbook data leaves your browser.
 
-> **Screenshot placeholder:** Full DNA Calc web shell (`Book1.xlsx`) showing the masthead (`DNA Calc`, document name, `New`, `Open`, `Save`, `File`, `Add-ins`, `Undo`, `Redo`, `Calculate`, `Name Manager…`, `Format Cells…`, `Find…`, `Rules & review`, `Automatic`/`Manual` mode, `Settings & diagnostics`, and the six skin buttons), the Name Box and Formula Bar, the collapsed Result bar, the Classic Grid workspace, sheet tabs, and the status footer.
+> **Screenshot placeholder:** Full DNA Calc web shell (`Book1.xlsx`) showing the masthead (`DNA Calc`, document name, `New`, `Open`, `Save`, `File`, `Add-ins`, `Undo`, `Redo`, `Calculate`, `Name Manager…`, `Format Cells…`, `Find…`, `Rules & review`, `Automatic`/`Manual` mode, `Settings & diagnostics`, and the view menu), the Name Box and Formula Bar, the collapsed Result bar, the Classic Grid workspace, sheet tabs, and the status footer.
 
 ---
 
@@ -30,28 +30,18 @@ All behaviour described here is verified from the application code (`apps/dna-ca
 
 ## 3. Editing cells and switching views
 
-### Six skins over one workbook
+### Other views of the same workbook
 
-DNA Calc renders six views (**skins**) over the same open workbook without reloading it. Switch using the masthead buttons or `Alt+1` … `Alt+6`:
-
-| Shortcut | Skin | What it shows |
-|---|---|---|
-| `Alt+1` | **Grid** | Classic worksheet grid (`XFD1048576` bounds), in-cell editor, selection handles, panes, and sheet panels. |
-| `Alt+2` | **Notebook** | Formulas and text one below the other with their results, with Jupyter's keys. Worksheet cells can be linked into it. |
-| `Alt+3` | **Atlas** | Workbook overview: sheets, used areas, formula/input counts, calculation timings, and refusals grouped by reason. |
-| `Alt+4` | **Tree** | Foldable outline of defined names, sheets, rows, and cells with dependent counts. |
-| `Alt+5` | **Canvas** | Precedent-to-dependent flow graph centred on the active cell (`[` and `]` step further back/forward). |
-| `Alt+6` | **Ledger** | Filterable, sortable audit table of every formula cell, its value, provenance, and number format. |
-
-Switching skins keeps your active cell, Undo/Redo history, and any in-progress formula draft (moving an active in-cell edit into the Formula Bar).
+The menu at the top right carries the name of the view you are in. Choose **Grid**, **Board**, **Notebook**, **Model map** or **What-if** there:
+all of them show the same open workbook. [Other ways to look at a workbook](README.md#other-ways-to-look-at-a-workbook) says what each is for.
 
 ### Grid editing and workbook tools
 
-In **Grid** (`Alt+1`), start editing with `F2`, double-click, typing directly into a cell, or clicking the Formula Bar. Use the Name Box (`Ctrl+G` / `F5`) to jump to cells or ranges, **Undo** / **Redo** (`Ctrl+Z` / `Ctrl+Y`), **Format Cells…** (`Ctrl+1`), **Name Manager…** (`Ctrl+F3`), **Find…** (`Ctrl+F`), **Rules & review** (conditional formatting rules, data validation audit circles, notes, threaded comments, and hyperlinks), and sheet tabs at the bottom (double-click to rename, right-click for menu, drag to reorder).
+In **Grid**, start editing with `F2`, double-click, typing directly into a cell, or clicking the Formula Bar. Use the Name Box (`Ctrl+G` / `F5`) to jump to cells or ranges, **Undo** / **Redo** (`Ctrl+Z` / `Ctrl+Y`), **Format Cells…** (`Ctrl+1`), **Name Manager…** (`Ctrl+F3`), **Find…** (`Ctrl+F`), **Rules & review** (conditional formatting rules, data validation audit circles, notes, threaded comments, and hyperlinks), and sheet tabs at the bottom (double-click to rename, right-click for menu, drag to reorder).
 
 For the full list of Grid shortcuts, Point mode, Paste Special, Fill / Flash Fill, panes, AutoFit, and selection aggregates, see the [Classic Grid User Guide](classic-grid.md).
 
-> **Screenshot placeholder:** Grid skin showing `sample.xlsx` (`Calc` sheet) with a spilled dynamic-array range outlined, the Result bar expanded to show provenance, and the six-skin switcher in the masthead.
+> **Screenshot placeholder:** Grid skin showing `sample.xlsx` (`Calc` sheet) with a spilled dynamic-array range outlined, the Result bar expanded to show provenance, and the view menu at the top right.
 
 ---
 

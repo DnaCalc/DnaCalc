@@ -289,9 +289,12 @@ impl Window {
         let client = &mut *self.0.client.borrow_mut();
         let mut watches = self.0.watches.borrow_mut();
         watches.part.aim(client, Some(query::ViewPartOf), PAGE_BUDGET);
-        let page = self.0.view.borrow().app.is_some().then(|| ready(watches.part.read(client))).flatten()
-            .and_then(|part| crate::app::page_of(&part).ok());
-        watches.app.aim(client, page.map(|page| crate::app::reads(&page)), SCREEN_BUDGET);
+        let page = ready(watches.part.read(client)).and_then(|part| {
+            let view = self.0.view.borrow();
+            let app = view.app.as_ref().filter(|app| !app.aside)?;
+            crate::app::page_of(&part).ok().map(|page| crate::app::reads(&page, app))
+        });
+        watches.app.aim(client, page, SCREEN_BUDGET);
         let active = client.active();
         let sheet = active.map(|at| Sheet(at.0, at.1));
         watches.summary.aim(client, Some(query::Summary), PAGE_BUDGET);

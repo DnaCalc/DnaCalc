@@ -676,6 +676,7 @@ pub fn replace_edits(
             format,
             edits: vec![edit],
             route: crate::entry_format::EntryRoute::Replaced,
+            alert: None,
         });
     }
     let entries: Vec<_> = typed

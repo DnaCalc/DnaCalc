@@ -89,7 +89,7 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
          --select <cell>, --enter <cell> <text>, --key <Excel key>, --click <[Sheet!]button, shape or Module.Proc>, --show <Form[!Button][!Box=text]...>, --calculate   actions after --open, in argument order
   run    <book> --macro <Module.Proc> [--arg <value>]... [--out <file>]   run a public VBA Sub or Function of the file's project
   run    <book> --macro <Command> --addin <file> [<cell>...] [--out <file>]   run a command that a native add-in registered
-         --vba-backend vm3|jit  explicitly select the file project's VBA execution engine (default vm3)
+         --vba-backend vm3|jit  select what runs the file's VBA: the JIT compiler (default) or the interpreter vm3, which gives the same results more slowly
          --jit-report  list each procedure the JIT does not compile, with its line and reason, in macros.jit_declines
   run    <book> --all [--fixtures] [--steps <n>]   run every public entry, each in its own session; --fixtures gives required scalar arguments a documented value (Number 1, Boolean True, Text 1); --steps <n> is the most steps one VBA call may take (default 50000000)
          --answers <file>  JSON answers for VBA command calls. Prompts match by exact text.
@@ -104,12 +104,13 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
 workbook options: --json  one JSON document on stdout;  --macro-level off|guarded|unguarded  (default off)
          --addin <file>  load an add-in in run, recalc, diff, get, set, print or serve (repeatable)
                          Excel VBA add-ins (.xlam or .xla) require --macro-level guarded or unguarded.
-                         Office manifests use local resources relative to the manifest. For a script,
+                         An Office add-in is its .zip, or its manifest. Files are found beside the manifest, also those it
+                         names by a web address, by the end of that address, and never fetched. For a script,
                          use Namespace.js or Namespace.mjs beside Namespace.json.
                          Office add-ins require --macro-level guarded or unguarded.
                          Native add-ins (.xll, on Linux also .so) require --macro-level unguarded.
          --wait <seconds>  how long a calculation waits for a native add-in's asynchronous functions, and for its live
-                         data while a cell that reads it shows #N/A or #GETTING_DATA (default 30). \"waiting\" in
+                         data until its first value, or while a cell that reads it shows #N/A or #GETTING_DATA (default 30). \"waiting\" in
                          the report counts the cells that got no answer. After an add-in's command it is how long
                          the program takes the macros that the command's tasks queue later (default 0).
          --macro-code-access  let macros in run read and change macro code (Workbook.VBProject), as Excel's

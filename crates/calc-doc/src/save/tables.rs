@@ -81,7 +81,7 @@ fn sort_state(table: &Table) -> Vec<u8> {
     out.extend(b"</sortState>");
     out
 }
-/// The record of a sort that the model doesn't hold (by color or icon, of columns), for the place and the
+/// The record of a sort that the model doesn't hold (of columns, or in a way that isn't known), for the place and the
 /// columns that `table` has now: a key follows its column, and goes with it. `xml` is the part with the old place `was`.
 fn kept_sort_state(xml: &XmlPart, was: &str, table: &Table) -> Result<Vec<u8>, SaveRefusal> {
     let source = |xml: &XmlPart, name: &str| super::reader::element_sources(xml, |e| e.name.is(MAIN_NAMESPACE, name));

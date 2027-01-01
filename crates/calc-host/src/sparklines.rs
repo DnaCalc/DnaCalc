@@ -51,6 +51,15 @@ impl HostState {
         self.control_area(control.link.as_deref()?, sheet)
     }
 
+    /// The cells that a list of whole columns shows: those down to the last one that its sheet uses.
+    fn listed(&self, area: GridArea) -> GridArea {
+        if (area.first().row(), area.last().row()) != (1, Axis::Rows.size()) {
+            return area;
+        }
+        let last = self.used_area(area.sheet()).map_or(1, |used| used.last().row());
+        CellKey::new(area.sheet(), last, area.last().column()).ok().and_then(|last| GridArea::new(area.first(), last).ok()).unwrap_or(area)
+    }
+
     /// The cells that a form control on `sheet` names with `text`. Those of another workbook are on the sheet of the link.
     fn control_area(&self, text: &str, sheet: SheetId) -> Option<GridArea> {
         let area = |sheet, text: &str| match self.resolve_reference_text(CellKey::new(sheet, 1, 1).ok()?, text) {
@@ -563,7 +572,7 @@ impl HostState {
             .filter(|control| wanted(control))
             .map(|control| {
                 let link = self.form_control_link_area(sheet, control).map(GridArea::first);
-                let list = control.range.as_deref().and_then(|text| self.control_area(text, sheet)).filter(|area| area.cell_count() <= 10_000);
+                let list = control.range.as_deref().and_then(|text| self.control_area(text, sheet)).map(|area| self.listed(area)).filter(|area| area.cell_count() <= 10_000);
                 (control, link, list)
             })
             .collect();

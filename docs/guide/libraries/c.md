@@ -13,6 +13,9 @@ export PKG_CONFIG_PATH=$PWD/lib/pkgconfig LD_LIBRARY_PATH=$PWD/lib
 cc examples/loan.c $(pkg-config --cflags --libs dnacalc) -o loan && ./loan
 ```
 
+The last line needs a folder without spaces in its whole path, because the shell splits what `pkg-config` answers. In another folder,
+write `-Iinclude -Llib -ldnacalc` in its place.
+
 On Windows the libraries are in `bin`, and `lib` has the import libraries for the GNU linker. The calls are `stdcall` in the 32-bit
 build; the headers declare that.
 

@@ -104,6 +104,50 @@ pub fn inspection_reason(refusal: &calc_engine::InspectionRefusal) -> &'static s
     }
 }
 
+/// Why a cell shows no calculated value, as a sentence for the person at the sheet or the caller of a library.
+pub fn calculation_reason(refusal: &calc_engine::NotModeled) -> String {
+    use calc_engine::NotModeled;
+    use calc_fml::{reference::BindError, CompileError, EvalFault, Gap};
+    use calc_func::FunctionFault;
+    let function = |id| calc_func::catalogue().resolve(id).map_or_else(|_| "a function".to_owned(), |entry| entry.spelling().to_owned());
+    match refusal {
+        NotModeled::FormulaText => "The formula holds a broken character.".into(),
+        NotModeled::Compile(CompileError::Rejected { .. }) => "Excel does not accept this formula.".into(),
+        NotModeled::Compile(CompileError::Reference { error, .. }) => match error {
+            BindError::OutsideGrid => "The formula refers to a cell outside the sheet.".into(),
+            BindError::UnknownSheet { name } => format!("The workbook has no sheet {name}."),
+            BindError::UnknownTable { name } => format!("The workbook has no table {name}."),
+            BindError::UnknownColumn { name } => format!("The table has no column {name}."),
+            BindError::ExternalWorkbook => "DNA Calc cannot follow this reference to another workbook.".into(),
+            _ => "DNA Calc cannot follow a reference in this formula.".into(),
+        },
+        NotModeled::Compile(CompileError::NotModelled { gap, .. }) => match gap {
+            Gap::UnknownFunction { spelling } => format!("DNA Calc does not have the function {spelling}."),
+            Gap::NumberLiteral => "DNA Calc cannot read a number in this formula as Excel does.".into(),
+            Gap::Construct { construct, .. } if construct.ends_with("built-in function") => {
+                "DNA Calc does not have a function that this formula uses.".into()
+            }
+            Gap::Construct { construct, .. } => format!("DNA Calc cannot calculate a part of this formula yet: {construct}."),
+        },
+        NotModeled::Evaluation(EvalFault::MissingInput { .. }) => "The formula reads a cell that is not calculated.".into(),
+        NotModeled::Evaluation(EvalFault::NotModelled { construct, .. }) => {
+            format!("DNA Calc cannot calculate a part of this formula yet: {construct}.")
+        }
+        NotModeled::Evaluation(EvalFault::Function(fault)) => match fault {
+            FunctionFault::NotHeld { id, .. } | FunctionFault::Deferred { id, .. } => {
+                format!("DNA Calc does not have the function {}.", function(*id))
+            }
+            FunctionFault::NotImplemented { id, .. }
+            | FunctionFault::ExactUnavailable { id }
+            | FunctionFault::ReferenceUnreadable { id, .. } => {
+                format!("DNA Calc cannot calculate {} with these arguments yet.", function(*id))
+            }
+            _ => "DNA Calc cannot calculate a function in this formula yet.".into(),
+        },
+        NotModeled::Evaluation(_) | NotModeled::Result(_) => "DNA Calc cannot calculate this formula yet.".into(),
+    }
+}
+
 /// A name that the same change of the workbook defines, with the formula as it was entered.
 pub struct NameTogether<'a> {
     pub scope: NameScope,

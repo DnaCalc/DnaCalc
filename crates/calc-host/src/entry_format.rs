@@ -34,6 +34,8 @@ pub struct TypedEntry {
     /// The cells it went into and what they hold.
     pub edits: Vec<CellEdit>,
     pub route: EntryRoute,
+    /// What a validation rule says of it that warns or informs and does not stop it. Whoever enters it for a person asks.
+    pub alert: Option<crate::ValidationFailure>,
 }
 
 /// What the edits of an entry put in the cell `at`, or `None` when they empty it.

@@ -128,12 +128,22 @@ impl RowAbove {
 /// Whether the rules of data validation let in what the batch entered in `cells`. The entries are judged where they go, in
 /// the workbook as they make it: a limit in one field counts for the amount in another, and `=C2` of the row above is
 /// `=C3` in a table's new row.
-fn judge(host: &calc_host::HostState, after: &Arc<calc_doc_model::ModelRoot>, cells: &BTreeSet<CellKey>) -> Result<(), Refusal> {
+fn judge(host: &calc_host::HostState, after: &Arc<calc_doc_model::ModelRoot>, cells: &BTreeSet<CellKey>, warnings: &mut Vec<String>) -> Result<(), Refusal> {
     let entries: Vec<_> = cells.iter().map(|&at| (at, after.cell(at))).collect();
-    let refused = host.check_entries_in(after, &entries).into_iter().find(|(_, failure)| failure.style == calc_host::ErrorStyle::Stop);
-    match refused {
-        Some((at, failure)) => Err(Refusal::Validation { target: source_area(GridArea::cell(at)), reason: failure.to_string() }),
-        None => Ok(()),
+    for (at, failure) in host.check_entries_in(after, &entries) {
+        if failure.style == calc_host::ErrorStyle::Stop {
+            return Err(Refusal::Validation { target: source_area(GridArea::cell(at)), reason: failure.to_string() });
+        }
+        warn(warnings, &failure);
+    }
+    Ok(())
+}
+
+/// A rule that warns or informs lets the entry in once the person has read what it says.
+fn warn(warnings: &mut Vec<String>, alert: &calc_host::ValidationFailure) {
+    let alert = alert.to_string();
+    if !warnings.contains(&alert) {
+        warnings.push(alert);
     }
 }
 
@@ -3428,6 +3438,9 @@ fn prepare_one(
     )) {
         return Err(invalid("Paste the table as one workbook change"));
     }
+    for alert in typed.iter().filter(|entry| entry.route == EntryRoute::Entered).filter_map(|entry| entry.alert.as_ref()) {
+        warn(&mut warnings, alert);
+    }
     // A batch that formats cells itself (an entry with a line break wraps its cell) keeps its own
     // formats: its style table is the one committed.
     if !typed.is_empty() && !edits.iter().any(|edit| matches!(edit, CellEdit::Styles(_))) {
@@ -3488,7 +3501,7 @@ fn prepare_one(
             None => state.session_mut().preview_edits(&edits),
         }.map_err(refusal)?;
         if !judged.is_empty() {
-            judge(state.session().host(), &after, &judged)?;
+            judge(state.session().host(), &after, &judged, &mut warnings)?;
         }
         if !ranges_with_metadata.is_empty() {
             properties.extend(range_properties(&before, &after, &ranges_with_metadata, &edits));

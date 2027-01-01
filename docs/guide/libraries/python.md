@@ -147,7 +147,8 @@ PMT(B3/12, B2, -B1) = 2666.0741
 An annotation converts what the cell holds, by Excel's rules: `float`, `int`, `str`, `bool`, `datetime.date`, `datetime.datetime` or
 `numpy.ndarray`. `float | None` gives `None` for an empty cell. An `int` is rounded to the nearest whole number, and from
 halfway to the even one. Without an annotation the value comes as it is. An exception gives `#VALUE!`, and a division by
-zero `#DIV/0!`; `engine.failure` keeps the last one.
+zero `#DIV/0!`; `engine.failure` keeps the last one, and
+is `None` before there was any. It stays after a later call that succeeds, so look at the cell to know whether this call failed.
 
 ```python
 @engine.function
@@ -196,7 +197,8 @@ The item matching a search in one array, taken from another, with a fallback and
 ['lookup_value', 'lookup_array', 'return_array', 'if_not_found', 'match_mode', 'search_mode']
 ```
 
-An editor shows each function's arguments from the type information in the package.
+An editor shows each function's arguments from the type information in the package. They can be given by these names too:
+`engine.PMT(rate=0.01, nper=12, pv=-1000)`. A name that is a word of Python's own has an underscore behind it, `if_`.
 
 ## After closing
 

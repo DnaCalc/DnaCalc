@@ -9,6 +9,7 @@ Drives one workbook as a program drives one: inputs in, calculate, answers out, 
 ```json
 {
   "format": "dnacalc-drive/1",
+  "case": "loan-s",
   "workbook": "loan-s.xlsx",
   "repeat": 2000,
   "each": [["ramp", "Loan!B2", 0.05, 0.000125, 400], ["read", "Loan!B8:B33"]],
@@ -16,7 +17,7 @@ Drives one workbook as a program drives one: inputs in, calculate, answers out, 
 }
 ```
 
-`setup` holds steps done once before the first repetition. `each` is one repetition. `whole` is read in full before the first repetition and after the last. `whole`, like `setup`, `each` and `addins`, is a list in square brackets even with one entry. A case that reads no value fails. `macros` allows the workbook's macros. `addins` names XLL files that are loaded before the workbook.
+`case` is the name under which the results are written; the name of the file does not take its place. `setup` holds steps done once before the first repetition. `each` is one repetition. `whole` is read in full before the first repetition and after the last. `whole`, like `setup`, `each` and `addins`, is a list in square brackets even with one entry. A case that reads no value fails. `macros` allows the workbook's macros. `addins` names XLL files that are loaded before the workbook.
 
 | step | what it does |
 |---|---|
@@ -33,6 +34,8 @@ Drives one workbook as a program drives one: inputs in, calculate, answers out, 
 A write under automatic calculation calculates before it returns, so its time holds the calculation.
 
 ## Routes
+
+`cargo build -p model-drive` puts the program at `target/debug/model-drive`, and `cargo build -p calc-hosting-ffi` the library beside it. The routes `lib` and `model` need `--library` with the path of that library.
 
 `model-drive run <case or folder> --route <route> --out <folder>`
 

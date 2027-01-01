@@ -1861,11 +1861,9 @@ impl HostSession {
         policy: &SavePolicy,
         context: crate::ExcelSaveContext<'_>,
     ) -> Result<crate::OrdinarySave, SaveFailed> {
-        let save_copy = context.operation == crate::SaveOperation::SaveCopyAs;
         let demand = self.normalize_save_context(context)?;
         let mut policy = policy.clone();
         if let Some(active) = self.selected_sheet()
-            && (save_copy || self.active_chart().is_some() || self.host.saved_active_chart().is_some())
             && self.host.loaded.active_sheet() != Some(active)
             && self.host.model.sheet_by_id(active).is_some_and(|sheet| {
                 sheet.visibility() == calc_doc_model::SheetVisibility::Visible
@@ -3771,15 +3769,18 @@ impl HostSession {
                 _ => None,
             })
             .collect();
-        if !checked {
-            return Ok(TypedEntry { text: text.unwrap_or_default().to_owned(), format, edits, route });
+        // Excel's rules are for what a person enters; a macro writes what it likes.
+        if program || !checked {
+            return Ok(TypedEntry { text: text.unwrap_or_default().to_owned(), format, edits, route, alert: None });
         }
+        let mut alert = None;
         for (_, failure) in self.host.check_entries(&entries, &[]) {
             if failure.style == crate::validation::ErrorStyle::Stop {
                 return Err(IntentError::Validation(failure));
             }
+            alert.get_or_insert(failure);
         }
-        Ok(TypedEntry { text: text.unwrap_or_default().to_owned(), format, edits, route })
+        Ok(TypedEntry { text: text.unwrap_or_default().to_owned(), format, edits, route, alert })
     }
 
     /// An edit as the model holds it. A formula's text is put in its file form
@@ -4764,7 +4765,7 @@ impl HostSession {
         let filled = self.filled_by_new_rows(edits);
         let base = self.host.revision();
         self.host.replaying = shown.is_some();
-        let mut moving: Vec<SheetId> = edits.iter().filter_map(|edit| if let CellEdit::Axis(edit) = edit { Some(edit.sheet()) } else { None }).collect();
+        let mut moving: Vec<SheetId> = edits.iter().filter_map(CellEdit::moves_objects_of).collect();
         moving.dedup();
         let committed = self.moving_controls(&moving, |session| dispatch_slice(&mut session.host, base, edits));
         self.host.replaying = false;
@@ -5064,7 +5065,10 @@ impl HostSession {
         } else {
             let same = self.host.axis_edits.iter().zip(&way.axis_edits).take_while(|(now, then)| now == then).count();
             let apart = self.host.axis_edits[same..].iter().chain(&way.axis_edits[same..]);
-            let sheets: BTreeSet<SheetId> = apart.map(|edit| edit.sheet()).collect();
+            let mut sheets: BTreeSet<SheetId> = apart.map(|edit| edit.sheet()).collect();
+            if self.host.model().definitions().axis_layouts() != model.definitions().axis_layouts() {
+                sheets.extend(model.sheets().iter().map(|entry| entry.id()));
+            }
             let sheets: Vec<SheetId> = sheets.into_iter().collect();
             self.moving_controls(&sheets, |session| crate::command::restore(&mut session.host, &model, way.clone(), shown[0]))
         }

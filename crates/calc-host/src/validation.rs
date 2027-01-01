@@ -1052,6 +1052,15 @@ impl HostState {
         if let Ok(n) = text.trim().parse::<f64>() {
             return n.is_finite().then_some(n);
         }
+        match self.criterion(text, origin, at, context)?.core_ref() {
+            CoreRef::Number(n) if n.is_finite() => Some(n),
+            _ => None,
+        }
+    }
+
+    /// The value of a rule's formula `text` for the cell `at`.
+    fn criterion(&self, text: &str, origin: CellKey, at: CellKey, context: Option<&DetachedEvaluationContext<'_>>) -> Option<CalcValue> {
+        let text = text.trim_start_matches('=');
         let owned;
         let context = match context {
             Some(context) => context,
@@ -1073,10 +1082,7 @@ impl HostState {
         let formula = context
             .compile(text, origin, calc_fml::FormulaForm::Legacy)
             .ok()?;
-        match formula.evaluate_in(context, at).ok()?.core_ref() {
-            CoreRef::Number(n) if n.is_finite() => Some(n),
-            _ => None,
-        }
+        formula.evaluate_in(context, at).ok()
     }
 
     /// Inspect the current published cell, independent of whether its entry alert is enabled.
@@ -1172,8 +1178,17 @@ impl HostState {
                 ValidationStatus::Invalid(failure_of(rule))
             });
         }
+        // A bound that is an error, such as a cell that is gone, allows nothing (Excel 16.0.20729, 1 January 2027).
+        let is_error = |text: &Option<String>, only: Option<calc_value::WorksheetErrorCode>| {
+            let value = text.as_deref().and_then(|text| self.criterion(text, origin, at, Some(context)));
+            value.is_some_and(|value| matches!(value.core_ref(), CoreRef::Error(error) if only.is_none_or(|only| only == error)))
+        };
+        let two = matches!(rule.operator.as_str(), "between" | "notBetween" | "");
         match rule.kind.as_str() {
             "whole" | "decimal" | "date" | "time" | "textLength" => {
+                if is_error(&rule.formula1, None) || two && is_error(&rule.formula2, None) {
+                    return Some(ValidationStatus::Invalid(failure_of(rule)));
+                }
                 if !matches!(
                     rule.operator.as_str(),
                     "" | "between"
@@ -1190,7 +1205,7 @@ impl HostState {
                 if self
                     .validation_bound(&rule.formula1, origin, at, Some(context))
                     .is_none()
-                    || (matches!(rule.operator.as_str(), "between" | "notBetween" | "")
+                    || (two
                         && self
                             .validation_bound(&rule.formula2, origin, at, Some(context))
                             .is_none())
@@ -1200,6 +1215,10 @@ impl HostState {
             }
             "list" => {
                 if self.validation_list_in(at, false, Some(context)).is_none() {
+                    // Read as one cell, a range can give #VALUE!, which says nothing of the list.
+                    if is_error(&rule.formula1, Some(calc_value::WorksheetErrorCode::Ref)) {
+                        return Some(ValidationStatus::Invalid(failure_of(rule)));
+                    }
                     return unavailable("The validation list has no current values");
                 }
             }
