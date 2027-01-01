@@ -1244,8 +1244,8 @@ fn macro_owner(mut books: Vec<Listed>, active: Option<u64>, name: &str) -> Optio
 
 impl WorkbookAutomation {
     /// `Application.Run` for an add-in without VBA: the macro of an open workbook or a VBA add-in.
-    /// This model holds the session of its workbook meanwhile. A macro of that workbook gets the session, and a macro of
-    /// another one reaches the workbook through this model.
+    /// An add-in's command that is running holds the session of its workbook: a macro of that workbook gets the session, and
+    /// a macro of another one reaches the workbook through this model. For a program nothing is held.
     pub fn run_macro(self: &Rc<Self>, name: &str, arguments: &[AutoValue]) -> Reply {
         match self.run_workbook_macro(name, arguments)? {
             Some(answer) => Ok(answer),
@@ -1269,7 +1269,7 @@ impl WorkbookAutomation {
         match (reply, lent) {
             (Some(reply), _) => reply.map(Some),
             (None, Some(Err(why))) => Err(why),
-            (None, _) => Err(super::busy()),
+            (None, _) => runner.run(name, &request, given).map(Some),
         }
     }
     /// `Application.Run` of what an add-in registered. `None` when no add-in has `name`.
