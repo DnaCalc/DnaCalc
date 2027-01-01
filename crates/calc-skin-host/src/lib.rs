@@ -3209,7 +3209,7 @@ impl Connection {
         }
         // The opened workbook's formulas reach outside it as its macro security allows
         // (dc-psyfa), from its first calculation.
-        session.set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(choice.policy.level()));
+        choice.limit_formulas(&mut session);
         if let Some(connector) = rtd_connector {
             session.set_rtd_connector(connector);
         }

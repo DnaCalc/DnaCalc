@@ -43,6 +43,7 @@ mod application;
 pub use application::qualified_address;
 pub use scheduled::seconds_until;
 pub(crate) mod books;
+mod guarded_code;
 mod registered_macros;
 pub use registered_macros::{AddinCommands, CallAddin};
 mod scheduled;
@@ -2537,6 +2538,9 @@ impl ObjectModel for WorkbookAutomation {
         let newest = if self.handlers.implements(call.interface, call.member) { None } else { call.newest() };
         let extended = form_design::as_extender(target, call);
         let call = extended.as_ref().or(newest.as_ref()).unwrap_or(call);
+        let runtime = self.runtime();
+        let guarded = self.host.runs_guarded() || self.policy.level() != calc_object_model::policy::MacroSecurity::Unguarded;
+        let _caller = runtime.guarded_code().enter(guarded);
         self.policy.check(call)?;
         let _ = self.host.with_invocation(&mut |context| {
             if !works_on_arguments(call) {

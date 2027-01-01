@@ -202,6 +202,7 @@ pub fn open(bytes: &[u8]) -> Result<(Session, Option<calc_doc::SessionVba>), Ope
             .unwrap_or_default();
         session.set_look(style, rules);
     }
+    session.hold_rtd();
     Ok((session, file.vba))
 }
 

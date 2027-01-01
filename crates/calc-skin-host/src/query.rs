@@ -1736,7 +1736,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 layout_edited: stamp.view != state.saved_at.view,
                 date1904: host.declared_date1904(),
                 macros: host.model().definitions().macro_enabled(),
-                file_macros: state.macros.status(),
+                file_macros: state.macro_status(),
                 pending_proposals: state.proposals.values().filter(|proposal| {
                     proposal.review.units.iter().any(|unit| unit.status == ProposalStatus::Pending)
                 }).count() as u64,

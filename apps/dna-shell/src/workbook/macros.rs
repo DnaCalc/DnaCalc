@@ -21,7 +21,8 @@ pub(super) struct MacroCard {
     busy: RwSignal<bool>,
     error: RwSignal<Option<String>>,
     /// The workbook whose bar the person closed without a choice.
-    hidden: RwSignal<Option<WorkbookId>>,
+    /// The workbook whose bar the person closed, and whether it told of held formulas.
+    hidden: RwSignal<Option<(WorkbookId, bool)>>,
     field: NodeRef<leptos::html::Input>,
 }
 
@@ -188,6 +189,9 @@ impl MacroCard {
         move || {
             let file = session.summary()?.file_macros?;
             let workbook = session.stamp()?.workbook;
+            if !file.held_formulas.is_empty() && self.hidden.get() != Some((workbook, true)) {
+                return Some(self.held_bar(session, workbook, &file).into_any());
+            }
             Some(if file.levels.is_empty() {
                 self.page_bar(session, file).into_any()
             } else {
@@ -196,10 +200,37 @@ impl MacroCard {
         }
     }
 
+    /// A Guarded macro changed this workbook, whose formulas may reach outside it. The person decides about what is new.
+    fn held_bar(self, session: Session, workbook: WorkbookId, file: &FileMacros) -> impl IntoView + use<> {
+        let level = file.policy.own();
+        let more = file.held_formulas.len().saturating_sub(3);
+        let asked = file.held_formulas.iter().take(3).map(String::as_str).collect::<Vec<_>>().join(", ");
+        let asked = if more > 0 { format!("{asked} and {more} more") } else { asked };
+        let idle = move || !self.busy.get() && !session.mode().editing();
+        view! {
+            <section class="dna-macro-bar" data-dnacalc="held-formulas-bar" aria-label="Formulas held back">
+                {shield()}
+                <p role="status"><strong>"Some formulas are held back."</strong>
+                    " A Guarded macro or add-in changed this workbook, so its formulas reach nothing new until you allow it: "{asked}"."
+                </p>
+                <span class="dna-macro-bar-choices">
+                    <button type="button" data-dnacalc="allow-formulas" disabled=move || !idle()
+                        on:click=move |_| {
+                            self.busy.set(true);
+                            let allow = Operation::SetWorkbookMacros { workbook, level, unblock: true };
+                            session.operate_then(allow, None, move |_| self.busy.set(false));
+                        }>"Allow"</button>
+                    <button type="button" class="dna-macro-hide" aria-label="Close" title="Close. The formulas stay held back."
+                        on:click=move |_| self.hidden.set(Some((workbook, true)))>"×"</button>
+                </span>
+            </section>
+        }
+    }
+
     /// Asks about a file whose macros do not run because nobody has decided about them, or says why they could not
     /// start. A decision ends it: the status strip says the level from then on, and opens the same dialog.
     fn file_bar(self, session: Session, workbook: WorkbookId, file: FileMacros) -> Option<impl IntoView + use<>> {
-        if self.hidden.get() == Some(workbook) {
+        if self.hidden.get().is_some_and(|(hidden, _)| hidden == workbook) {
             return None;
         }
         let undecided = file.undecided();
@@ -247,7 +278,7 @@ impl MacroCard {
                         on:click=move |_| { let _ = session.command(SECURITY); }>
                         {if guarded { "More choices…" } else { "Macro security…" }}</button>
                     <button type="button" class="dna-macro-hide" aria-label="Close" title="Close. The macros stay as they are."
-                        data-dnacalc="macro-bar-close" on:click=move |_| self.hidden.set(Some(workbook))>"×"</button>
+                        data-dnacalc="macro-bar-close" on:click=move |_| self.hidden.set(Some((workbook, false)))>"×"</button>
                 </span>
             </section>
         })
