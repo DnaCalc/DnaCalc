@@ -1,0 +1,25 @@
+FONTLOG for the fonts in morrow-sans/
+
+These fonts are metric-compatible with fonts shipped with Microsoft Office/Windows
+(the same character widths), so documents keep their line and page breaks.
+They contain no glyph outlines or other font data files from those fonts.
+
+They are modified versions of these SIL Open Font License fonts:
+
+- Open Sans: Copyright 2020 The Open Sans Project Authors (https://github.com/googlefonts/opensans)
+- Noto Sans: Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
+- NotoSansMath: Copyright 2022 The Noto Project Authors (https://github.com/notofonts)
+- NotoSansSymbols: Copyright 2022 The Noto Project Authors (https://github.com/notofonts)
+- NotoSansSymbols2: Copyright 2022 The Noto Project Authors (https://github.com/notofonts)
+- NotoSansCoptic: Copyright 2022 The Noto Project Authors (https://github.com/notofonts)
+- NotoSansArmenian: Copyright 2022 The Noto Project Authors (https://github.com/notofonts)
+- NotoSansArabic: Copyright 2022 The Noto Project Authors (https://github.com/notofonts)
+- NotoSansBengali: Copyright 2022 The Noto Project Authors (https://github.com/notofonts)
+- NotoSansGujarati: Copyright 2022 The Noto Project Authors (https://github.com/notofonts)
+- NotoSansTamil: Copyright 2022 The Noto Project Authors (https://github.com/notofonts)
+- NotoSansThai: Copyright 2022 The Noto Project Authors (https://github.com/notofonts)
+- NotoSansKhmer: Copyright 2022 The Noto Project Authors (https://github.com/notofonts)
+- NotoSansMono: Copyright 2022 The Noto Project Authors (https://github.com/notofonts)
+
+Styles: 20. Version 1.400.
+Reserved Font Names of the base fonts are not used in these fonts' names.

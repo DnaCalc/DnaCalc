@@ -162,6 +162,30 @@ impl Desk {
                 let _ = window.add_event_listener_with_callback(event, changed.as_ref().unchecked_ref());
             }
         }
+        // The fonts: another one was chosen, or a file came that the browser draws in.
+        let faces = document().fonts();
+        let other = Closure::<dyn Fn(web_sys::Event)>::new(move |event: web_sys::Event| {
+            let drawn_anew = self.held.try_with_value(|held| {
+                let all = event.type_() == dna_kit::fonts::CHANGED;
+                (all || held.characters.alone()).then(|| held.characters.forget()).is_some()
+            });
+            if drawn_anew == Some(true) {
+                self.redraw();
+            }
+        });
+        if let Some(window) = web_sys::window() {
+            let _ = window.add_event_listener_with_callback(dna_kit::fonts::CHANGED, other.as_ref().unchecked_ref());
+        }
+        let _ = faces.add_event_listener_with_callback("loadingdone", other.as_ref().unchecked_ref());
+        let other = StoredValue::new_local((faces, other));
+        on_cleanup(move || {
+            let _ = other.try_with_value(|(faces, other)| {
+                let _ = faces.remove_event_listener_with_callback("loadingdone", other.as_ref().unchecked_ref());
+                if let Some(window) = web_sys::window() {
+                    let _ = window.remove_event_listener_with_callback(dna_kit::fonts::CHANGED, other.as_ref().unchecked_ref());
+                }
+            });
+        });
         let changed = StoredValue::new_local(changed);
         on_cleanup(move || {
             let _ = changed.try_with_value(|changed| {

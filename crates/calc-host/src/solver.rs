@@ -349,18 +349,21 @@ impl Model for OnFastCalc<'_, '_> {
     fn linear(&mut self) -> Vec<Option<Linear>> {
         let inputs: Vec<_> = self.changing.iter().map(|cell| Input { cell: *cell, may_be: Domain::Number }).collect();
         let zero = vec![CalcValue::number(0.0); inputs.len()];
-        // The engine says for all results of a point together whether they are linear, so each has a point of its own.
-        let line = |cell: &CellKey| {
-            let point = self.fast.point(&inputs, &zero, &[*cell]);
-            let constant = point.value(0).as_ref().ok()?.as_number()?;
+        let point = self.fast.point(&inputs, &zero, self.results);
+        let line = |result: usize| {
+            if !point.is_linear(result) {
+                return None;
+            }
+            let constant = point.value(result).as_ref().ok()?.as_number()?;
             let slope = |slope| match slope {
                 Slope::By { slope, .. } => Some(slope),
                 _ => None,
             };
-            let by = point.backward(&[1.0]).into_iter().map(slope).collect::<Option<_>>()?;
-            point.is_linear().then_some(Linear { by, constant })
+            let only: Vec<f64> = (0..self.results.len()).map(|other| if other == result { 1.0 } else { 0.0 }).collect();
+            let by = point.backward(&only).into_iter().map(slope).collect::<Option<_>>()?;
+            Some(Linear { by, constant })
         };
-        self.results.iter().map(line).collect()
+        (0..self.results.len()).map(line).collect()
     }
 
     fn goes_on(&mut self) -> bool {

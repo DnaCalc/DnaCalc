@@ -28,6 +28,8 @@ pub mod files;
 pub mod workshop;
 pub mod fill_lists;
 pub mod excel_version;
+pub mod fonts;
+pub mod notice;
 pub mod processor;
 pub mod report;
 pub mod table_typing;

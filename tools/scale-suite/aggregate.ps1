@@ -1,0 +1,109 @@
+# Reuse bench --one-growth's fan oracle. A1 is edited from 1 to 2 and every
+# formula Bk must equal A1+k, before and after saving and reopening.
+$AggregateShapes=@('sum','zero','leading-zero','inside','leading-input','split',
+    'average','extra-one','averagea','count','max','sumif','indirect','offset','index')
+foreach($kind in 'subtotal9','subtotal109','aggregate0','aggregate4','sparse'){
+    $AggregateShapes+="$kind-aligned","$kind-below"
+}
+
+function New-AggregateBook($Job){
+    $m=[int]$Job.cols
+    $n=[int]$Job.rows
+    $range='$C$1:$C$'+$m
+    $inputCell='$A$1'
+    $half=[int][math]::Floor($m/2)
+    $parts='$C$1:$C$'+$half+',$C$'+($half+1)+':$C$'+$m
+    # Sparse controls keep both copies in the file. Only the reference moves.
+    $sparse=$Job.shape -match '-(aligned|below)$'
+    if($sparse){
+        $below=[math]::Max($m,$n)+1
+        $last=$below+$m-1
+        $occupied=1,$m,$below,$last
+        if($Job.shape.EndsWith('-below')){$range='$C$'+$below+':$C$'+$last}
+        $expression=switch ($Job.shape.Split('-')[0]){
+            'subtotal9'   {"SUBTOTAL(9,$range)-2+$inputCell"}
+            'subtotal109' {"SUBTOTAL(109,$range)-2+$inputCell"}
+            'aggregate0'  {"_xlfn.AGGREGATE(9,0,$range)-2+$inputCell"}
+            'aggregate4'  {"_xlfn.AGGREGATE(9,4,$range)-2+$inputCell"}
+            'sparse'      {"SUM($range)-2+$inputCell"}
+        }
+    }else{
+        $expression=switch -CaseSensitive ($Job.shape){
+            'sum'           {"SUM($range)-$m+$inputCell"}
+            'zero'          {"SUM($range,0)-$m+$inputCell"}
+            'leading-zero'  {"SUM(0,$range)-$m+$inputCell"}
+            'inside'        {"SUM($range,$inputCell)-$m"}
+            'leading-input' {"SUM($inputCell,$range)-$m"}
+            'split'         {"SUM($parts)-$m+$inputCell"}
+            'average'       {"AVERAGE($range)-1+$inputCell"}
+            'extra-one'     {"AVERAGE($range,1)-1+$inputCell"}
+            'averagea'      {"AVERAGEA($range)-1+$inputCell"}
+            'count'         {"COUNT($range)-$m+$inputCell"}
+            'max'           {"MAX($range)-1+$inputCell"}
+            'sumif'         {"SUMIF($range,1)-$m+$inputCell"}
+            'indirect'      {'SUM(INDIRECT("C1:C'+$m+'"))-'+$m+'+$A$1'}
+            'offset'        {'SUM(OFFSET($C$1,0,0,'+$m+',1))-'+$m+'+$A$1'}
+            'index'         {'SUM($C$1:INDEX('+$range+','+$m+'))-'+$m+'+$A$1'}
+            default         {throw "Unknown aggregate shape $($Job.shape)"}
+        }
+    }
+
+    $rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+    $ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'
+    function Write-Part($Name,$Content){
+        $entry=$zip.CreateEntry($Name)
+        $entry.LastWriteTime=[datetimeoffset]'2000-01-01T00:00:00+00:00'
+        $writer=[IO.StreamWriter]::new($entry.Open(),[Text.UTF8Encoding]::new($false))
+        try {$writer.Write($Content)} finally {$writer.Dispose()}
+    }
+    function Write-Relationship($Name,$Type,$Target){
+        Write-Part $Name ('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+            '<Relationship Id="rId1" Type="'+$rel+'/'+$Type+'" Target="'+$Target+'"/></Relationships>')
+    }
+    $zip=[IO.Compression.ZipFile]::Open($Job.path,[IO.Compression.ZipArchiveMode]::Create)
+    try {
+        Write-Part '[Content_Types].xml' ('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'+
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'+
+            '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'+
+            '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')
+        Write-Relationship '_rels/.rels' 'officeDocument' 'xl/workbook.xml'
+        Write-Part 'xl/workbook.xml' ('<workbook xmlns="'+$ns+'" xmlns:r="'+$rel+'">'+
+            '<sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>')
+        Write-Relationship 'xl/_rels/workbook.xml.rels' 'worksheet' 'worksheets/sheet1.xml'
+        $xml=[Text.StringBuilder]::new('<worksheet xmlns="'+$ns+'"><sheetData>')
+        $end=if($sparse){$last}else{[math]::Max($m,$n)}
+        for($i=1;$i -le $end;$i++){
+            $hasValue=if($sparse){$i -in $occupied}else{$i -le $m}
+            if(!$hasValue -and $i -gt $n){continue}
+            $null=$xml.Append('<row r="'+$i+'">')
+            if($i -eq 1){$null=$xml.Append('<c r="A1"><v>1</v></c>')}
+            if($i -le $n){$null=$xml.Append('<c r="B'+$i+'"><f>'+$expression+'+ROW()</f></c>')}
+            if($hasValue){$null=$xml.Append('<c r="C'+$i+'"><v>1</v></c>')}
+            $null=$xml.Append('</row>')
+        }
+        Write-Part 'xl/worksheets/sheet1.xml' $xml.Append('</sheetData></worksheet>').ToString()
+    } finally {$zip.Dispose()}
+}
+
+function Read-FanPoint($Job,[string]$Line,$Threads){
+    $prefix='dnacalc-growth/1 '
+    if(!$Line.StartsWith($prefix)){throw 'Expected one growth result'}
+    $r=$Line.Substring($prefix.Length)|ConvertFrom-Json
+    # --one-growth also returns exit code zero for a failed correctness check.
+    if($r.failed){throw $r.failed}
+    if($r.shape -ne 'fan' -or $r.checked -ne $Job.rows -or $r.rung -ne $Job.rows -or
+        $r.threads -ne $Threads -or $r.edit_cell -ne 'Sheet1!A1'){throw 'Unexpected growth result'}
+    $phases=[ordered]@{}
+    foreach($phase in 'first','full','edit','save'){
+        $seconds=$r.($phase+'_s')
+        if($null -eq $seconds){throw "Missing $phase"}
+        $phases[$phase]=1e6*$seconds
+        if($phase -ne 'save'){$phases[$phase+'_published']=$r.($phase+'_published')}
+    }
+    # The raw growth record describes the fan oracle. UNIQUE has one actual anchor.
+    if($Job.unique -and ($r.first_published -ne 1 -or $r.full_published -ne 1 -or $r.edit_published -ne 1)){
+        throw 'Expected one published anchor per phase'
+    }
+    [pscustomobject]@{shape=$Job.shape;rows=$Job.rows;cols=$Job.cols;threads=$r.threads
+        open=1e6*$r.open_s;phases=$phases;growth=$r}
+}

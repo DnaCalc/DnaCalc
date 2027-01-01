@@ -30,6 +30,22 @@ self.setTimeout = (task, ...rest) => timer((...given) => {
     throw told(error);
   }
 }, ...rest);
+// What the forms and the page say to each other, for a case that fails.
+const traffic = [];
+const note = (way, data) => {
+  if (typeof data === "string") traffic.push(`${Math.round(performance.now())} ${way} ${data.replace(/"(steps|tables|faces|ranges)":.*/, '"$1"...').slice(0, 160)}`);
+};
+const post = MessagePort.prototype.postMessage;
+MessagePort.prototype.postMessage = function (data, ...rest) {
+  note("out", data);
+  return post.call(this, data, ...rest);
+};
+self.addEventListener("message", ({ ports }) => ports[0]?.addEventListener("message", event => note("in", event.data)));
+const heard = probe.onmessage;
+probe.onmessage = event => {
+  if (event.data !== "traffic") return heard(event);
+  probe.postMessage({ phase: "traffic", traffic });
+};
 // Safari lets timers come while the program waits for a file. Every browser does so here.
 const ticks = [];
 const every = self.setInterval.bind(self);
