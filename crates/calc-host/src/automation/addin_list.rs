@@ -124,6 +124,13 @@ impl WorkbookAutomation {
     /// macro security of the add-in and not by that of the caller. A caller at Guarded does not come this far.
     fn register_xll(&self, _target: &ObjectRef, call: &Call<'_>) -> Reply {
         let [path] = call.args.as_slice() else { return Err(geometry::bad_count()) };
+        // Guarded code loads no native code, whatever the add-in's own level and whoever calls for it. The policy of the object
+        // model does not know the level of a workbook's macros.
+        if self.runtime().guarded_code_runs() {
+            return Err(AutoError::PolicyDenied {
+                capability: calc_object_model::descriptor::Capability::Ffi.key(), subject: call.label(), number: 70,
+            });
+        }
         let path = self.full_path(&path.as_text().ok_or_else(geometry::type_mismatch)?);
         let load = self.runtime().addin_loader()
             .ok_or_else(|| AutoError::not_modelled("Application.RegisterXLL in a program without the Add-ins window", "dc-3z08o"))?;
