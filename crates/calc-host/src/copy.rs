@@ -118,7 +118,7 @@ impl fmt::Display for CopyRefusal {
             Self::MultipleSelections => f.write_str("That command cannot be used on multiple selections."),
             Self::TransposeCut => f.write_str("Transposing a cut is not modelled (dc-971p); use Copy first"),
             Self::TransposeTable => f.write_str("Transposing table cells is not modelled (dc-971p); copy their Values to an ordinary range first"),
-            Self::TransposeArray => f.write_str("Transposing array formulas is not modelled (dc-971p); choose Values or Cell formats instead"),
+            Self::TransposeArray => f.write_str("Transposing formulas entered with Ctrl+Shift+Enter is not modelled (dc-971p); choose Values or Cell formats instead"),
             Self::TransposeFill => f.write_str("Transposing a fill is not modelled (dc-971p); copy the cells and use Paste instead"),
             Self::LegacyFill => f.write_str(
                 "fill from a legacy array is not modelled; copy its whole extent instead",
@@ -373,6 +373,39 @@ impl CopyShape {
         }
     }
 
+    /// Without the rows that do not show, for a copy under a filter that has chosen rows. Copied cells that all are hidden
+    /// stay. Whether the rows that are left have gaps.
+    fn leave_out_hidden_rows(&mut self, host: &HostState) -> bool {
+        let sheet = self.bounds.sheet();
+        let layouts = host.model.definitions().visible_axis_layouts_for(sheet);
+        let first = self.bounds.first();
+        let rows: Vec<u32> = match &self.axes {
+            Some(axes) => axes.rows.clone(),
+            None => (first.row()..=self.bounds.last().row()).collect(),
+        };
+        let shown: Vec<u32> =
+            rows.iter().copied().filter(|&row| !layouts.get(sheet, calc_doc_model::Axis::Rows, row).hidden()).collect();
+        let (Some(&top), Some(&bottom)) = (shown.first(), shown.last()) else { return false };
+        if shown.len() == rows.len() {
+            return false;
+        }
+        let columns: Vec<u32> = match &self.axes {
+            Some(axes) => axes.columns.clone(),
+            None => (first.column()..=self.bounds.last().column()).collect(),
+        };
+        let key = |row, column| CellKey::new(sheet, row, column).expect("within the copied cells");
+        self.bounds = GridArea::new(key(top, first.column()), key(bottom, self.bounds.last().column())).expect("one worksheet");
+        let gaps = shown.len() as u64 != u64::from(self.bounds.row_count());
+        let whole = !gaps && columns.len() as u64 == u64::from(self.bounds.column_count());
+        self.axes = (!whole).then_some(PackedAxes { rows: shown, columns });
+        gaps
+    }
+
+    /// The rows copied, in order, where the copied cells have gaps.
+    pub(crate) fn packed_rows(&self) -> Option<&[u32]> {
+        self.axes.as_ref().map(|axes| axes.rows.as_slice())
+    }
+
     fn positions(ranges: impl Iterator<Item = (u32, u32)>) -> Vec<u32> {
         let mut ranges: Vec<_> = ranges.collect();
         ranges.sort_unstable();
@@ -486,6 +519,8 @@ pub struct CopySnapshot {
     shape: CopyShape,
     /// The cells that were copied, where they are more than those of `shape`.
     named: Option<CopyShape>,
+    /// A filter hides rows between the copied ones: an ordinary paste brings values instead of formulas.
+    scattered: bool,
     /// The full name of the workbook, by which another one links to it.
     book: String,
     pub(crate) merges: Vec<GridArea>,
@@ -562,11 +597,32 @@ impl CopySnapshot {
 
     /// Capture aligned ranges as one clipboard grid, keeping their original cell coordinates.
     pub fn capture_areas(host: &HostState, areas: &[GridArea]) -> Result<Self, CopyRefusal> {
-        let (held, named) = held_part(host, areas)?;
+        Self::capture_rows(host, areas, false)
+    }
+
+    /// Capture what Copy takes of `areas`: on a worksheet where a filter has chosen rows only the rows that show, those
+    /// hidden by hand and those outside the filter's range too. A paste of rows with gaps between them brings the formats
+    /// and values, not the formulas, unless it is transposed (Excel 16.0.20729, engine cases ms-pastegrid-*). Cut takes
+    /// every row.
+    pub fn capture_copy(host: &HostState, areas: &[GridArea]) -> Result<Self, CopyRefusal> {
+        let filtered = areas.first().is_some_and(|area| crate::filter::chooses_rows(host, area.sheet()));
+        Self::capture_rows(host, areas, filtered)
+    }
+
+    fn capture_rows(host: &HostState, areas: &[GridArea], only_shown: bool) -> Result<Self, CopyRefusal> {
+        let (mut held, mut named) = held_part(host, areas)?;
+        let mut scattered = false;
+        if only_shown {
+            scattered = held.leave_out_hidden_rows(host);
+            if let Some(named) = &mut named {
+                named.leave_out_hidden_rows(host);
+            }
+        }
         let mut snapshot = Self::capture_shape(host, held)?;
+        snapshot.scattered = scattered;
         // Whole columns: their format in the rows under the cells held here.
         if let Some(named) = named.as_ref().filter(|named| named.bounds.row_count() > snapshot.shape.bounds.row_count()) {
-            let below = named.bounds.first().row() + snapshot.shape.size().0;
+            let below = snapshot.shape.bounds.last().row() + 1;
             for column in 0..named.size().1 {
                 let at = CellKey::new(named.bounds.sheet(), below, named.source(0, column).column()).expect("inside the worksheet");
                 snapshot.styles.insert(at, host.cell_style(at));
@@ -648,6 +704,7 @@ impl CopySnapshot {
         Ok(Self {
             shape,
             named: None,
+            scattered: false,
             book: host.full_name(),
             merges: Vec::new(),
             model: Arc::clone(&host.model),
@@ -789,22 +846,11 @@ impl CopySnapshot {
         }
         if transpose
             && matches!(mode.base(), PasteMode::All | PasteMode::Formulas)
-            && (self
-                .spills
-                .iter()
-                .any(|area| area.cell_count() > 1 && contains(area.first()))
-                || self
-                    .model
-                    .definitions()
-                    .arrays_meeting(self.area())
-                    .into_iter()
-                    .any(|array| {
-                        if array.kind() == calc_doc_model::ArrayKind::Legacy {
-                            self.shape.project(array.area()).is_some()
-                        } else {
-                            array.area().cell_count() > 1 && contains(array.anchor())
-                        }
-                    }))
+            // A formula that spills is turned as any other, and its result spills from there as it did (Excel
+            // 16.0.20729, engine case ms-pastegrid-rotate).
+            && self.model.definitions().arrays_meeting(self.area()).into_iter().any(|array| {
+                array.kind() == calc_doc_model::ArrayKind::Legacy && self.shape.project(array.area()).is_some()
+            })
         {
             return Err(CopyRefusal::TransposeArray);
         }
@@ -1520,7 +1566,16 @@ pub(crate) fn copy_edits(
     to: GridArea,
     cut: bool,
 ) -> Result<Vec<CellEdit>, CopyRefusal> {
-    CopySnapshot::capture(host, from)?.edits(host, to, PasteMode::All, cut, None)
+    let snapshot = if cut { CopySnapshot::capture(host, from) } else { CopySnapshot::capture_copy(host, &[from]) };
+    snapshot?.edits(host, to, PasteMode::All, cut, None)
+}
+
+/// The cells that a copy of `from` takes formulas from ([`CopySnapshot::capture_copy`]); none under a filter that leaves
+/// gaps between them.
+pub(crate) fn copied_area(host: &HostState, from: GridArea) -> Option<GridArea> {
+    let mut shape = CopyShape::rectangle(from);
+    let gaps = crate::filter::chooses_rows(host, from.sheet()) && shape.leave_out_hidden_rows(host);
+    (!gaps).then_some(shape.bounds)
 }
 
 /// Under Manual calculation Excel places a copied or filled formula together with the value its source
@@ -1657,16 +1712,18 @@ impl ShownFrom {
                 spills.retain(|spill| target.contains(spill.anchor()));
                 (held, spills)
             }
-            Source::Moved { area, rows } => (shown_values_of_moved_rows(host, *area, rows, edits), Vec::new()),
-            Source::MovedColumns { area, columns } => (shown_values_of_moved(host, *area, columns, true, edits), Vec::new()),
+            Source::Moved { area, rows } => shown_values_of_moved_rows(host, *area, rows, edits),
+            Source::MovedColumns { area, columns } => shown_values_of_moved(host, *area, columns, true, edits),
         }
     }
 }
 
 /// Which cells a paste or a fill copies formulas from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Copied {
     pub(crate) from: GridArea,
+    /// The rows of `from` that are copied, where not all are.
+    pub(crate) rows: Option<Vec<u32>>,
     /// The cell that the first one of `from` is copied to, or that a fill repeats it from.
     pub(crate) start: CellKey,
     pub(crate) transposed: bool,
@@ -1676,12 +1733,13 @@ impl Copied {
     /// See [`shown_values_of_sources`], for the formulas in `edits`. A transposed one comes with its value too (Excel
     /// 16.0.20729, engine case creator-transpose-manual).
     pub(crate) fn shown(
-        self,
+        &self,
         host: &HostState,
         edits: &[CellEdit],
     ) -> (Vec<(CellKey, calc_engine::FormulaResult)>, Vec<calc_engine::Spill>) {
         let (mut held, mut spills) = (Vec::new(), Vec::new());
         let first = self.from.first();
+        let row_count = self.rows.as_ref().map_or(self.from.row_count(), |rows| rows.len() as u32);
         for edit in edits {
             let at = match edit {
                 CellEdit::Set { at, input: CellInput::Formula(_) } => *at,
@@ -1690,13 +1748,14 @@ impl Copied {
             };
             let steps = |to: u32, start: u32, count: u32| (i64::from(to) - i64::from(start)).rem_euclid(i64::from(count)) as u32;
             let (row, column) = if self.transposed {
-                let row = steps(at.column(), self.start.column(), self.from.row_count());
+                let row = steps(at.column(), self.start.column(), row_count);
                 (row, steps(at.row(), self.start.row(), self.from.column_count()))
             } else {
-                let row = steps(at.row(), self.start.row(), self.from.row_count());
+                let row = steps(at.row(), self.start.row(), row_count);
                 (row, steps(at.column(), self.start.column(), self.from.column_count()))
             };
-            let source = CellKey::new(first.sheet(), first.row() + row, first.column() + column);
+            let row = self.rows.as_ref().map_or(first.row() + row, |rows| rows[row as usize]);
+            let source = CellKey::new(first.sheet(), row, first.column() + column);
             if at.sheet() == self.start.sheet() && let Ok(source) = source {
                 show_value_of_source(host, self.from, source, at, self.transposed, &mut held, &mut spills);
             }
@@ -1713,7 +1772,7 @@ pub(crate) fn shown_values_of_moved_rows(
     area: GridArea,
     rows: &BTreeMap<u32, u32>,
     edits: &[CellEdit],
-) -> Vec<(CellKey, calc_engine::FormulaResult)> {
+) -> (Vec<(CellKey, calc_engine::FormulaResult)>, Vec<calc_engine::Spill>) {
     shown_values_of_moved(host, area, rows, false, edits)
 }
 
@@ -1724,7 +1783,7 @@ fn shown_values_of_moved(
     lines: &BTreeMap<u32, u32>,
     across: bool,
     edits: &[CellEdit],
-) -> Vec<(CellKey, calc_engine::FormulaResult)> {
+) -> (Vec<(CellKey, calc_engine::FormulaResult)>, Vec<calc_engine::Spill>) {
     use calc_engine::FormulaResult::{Calculated, FileCached};
     let written: BTreeSet<CellKey> = edits
         .iter()
@@ -1733,7 +1792,7 @@ fn shown_values_of_moved(
             _ => None,
         })
         .collect();
-    let mut held = Vec::new();
+    let (mut held, mut spills) = (Vec::new(), Vec::new());
     let (first, last) = (area.first(), area.last());
     let crossing = if across { first.row()..=last.row() } else { first.column()..=last.column() };
     let cell = |line, other| {
@@ -1752,10 +1811,13 @@ fn shown_values_of_moved(
                 host.engine.result(source)
             {
                 held.push((at, result.clone()));
+                // The cells it filled go with it (Excel 16.0.20729, engine cases ms-sortkeys-children and -legacy).
+                let spill = host.engine.spill_covering(source).or(host.engine.cached_array_covering(source));
+                spills.extend(spill.filter(|spill| spill.anchor() == source).and_then(|spill| spill.moved_to(at)));
             }
         }
     }
-    held
+    (held, spills)
 }
 
 /// A cut moves every reference to the moved cells, in formulas outside the source and in charts as well.
@@ -1969,6 +2031,8 @@ fn copy_edits_from(
     let foreign = !source_model.same_lineage(model);
     let rectangle = CopyShape::rectangle(from);
     let shape = snapshot.map_or(&rectangle, CopySnapshot::shape);
+    let values_only = mode == PasteMode::Values
+        || mode == PasteMode::All && !transpose && snapshot.is_some_and(|snapshot| snapshot.scattered);
     let (source_rows, source_cols) = shape.size();
     let (tile_rows, tile_cols) = if transpose {
         (source_cols, source_rows)
@@ -2001,7 +2065,7 @@ fn copy_edits_from(
     let mut legacy: Vec<ArrayFormula> = Vec::new();
     let mut parts: Vec<(ArrayFormula, GridArea)> = Vec::new();
     for array in definitions.arrays_meeting(from) {
-        if !matches!(mode, PasteMode::All | PasteMode::Formulas) {
+        if values_only || !matches!(mode, PasteMode::All | PasteMode::Formulas) {
             continue;
         }
         if array.kind() != ArrayKind::Legacy {
@@ -2100,7 +2164,7 @@ fn copy_edits_from(
             relocate(source_model, formula, source, target)
         }
     };
-    let whole_cells = include_metadata && mode == PasteMode::All && !(partial || transpose);
+    let whole_cells = include_metadata && mode == PasteMode::All && !(partial || transpose || values_only);
     let tables = match whole_cells {
         true if cut => crate::tables::cut(host, from, to).map_err(CopyRefusal::Chart)?,
         true => crate::tables::copied(host, source_model, shape, to),
@@ -2160,7 +2224,11 @@ fn copy_edits_from(
             ) {
                 continue;
             }
-            if mode == PasteMode::Values {
+            let formula = || {
+                let filled = snapshot.is_some_and(|snapshot| snapshot.spills.iter().any(|area| area.contains(source)));
+                filled || matches!(source_model.cell(source), Some(CellInput::Formula(_)))
+            };
+            if mode == PasteMode::Values || values_only && formula() {
                 let input = snapshot
                     .and_then(|s| s.values.get(&source))
                     .cloned()

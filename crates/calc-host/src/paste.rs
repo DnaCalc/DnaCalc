@@ -258,11 +258,11 @@ pub struct PastePlan {
 impl PastePlan {
     /// What the pasted formulas show until they are calculated, under Manual calculation.
     pub(crate) fn copied(&self) -> Option<crate::copy::Copied> {
-        self.copied
+        self.copied.clone()
     }
     /// The same for an edit that takes this plan's edits.
     pub fn shown_from(&self) -> Option<crate::ShownFrom> {
-        self.copied.map(|copied| crate::ShownFrom::copied(copied, self.target))
+        self.copied.clone().map(|copied| crate::ShownFrom::copied(copied, self.target))
     }
     /// Select the destination as part of this paste's undoable transaction.
     pub fn with_target_selection(mut self) -> Self {
@@ -921,6 +921,10 @@ fn prepare_paste_plan(
         _ => None,
     };
     let mut named = None;
+    let copied_rows = match &source {
+        PasteSource::Snapshot { snapshot, .. } => snapshot.shape().packed_rows().map(<[u32]>::to_vec),
+        _ => None,
+    };
     let from = match &source {
         PasteSource::Snapshot { snapshot, cut: false } if snapshot.holds_copied(host) => Some((snapshot.area(), None)),
         PasteSource::Fill { from, .. } => Some((*from, Some(from.first()))),
@@ -1052,6 +1056,7 @@ fn prepare_paste_plan(
         select_target: false,
         copied: from.map(|(from, start)| crate::copy::Copied {
             from,
+            rows: copied_rows,
             start: start.unwrap_or(target.first()),
             transposed: transpose,
         }),

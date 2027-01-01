@@ -415,8 +415,9 @@ fn respell(text: &str, change: &mut dyn FnMut(&str) -> Option<String>) -> Option
         .into_iter()
         .filter(|(_, token)| !parameters.iter().any(|name| same_name(name, token)))
         .filter_map(|(span, token)| change(&token).filter(|new| *new != token).map(|new| (span, new)))
-        // `Orders[]` beside a parameter Orders stays: without the brackets it is the parameter when it is entered again.
-        .filter(|(_, new)| !parameters.iter().any(|name| same_name(name, new)))
+        // `Orders[]` beside a parameter Orders shows as Orders, and entered again it is the parameter (Excel 16.0.20729,
+        // engine case tableparam-enter). A column beside an optional parameter `[Qty]` keeps its table's name.
+        .filter(|(_, new)| !new.starts_with('[') || !parameters.iter().any(|name| same_name(name, new)))
         .collect();
     if changes.is_empty() {
         return None;
