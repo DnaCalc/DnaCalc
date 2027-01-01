@@ -20,8 +20,9 @@ pub const AREAS: [&str; 19] = [
 ];
 /// `open`: nobody has it. `taken`: `who` works on it. `written`: a repair exists, but its commit is not on master or no
 /// test is named yet. `repaired`: commit and test are named. `no-fault`: the note says why. `same`: the note names the
-/// other finding. `excel`: the answer of Excel is missing.
-pub const STATES: [&str; 7] = ["open", "taken", "written", "repaired", "no-fault", "same", "excel"];
+/// other finding. `excel`: the answer of Excel is missing. `known`: Excel's answer depends on chance or on what ran before,
+/// and ours stays steady on purpose.
+pub const STATES: [&str; 8] = ["open", "taken", "written", "repaired", "no-fault", "same", "excel", "known"];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Finding {
@@ -85,7 +86,7 @@ pub fn faults(list: &[Finding], has_test: impl Fn(&str) -> bool) -> Vec<String> 
             "taken" | "written" if f.who.is_empty() => say(format!("{} by nobody", f.state)),
             "repaired" if f.commit.is_empty() => say("repaired without a commit".into()),
             "repaired" if f.tests.is_empty() => say("repaired without a test".into()),
-            "no-fault" | "excel" if f.note.is_empty() => say(format!("{} without a reason in the note", f.state)),
+            "no-fault" | "excel" | "known" if f.note.is_empty() => say(format!("{} without a reason in the note", f.state)),
             "same" if !f.note.split_whitespace().any(|word| word != f.name && names.contains(word)) => {
                 say("the note names no other finding of the list".into());
             }
@@ -99,6 +100,29 @@ pub fn faults(list: &[Finding], has_test: impl Fn(&str) -> bool) -> Vec<String> 
         }
     }
     out
+}
+
+/// The engine workbooks whose difference from Excel is known and stays: `case`, `kind`.
+const ENGINE: &str = "crates/calc-host/tests/fixtures/engine";
+
+/// How many engine workbooks differ from Excel and how many of them are known, and what is listed as known and no longer differs.
+fn engine(root: &Path) -> Result<(String, Vec<String>), String> {
+    let read = |file: &str| fs::read_to_string(root.join(ENGINE).join(file)).map_err(|e| format!("{ENGINE}/{file}: {e}"));
+    let summary: serde_json::Value = serde_json::from_str(&read("summary.json")?).map_err(|e| format!("{ENGINE}/summary.json: {e}"))?;
+    let differs = |case: &serde_json::Value| {
+        ["fail", "constants_differing", "formula_texts_differing", "spilled_differing", "sheet_lists_differing"]
+            .iter()
+            .any(|what| case["counts"][what].as_u64() != Some(0))
+    };
+    let cases = summary["cases"].as_object().ok_or_else(|| format!("{ENGINE}/summary.json has no cases"))?;
+    let differing: BTreeSet<&str> = cases.iter().filter(|(_, case)| differs(case)).map(|(name, _)| name.as_str()).collect();
+    let known = read("known-differences.tsv")?;
+    let known: BTreeMap<&str, &str> = known.lines().skip(1).filter_map(|line| line.split_once('\t')).collect();
+    let wrong = known.keys().filter(|case| !differing.contains(*case))
+        .map(|case| format!("{case}: listed in known-differences.tsv and agrees with Excel, or is no engine workbook")).collect();
+    let said = format!("{} of {} engine workbooks differ from Excel: {} open, {} known ({})",
+        differing.len(), cases.len(), differing.len().saturating_sub(known.len()), known.len(), count(known.values().copied()));
+    Ok((said, wrong))
 }
 
 /// Looks for named tests in the files that git tracks.
@@ -174,7 +198,7 @@ fn status(root: &Path, args: &[String]) -> Result<bool, String> {
         .collect();
     println!("{} findings: {}", shown.len(), count(shown.iter().map(|f| f.state.as_str())));
     let left: Vec<&&Finding> =
-        shown.iter().filter(|f| !["repaired", "no-fault", "same"].contains(&f.state.as_str())).collect();
+        shown.iter().filter(|f| !["repaired", "no-fault", "same", "known"].contains(&f.state.as_str())).collect();
     println!("not closed, by area: {}", count(left.iter().map(|f| f.area.as_str())));
     if state.is_some() || area.is_some() {
         for f in &shown {
@@ -183,6 +207,9 @@ fn status(root: &Path, args: &[String]) -> Result<bool, String> {
     }
     let tests = Tests::new(root)?;
     let mut wrong = faults(&list, |test| tests.has(test));
+    let (said, no_longer) = engine(root)?;
+    println!("{said}");
+    wrong.extend(no_longer);
     if cargo::git(root, &["rev-parse", "--is-shallow-repository"])?.trim() == "true" {
         println!("commits not checked: this clone doesn't have the whole history (`git fetch --unshallow`)");
     } else {
@@ -254,5 +281,6 @@ mod tests {
         let list = read(&fs::read_to_string(root.join(LIST)).unwrap()).unwrap();
         let tests = Tests::new(&root).unwrap();
         assert_eq!(faults(&list, |test| tests.has(test)), Vec::<String>::new());
+        assert_eq!(engine(&root).unwrap().1, Vec::<String>::new());
     }
 }

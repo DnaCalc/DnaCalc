@@ -183,7 +183,7 @@ pub(crate) fn find(
         SpecialCells::Notes => found(of_kind(SpecialKind::Notes, meter)?),
         SpecialCells::ConditionalFormats { same } => found(of_kind(SpecialKind::ConditionalFormats { same }, meter)?),
         SpecialCells::DataValidation { same } => found(of_kind(SpecialKind::DataValidation { same }, meter)?),
-        SpecialCells::CurrentRegion => found(vec![calc_host::current_region(host.model(), at)]),
+        SpecialCells::CurrentRegion => found(vec![calc_host::current_region(host, at)]),
         SpecialCells::CurrentRegionOrSheet => {
             let full = GridArea::full_sheet(sheet);
             if selected.as_slice() == [full] {
@@ -204,7 +204,7 @@ pub(crate) fn find(
                     table.area
                 }
             } else {
-                let region = calc_host::current_region(host.model(), at);
+                let region = calc_host::current_region(host, at);
                 if selected.as_slice() == [region] { full } else { region }
             };
             found(vec![expanded])

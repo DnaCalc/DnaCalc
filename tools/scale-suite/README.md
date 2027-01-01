@@ -5,11 +5,13 @@ See the measurements and reproduction commands for
 [UNIQUE on mixed keys](UNIQUE.md), [sparse range selection](SLICE.md),
 [shared text lookups](LOOKUP.md), [runs of blank cells](GAPS.md),
 [sliding references between formulas](WINDOW.md),
-[blocked spills and linked arrays](WAVE.md) and
-[sorting with calculated keys](RANK.md).
+[blocked spills and linked arrays](WAVE.md),
+[sorting with calculated keys](RANK.md),
+[shared ranges and changing spills](INTERLEAVE.md) and
+[whole-row and whole-column dependencies](SPAN.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
-makes its own single-sheet, macro-free workbooks and never needs a user workbook.
+makes its own macro-free workbooks and never needs a user workbook.
 
 ```powershell
 cargo build --locked --profile perf -p xtask-harness
@@ -454,3 +456,78 @@ alternating low and high IDs, `-one` to group only the lowest K IDs,
 then `-calc` for N calculated E keys. Where E is used, the calculated
 variant reverses both the sign of E and the sort direction on each
 edit. Literal-key cases allow N up to 16,384.
+
+## Shared ranges and changing spills
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Interleave -Readers '32,128' -Inputs '1024,8192' -Shapes 'sum-side,sum-halfway,sum-below' -Runs 3 -Excel
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Interleave -Readers 128 -Inputs 4096 -Shapes 'match-1,match-2,match-3,match-all' -Runs 3 -Excel
+```
+
+N readers use the same M literal integers 1 through M in G. Dynamic
+arrays in C can expand into D or E. None can reach G. Changing A1
+from 1 to 2 to 1 to 2 changes the values of the arrays and normally
+switches their width from one to two columns and back. Every B result
+must equal its row number plus A1. Each query checks its expected
+answer. Spill checks cover C and the values or blanks in the tail.
+DNA must publish all formulas each time and pass the saved-file checks.
+These cases use the window edit cycle without navigation.
+See [measurements and commands](INTERLEAVE.md).
+
+Use `-Readers` for N (4–1,024) and `-Inputs` for M (4–32,768),
+with N × M ≤ 4,194,304. Defaults are 16, 64 and 256 readers,
+256 and 4,096 inputs, and shapes sum-1, sum-all, match-1 and match-all.
+
+Choose a shape as `method-layout` with one optional suffix.
+
+| Method | What the B reader checks |
+| --- | --- |
+| sum, zero | SUM of G, with an extra zero argument in zero |
+| match, xmatch, lookup | Exact MATCH, XMATCH or VLOOKUP for M, at the end |
+| front, index | Exact MATCH for 1 at the start or INDEX of element M |
+| countif | Exactly one occurrence of M |
+
+| Layout | Calculation order and checks |
+| --- | --- |
+| side, halfway, below | Independent readers in B1 through BN. Start the arrays in C at row 1, after half the readers, or after all readers. Another N formulas below the readers check the arrays. |
+| free | Each reader also checks the array on its own row. No dependencies between rows. |
+| 1, 2, 3, 4, 8, 16, 32, 64, all | Each reader checks its own array. Zero times the previous result creates a chain. Each block calculates its C formulas first, then its B formulas. The final block may be shorter. |
+
+| Suffix | Change |
+| --- | --- |
+| -fixed, -scalar | Keep width at two or one throughout |
+| -shrink, -resize | Switch from two columns to one or from two to three |
+| -local, -remote | Duplicate G on a second sheet. Read the original or the copy |
+| -every2, -every4, -every8, -every16, -every32 | Only every kth array changes width, starting at row one of the array group |
+| -pack2, -pack4, -pack8 | Change the same number of widths as every k, starting with consecutive anchors |
+| -height2, -height3, -height4, -height8, -height16, -height32, -height64, -heightAll | For side, halfway and below only, use taller arrays for the same N output rows. The last array may be shorter. |
+
+## Whole-row and whole-column dependencies
+
+```powershell
+./tools/scale-suite/run.ps1 -Span -Active '128,512,2048' -Passive '64,256,1024' -Shapes 'row-sum,row-sum-after,row-rect' -Excel
+```
+
+Each of N active formulas reads A1 and adds its index. B1 through BN
+read these formulas. P independent reports in F each return seven.
+The last B also requires exactly P sevens via COUNTIF. Both engines
+check all N results after calculation and each write (1 → 2 → 1 → 2).
+DNA must publish 2N + P formulas initially and on full calculation,
+then 2N per write. Use 4–8192 active formulas and 1–4096 passive
+reports with N × P at most 8,388,608.
+
+Prefix each shape with `row-` or `col-`. Two matching bands of sevens
+lie on opposite sides of the active formulas. Reports read the earlier
+band by default. For `sum`, `rect`, `fixed`, `single`, `stable`, `offset` and `switch`,
+append `-after` to read the later band instead.
+
+| Shape | Change |
+| --- | --- |
+| sum | SUM of one whole row or column per report |
+| rect, point | SUM of the same cells written as a rectangle, or of just the populated cell |
+| skip, size, plain | SUM in an untaken IF branch, seven times ROWS or COLUMNS of the span, or constant arithmetic |
+| quarter, half | Only the first quarter or half of reports read earlier spans, rounded down |
+| same, group4, group16 | All reports share a span, or each successive group of 4 or 16 shares one |
+| fixed, switch | As sum, with each active formula checking INDIRECT against A1 throughout, or switching between A1 and blank A2 on each write |
+| stable, single | As fixed or switch respectively, with only the first active formula using INDIRECT |
+| offset | Only the first active formula checks A1 through OFFSET with zero displacement |

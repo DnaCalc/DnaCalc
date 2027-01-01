@@ -2313,7 +2313,10 @@ fn copy_edits_from(
                 let trend = matches!(modifier, FillSeriesModifier::LinearTrend | FillSeriesModifier::GrowthTrend);
                 let line = if down { source.column() } else { source.row() };
                 let seeds: Option<Rc<[u32]>> = (n > 1 && !trend).then(|| {
-                    let read = || (0..n).filter(|&i| source_model.cell(cell_at(i)).is_some()).collect();
+                    // The result of a formula that stands elsewhere is no empty cell.
+                    let filled = |at| snapshot.values.get(&at).is_some_and(|value| !matches!(value, Ok(None)));
+                    let held = |at| source_model.cell(at).is_some() || filled(at);
+                    let read = || (0..n).filter(|&i| held(cell_at(i))).collect();
                     Rc::clone(fill_gaps.entry(line).or_insert_with(read))
                 });
                 let seeds = seeds.filter(|seeds| (1..n as usize).contains(&seeds.len()));
