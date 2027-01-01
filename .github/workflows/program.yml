@@ -14,7 +14,7 @@ on:
         type: string
         default: "core"
       page:
-        description: "The number of an earlier run whose page is taken, which saves its hour; empty builds one"
+        description: "The number of an earlier run whose page (or stand-ins of one-folder) is taken, which saves the time; empty builds one"
         type: string
         default: ""
       group:
@@ -262,7 +262,7 @@ jobs:
 
   # One folder for DNA Calc, its IDE, CalcVBA and CalcDb (docs/plan/ONE_FOLDER.md): installers of small stand-in programs.
   stand-ins:
-    if: contains(inputs.parts, 'one-folder')
+    if: "!inputs.page && contains(inputs.parts, 'one-folder')"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -283,6 +283,7 @@ jobs:
   one-folder:
     name: one folder, windows-2025
     needs: stand-ins
+    if: "!cancelled() && (needs.stand-ins.result == 'success' || inputs.page) && contains(inputs.parts, 'one-folder')"
     runs-on: windows-2025
     timeout-minutes: 30
     env:
@@ -295,6 +296,8 @@ jobs:
         with:
           name: stand-ins
           path: target/stand-ins
+          run-id: ${{ inputs.page || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Over the IDE alone and over the published version
         shell: pwsh
         timeout-minutes: 20

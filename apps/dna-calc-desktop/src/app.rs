@@ -1085,6 +1085,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let settings = calc_platform_desktop::macro_security::default_folder();
     // Before a window shows: while an update exchanges the program's files, the new program opens what this one was given.
     let Some(updates) = update::Updates::enter(&o, &settings) else { return Ok(()) };
+    #[cfg(windows)]
+    crate::updates::follow_move();
     let opening = o.open.as_deref().map(read_open_file).transpose()?;
     #[cfg(not(windows))]
     if o.automation {

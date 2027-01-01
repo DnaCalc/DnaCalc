@@ -33,6 +33,8 @@ pub(super) struct Updates {
     off: PathBuf,
     /// Somebody who looks after this computer has switched updates off.
     forbidden: bool,
+    /// The program is in the folder of before: only its installer can move it, and no update comes there.
+    left_behind: bool,
     jobs: Background<Result<Found, String>>,
     state: RefCell<State>,
     next: Cell<Instant>,
@@ -84,8 +86,13 @@ impl Updates {
             state.said = place.take_outcome();
             state.ready = place.ready();
         }
+        let left_behind = here.as_ref().is_some_and(|place| crate::updates::in_old_folder(&place.install.join(&place.exe)));
+        if left_behind {
+            state.ready = None;
+            state.elsewhere = Some(Release { version: env!("CARGO_PKG_VERSION").into(), build: 0, notes: vec![], files: vec![] });
+        }
         Some(Self {
-            here, running: RefCell::new(running), asks, forbidden, off: settings.join(OFF), jobs: Background::new(), state: RefCell::new(state),
+            left_behind, here, running: RefCell::new(running), asks, forbidden, off: settings.join(OFF), jobs: Background::new(), state: RefCell::new(state),
             next: Cell::new(now + FIRST), looked: Cell::new(now), closing: RefCell::default(),
             #[cfg(windows)]
             entered: Cell::default(),
@@ -102,7 +109,7 @@ impl Updates {
 
     fn look_now(&self) {
         let Some(place) = self.place().cloned() else { return };
-        if self.forbidden || std::mem::replace(&mut self.state.borrow_mut().looking, true) {
+        if self.forbidden || self.left_behind || std::mem::replace(&mut self.state.borrow_mut().looking, true) {
             return;
         }
         self.next.set(Instant::now() + AGAIN);
@@ -200,7 +207,7 @@ impl App {
         if updates.next.get() <= Instant::now() && !updates.off() {
             updates.look_now();
         }
-        if updates.state.borrow().ready.is_none() {
+        if !updates.left_behind && updates.state.borrow().ready.is_none() {
             // Another DNA Calc may have prepared it.
             let ready = place.ready();
             updates.state.borrow_mut().ready = ready;

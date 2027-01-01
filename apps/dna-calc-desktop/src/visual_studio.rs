@@ -8,6 +8,8 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 const ENTRY: &str = "DNA Calc";
+/// The folder of DNA Calc before it moved, as the file has it, and the new one (docs/plan/ONE_FOLDER.md).
+const MOVED: (&str, &str) = (r"\\Programs\\DNA Calc\\", r"\\Programs\\DnaCalc\\");
 /// How many folders are looked through for project files: a solution has its projects one or two folders down.
 const FOLDERS: usize = 200;
 
@@ -68,7 +70,15 @@ fn projects(folder: &Path) -> Vec<Project> {
 }
 
 fn has_entry(settings: &Path) -> bool {
-    std::fs::read_to_string(settings).is_ok_and(|text| parsed(&text).is_ok_and(|value| value["profiles"].get(ENTRY).is_some()))
+    std::fs::read_to_string(settings).is_ok_and(|text| parsed(&text).is_ok_and(|value| value["profiles"].get(ENTRY).is_some()) && !names_old(&text))
+}
+
+/// Whether DNA Calc's entry names the folder that DNA Calc was in before.
+fn names_old(text: &str) -> bool {
+    parsed(text).is_ok_and(|value| {
+        let program = &value["profiles"][ENTRY]["executablePath"];
+        program.as_str().is_some_and(|program| program.contains(r"\Programs\DNA Calc\"))
+    })
 }
 
 fn parsed(text: &str) -> Result<Value, serde_json::Error> {
@@ -90,6 +100,9 @@ impl Project {
         };
         if has_entry(&file) {
             return Ok(());
+        }
+        if names_old(&text) {
+            return std::fs::write(&file, text.replace(MOVED.0, MOVED.1)).map_err(|why| format!("{}: {why}", file.display()));
         }
         let entry = json!({
             "commandName": "Executable",
@@ -194,6 +207,20 @@ mod tests {
         add_to_run_button(&folder.0).unwrap();
         assert_eq!(std::fs::read_to_string(&settings).unwrap(), text);
         assert!(!folder.0.join("src/Tests/Properties").exists());
+
+        // DNA Calc moved since.
+        let entry = |folder: &str| text.replace(&entry_path(&text), &format!(r"%LOCALAPPDATA%\\Programs\\{folder}\\dna-calc-desktop.exe"));
+        std::fs::write(&settings, entry("DNA Calc")).unwrap();
+        assert_eq!(run_button(&folder.0), Some("lacks"));
+        add_to_run_button(&folder.0).unwrap();
+        assert_eq!(std::fs::read_to_string(&settings).unwrap(), entry("DnaCalc"));
+        assert_eq!(run_button(&folder.0), Some("has"));
+    }
+
+    /// The path in DNA Calc's entry, as the file has it.
+    fn entry_path(text: &str) -> String {
+        let path = parsed(text).unwrap()["profiles"][ENTRY]["executablePath"].to_string();
+        path.trim_matches('"').to_owned()
     }
 
     #[test]

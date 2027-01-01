@@ -1,31 +1,30 @@
 # One folder for DNA Calc, its IDE, CalcVBA and CalcDb (dc-iqu0m)
 
-Written 29 December 2026. This is DNA Calc's part of a layout that is agreed with the IDE's project. **Nothing here is built, and no
-code changes before the owner has confirmed the layout.** The first public update waits for it too: the updater never deletes a
-file, so a folder that goes out under a wrong name stays on people's computers.
+Written 29 December 2026, last changed 1 January 2027. This is DNA Calc's part of a layout that is agreed with the IDE's project.
+**It stands on the branch `one-folder`, and goes to master only after the owner has confirmed the layout.** The first public update
+waits for it too: the updater never deletes a file, so a folder that goes out under a wrong name stays on people's computers.
 
-**The IDE's name is open** until Friday, 1 January 2027, and with it its file names, its line in the Start menu and in Installed apps, its
-registry key, the names for WinGet and its repository. "DNA Calc IDE" and every `DnaCalc.IDE`, `DnaCalc.Loader` and `Software\DNA Calc\IDE`
-below are placeholders.
+The IDE's name was settled on 1 January 2027: people see **DNA Calc IDE**, its files, settings and repository are called **CalcIDE**.
 
 ## The layout
 
 ```text
 %LOCALAPPDATA%\Programs\DnaCalc\
     dna-calc-desktop.exe, XLCALL32.DLL, ...    DNA Calc's own files, at the top
-    IDE\        DnaCalc.IDE.exe, DnaCalc.Loader.exe (today DnaKode\DnaKode.IDE.exe, DnaKode.Loader.exe)
-    CalcVBA\    calcvba-service.exe, calcvba-cli.exe (today at the top)
+    IDE\        CalcIDE.exe, CalcIDE.Loader.exe, CalcIDE.ScriptRunner.exe, CalcIDE.DebugConsole.exe, ...
+    CalcVBA\    calcvba-service.exe, calcvba-cli.exe (up to 0.3.0 at the top)
     CalcDb\     later
 ```
 
 There are two installers, DNA Calc's with everything and the IDE's own, and only one of them is ever installed. The Start menu has
 "DNA Calc" and "DNA Calc IDE", Installed apps one line of these two, with the publisher DNA Kode. DNA Calc keeps the registry key
-`HKCU\Software\DNA Calc\DNA Calc`, whose `InstallDir` says that DNA Calc itself is there. The IDE has `HKCU\Software\DNA Calc\IDE`.
+`HKCU\Software\DNA Calc\DNA Calc`, whose `InstallDir` says that DNA Calc itself is there. The IDE has `HKCU\Software\DNA Calc\IDE`,
+whose `InstallDir` is the full path of the folder `IDE`. The Start menu starts `CalcIDE.Loader.exe`.
 
 Settings stay where they are (`platform/calc-platform-desktop/src/folders.rs`). `%LOCALAPPDATA%\DnaCalc` is the settings folder and
 not the program's, which is below `Programs`.
 
-Not confirmed by the owner on 29 December: that the main folder is the one without a space, and the names for WinGet.
+Not confirmed by the owner on 1 January: that the main folder is the one without a space, and the names for WinGet.
 
 ## What changes, by file
 
@@ -33,7 +32,7 @@ Not confirmed by the owner on 29 December: that the main folder is the one witho
 
 | File | Change |
 |---|---|
-| `apps/dna-calc-desktop/src/code_editor.rs` | `IDE` and the two new file names. Recognize the IDE by the exact names `DnaCalc.IDE` and `DnaCalc.Loader`, and by the old ones that start with `dnakode`. Not by `dnacalc`: `dnacalc.exe` is the runner. `tools` looks in `CalcVBA` |
+| `apps/dna-calc-desktop/src/code_editor.rs` | `IDE`, `CalcIDE.exe` and `CalcIDE.Loader.exe`. Recognize the IDE by the exact names `CalcIDE` and `CalcIDE.Loader`, and by the old ones that start with `dnakode`. `tools` looks in `CalcVBA` |
 | the same, `enter_start_menu` | Goes. It is for people who get the IDE by an update, and in the new layout the installer always brings it |
 | `apps/dna-calc-desktop/src/macro_editing.rs`, `service_program` | Looks in `CalcVBA` |
 | `apps/dna-calc-desktop/src/workshop.rs`, `app/workshop.rs`, `apps/dna-shell/src/workbook/workshop.rs` | The name people see becomes "DNA Calc IDE". The id `dna-kode` stays: it is in people's saved choices, and is not shown |
@@ -121,26 +120,34 @@ computer. It gets the two MSIs and the published 0.3.0.
 On Linux, before that: the updater's tests with a program that runs in `CalcVBA`, a list for the old product, and a fork's installer that
 does not name `DnaCalc`.
 
-## What the layout does not say yet
+## What is agreed with the IDE's project, 1 January 2027
 
-1. **Which CalcVBA is in the folder.** DNA Calc has CalcVBA inside, and a debugger of another version may not find a running macro. The IDE
-   on its own takes CalcVBA's release archive, with templates and licence. DNA Calc's installer builds the two programs from the
-   commit it uses itself. Proposal: DNA Calc goes on so, and adds the archive's other files from the same commit. Both installers then have
-   the same list of files, and a repair of DNA Calc does not wait for a release of CalcVBA.
-2. **What is in the IDE's key.** Proposal: one value, `InstallDir`, the full path of the folder `IDE`.
-3. **The first version** of the new layout, as above, because the IDE's installer has to know it.
+1. **CalcVBA** in DNA Calc's installer is built from the commit that DNA Calc uses itself. A newer one of the IDE alone is replaced, because
+   the installer has `REINSTALLMODE` `amus`. Without it Windows Installer passes over a file that is newer on the disk, and then
+   removes it with the old installation.
+2. **`InstallDir`** in the IDE's key is the full path of the folder `IDE`. DNA Calc's installer writes it (5000) after the IDE alone is removed
+   (1501), which takes the key away. Folders in the MSI end with a backslash.
+3. **The first version** of the new layout is 0.3.1 at least. The IDE's own installer stops where any DNA Calc is installed, and below
+   0.3.1 points to DNA Calc's new installer.
 
-## Where this stands, 29 December 2026
+## Where this stands, 1 January 2027
 
-Paused until after Friday, 1 January 2027. No installer and no update is published before the layout is confirmed.
+No installer and no update is published before the layout is confirmed.
 
-Done: an installer that fails leaves the old version in place. Restore no longer puts changes into an empty workbook when a workbook
-of the same name is open in another window. This is on master, and in no published version yet.
+On master, in no published version yet: an installer that fails leaves the old version in place, and Restore no longer puts changes
+into an empty workbook when a workbook of the same name is open in another window.
+
+On the branch `one-folder`:
+- the installer, with a trial on GitHub's Windows machine (`program.yml`, part `one-folder`): small stand-in programs in installers with the
+  real folders and identities, made by `tools/release/stand-ins/make.sh`, and `tools/release/Try-OneFolder.ps1`;
+- the updater: the new product `dnacalc-windows-x64`, the end of the old one, helpers in `CalcVBA`;
+- the program: **New version** in the old folder, CreateObject, Visual Studio's entry, and the state of the old installation.
 
 Next, in this order:
-1. The owner confirms the layout, and the IDE's name with its file names, registry key, WinGet names and repository.
-2. The change of the installer, the updater and the program to one folder, as above, with the tests on Windows.
-3. A first installer with all of it, tried with `program.yml`, part `installer`, before it is published.
+1. The thread for macro and add-in coding changes the code that finds and starts the IDE and CalcVBA: the first four lines of the table "The
+   program". Without this the branch must not be merged: DNA Calc would not find the IDE it installs.
+2. The owner confirms the layout. The branch is merged, with the version 0.3.1 in the same push.
+3. A first installer with the real IDE, tried with `program.yml`, part `installer`, before it is published.
 4. Better behaviour when an installer finds DNA Calc open: close without the question, keep the changes in the journal, and start
    again after the update with the changes offered. Today a person sees the question behind the installer and waits half a minute.
 5. The first update from within DNA Calc: the steps are in APP_UPDATES.md, "Before the first use". The owner signs it.

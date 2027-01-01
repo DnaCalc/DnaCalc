@@ -31,7 +31,14 @@ function Invoke-Installer([string]$switch, [string]$file) {
     $log = Join-Path $work 'msi.log'
     $run = Start-Process msiexec.exe -ArgumentList $switch, "`"$file`"", '/qn', '/norestart', '/l*v', "`"$log`"" -PassThru
     Wait-End $run "msiexec $switch"
-    if ($run.ExitCode -ne 0) { throw "msiexec $switch ended with $($run.ExitCode)`n$((Get-Content $log -Tail 40) -join "`n")" }
+    if ($run.ExitCode -ne 0) { throw "msiexec $switch ended with $($run.ExitCode)`n$(Get-Failure $log)" }
+}
+
+# What Windows Installer's log has before the action that failed, which is far above its end.
+function Get-Failure([string]$log) {
+    $lines = Get-Content $log
+    $at = ($lines | Select-String 'Return value 3' | Select-Object -First 1).LineNumber
+    $(if ($at) { $lines[([Math]::Max(0, $at - 30))..($at - 1)] } else { $lines | Select-Object -Last 40 }) -join "`n"
 }
 
 Add-Type -Namespace Msi -Name Native -UsingNamespace System.Text -MemberDefinition @'
