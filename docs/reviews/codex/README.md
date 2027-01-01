@@ -81,6 +81,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Repaired [11da31b5c][january] | [Solver calls zero the maximum when the sheet already shows four](solver-spill-maximum.md). A sum over cells a spill can reach later also makes a reachable target look impossible | DNA Calc 4505ac9e8 |
 | Repaired [11da31b5c][january] | [Goal Seek accepts 48 while the sheet still calculates 49](seek-length.md) after a format or worksheet copy. The file keeps 49 | DNA Calc 073e73bef |
 | Open | [Ctrl-drag clears a cell where Copy Cells puts 29](fill-spilled-count.md) when a neighboring formula supplies one of two counts. The total reopens as 11 instead of 40 | DNA Calc e43000ac9 |
+| Open | [Cutting a sum to the same address on another sheet changes 40 to 82](cut-named-offset.md). Adding the sheet name to an OFFSET argument does the same even on one sheet | DNA Calc 448c1aee7 |
 | Open | [A what-if table keeps 30 when its formula gives 58](linked-trial.md) after an edit and Undo in Manual. Paste Values keeps 30 after reopening | DNA Calc 4b7a232a7 |
 | Open | [Changing the source of `#N/A` leaves a text length at 4 instead of 6](switched-error-length.md). A full calculation corrects the formula but the pasted number stays at 4 | DNA Calc e43000ac9 |
 | Open | [Identical columns give different averages in the Total Row](matching-averages.md). With displayed precision on, the menu gives 12.5 and 13 and the sheet still says FALSE after reopening | DNA Calc 33be52944 |
@@ -175,8 +176,9 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 ## Waiting for Excel
 
-The linked table question is new. Of the earlier questions below, only the trend question is still pending in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
+The named OFFSET and linked table questions are new. Of the earlier questions below, only the trend question is still pending in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [Does a name in OFFSET select the offset in the caller's row?](excel-questions/cut-named-offset.md)
 - [When does the second what-if table update after Undo or reopening?](excel-questions/linked-trial.md)
 - [Does Skip Blanks keep the invoice note and internal link?](excel-questions/skip-note.md)
 - [Does a blank source cell let someone type zero into a list?](excel-questions/list-blank.md)

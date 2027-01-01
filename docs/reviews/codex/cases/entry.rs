@@ -3053,3 +3053,56 @@ fn switched_error_length() {
     assert_eq!(results[1], (6., 6., 6.));
     assert_eq!(results[0], results[1]);
 }
+
+// The cut adds Sheet1! to the inner name. Neither the offsets nor the calling row move.
+#[test]
+fn cut_named_offset() {
+    let mut results = Vec::new();
+    for offsets in ["@StepsHere", "Sheet1!StepsHere", "StepsHere"] {
+        let (host, sheet) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&host, &port);
+        edit(vec![Change::Model(ModelChange::InsertWorksheetAfter { after: sheet })]).unwrap();
+        let other = host.with_session(SelectionCause::Open, |b| Sheet::of(b.host().sheets()[1].id()));
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter {
+            at: Key(sheet.0, sheet.1, r, c), text: text.into(), over: false,
+        });
+        edit(vec![put(1, 1, "0"), put(2, 1, "1"), put(1, 2, "11"), put(2, 2, "29"), put(3, 2, "53")]).unwrap();
+        let define = |name: &str, formula: &str| Change::Model(ModelChange::Name {
+            scope: NameScope::Sheet(sheet),
+            change: NameChange::Define { name: name.into(), formula: formula.into(), comment: None },
+        });
+        edit(vec![define("StepsHere", "=Sheet1!$A$1:$A$2")]).unwrap();
+        edit(vec![define("BirdArea", &format!("=OFFSET(Sheet1!$B$1,{offsets},0,2)"))]).unwrap();
+        edit(vec![put(2, 4, "=SUM(BirdArea)"), put(2, 5, "=SUM(BirdArea)")]).unwrap();
+        let pair = |h: &SkinHost, moved: bool| h.with_session(SelectionCause::Open, |b| {
+            assert!(!b.has_unfinished_calculation());
+            [(0, 5), (usize::from(moved), 4)].map(|(i, c)| {
+                let cell = CellKey::new(b.host().sheets()[i].id(), 2, c).unwrap();
+                assert_eq!(b.host().shown_formula(cell).as_deref(), Some("=SUM(BirdArea)"));
+                calculated(b, cell)
+            })
+        });
+        let before = pair(&host, false);
+        assert_eq!(before[0], before[1]);
+        let d2 = |s: Sheet| Key(s.0, s.1, 2, 4);
+        let from = Area(d2(sheet), d2(sheet));
+        let to = Area(d2(other), d2(other));
+        let workbook = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+        port.run(Operation::CutCells { workbook, copy: 1, from }).unwrap();
+        edit(vec![Change::Model(ModelChange::MoveRange { from, to, alert_before_overwriting: true })]).unwrap();
+        let after = pair(&host, true);
+        port.run(Operation::Undo).unwrap();
+        while host.advance() {}
+        assert_eq!(pair(&host, false), before);
+        port.run(Operation::Redo).unwrap();
+        while host.advance() {}
+        assert_eq!(pair(&host, true), after);
+        let back = pair(&reopen_survey(&host), true);
+        println!("{offsets}: E2 and D2 before {before:?}, after Cut {after:?}, reopened {back:?}");
+        assert_eq!(back, after);
+        results.push((before, after));
+    }
+    assert_eq!(results[0], ([82., 82.], [82., 82.]));
+    for (before, after) in results { assert_eq!(after, before); }
+}
