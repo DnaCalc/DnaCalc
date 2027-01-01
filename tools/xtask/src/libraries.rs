@@ -36,6 +36,16 @@ const WINDOWS: [(&str, &str, &str, &str); 2] = [
 /// Printed between the examples of a page, which run as one program.
 const NEXT: &str = "~~ next example ~~";
 
+/// Fails and names every import of the given .wasm files that library.js does not give.
+const ONLY_OUR_IMPORTS: &str = r#"
+const given = ["dna_clock", "dna_fault", "dna_run"];
+const others = process.argv.slice(1).flatMap(file =>
+    WebAssembly.Module.imports(new WebAssembly.Module(require("fs").readFileSync(file)))
+        .filter(one => one.module !== "dnacalc" || !given.includes(one.name))
+        .map(one => `${file} imports ${one.module}.${one.name}, which library.js does not give`));
+if (others.length) { console.error(others.join("\n")); process.exit(1); }
+"#;
+
 const PYTHON: &str = if cfg!(windows) { "python" } else { "python3" };
 /// Windows finds a program by its bare name only when it ends in .exe.
 const NPM: &str = if cfg!(windows) { "npm.cmd" } else { "npm" };
@@ -419,6 +429,8 @@ impl Build<'_> {
             let file = format!("{library}.wasm");
             copy(&self.out.join("build").join(WASM_TARGET).join("web").join(&file), &staged.join(&file))?;
         }
+        // A dependency that wants something of a browser would keep the library from loading.
+        run(Command::new("node").arg("-e").arg(ONLY_OUR_IMPORTS).arg("--").args(LIBRARIES.map(|library| staged.join(library).with_extension("wasm"))))?;
         copy(&self.ws.root.join("LICENSE"), &staged.join("LICENSE"))?;
         copy(notices, &staged.join("THIRD-PARTY-NOTICES.txt"))?;
         copy(&self.ws.root.join(GUIDE).join("javascript.md"), &staged.join("README.md"))?;
