@@ -27521,7 +27521,15 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("customize-edge", "\u{e014}\u{e014}"),
             Action::Wait(Check::Js("the arrow keys made it narrower", r#"(() => {
                 const edge = Number(document.querySelector('[data-dnacalc=customize-edge]').getAttribute('aria-valuenow'));
-                return Math.abs(document.querySelector('.dna-customize').getBoundingClientRect().width - edge) < 1;
+                const panel = document.querySelector('.dna-customize').getBoundingClientRect();
+                // What is in the panel follows its size a moment later.
+                const close = document.querySelector('[data-dnacalc=customize-close]').getBoundingClientRect();
+                return Math.abs(panel.width - edge) < 1 && close.right <= panel.right;
+            })()"#)),
+            // The panel has its width at once and its content some 50 ms later: until then the button is past the edge.
+            Action::Wait(Check::Js("the content has the panel's width", r#"(() => {
+                const close = document.querySelector('[data-dnacalc=customize-close]').getBoundingClientRect();
+                return close.right <= document.querySelector('.dna-customize').getBoundingClientRect().right;
             })()"#)),
             Action::Click("customize-close"),
             Action::Wait(Check::Absent("customize")),
@@ -30463,6 +30471,13 @@ const GREET: &[Action] = &[
         const greet = document.querySelector('.dnacalc-uf-window [data-control=Greet]');
         if (!greet) return false;
         greet.click();
+        const at = Math.round(performance.now());
+        setTimeout(() => {
+            const output = document.querySelector('.dnacalc-uf-window [data-control=Output]');
+            if (output?.textContent === 'Hello, Ada') return;
+            codeProbe.postMessage("traffic");
+            setTimeout(() => reportError(new Error(`The click at ${at} of the page did nothing: ${JSON.stringify(window.traffic?.traffic)}`)), 500);
+        }, 5000);
         return true;
     })()"#,
     )),
@@ -30684,7 +30699,7 @@ pub(crate) const PREVIEW_LATENCY_CASES: &[Case] = &[
             Action::KeyChord("\u{e009}", "i"),
             Action::KeyChord("\u{e009}", "u"),
             Action::KeyChord("\u{e009}", "5"),
-            Action::Keys("[data-cell=D5] [data-dna-editor] textarea", "\u{e009}\u{e008}5\u{e000}"),
+            Action::Keys("[data-cell=D5] [data-dna-editor] textarea", "\u{e009}\u{e008}%\u{e000}"),
             Action::Wait(Check::Js("Enter has not yet been acknowledged", "window.__dcHeldReplies.length > 0")),
             Action::HoldWorkerReplies(false),
             Action::Wait(Check::Value("name-box", "D5")),

@@ -32,6 +32,68 @@ pub(crate) fn keys(mut input: KeyInput) -> KeyInput {
     input
 }
 
+/// Home and End do nothing in a text box on a Mac. In Excel's text boxes they go to the start and the end of the line. The
+/// parts of the page get the key first, because in a formula it can also choose a cell.
+pub fn home_and_end_in_text() {
+    if on_mac() {
+        crate::command_bar::hear_keys_first(home_and_end);
+    }
+}
+
+fn home_and_end(event: web_sys::KeyboardEvent) {
+    use leptos::wasm_bindgen::JsCast;
+    let key = event.key();
+    let end = key == "End";
+    if !event.is_trusted() || !end && key != "Home" || event.ctrl_key() || event.alt_key() || event.meta_key() {
+        return;
+    }
+    let Some(target) = event.target() else { return };
+    let area = target.dyn_ref::<web_sys::HtmlTextAreaElement>();
+    let field = target.dyn_ref::<web_sys::HtmlInputElement>();
+    // A box for a number or a date has no places between its characters.
+    let bounds = || match (area, field) {
+        (Some(area), _) => Some((area.value(), area.selection_start().ok()??, area.selection_end().ok()??, area.selection_direction().ok()?)),
+        (_, Some(field)) => Some((field.value(), field.selection_start().ok()??, field.selection_end().ok()??, field.selection_direction().ok()?)),
+        _ => None,
+    };
+    if bounds().is_none() {
+        return;
+    }
+    event.stop_immediate_propagation();
+    event.prevent_default();
+    let init = web_sys::KeyboardEventInit::new();
+    init.set_key(&key);
+    init.set_code(&event.code());
+    init.set_shift_key(event.shift_key());
+    init.set_repeat(event.repeat());
+    init.set_bubbles(true);
+    init.set_cancelable(true);
+    let free = web_sys::KeyboardEvent::new_with_keyboard_event_init_dict("keydown", &init)
+        .is_ok_and(|event| target.dispatch_event(&event) == Ok(true));
+    let Some((text, start, stop, direction)) = bounds().filter(|_| free) else { return };
+    let (start, stop, direction) = line_end(&text, (start, stop), direction.as_deref() == Some("backward"), end, event.shift_key());
+    let _ = match (area, field) {
+        (Some(area), _) => area.set_selection_range_with_direction(start, stop, direction),
+        (_, Some(field)) => field.set_selection_range_with_direction(start, stop, direction),
+        _ => Ok(()),
+    };
+}
+
+/// The selection after Home or End, by itself or with Shift.
+fn line_end(text: &str, (start, stop): (u32, u32), backward: bool, end: bool, shift: bool) -> (u32, u32, &'static str) {
+    let (anchor, caret) = if backward { (stop, start) } else { (start, stop) };
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let at = (caret as usize).min(units.len());
+    let line = u16::from(b'\n');
+    let to = if end {
+        units[at..].iter().position(|&unit| unit == line).map_or(units.len(), |more| at + more)
+    } else {
+        units[..at].iter().rposition(|&unit| unit == line).map_or(0, |before| before + 1)
+    } as u32;
+    let anchor = if shift { anchor } else { to };
+    (anchor.min(to), anchor.max(to), if to < anchor { "backward" } else { "forward" })
+}
+
 /// Whether the key is held that adds to a selection and copies what is dragged: Ctrl, or Cmd on a Mac.
 pub fn control_held(event: &web_sys::MouseEvent) -> bool {
     event.ctrl_key() || on_mac() && event.meta_key()
@@ -143,5 +205,18 @@ mod tests {
         assert_eq!(signs("Ctrl+Shift+ArrowUp"), "\u{21e7}\u{2318}\u{2191}");
         assert_eq!(signs("Ctrl+Space"), "\u{2303}Space");
         assert_eq!(signs("F12"), "F12");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn home_and_end_stay_in_their_line() {
+        let text = "ab\ncd😀\ne";
+        assert_eq!(line_end(text, (5, 5), false, false, false), (3, 3, "forward"));
+        assert_eq!(line_end(text, (3, 3), false, true, false), (7, 7, "forward"));
+        assert_eq!(line_end(text, (9, 9), false, true, false), (9, 9, "forward"));
+        assert_eq!(line_end(text, (1, 2), false, false, true), (0, 1, "backward"));
+        // With Shift the end that moves is the one that moved before.
+        assert_eq!(line_end(text, (4, 5), true, true, true), (5, 7, "forward"));
+        assert_eq!(line_end("", (0, 0), false, false, true), (0, 0, "forward"));
     }
 }
