@@ -602,6 +602,10 @@ fn what_a_first_restore_brought_back_comes_back_with_the_rest() {
             assert!(recovery::offer(page.session).is_some());
             store.keep_base(&key, &file).unwrap();
         }
+        // Work on the workbook that came back, before Restore is chosen again.
+        if blocked {
+            enter(&page, 5, 1, "newer");
+        }
         restore();
         drop(page);
 
@@ -620,9 +624,9 @@ fn what_a_first_restore_brought_back_comes_back_with_the_rest() {
         for book in books {
             next.session.operate(calc_skin::Operation::SwitchWorkbook { to: book.workbook }, None);
             next.settle();
-            contents.push((next.shown(next.at(2, 1)), next.shown(next.at(3, 1))));
+            contents.push([2, 3, 5].map(|row| next.shown(next.at(row, 1))));
         }
         contents.sort();
-        assert_eq!(contents, [(String::new(), "second".into()), ("first".into(), String::new())]);
+        assert_eq!(contents, [["", "second", ""], ["first", "", if blocked { "newer" } else { "" }]]);
     }
 }

@@ -3066,6 +3066,22 @@ impl HostSession {
         area: GridArea,
         text: &str,
     ) -> Result<CellEdit, IntentError> {
+        let edit = self.prepare_legacy_array_by_program(area, text)?;
+        if let CellEdit::SetArray { formula, .. } = &edit {
+            let failures = self.host.check_array_entry(area, &CellInput::Formula(formula.clone()));
+            if let Some(failure) = failures.into_iter().find(|failure| failure.style == crate::validation::ErrorStyle::Stop) {
+                return Err(IntentError::Validation(failure));
+            }
+        }
+        Ok(edit)
+    }
+
+    /// The same for a macro, which writes what it likes: Excel's rules are for what a person enters.
+    pub(crate) fn prepare_legacy_array_by_program(
+        &self,
+        area: GridArea,
+        text: &str,
+    ) -> Result<CellEdit, IntentError> {
         crate::check_destination(&self.host, area, crate::PasteMode::All)
             .map_err(IntentError::Copy)?;
         let unsupported = |what| {
@@ -3101,10 +3117,6 @@ impl HostSession {
         };
         if cells_of(Some(area)).any(|at| self.host.number_format(at) == Some("@")) {
             return Err(unsupported("Array entry over cells formatted as text"));
-        }
-        let failures = self.host.check_array_entry(area, &input);
-        if let Some(failure) = failures.into_iter().find(|failure| failure.style == crate::validation::ErrorStyle::Stop) {
-            return Err(IntentError::Validation(failure));
         }
         let CellInput::Formula(formula) = input else {
             unreachable!("checked the entry type")

@@ -1920,6 +1920,26 @@ fn dz1_dc_zjsg_8__form_control_links_follow_a_row_insert() {
     assert_eq!(list.items, ["North", "South", "East", "West"]);
 }
 
+/// The links of a control go on moving after row 1 was deleted, and the saved file has the same cells.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_control_keeps_its_cell_after_the_first_row_is_deleted() {
+    use calc_doc_model::{Axis, AxisChange, AxisEdit};
+    let mut book = open(include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx").to_vec());
+    let sheet = book.host().sheets()[0].id();
+    let links = |book: &HostSession| {
+        let controls = book.host().form_controls(sheet);
+        ["Check Box 2", "List Box 5"].map(|name| controls.iter().find(|view| view.control.name == name).unwrap().link)
+    };
+    for (axis, change, first) in [(Axis::Rows, AxisChange::Delete, 1), (Axis::Rows, AxisChange::Insert, 1), (Axis::Columns, AxisChange::Insert, 1)] {
+        assert!(book.dispatch(SkinIntent::EditAxis(AxisEdit::new(sheet, axis, change, first, 1).unwrap())).accepted());
+    }
+    let moved = [Some(at(sheet, "C2")), Some(at(sheet, "C4"))];
+    assert_eq!(links(&book), moved);
+    let bytes = save_bytes(&mut book);
+    assert_eq!(links(&open(bytes)), moved);
+}
+
 /// dc-zjsg.8 (dz2): a sheet with form controls saves after rows and columns were inserted above and left of them, each
 /// control written where the cells took it in all the places a control lives: its worksheet anchor (`controlPr`), its
 /// legacy VML shape (`x:Anchor`, `x:FmlaLink`, `x:FmlaRange`) and its ctrlProp part (`fmlaLink`, `fmlaRange`), as

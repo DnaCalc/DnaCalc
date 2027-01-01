@@ -745,7 +745,9 @@ pub(crate) fn prepare_for(
                 return Err(refusal("criteria exceed supported limits"));
             }
             if table.is_none() && !f.columns.is_empty() {
-                f.area = with_rows_below(host, f.area);
+                let longer = with_rows_below(host, f.area);
+                f.taken_in += longer.row_count() - f.area.row_count();
+                f.area = longer;
             }
             f.filtered_rows = apply(
                 host,

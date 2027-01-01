@@ -561,7 +561,7 @@ impl WorkbookAutomation {
             }
             let source = String::from_utf16(units).map_err(|_| unsupported())?;
             let edit = session
-                .prepare_legacy_array(range.areas()[0], &source)
+                .prepare_legacy_array_by_program(range.areas()[0], &source)
                 .map_err(|error| {
                     AutoError::not_modelled(format!("{}: {error}", call.label()), FORMULA_OWNER)
                 })?;

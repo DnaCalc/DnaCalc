@@ -38,6 +38,8 @@
 //! whose endpoint B is no name). A line feed after the text reads as a space (`A1` and a line
 //! feed is A1).
 //!
+//! A name for a spill (`=Grid!$B$2#`) names the cells it covers, as `B2#` in the text does.
+//!
 //! A table's name (`Sales`, its data rows) and a structured reference that names its table
 //! (`Sales[Qty]`) name a reference as in a formula, the formula's own row (`Sales[@Qty]`) too, which
 //! is no reference in a row outside the table's data.
@@ -111,18 +113,20 @@ pub(crate) fn bind_text_with_spill(
 
 /// Where a text stands: in the names that led to it, the last of them `parent`.
 #[derive(Clone, Copy)]
-struct Within {
+struct Within<'a> {
     depth: usize,
     parent: Option<calc_func::value::NameId>,
     /// Whether the name of another name gives its reference, and one that works its reference out is left to the
     /// caller, as for Name.RefersToRange. INDIRECT gives #REF! for both (Excel 16.0.20729, engine case
     /// nametext-indirect, and calc-host-vba's fixture filters-and-sheets).
     follows: bool,
+    /// Set when the text is a name for a spill (`=Grid!$B$2#`), whose first cell is the outcome then.
+    spilled: Option<&'a std::cell::Cell<bool>>,
 }
 
-impl Within {
+impl Within<'_> {
     const fn outside(follows: bool) -> Self {
-        Self { depth: 0, parent: None, follows }
+        Self { depth: 0, parent: None, follows, spilled: None }
     }
 }
 
@@ -131,7 +135,7 @@ fn bind_from(
     notation: ReferenceNotation,
     anchor: FormulaAnchor,
     catalog: &dyn ReferenceCatalog,
-    within: Within,
+    within: Within<'_>,
     spill: impl FnOnce(CellKey) -> TextReference,
 ) -> TextReference {
     let Ok(text) = String::from_utf16(text) else {
@@ -152,7 +156,13 @@ fn bind_from(
             other => other,
         };
     }
-    bind_str(text, notation, anchor, anchor, catalog, within)
+    // `=Grid!$B$2#` under a name is the cells of that spill (Excel 16.0.20729, engine cases ms-typehash-named and
+    // -rebind: `=ROWS(INDIRECT("SourceCells"))`, with the name's sheet before it and in R1C1 too).
+    let spilled = std::cell::Cell::new(false);
+    match bind_str(text, notation, anchor, anchor, catalog, Within { spilled: Some(&spilled), ..within }) {
+        TextReference::Area(area) if spilled.get() => spill(area.first()),
+        bound => bound,
+    }
 }
 
 /// Reject unqualified reference text whose spelling cannot name a reference or defined name,
@@ -196,7 +206,7 @@ fn bind_str(
     base: FormulaAnchor,
     anchor: FormulaAnchor,
     catalog: &dyn ReferenceCatalog,
-    within: Within,
+    within: Within<'_>,
 ) -> TextReference {
     // A tab and a carriage return are characters no reference or name holds; a line feed and the
     // other control characters are not modelled (bead dc-m3u).
@@ -319,7 +329,7 @@ fn bind_name(
     scope: NameScope,
     anchor: FormulaAnchor,
     catalog: &dyn ReferenceCatalog,
-    within: Within,
+    within: Within<'_>,
 ) -> TextReference {
     let binding = catalog
         .name_binding(name, scope, within.parent)
@@ -336,6 +346,10 @@ fn bind_name(
         NameDefinition::Formula(_) if within.depth >= MAX_NAME_DEPTH => TextReference::NotModelled,
         NameDefinition::Formula(formula) => {
             let text = formula.strip_prefix('=').unwrap_or(&formula);
+            let (text, spilled) = match (spill_anchor(text), within.spilled) {
+                (Some(cell), Some(spilled)) => (cell, Some(spilled)),
+                _ => (text, None),
+            };
             if is_value(text) || !within.follows && (within.depth > 0 || is_worked_out(text)) {
                 return TextReference::Invalid;
             }
@@ -357,13 +371,29 @@ fn bind_name(
             } else {
                 place
             };
-            let inside = Within { depth: within.depth + 1, parent: binding.map(|bound| bound.id), ..within };
+            let inside = Within { depth: within.depth + 1, parent: binding.map(|bound| bound.id), spilled: None, ..within };
             match bind_str(text, ReferenceNotation::A1, base, place, catalog, inside) {
                 TextReference::Invalid if within.follows => TextReference::NotModelled,
-                bound => bound,
+                TextReference::Area(area) if spilled.is_some() && area.cell_count() > 1 => TextReference::Invalid,
+                bound => {
+                    if let Some(spilled) = spilled {
+                        spilled.set(true);
+                    }
+                    bound
+                }
             }
         }
     }
+}
+
+/// The cell whose spill a name's formula text names, as entered (`Grid!$B$2#`) or as a file writes it
+/// (`_xlfn.ANCHORARRAY(Grid!$B$2)`).
+fn spill_anchor(text: &str) -> Option<&str> {
+    const WRITTEN: &str = "_xlfn.ANCHORARRAY(";
+    text.strip_suffix('#').or_else(|| {
+        let (head, rest) = text.split_at_checked(WRITTEN.len())?;
+        head.eq_ignore_ascii_case(WRITTEN).then_some(rest)?.strip_suffix(')')
+    })
 }
 
 /// Whether a name's formula text works its reference out instead of writing it.

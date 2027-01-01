@@ -574,7 +574,7 @@ impl HostState {
         let context = DetachedEvaluationContext::new_with_numeric_mode(
             &self.engine,
             &self.model,
-            if self.shows_waiting_values() { DetachedReadPolicy::PublishedValues } else { DetachedReadPolicy::CurrentValues },
+            if self.shows_waiting_values() { DetachedReadPolicy::DisplayedValues } else { DetachedReadPolicy::CurrentValues },
             &self.options.numeric,
         )
         .ok()?;

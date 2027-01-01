@@ -353,6 +353,12 @@ r = r & " " & Columns(1).Find("", SearchDirection:=xlPrevious).Address
 Range("B5").Formula = "=""""": r = r & " " & Range("B4:B6").Find("", LookIn:=xlValues).Address
 # find_an_empty_cell_where_none_is | True True
 Call Seed: r = (Range("A1:E6").Find("", LookIn:=xlFormulas) Is Nothing) & " " & (Range("A2").Find("", LookIn:=xlFormulas) Is Nothing)
+# A macro enters an array formula over cells whose rule does not allow its values | 77/79/110 130
+Dim s: Set s = ThisWorkbook.Worksheets("Data"): s.Cells.Clear
+s.Range("C1:C3").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlBetween, "1", "10"
+s.Range("C1").Value2 = 77: r = s.Range("C1").Value2
+s.Range("C1").FormulaArray = "=SUM(A1:A3)+79": r = r & "/" & s.Range("C1").Value2
+s.Range("C1:C3").FormulaArray = "=ROW(A11:A13)*10": r = r & "/" & s.Range("C1").Value2 & " " & s.Range("C3").Value2
 # A rule keeps the limit that a macro does not give when it changes the other | 5 17 False/50 70 False/5 70 True/=$B$1 =$B$2 True/=$B$1 =$B$3 False/40 =$B$3 True/40 90 True/40 90 False/2 70 True/3 70 True/3  True/8 9/3 70 False/0/3 70 False
 Dim s As Worksheet, v, b As Workbook, f
 Set s = ThisWorkbook.Worksheets("Data"): s.Cells.Clear
