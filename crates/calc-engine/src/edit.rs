@@ -828,7 +828,8 @@ pub fn prepare_edit_showing<'s, 'r>(
         .operations
         .iter()
         .filter_map(|op| match op {
-            WorkbookOp::SetFormat { at, .. } => Some(GridArea::cell(*at)),
+            // A format is no write: no formula that reads the cell gets another value from it, and one that is rounded
+            // to its format is calculated again for itself ([`rounded_again`]).
             // Clearing cells that are blank already changes nothing for their readers, so these aren't calculated:
             // DCOUNT without a field keeps the count it has (Excel 16.0.20729, engine cases ms-dbedit-entered and
             // -beside, where the cell is cleared a second time).
