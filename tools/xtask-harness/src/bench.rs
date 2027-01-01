@@ -97,6 +97,10 @@ mod independent_workbooks;
 pub(crate) mod growth;
 pub use growth::USAGE as GROWTH_USAGE;
 
+#[path = "bench_surface.rs"]
+mod surface;
+pub use surface::USAGE as SURFACE_USAGE;
+
 // The workbooks that tools/model-drive drives (`cargo xtask bench --models`).
 #[path = "bench_models.rs"]
 pub(crate) mod models;
@@ -1303,6 +1307,20 @@ fn one(args: &[String]) -> u8 {
 }
 
 pub fn run(raw: &[String]) -> ExitCode {
+    if let [flag, rest @ ..] = raw
+        && flag == "--surface"
+    {
+        return match surface::run(rest) {
+            Ok(point) => {
+                println!("{point}");
+                ExitCode::SUCCESS
+            }
+            Err(message) => {
+                eprintln!("bench --surface: {message}");
+                ExitCode::from(EXIT_FAILED)
+            }
+        };
+    }
     if let Some(("--one", rest)) = raw
         .split_first()
         .map(|(first, rest)| (first.as_str(), rest))
