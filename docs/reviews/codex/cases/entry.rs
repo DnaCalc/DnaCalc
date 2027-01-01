@@ -2841,3 +2841,57 @@ fn saved_spill_range() {
     println!("B2:B3 reported to the grid after editing F1: {edited:?}, after Undo: {undone:?}");
     assert_eq!([edited, undone], [[true; 2]; 2]);
 }
+
+// Only G reads the first table. H substitutes the same 11 the formula already uses.
+#[test]
+fn linked_trial_after_undo() {
+    let results = [false, true].map(|undo| {
+        let (host, sheet) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        let mut edit = edits(&host, &port);
+        edit(vec![
+            put(1, 1, "7"), put(2, 1, "11"), put(3, 1, "17"), put(4, 1, "19"),
+            put(1, 4, "=A1+A3"), put(2, 3, "5"),
+            put(1, 7, "=D2+A2"), put(1, 8, "=A2+A4"), put(2, 6, "11"),
+        ]).unwrap();
+        for (left, right, input) in [(3, 4, 1), (6, 8, 2)] {
+            edit(vec![Change::Model(ModelChange::DataTable {
+                area: Area(at(1, left), at(2, right)), row_input: None, column_input: Some(at(input, 1)),
+            })]).unwrap();
+        }
+        let read = |h: &SkinHost| h.with_session(SelectionCause::Open, |book| {
+            let s = book.host().sheets()[0].id();
+            [(2, 4), (2, 7), (1, 8), (2, 8)].map(|(r, c)| calculated(book, CellKey::new(s, r, c).unwrap()))
+        });
+        port.run(Operation::SetCalculation(CalculationMode::Manual)).unwrap();
+        while host.advance() {}
+        assert_eq!(read(&host), [22., 33., 30., 30.]);
+        if undo {
+            edit(vec![put(3, 1, "29")]).unwrap();
+            port.run(Operation::Undo).unwrap();
+            while host.advance() {}
+        }
+        edit(vec![put(4, 1, "47")]).unwrap();
+        port.run(Operation::Calculate { scope: SourceRef::Workbook }).unwrap();
+        while host.advance() {}
+        let first = read(&host);
+        let workbook = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+        let h2 = at(2, 8);
+        port.run(Operation::CopyCells { workbook, copy: 1, from: Area(h2, h2) }).unwrap();
+        edit(vec![Change::Model(ModelChange::PasteCopied {
+            copy: 1, to: Area(at(2, 10), at(2, 10)), contents: PasteContents::Values,
+        })]).unwrap();
+        let back = reopen_survey(&host);
+        assert_eq!(read(&back), [22., 33., 58., 58.]);
+        let copied = back.with_session(SelectionCause::Open, |book| {
+            let j2 = CellKey::new(book.host().sheets()[0].id(), 2, 10).unwrap();
+            book.host().model().cell(j2).cloned()
+        });
+        println!("Undid A3: {undo}, D2 G2 H1 H2 after Calculate: {first:?}, reopened J2: {copied:?}");
+        (first, copied)
+    });
+    assert_eq!(results[0], ([22., 33., 58., 58.], calc_host::interpret_entry("58").unwrap()));
+    assert_eq!(results[1], results[0]);
+}

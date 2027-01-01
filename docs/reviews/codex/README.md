@@ -80,6 +80,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Copying a SUMIF total into an excluded row gives zero](sumif-copy.md) until Calculate, even in automatic mode | DNA Calc 8016095dc |
 | Open | [Solver calls zero the maximum when the sheet already shows four](solver-spill-maximum.md). A sum over cells a spill can reach later also makes a reachable target look impossible | DNA Calc 4505ac9e8 |
 | Open | [Goal Seek accepts 48 while the sheet still calculates 49](seek-length.md) after a format or worksheet copy. The file keeps 49 | DNA Calc 073e73bef |
+| Open | [A what-if table keeps 30 when its formula gives 58](linked-trial.md) after an edit and Undo in Manual. Paste Values keeps 30 after reopening | DNA Calc 4b7a232a7 |
 | Open | [Reapply moves an appended subtotal above the observations](appended-subtotal.md), saving 0 instead of 40. Reapplying again hides it | DNA Calc 935730e3e |
 | Open | [Reopening before making a table keeps a sighting hidden](saved-filter-range.md), giving 11 instead of 40. Saving loses the original filter range | DNA Calc 935730e3e |
 | Open | [Reapply reverses a custom sort after reopening](saved-site-order.md) when a site name contains a comma, changing the first count from 29 to 11 | DNA Calc 95af0946d |
@@ -169,8 +170,9 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 ## Waiting for Excel
 
-Only the trend question is still pending in [master's register](../findings.tsv). The other four earlier questions below have repairs listed there and have not been independently rerun this round.
+The linked table question is new. Of the earlier questions below, only the trend question is still pending in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [When does the second what-if table update after Undo or reopening?](excel-questions/linked-trial.md)
 - [Does Skip Blanks keep the invoice note and internal link?](excel-questions/skip-note.md)
 - [Does a blank source cell let someone type zero into a list?](excel-questions/list-blank.md)
 - [Removing subtotals when an original sale has a formula beginning with SUBTOTAL](excel-questions/remove-subtotal.md)
