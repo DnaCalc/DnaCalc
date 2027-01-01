@@ -9,6 +9,8 @@ const PROCESSORS = ["default", "this", "intel", "amd"];
 
 export class Functions {
     #open = true;
+    /** @internal The handles of the open workbooks. */
+    books = new Set();
     constructor(library, { locale = "en-US", now = 0, seed = 0, date1904 = false, processor = "default", excelVersion = 0 } = {}) {
         const which = PROCESSORS.indexOf(processor);
         if (which < 0) throw new DnaCalcError(`no such processor: ${processor}`);
@@ -65,19 +67,24 @@ export class Functions {
         let open = true;
         const free = name.startsWith("formula") ? "dna_formula_free" : "dna_workbook_close";
         const engine = this; // the engine stays while a thing of its does
+        const what = name.startsWith("formula") ? "formula" : "workbook";
+        if (what === "workbook") this.books.add(handle);
         const close = () => {
-            if (open && engine.#open) engine.library.c[free](handle);
+            if (open && engine.#open) {
+                const status = engine.library.c[free](handle);
+                if (status) return status; // it is calculating, and stays open
+                engine.books.delete(handle);
+            }
             open = false;
         };
         dropped.register(thing, close, thing);
-        const what = name.startsWith("formula") ? "formula" : "workbook";
         return {
             get open() { return open && engine.#open; },
             get handle() {
                 if (!open) throw new DnaCalcError(`the ${what} is closed`);
                 return handle;
             },
-            close: () => (dropped.unregister(thing), close()),
+            close: () => (engine.check(close()), dropped.unregister(thing)),
         };
     }
 
@@ -96,9 +103,9 @@ export class Functions {
     }
     close() {
         if (!this.#open) return;
+        this.check(this.library.c.dna_engine_free(this.handle)); // refused from a function that a calculation calls
         this.#open = false;
         dropped.unregister(this);
-        this.library.c.dna_engine_free(this.handle);
     }
 }
 for (const name of FUNCTIONS)
@@ -120,7 +127,9 @@ export class Formulas extends Functions {
     /** A formula, with the values of names it uses: `excel.formula("=PMT(rate/12, 240, -amount)", { rate: 0.09, amount: 1e5 })` */
     formula(text, names = {}) {
         const made = new Formula(this, text);
-        Object.entries(names).forEach(([name, value], index) => made.set(`Names!A${index + 1}`, value).name(name, `=Names!$A$${index + 1}`));
+        // On a sheet with a name that no workbook is likely to have.
+        const sheet = "'(values of names)'!";
+        Object.entries(names).forEach(([name, value], index) => made.set(`${sheet}A${index + 1}`, value).name(name, `=${sheet}$A$${index + 1}`));
         return made;
     }
     /** `work` becomes a worksheet function. An exception in it gives #VALUE!, and `failure(name)` is that exception. */
@@ -172,8 +181,7 @@ export class Formula {
     /** Give cells their values, on any sheet: `formula.set("B1:B3", [1, 2, 3])` */
     set(address, values) {
         return this.#do("set", (call) => {
-            const { at, count } = call.cells(values);
-            return [call.text(address), at, count];
+            return [call.text(address), ...call.given(values)];
         });
     }
     name(name, meaning) {
@@ -249,8 +257,7 @@ export class Workbook {
     set(address, value) {
         if (typeof value === "string" && value.startsWith("=")) return this.enter(address, value);
         return this.#do("set", (call) => {
-            const { at, count } = call.cells(value);
-            return [call.text(address), at, count];
+            return [call.text(address), ...call.given(value)];
         });
     }
     /** Type a text into a cell, as a person does: "24 Dec" becomes a date. */
@@ -281,13 +288,20 @@ export class Workbook {
             return new Uint8Array(memory, at, view.getUint32(call.out + 4, true)).slice();
         });
     }
-    /** Excel's object model, with this workbook active. */
+    /** Excel's object model. To ask for it makes this workbook active. What it answers keeps to the workbook that is active then:
+     * hold it in a variable when a later `Activate` must last. */
     get application() {
-        return new Member(this, 0n);
+        return new Member(this, 0n).get("Application");
+    }
+    /** @internal The workbook that takes a call on an object: this one, or when it is closed any other of the engine, for an
+     * object such as Application outlives it. */
+    get through() {
+        const [other] = this.engine.books;
+        return this.#own.open || other === undefined ? this.#own.handle : other;
     }
     /** @internal */
     release(number) {
-        if (this.#own.open && number) this.engine.call((_, c) => c.dna_release(this.#own.handle, number));
+        if (number && this.engine.books.size) this.engine.call((_, c) => c.dna_release(this.through, number));
     }
     close() {
         this.#own.close();
@@ -303,7 +317,7 @@ export class Member {
     }
     #send(name, how, given) {
         const book = this.#book;
-        return book.table("member", (call) => [this[NUMBER_OF], call.text(name), how, call.list(given), given.length],
+        return book.engine.table("member", (call) => [book.through, this[NUMBER_OF], call.text(name), how, call.list(given), given.length],
             { single: true, wrap: (number) => new Member(book, number) });
     }
     get(name, ...given) {
@@ -317,7 +331,8 @@ export class Member {
         return this.#send(name, 2, given);
     }
     get type() {
-        return this.#book.table("class", () => [this[NUMBER_OF]], { single: true });
+        const book = this.#book;
+        return book.engine.table("class", () => [book.through, this[NUMBER_OF]], { single: true });
     }
     close() {
         this.#book.release(this[NUMBER_OF]);

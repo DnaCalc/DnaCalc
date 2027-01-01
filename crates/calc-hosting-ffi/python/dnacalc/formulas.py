@@ -1,7 +1,8 @@
 """One Excel formula from Python: its value, its steps, and help for an editor. Places count characters from 0."""
-import ctypes as c, datetime, inspect
+import ctypes as c, datetime, inspect, types, typing
 from collections import namedtuple
-from ._library import DAY_0, FUNCTION, CellError, ExcelError, Missing, P, Value, cells, fill, lib, units, unpack, utf16
+from ._library import (BOOL, DATE, DAY_0, FUNCTION, NUMBER, TEXT, CellError, ExcelError, Missing, P, Value, fill, given, lib,
+                       units, unpack, utf16)
 from .functions import Functions
 
 Step = namedtuple("Step", "text value depth start length")
@@ -31,24 +32,44 @@ def steps(text, table):
 
 
 
-def convert(value, wanted):
-    """A cell's value as a parameter's annotation asks for it, or a ValueError."""
+KINDS = {float: NUMBER, int: NUMBER, str: TEXT, bool: BOOL, datetime.date: DATE, datetime.datetime: DATE}
+
+
+def convert(context, held, value, wanted):
+    """A cell's value as a parameter's annotation asks for it, or a ValueError. `held` is the same value in C."""
+    if typing.get_origin(wanted) is typing.Annotated:
+        wanted = typing.get_args(wanted)[0]
+    if typing.get_origin(wanted) in (typing.Union, types.UnionType):
+        choices = typing.get_args(wanted)
+        if (value is None or value is Missing) and type(None) in choices:
+            return None
+        if any(isinstance(one, type) and type(value) is one for one in choices):
+            return value
+        for one in choices:
+            try:
+                if one is not type(None):
+                    return convert(context, held, value, one)
+            except ValueError as refused:
+                why = refused
+        raise why
     if value is Missing or wanted in (inspect.Parameter.empty, object) or isinstance(wanted, type) and type(value) is wanted:
         return value
     if getattr(wanted, "__name__", "") == "ndarray":
         import numpy
-        return numpy.array(value if isinstance(value, list) else [[value]])
-    if wanted not in (float, int, str, bool, datetime.date, datetime.datetime):
+        rows = value if isinstance(value, list) else [[value]]
+        # Of several types it keeps each value as it is: NumPy would make texts of numbers.
+        return numpy.array(rows, dtype=None if len({type(one) for row in rows for one in row}) == 1 else object)
+    if wanted not in KINDS:
         return value
-    if isinstance(value, (list, CellError)):
+    made = Value()
+    if lib.dna_convert(context, c.byref(held), KINDS[wanted], c.byref(made)):
         raise ValueError(f"{value!r} is no {wanted.__name__}")
-    if wanted is str:
-        return "" if value is None else str(value).upper() if isinstance(value, bool) else f"{value:.15g}"
-    number = float(value or 0)
-    if wanted in (datetime.date, datetime.datetime):
-        at = DAY_0 + datetime.timedelta(number)
-        return at if wanted is datetime.datetime else at.date()
-    return round(number) if wanted is int else wanted(number)
+    value = unpack(made)
+    if wanted is datetime.date:
+        return DAY_0.date() + datetime.timedelta(value // 1)
+    if wanted is datetime.datetime:
+        return DAY_0 + datetime.timedelta(milliseconds=round(value * 86_400_000))
+    return round(value) if wanted is int else value
 
 
 class Formulas(Functions):
@@ -57,27 +78,29 @@ class Formulas(Functions):
         """A formula, with the values of names it uses: `formula("=PMT(rate/12, 240, -amount)", rate=.09, amount=1e5)`"""
         made = Formula(self, text)
         for index, (name, value) in enumerate(names.items(), 1):
-            made[f"Names!A{index}"] = value
-            made.name(name, f"=Names!$A${index}")
+            # On a sheet with a name that no workbook is likely to have.
+            made[f"'(values of names)'!A{index}"] = value
+            made.name(name, f"='(values of names)'!$A${index}")
         return made
 
     def function(self, python):
         """A decorator: the Python function becomes a worksheet function of the same name. A parameter's annotation
-        (float, int, str, bool, date, datetime, numpy.ndarray) converts what the cell holds; without one the value comes as
-        it is. An exception gives #VALUE!, and a division by zero #DIV/0!; the last one is kept in `failure`."""
+        (float, int, str, bool, date, datetime, numpy.ndarray) converts what the cell holds, by Excel's rules and with the
+        engine's locale for a text. `float | None` gives None for an empty cell. Without an annotation the value comes as it is. An exception gives #VALUE!, and a division by zero #DIV/0!; the last one is kept in `failure`."""
         parameters = list(inspect.signature(python, eval_str=True).parameters.values())
         spread = parameters and parameters[-1].kind is inspect.Parameter.VAR_POSITIONAL
 
-        def given(index, value):
+        def argument(context, index, held):
             parameter = parameters[min(index, len(parameters) - 1) if spread else index]
+            value = unpack(held)
             if value is Missing and parameter.default is not parameter.empty:
                 return parameter.default
-            return convert(value, parameter.annotation)
+            return convert(context, held, value, parameter.annotation)
 
         def call(_, context, arguments, count):
             keep, answer = [], Value()
             try:
-                fill(answer, python(*[given(index, unpack(arguments[index])) for index in range(count)]), keep)
+                fill(answer, python(*[argument(context, index, arguments[index]) for index in range(count)]), keep)
             except Exception as why:
                 self.failure = why
                 fill(answer, CellError.DIV if isinstance(why, ZeroDivisionError) else CellError.VALUE, keep)
@@ -121,7 +144,7 @@ class Formula:
 
     def __setitem__(self, address, value):
         keep = []
-        _, _, packed = cells(value if isinstance(value, (list, tuple)) or hasattr(value, "tolist") else [value], keep)
+        packed = given(value, keep)
         self.engine.check(lib.dna_formula_set(self.handle, utf16(address), packed, len(packed)))
 
     def name(self, name, meaning):

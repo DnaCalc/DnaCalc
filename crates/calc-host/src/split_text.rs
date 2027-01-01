@@ -13,6 +13,8 @@ pub struct SplitField {
     pub text: String,
     /// The field is kept as it is, in a cell with the Text format.
     pub as_text: bool,
+    /// Whether the field was read as a date.
+    pub as_date: bool,
 }
 
 impl HostSession {
@@ -57,7 +59,7 @@ impl HostSession {
                     _ => None,
                 };
                 let as_text = read == SplitColumn::Text && !field.is_empty();
-                fields.push(SplitField { at, text: date.unwrap_or(field), as_text });
+                fields.push(SplitField { at, as_date: date.is_some(), text: date.unwrap_or(field), as_text });
             }
         }
         Ok(fields)

@@ -57,12 +57,31 @@ dnacalc get    book.xlsx Sheet1!A1 B2                  # formula, stored value a
 dnacalc set    book.xlsx A1 "=1+2" --out new.xlsx      # type into cells, calculate, save
 dnacalc recalc book.xlsx --out new.xlsx
 dnacalc diff   book.xlsx                               # our values against those Excel stored in the file
+dnacalc text   book.xlsx                               # what the file holds, as lines of text: for git diff
+dnacalc tui    book.xlsx                               # the worksheet in this terminal
 dnacalc print  book.xlsx --out book.pdf
 dnacalc serve                                          # the workbook in your own browser, on this computer only
 ```
 
 `--json` prints one JSON document. The exit code is 0 when all is done, 1 when cells differ or are refused, and 2 for a wrong
 command line or a refusal. A formula that DNA Calc cannot calculate is refused with a reason, never guessed.
+`NOW` and `TODAY` give this computer's local time. A saved workbook keeps its own calculation mode, manual or automatic.
+
+`get`, `set`, `recalc`, `diff` and `print` read and show numbers and dates as in US English, so that a script gives the same result on
+every computer. The app and `dnacalc tui` follow your region. If that is not US English, give the commands your region too, for example
+`--locale de-DE`: otherwise `1,5` typed in the terminal and `1,5` given to `set` are different numbers. Formulas are written
+in English with commas either way.
+
+### Copying between terminals
+
+Inside one workbook, `dnacalc tui` copies cells whole, with formulas, formats and full precision. To another program, or to a second
+terminal, it sends **the text that the cells show**, and what comes in with the terminal's own paste is read as if you had typed it. Excel
+does the same with plain text. So check these before you copy numbers that way:
+
+- A sign, a century or an hour that the format does not show is lost: a loss shown only in red, `31-Jan-30`, `30:00.0` for 8:30.
+- Dates that show the day first come back wrong in a region that types the year first, and `22.45` for a time can be read as a number.
+  Give the cells `yyyy-mm-dd` or `hh:mm:ss` with colons first.
+- Text in the clipboard that is the same as what you last copied is taken to be those cells, formulas included.
 
 ## 3. Macros and forms
 

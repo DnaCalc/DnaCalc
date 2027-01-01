@@ -30,8 +30,6 @@ struct State {
     outcome: RwSignal<Option<String>>,
     /// The file that the program opened in this page's window, until the workbook is there.
     opened: StoredValue<Option<(String, Vec<u8>)>>,
-    /// A restore brought some workbooks back while others did not open: this session's journal goes on from it.
-    restored: StoredValue<bool>,
     /// This start was asked for by Restore: the replay begins without another click.
     auto: RwSignal<bool>,
 }
@@ -120,13 +118,10 @@ pub fn restore(session: Session) -> Result<(), String> {
         && matches!(session.seam(), Seam::Idle)
         && stamp.is_some_and(|stamp| stamp.model == Revision(0) || !recovered.books.iter().any(|book| book.base == Base::Blank));
     let Some(stamp) = stamp.filter(|_| untouched) else {
-        // What an earlier restore brought back in this session comes back with the rest, and with what was done to it since.
-        if state.restored.get_value()
-            && let Some(restored) = store.text(Slot::Current)
-        {
-            let _ = store.set_text(Slot::Recovered, Some(&together(restored, &recovered)));
+        // Beside workbooks that an earlier restore could not open, what this session has done comes back too.
+        if !recovered.waits() {
+            let _ = store.set_text(Slot::Current, None);
         }
-        let _ = store.set_text(Slot::Current, None);
         if store.restart() {
             return Ok(());
         }
@@ -146,25 +141,6 @@ pub fn restore(session: Session) -> Result<(), String> {
     }
     Restore { session, store, blank: stamp, waiting, last, renumber, done: Vec::new() }.next();
     Ok(())
-}
-
-/// The journal of what was restored, followed by what was not. Two sessions can have given their workbooks the same
-/// identity, so one that is taken gets another.
-fn together(restored: String, waiting: &Recovery) -> String {
-    let mut taken: Vec<_> = Recovery::read(&restored).iter().flat_map(|held| &held.books).map(|book| book.opened.workbook).collect();
-    let mut text = restored;
-    for book in &waiting.books {
-        let mut opened = book.opened;
-        if taken.contains(&opened.workbook) {
-            let all = taken.iter().chain(waiting.books.iter().map(|book| &book.opened.workbook));
-            opened.workbook = WorkbookId(all.map(|id| id.0).max().unwrap_or(0) + 1);
-            text.push_str(&book.rewritten(opened, book.entries.len()));
-        } else {
-            text.push_str(&book.unchanged());
-        }
-        taken.push(opened.workbook);
-    }
-    text
 }
 
 /// A restore under way, one workbook after the other.
@@ -290,17 +266,17 @@ impl Restore {
                 store.restored();
             }
             // The restored session's journal is the steps as they were replayed, so that it can be recovered in its
-            // turn. The set-aside copy has done its work, but for a workbook that did not open.
+            // turn.
             let text: String =
                 restored.iter().filter_map(|one| Some(one.book.rewritten(one.now?, one.replayed))).collect();
             let _ = store.set_text(Slot::Current, Some(&text));
-            state.restored.set_value(!lost.is_empty());
             session.adopt_journal();
-            let kept: String = lost.iter().map(|one| one.book.unchanged()).collect();
-            let _ = store.set_text(Slot::Recovered, (!lost.is_empty()).then_some(&kept));
-            let books: Vec<_> = lost.into_iter().map(|one| one.book).collect();
-            state.recovered.set((!books.is_empty()).then_some(Recovery { books }));
         }
+        // The set-aside copy has done its work, but for a workbook that did not open.
+        let books: Vec<_> = lost.into_iter().map(|one| Recovered { waits: true, ..one.book }).collect();
+        let kept: String = books.iter().map(Recovered::unchanged).collect();
+        let _ = store.set_text(Slot::Recovered, (!books.is_empty()).then_some(&kept));
+        state.recovered.set((!books.is_empty()).then_some(Recovery { books }));
         state.outcome.set(Some(outcome.text()));
         state.busy.set(false);
     }
@@ -317,7 +293,6 @@ pub fn discard(session: Session) {
         store.settled();
     }
     state.recovered.set(None);
-    state.restored.set_value(false);
     state.inspecting.set(false);
 }
 

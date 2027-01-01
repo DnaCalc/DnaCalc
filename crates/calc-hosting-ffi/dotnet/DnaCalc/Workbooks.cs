@@ -16,6 +16,9 @@ public unsafe class DnaCalcEngine : DnaCalcFormulas
         if (macros != DnaCalcMacroLevel.Off) Check(Native.dna_allow_macros(Handle, (uint)macros));
     }
 
+    /// <summary>The open workbooks.</summary>
+    internal readonly HashSet<nint> Books = new();
+
     public DnaCalcWorkbook NewWorkbook() { Check(Native.dna_workbook_new(Handle, out nint book)); return new(this, book); }
     public DnaCalcWorkbook OpenWorkbook(string path) { Check(Native.dna_workbook_open(Handle, path, out nint book)); return new(this, book); }
 }
@@ -27,7 +30,20 @@ public sealed unsafe class DnaCalcWorkbook
     nint _handle;
     internal nint Handle => _engine.Own(_handle, "workbook");
 
-    internal DnaCalcWorkbook(DnaCalcEngine engine, nint handle) => (_engine, _handle) = (engine, handle);
+    internal DnaCalcWorkbook(DnaCalcEngine engine, nint handle)
+    {
+        (_engine, _handle) = (engine, handle);
+        engine.Books.Add(handle);
+    }
+
+    // The workbook that takes a call on an object: this one, or when it is closed any other of the engine, for an object such as
+    // Application outlives it.
+    nint Through()
+    {
+        if (_handle == 0 && _engine.Handle != 0)
+            foreach (nint other in _engine.Books) return other;
+        return Handle;
+    }
 
     [System.Diagnostics.CodeAnalysis.AllowNull]
     public object this[string address]
@@ -49,11 +65,14 @@ public sealed unsafe class DnaCalcWorkbook
     public string Formula(string cell) { _engine.Check(Native.dna_workbook_formula(Handle, cell, out Table* t)); return (string)DnaCalcFunctions.Single(t)!; }
     /// <summary>How the formula in a cell came to its value, part by part.</summary>
     public IReadOnlyList<DnaCalcFormulaStep> Steps(string cell) { string text = Formula(cell); _engine.Check(Native.dna_workbook_steps(Handle, cell, out Table* t)); return DnaCalcFormulas.Steps(text, t); }
+    /// <summary>Saves the workbook as this file, which is its file from then on, as Excel's Save As does.</summary>
     public void Save(string path) => _engine.Check(Native.dna_workbook_save(Handle, path));
-    /// <summary>Closes the workbook without saving it. Closing the engine closes all of its workbooks.</summary>
+    /// <summary>Closes the workbook without saving it. Closing the engine closes all of its workbooks. Refused, with the workbook
+    /// left open, on another thread than the engine's and from a function that this workbook's calculation calls.</summary>
     public void Close()
     {
-        if (_engine.Handle != 0 && _handle != 0) Native.dna_workbook_close(_handle);
+        if (_engine.Handle != 0 && _handle != 0) _engine.Check(Native.dna_workbook_close(_handle));
+        _engine.Books.Remove(_handle);
         _handle = 0;
     }
 
@@ -62,10 +81,10 @@ public sealed unsafe class DnaCalcWorkbook
     internal object? Member(ulong target, string member, int how, ReadOnlySpan<object?> arguments)
     {
         using Packed packed = new(arguments, objectModel: true);
-        _engine.Check(Native.dna_member(Handle, target, member, how, packed.Values, packed.Count, out Table* t));
+        _engine.Check(Native.dna_member(Through(), target, member, how, packed.Values, packed.Count, out Table* t));
         return DnaCalcFunctions.Single(t);
     }
 
-    internal string Class(ulong target) { _engine.Check(Native.dna_class(Handle, target, out Table* t)); return (string)DnaCalcFunctions.Single(t)!; }
-    internal void Release(ulong target) { if (_engine.Handle != 0 && _handle != 0) Native.dna_release(_handle, target); }
+    internal string Class(ulong target) { _engine.Check(Native.dna_class(Through(), target, out Table* t)); return (string)DnaCalcFunctions.Single(t)!; }
+    internal void Release(ulong target) { if (_engine.Handle != 0 && _engine.Books.Count > 0) Native.dna_release(Through(), target); }
 }

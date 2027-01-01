@@ -802,6 +802,7 @@ impl Parser {
                             TokenKind::Identifier | TokenKind::QuotedIdentifier
                         )
                         && self.at_sheet_span_tail()
+                        && !(name.kind() == TokenKind::Identifier && self.begins_grouping())
                     {
                         qualifiers.push(self.parse_sheet_span(name));
                         continue;
@@ -988,6 +989,16 @@ impl Parser {
             self.peek_significant_kinds(3).as_slice(),
             [TokenKind::Colon, TokenKind::Identifier, TokenKind::Bang]
         )
+    }
+
+    /// Whether the name just taken stands right after a parenthesis that groups. `(North:East!A1)` is no sheet span
+    /// there but the name `North`, the range operator and a cell of `East` (Excel 16.0.20729, engine cases ms-inorder-*
+    /// and spanwrap-functions: `=SUM((North:East!A1))` is #NAME?, 22 with the name `North` for a cell of `East`, and
+    /// keeps `North` when that sheet is renamed).
+    fn begins_grouping(&self) -> bool {
+        let before = |back: usize| self.index.checked_sub(back).map(|at| self.tokens[at].kind());
+        before(2) == Some(TokenKind::LParen)
+            && !matches!(before(3), Some(TokenKind::Identifier | TokenKind::QuotedIdentifier | TokenKind::RParen))
     }
 
     fn starts_reference_expr(&self) -> bool {
@@ -1391,6 +1402,12 @@ mod tests {
             tree.expression().unwrap().kind(),
             SyntaxKind::SheetSpan3DReferenceExpr
         );
+        // Right after a parenthesis that groups, the first sheet is a name.
+        for (formula, spans) in [("=SUM((Sheet1:Sheet3!A1))", false), ("=(Sheet1:Sheet3!A1)", false), ("=SUM(Sheet1:Sheet3!A1)", true)] {
+            let tree = parse_formula(formula);
+            assert!(tree.diagnostics().is_empty(), "{formula}");
+            assert_eq!(contains_kind(tree.expression().unwrap(), SyntaxKind::SheetSpan3DReferenceExpr), spans, "{formula}");
+        }
         assert_ne!(
             parse_formula("=Sheet1:'Q2 Data'!A1")
                 .expression()

@@ -83,12 +83,17 @@ pub fn read(path: &Path) -> Result<Case, String> {
     if held["format"] != FORMAT {
         return Err(fault(format!("its format is not {FORMAT}")));
     }
-    let steps = |name: &str| {
-        let steps = held[name].as_array().map(Vec::as_slice).unwrap_or_default();
-        steps.iter().map(op).collect::<Result<Vec<_>, _>>().map_err(fault)
+    let list = |name: &str| match &held[name] {
+        Value::Null => Ok(&[][..]),
+        Value::Array(all) => Ok(all.as_slice()),
+        other => Err(fault(format!("\"{name}\" is a list in square brackets, also with one entry, not {other}"))),
     };
-    let texts = |name: &str| -> Vec<String> {
-        held[name].as_array().map(|all| all.iter().filter_map(|one| one.as_str().map(str::to_owned)).collect()).unwrap_or_default()
+    let steps = |name: &str| {
+        list(name)?.iter().map(op).collect::<Result<Vec<_>, _>>().map_err(fault)
+    };
+    let texts = |name: &str| -> Result<Vec<String>, String> {
+        let text = |one: &Value| one.as_str().map(str::to_owned).ok_or_else(|| fault(format!("\"{name}\" holds {one}, which is no text")));
+        list(name)?.iter().map(text).collect()
     };
     let name = held["case"].as_str().ok_or_else(|| fault("it has no name".into()))?.to_owned();
     let book = held["workbook"].as_str().ok_or_else(|| fault("it names no workbook".into()))?;
@@ -99,10 +104,10 @@ pub fn read(path: &Path) -> Result<Case, String> {
         workbook: folder.join(book),
         repeat: held["repeat"].as_u64().unwrap_or(1),
         macros: held["macros"].as_bool().unwrap_or(false),
-        addins: texts("addins"),
+        addins: texts("addins")?,
         setup: steps("setup")?,
         each: steps("each")?,
-        whole: texts("whole"),
+        whole: texts("whole")?,
     })
 }
 

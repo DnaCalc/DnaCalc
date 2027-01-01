@@ -4147,8 +4147,13 @@ fn update_circular_reported(
     was_circular: &[CellKey],
     kept: &BTreeSet<NodeId>,
 ) {
-    let entries = std::mem::take(&mut state.entry_log);
     let now = state.circular_cells();
+    // In manual mode an entry calculates its own cell alone. The ring that it closes shows when the rest is calculated.
+    let entries = if now.is_empty() && !state.pending.is_empty() {
+        state.entry_log.clone()
+    } else {
+        std::mem::take(&mut state.entry_log)
+    };
     let on_cycle = |at: &CellKey| now.binary_search(at).is_ok();
     state.circular_reported = if now.is_empty() {
         None
@@ -7955,6 +7960,12 @@ fn settle_placement(
     }
     work.settled.insert(settled);
     work.ready.push_back(settled);
+    #[cfg(feature = "schedule-trace")]
+    schedule_trace::record(work, || ScheduleStep::Settle {
+        node: chain[0].slot(),
+        on: chain.get(1).unwrap_or(&chain[0]).slot(),
+        settled: settled.slot(),
+    });
     Some(settled)
 }
 
@@ -8686,8 +8697,8 @@ impl ReferenceReader for Observed<'_, '_> {
         self.cells.read_denial()
     }
 
-    fn rows_hold_a_cell(&mut self, sheet: SheetId, first_row: u32, last_row: u32) -> Option<bool> {
-        self.cells.rows_hold_a_cell(sheet, first_row, last_row)
+    fn holds_a_cell(&mut self, area: GridArea) -> Option<bool> {
+        self.cells.holds_a_cell(area)
     }
 
     fn read_fact(&mut self, fact: calc_fml::FactRead) {

@@ -133,7 +133,7 @@ pub fn begin_calculated_save(
             destination: ResultDestination::PinnedSave { save: id },
         },
         loaded: host.loaded.clone(),
-        model: host.model.clone(),
+        model: crate::linked_books::to_save(host),
         axis_edits: host.axis_edits.clone(),
         mode: host.own_calc_mode(),
         calc_settings: (host.calculate_before_save(), host.precision_as_displayed()),

@@ -321,16 +321,20 @@ pub(crate) fn prepare(
         Some(blend) => Some(InteriorPatch { gradient: Some(cell_blend(blend)?), ..Default::default() }),
     };
     use calc_skin::NumberFormatShortcut;
+    // Where the program knows no settings of the computer's own, the workbook's region gives the money and the date.
+    let region = state.session().host().entry_environment().profile;
     let regional = match format.number_shortcut {
-        Some(NumberFormatShortcut::Date) => state.number_shortcuts.date.as_ref(),
-        Some(NumberFormatShortcut::Time) => state.number_shortcuts.time.as_ref(),
-        Some(NumberFormatShortcut::Currency) => state.number_shortcuts.currency.as_ref(),
+        Some(NumberFormatShortcut::Date) => state.number_shortcuts.date.clone()
+            .or_else(|| region.filter(|region| region.short_date_pattern.contains("dd")).map(|_| "dd-mmm-yy".to_owned())),
+        Some(NumberFormatShortcut::Time) => state.number_shortcuts.time.clone(),
+        Some(NumberFormatShortcut::Currency) => state.number_shortcuts.currency.clone()
+            .or_else(|| region.as_ref().and_then(calc_host::currency_format_of)),
         None => None,
     };
     let patch = FormatPatch {
-        number_format: regional.or(format.number_format.as_ref()).cloned(),
+        number_format: regional.clone().or_else(|| format.number_format.clone()),
         regional_red_currency: matches!(format.number_shortcut, Some(NumberFormatShortcut::Currency))
-            && regional.is_some_and(|code| code.contains(";[Red]")),
+            && regional.as_ref().is_some_and(|code| code.contains(";[Red]")),
         horizontal: format.horizontal.map(|value| horizontal(value).into()),
         vertical: format.vertical.map(|value| vertical(value).into()),
         wrap: format.wrap,

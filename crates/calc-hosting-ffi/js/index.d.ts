@@ -31,7 +31,7 @@ export interface Workbook {
     part(cell: string, text: string, start?: number): Answer;
     /** The bytes of the workbook as a file. */
     save(): Uint8Array;
-    /** Excel's object model, with this workbook active. */
+    /** Excel's object model. To ask for it makes this workbook active: hold it in a variable when a later `Activate` must last. */
     readonly application: Member;
     close(): void;
     [Symbol.dispose](): void;

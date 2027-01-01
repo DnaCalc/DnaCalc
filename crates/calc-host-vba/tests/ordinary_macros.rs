@@ -1065,6 +1065,11 @@ fn header_pictures() {
 }
 
 #[test]
+fn sheet_controls() {
+    all_run(include_str!("fixtures/ordinary-macros/sheet_controls.txt"));
+}
+
+#[test]
 fn ranges() {
     all_run(include_str!("fixtures/ordinary-macros/ranges.txt"));
 }
@@ -1475,6 +1480,20 @@ fn connector_questions() {
     for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
         let wrong = questions(code, "Call AskConnectors", "connector-questions.tsv", excel, known, "", backend);
         assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// Validation.Value runs a function of the workbook that the rule calls.
+#[test]
+fn a_rule_with_the_workbooks_own_function_is_judged() {
+    let fits = "Public Function Fits(ByVal amount As Variant) As Boolean\n Fits = amount <= 10\nEnd Function\n";
+    let body = r#"
+Dim s: Set s = ThisWorkbook.Worksheets(1): s.Range("A1").Value2 = 5: s.Range("A2").Value2 = 50
+s.Range("A1:A2").Validation.Add xlValidateCustom, xlValidAlertStop, , "=Fits(A1)"
+r = s.Range("A1").Validation.Value & " " & s.Range("A2").Validation.Value
+"#;
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        assert_eq!(run_with(fits, body, backend), "True False", "{backend:?}");
     }
 }
 
