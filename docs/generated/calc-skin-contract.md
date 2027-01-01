@@ -3791,7 +3791,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `EditPermissions` | `read_only: bool`, `protected: bool`, `entry: bool`, `format: bool` | `crates/calc-skin/src/workbook.rs` |
 | `EditRange` | `name: String`, `areas: Vec<Area>`, `password: bool`, `open: bool` | `crates/calc-skin/src/protection.rs` |
 | `EditRangeChange` | `name: String`, `areas: Vec<Area>`, `keep_password?: bool` | `crates/calc-skin/src/protection.rs` |
-| `EditReceipt` | `stamp: Stamp`, `sheet?: Option<Sheet>`, `selection: Selection` | `crates/calc-skin/src/workbook.rs` |
+| `EditReceipt` | `stamp: Stamp`, `sheet?: Option<Sheet>`, `selection: Selection`, `notice?: Option<String>` | `crates/calc-skin/src/workbook.rs` |
 | `Envelope` | `schema: u32`, `request: u64`, `message: Message` | `crates/calc-skin/src/wire.rs` |
 | `ErrorIssue` | `at: Key`, `code: String`, `origin: ErrorOrigin`, `exact_root?: Option<Key>`, `named_errors?: Vec<NamedErrorEvidence>` | `crates/calc-skin/src/instruments.rs` |
 | `ErrorRoot` | `at: Key`, `affected: u64` | `crates/calc-skin/src/instruments.rs` |

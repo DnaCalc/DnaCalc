@@ -95,6 +95,10 @@ impl Clip {
     pub(crate) fn snapshots(&self) -> Rc<[CopySnapshot]> {
         Rc::clone(&self.snapshots)
     }
+    /// The marked cells were copied again, as they are now.
+    pub(crate) fn renew(&mut self, now: CopySnapshot) {
+        self.snapshots = Rc::from([now]);
+    }
     pub(crate) fn from_page(snapshots: Vec<CopySnapshot>, page: PageCopy, cut: bool) -> Self {
         Self { snapshots: snapshots.into(), cut, page: Some(page), lent: Vec::new(), marked: None, inserted: false, straight: false }
     }
@@ -412,7 +416,7 @@ impl WorkbookAutomation {
             let [taken] = clip.snapshots.as_ref() else {
                 return Err(failed("PasteSpecial"));
             };
-            let now = Self::marked_now(session, clip);
+            let now = self.marked_now(session, clip);
             let snapshot = now.as_ref().unwrap_or(taken);
             let to = if at_selection {
                 *session

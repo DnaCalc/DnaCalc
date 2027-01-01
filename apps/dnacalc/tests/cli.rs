@@ -3547,6 +3547,29 @@ fn now_is_the_local_time_in_cells_and_macros() {
     }
 }
 
+/// A formula that `set` enters on a new cell of a linked workbook reads that workbook's file. Without the file it gives
+/// #REF! and says what to do, never the 0 of an empty cell.
+#[test]
+fn set_reads_a_linked_workbook_that_is_not_open() {
+    let folder = PathBuf::from(temp("linked"));
+    std::fs::create_dir_all(&folder).unwrap();
+    let [source, own, next] = ["prices.xlsx", "summary.xlsx", "next.xlsx"].map(|name| folder.join(name).to_string_lossy().into_owned());
+    std::fs::write(&source, calc_host::blank_package()).unwrap();
+    std::fs::write(&own, calc_host::blank_package()).unwrap();
+    let (report, code, text) = dnacalc(&["set", &source, "A1", "7", "A3", "31", "--out", &source, "--json"]);
+    assert_eq!(code, 0, "{report} {text}");
+    let (report, code, text) = dnacalc(&["set", &own, "A1", "=[prices.xlsx]Sheet1!A1", "--out", &next, "--json"]);
+    assert_eq!((code, &report["cells"][0]["value"]["value"]), (0, &serde_json::json!(7.0)), "{text}");
+    let (report, _, text) = dnacalc(&["set", &next, "B1", "=[prices.xlsx]Sheet1!A3", "--json"]);
+    assert_eq!(report["cells"][0]["value"]["value"], serde_json::json!(31.0), "{text}");
+    assert_eq!(report["notice"], Value::Null);
+    std::fs::remove_file(&source).unwrap();
+    let (report, _, text) = dnacalc(&["set", &next, "B1", "=[prices.xlsx]Sheet1!A3", "--json"]);
+    assert!(report["cells"][0]["value"]["value"] == "Ref", "{text}");
+    assert!(report["notice"].as_str().is_some_and(|notice| notice.contains("Open prices.xlsx")), "{text}");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 /// Binding gives the file anchors and changes nothing else: the results of a manual workbook stay as they were saved
 /// (B1 of North is out of date in this one). A name of one worksheet is bound by its sheet and name.
 #[test]

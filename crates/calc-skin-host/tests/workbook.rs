@@ -12526,6 +12526,42 @@ fn an_unchanged_filter_list_keeps_its_filter() {
     assert_eq!(hidden(), [2]);
 }
 
+/// OK in an unchanged filter list drops a value that has left the column (Excel 16.0.20729, 1 January 2027).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_unchanged_filter_list_drops_a_value_that_left_the_column() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let hidden = || ask(&operator, query::Geometry { sheet }).rows.into_iter().filter(|row| row.2).map(|row| row.0).collect::<Vec<_>>();
+    let commit = |id, change| { operator.commit(revised(id, stamp(), change)).unwrap(); };
+    let criteria = || host.with_session(SelectionCause::Open, |session| {
+        let id = calc_host::value::CellKey::new(sheet.id(), 1, 1).unwrap();
+        calc_host::filter_menu(session.host(), id).unwrap().criteria
+    });
+    let confirm = |id| {
+        let list = ask(&operator, query::ColumnEntries { at: at(1, 1), use_validation: true }).filter.unwrap().values;
+        let values = list.into_iter().filter_map(|(text, ticked)| ticked.then_some(text)).collect();
+        commit(id, ModelChange::SetColumnFilter { at: at(1, 1), values, blank: false, clear: false });
+    };
+    let texts = (1..).zip(["Fruit", "apple", "gone", "kiwi", "pear"]);
+    operator.commit(batch(1, texts.map(|(row, text)| enter(at(row, 1), text)).collect())).unwrap();
+    commit(2, ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(5, 1)) });
+    let values = ["gone", "kiwi", "pear"].map(String::from).to_vec();
+    commit(3, ModelChange::SetColumnFilter { at: at(1, 1), values: values.clone(), blank: false, clear: false });
+    confirm(4);
+    assert_eq!((criteria(), hidden()), (Some(calc_host::FilterCriteria::Values { values, blank: false }), vec![2]));
+    commit(5, ModelChange::Enter { at: at(3, 1), text: "plum".into(), over: false });
+    commit(6, ModelChange::SetColumnFilter { at: at(1, 1), values: vec!["kiwi".into(), "pear".into()], blank: false, clear: false });
+    assert_eq!(hidden(), [2, 3]);
+    let values = ["kiwi", "pear"].map(String::from).to_vec();
+    assert_eq!(criteria(), Some(calc_host::FilterCriteria::Values { values, blank: false }));
+    commit(7, ModelChange::Enter { at: at(3, 1), text: "gone".into(), over: false });
+    commit(8, ModelChange::ReapplyFilter { at: at(1, 1) });
+    assert_eq!(hidden(), [2, 3]);
+}
+
 /// The colors a filter arrow offers are those of the cells: a white fill counts, a table's style does not.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -15344,7 +15380,7 @@ fn what_a_person_fills_pastes_or_sorts_keeps_its_shown_value_in_manual() {
             commit(ModelChange::PasteCopied { copy: 1, to: area(s, (3, 4), (3, 4)), contents: contents.clone() });
         }, ((3, 4), (3, 5)), &["2", "3"], &["20", "30"]);
     }
-    // A sum is another formula than the copied one, and cells changed after the copy no longer show what was copied.
+    // A sum is another formula than the copied one, and marked cells changed since give what they hold now (Excel 16.0.20729).
     check("Paste Special, Add", &totals, &|s, commit, copy| {
         copy(area(s, (1, 2), (1, 2)));
         commit(ModelChange::PasteCopied { copy: 1, to: area(s, (1, 4), (1, 4)), contents: special(false, Some(calc_skin::PasteArithmetic::Add)) });
@@ -15353,7 +15389,7 @@ fn what_a_person_fills_pastes_or_sorts_keeps_its_shown_value_in_manual() {
         copy(area(s, (1, 2), (1, 2)));
         commit(ModelChange::Enter { at: Key(s.0, s.1, 1, 2), text: "7".into(), over: false });
         commit(ModelChange::PasteCopied { copy: 1, to: area(s, (1, 4), (1, 4)), contents: PasteContents::Formulas });
-    }, ((1, 4), (1, 4)), &["20"], &["20"]);
+    }, ((1, 4), (1, 4)), &["7"], &["7"]);
 
     let rows = [(1, 1, "3"), (2, 1, "1"), (3, 1, "2"), (1, 2, "=A1*2"), (2, 2, "=A2*2"), (3, 2, "=A3*2")];
     check("Sort", &rows, &|s, commit, _| commit(ModelChange::SortRows {
