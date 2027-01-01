@@ -59,6 +59,9 @@ pub(super) struct SharedReader<'r> {
     request: crate::ReadRequest,
     refusal: Cell<Option<ReadRefusal>>,
     lotus_evaluation: bool,
+    /// A function asked that every calculation calculates the formula ([`HostFacts::calculated_each_time`]), and no
+    /// user function was called since.
+    each_time: Cell<bool>,
 }
 
 impl<'r> SharedReader<'r> {
@@ -77,6 +80,7 @@ impl<'r> SharedReader<'r> {
             request,
             refusal: Cell::new(None),
             lotus_evaluation: false,
+            each_time: Cell::new(false),
         }
     }
 
@@ -89,6 +93,11 @@ impl<'r> SharedReader<'r> {
     /// The host's facts, without making the formula depend on them.
     pub(super) fn unrecorded_workbook_facts(&self) -> Option<std::sync::Arc<dyn calc_func::WorkbookFacts>> {
         self.host.borrow_mut().as_deref_mut()?.workbook_facts()
+    }
+
+    /// Whether a function asked since the last time that the formula is calculated every time.
+    pub(super) fn take_each_time(&self) -> bool {
+        self.each_time.take()
     }
 
     pub(super) fn lotus_evaluation(&self) -> bool {
@@ -764,6 +773,10 @@ impl HostFacts for ReaderHost<'_, '_> {
             crate::FactInvalidation::OnChange,
         );
         self.shared.host.borrow_mut().as_deref_mut()?.sheet_count()
+    }
+
+    fn calculated_each_time(&mut self) {
+        self.shared.each_time.set(true);
     }
 
     /// Read without being followed: a cell outside its references that makes the sheet longer does

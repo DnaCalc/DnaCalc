@@ -496,6 +496,13 @@ fn single(
             // `=AVERAGEIF(G1:I1,">0",XFC1)` 15).
             let given = range(site, services, arguments, 2)?;
             let (rows, columns) = criteria_range.shape();
+            // The cells beyond the given ones are no precedents in Excel, which calculates the formula every time
+            // instead (VOLATILITY.md, section 3; engine case cw-filtervolatile-sumif).
+            if (given.area.row_count() < rows || given.area.column_count() < columns)
+                && let Some(host) = services.host()
+            {
+                host.calculated_each_time();
+            }
             let first = given.area.first();
             let last_column = (u64::from(first.column()) + u64::from(columns) - 1).min(u64::from(MAX_COLUMNS));
             let last_row = (u64::from(first.row()) + u64::from(rows) - 1).min(u64::from(MAX_ROWS));
