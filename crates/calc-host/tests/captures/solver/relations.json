@@ -1,0 +1,170 @@
+{
+ "invocation": "Application.Run; SolverReset; SolverOk SetCell=$B$1 MaxMinVal=1 ValueOf omitted ByChange=$A$1:$A$2 Engine=2; SolverAdd; save and reopen; no solve",
+ "runs": [
+  {
+   "relation": 1,
+   "cell_ref": "$A$1",
+   "formula_text": 5,
+   "formula_text_argument": "supplied",
+   "reset_result": 0,
+   "ok_result": 0,
+   "add_result": 0,
+   "names_before_add": {
+    "solver_adj": "=Capture!$A$1:$A$2",
+    "solver_eng": "=2",
+    "solver_lhs1": "=Capture!$A$1",
+    "solver_neg": "=1",
+    "solver_num": "=0",
+    "solver_opt": "=Capture!$B$1",
+    "solver_rel1": "=1",
+    "solver_rhs1": "=5",
+    "solver_typ": "=1",
+    "solver_val": "=0",
+    "solver_ver": "=3"
+   },
+   "names_after_add": { "solver_num": "=1" },
+   "names_after_save_reopen": "same"
+  },
+  {
+   "relation": 2,
+   "cell_ref": "$A$1",
+   "formula_text": 5,
+   "formula_text_argument": "supplied",
+   "reset_result": 0,
+   "ok_result": 0,
+   "add_result": 0,
+   "names_before_add": {
+    "solver_adj": "=Capture!$A$1:$A$2",
+    "solver_eng": "=2",
+    "solver_lhs1": "=Capture!$A$1",
+    "solver_neg": "=1",
+    "solver_num": "=0",
+    "solver_opt": "=Capture!$B$1",
+    "solver_rel1": "=1",
+    "solver_rhs1": "=5",
+    "solver_typ": "=1",
+    "solver_val": "=0",
+    "solver_ver": "=3"
+   },
+   "names_after_add": { "solver_num": "=1", "solver_rel1": "=2" },
+   "names_after_save_reopen": "same"
+  },
+  {
+   "relation": 3,
+   "cell_ref": "$A$1",
+   "formula_text": 5,
+   "formula_text_argument": "supplied",
+   "reset_result": 0,
+   "ok_result": 0,
+   "add_result": 0,
+   "names_before_add": {
+    "solver_adj": "=Capture!$A$1:$A$2",
+    "solver_eng": "=2",
+    "solver_lhs1": "=Capture!$A$1",
+    "solver_neg": "=1",
+    "solver_num": "=0",
+    "solver_opt": "=Capture!$B$1",
+    "solver_rel1": "=1",
+    "solver_rhs1": "=5",
+    "solver_typ": "=1",
+    "solver_val": "=0",
+    "solver_ver": "=3"
+   },
+   "names_after_add": { "solver_num": "=1", "solver_rel1": "=3" },
+   "names_after_save_reopen": "same"
+  },
+  {
+   "relation": 4,
+   "cell_ref": "$A$1",
+   "formula_text_argument": "omitted",
+   "reset_result": 0,
+   "ok_result": 0,
+   "add_result": 0,
+   "names_before_add": {
+    "solver_adj": "=Capture!$A$1:$A$2",
+    "solver_eng": "=2",
+    "solver_lhs1": "=Capture!$A$1",
+    "solver_neg": "=1",
+    "solver_num": "=0",
+    "solver_opt": "=Capture!$B$1",
+    "solver_rel1": "=1",
+    "solver_rhs1": "=5",
+    "solver_typ": "=1",
+    "solver_val": "=0",
+    "solver_ver": "=3"
+   },
+   "names_after_add": { "solver_num": "=1", "solver_rel1": "=4", "solver_rhs1": "=\"integer\"" },
+   "names_after_save_reopen": "same"
+  },
+  {
+   "relation": 5,
+   "cell_ref": "$A$1",
+   "formula_text_argument": "omitted",
+   "reset_result": 0,
+   "ok_result": 0,
+   "add_result": 0,
+   "names_before_add": {
+    "solver_adj": "=Capture!$A$1:$A$2",
+    "solver_eng": "=2",
+    "solver_lhs1": "=Capture!$A$1",
+    "solver_neg": "=1",
+    "solver_num": "=0",
+    "solver_opt": "=Capture!$B$1",
+    "solver_rel1": "=1",
+    "solver_rhs1": "=5",
+    "solver_typ": "=1",
+    "solver_val": "=0",
+    "solver_ver": "=3"
+   },
+   "names_after_add": { "solver_num": "=1", "solver_rel1": "=5", "solver_rhs1": "=\"binary\"" },
+   "names_after_save_reopen": "same"
+  },
+  {
+   "relation": 6,
+   "cell_ref": "$A$1:$A$2",
+   "formula_text_argument": "omitted",
+   "reset_result": 0,
+   "ok_result": 0,
+   "add_result": 0,
+   "names_before_add": {
+    "solver_adj": "=Capture!$A$1:$A$2",
+    "solver_eng": "=2",
+    "solver_lhs1": "=Capture!$A$1",
+    "solver_neg": "=1",
+    "solver_num": "=0",
+    "solver_opt": "=Capture!$B$1",
+    "solver_rel1": "=1",
+    "solver_rhs1": "=5",
+    "solver_typ": "=1",
+    "solver_val": "=0",
+    "solver_ver": "=3"
+   },
+   "names_after_add": { "solver_lhs1": "=Capture!$A$1:$A$2", "solver_num": "=1", "solver_rel1": "=6", "solver_rhs1": "=\"AllDifferent\"" },
+   "names_after_save_reopen": "same"
+  },
+  {
+   "relation": 7,
+   "cell_ref": "$A$1",
+   "formula_text": 5,
+   "formula_text_argument": "supplied",
+   "reset_result": 0,
+   "ok_result": 0,
+   "add_result": 2,
+   "names_before_add": {
+    "solver_adj": "=Capture!$A$1:$A$2",
+    "solver_eng": "=2",
+    "solver_lhs1": "=Capture!$A$1",
+    "solver_neg": "=1",
+    "solver_num": "=0",
+    "solver_opt": "=Capture!$B$1",
+    "solver_rel1": "=1",
+    "solver_rhs1": "=5",
+    "solver_typ": "=1",
+    "solver_val": "=0",
+    "solver_ver": "=3"
+   },
+   "names_after_add": "same",
+   "names_after_save_reopen": "same"
+  }
+ ]
+}

@@ -1,0 +1,257 @@
+{
+ "runs": [
+  {
+   "case": "protected-locked",
+   "requested_mode": "automatic",
+   "protection_call": "Worksheet.Protect() with all arguments omitted; A1.Locked explicitly set first",
+   "protection_timing": "before",
+   "setup_calls": [
+    { "call": "SolverReset()", "result": 0 },
+    { "call": "SolverOk(\"$B$1\", 1, , \"$A$1\", 2)", "result": 0 },
+    { "call": "SolverAdd(\"$A$1\", 1, 5)", "result": -2146826273 }
+   ],
+   "setup_trace": { "count": 0 },
+   "before_setup": {
+    "enable_events": true,
+    "protect_contents": true,
+    "cells": { "A1": 1, "B1": "3  =2*A1+1" },
+    "names": {
+     "solver_adj": "=Capture!$A$1",
+     "solver_eng": "=2",
+     "solver_lhs1": "=Capture!$A$1",
+     "solver_neg": "=1",
+     "solver_num": "=1",
+     "solver_opt": "=Capture!$B$1",
+     "solver_rel1": "=1",
+     "solver_rhs1": "=5",
+     "solver_typ": "=1",
+     "solver_val": "=0",
+     "solver_ver": "=3"
+    }
+   },
+   "before_solve": {
+    "enable_events": true,
+    "protect_contents": true,
+    "cells": "same",
+    "names": { "solver_num": "=0" }
+   },
+   "after_solve": { "enable_events": true, "protect_contents": true, "cells": "same", "names": "same" },
+   "after_save_reopen": { "enable_events": true, "protect_contents": true, "cells": "same", "names": "same" }
+  },
+  {
+   "case": "protected-unlocked",
+   "requested_mode": "automatic",
+   "protection_call": "Worksheet.Protect() with all arguments omitted; A1.Locked explicitly set first",
+   "protection_timing": "before",
+   "setup_calls": [
+    { "call": "SolverReset()", "result": 0 },
+    { "call": "SolverOk(\"$B$1\", 1, , \"$A$1\", 2)", "result": 0 },
+    { "call": "SolverAdd(\"$A$1\", 1, 5)", "result": -2146826273 }
+   ],
+   "setup_trace": { "count": 0 },
+   "before_setup": {
+    "enable_events": true,
+    "protect_contents": true,
+    "cells": { "A1": 1, "B1": "3  =2*A1+1" },
+    "names": {
+     "solver_adj": "=Capture!$A$1",
+     "solver_eng": "=2",
+     "solver_lhs1": "=Capture!$A$1",
+     "solver_neg": "=1",
+     "solver_num": "=1",
+     "solver_opt": "=Capture!$B$1",
+     "solver_rel1": "=1",
+     "solver_rhs1": "=5",
+     "solver_typ": "=1",
+     "solver_val": "=0",
+     "solver_ver": "=3"
+    }
+   },
+   "before_solve": {
+    "enable_events": true,
+    "protect_contents": true,
+    "cells": "same",
+    "names": { "solver_num": "=0" }
+   },
+   "after_solve": { "enable_events": true, "protect_contents": true, "cells": "same", "names": "same" },
+   "after_save_reopen": { "enable_events": true, "protect_contents": true, "cells": "same", "names": "same" }
+  },
+  {
+   "case": "protected-locked",
+   "requested_mode": "automatic",
+   "protection_call": "Worksheet.Protect() with all arguments omitted; A1.Locked explicitly set first",
+   "protection_timing": "after",
+   "setup_calls": [
+    { "call": "SolverReset()", "result": 0 },
+    { "call": "SolverOk(\"$B$1\", 1, , \"$A$1\", 2)", "result": 0 },
+    { "call": "SolverAdd(\"$A$1\", 1, 5)", "result": 0 },
+    { "call": "SolverOptions(, , , , True)", "result": 0 }
+   ],
+   "setup_trace": { "count": 0 },
+   "solve_call": { "call": "SolverSolve(True, \"SolverProgress\")", "result": -2146826273 },
+   "trace": { "count": 0 },
+   "before_setup": {
+    "enable_events": true,
+    "protect_contents": false,
+    "cells": { "A1": 1, "B1": "3  =2*A1+1" },
+    "names": {
+     "solver_adj": "=Capture!$A$1",
+     "solver_eng": "=2",
+     "solver_lhs1": "=Capture!$A$1",
+     "solver_neg": "=1",
+     "solver_num": "=1",
+     "solver_opt": "=Capture!$B$1",
+     "solver_rel1": "=1",
+     "solver_rhs1": "=5",
+     "solver_typ": "=1",
+     "solver_val": "=0",
+     "solver_ver": "=3"
+    }
+   },
+   "before_solve": {
+    "enable_events": true,
+    "protect_contents": true,
+    "cells": "same",
+    "names": { "solver_sho": "=1" }
+   },
+   "after_solve": { "enable_events": true, "protect_contents": true, "cells": "same", "names": "same" },
+   "after_save_reopen": { "enable_events": true, "protect_contents": true, "cells": "same", "names": "same" }
+  },
+  {
+   "case": "protected-unlocked",
+   "requested_mode": "automatic",
+   "protection_call": "Worksheet.Protect() with all arguments omitted; A1.Locked explicitly set first",
+   "protection_timing": "after",
+   "setup_calls": [
+    { "call": "SolverReset()", "result": 0 },
+    { "call": "SolverOk(\"$B$1\", 1, , \"$A$1\", 2)", "result": 0 },
+    { "call": "SolverAdd(\"$A$1\", 1, 5)", "result": 0 },
+    { "call": "SolverOptions(, , , , True)", "result": 0 }
+   ],
+   "setup_trace": { "count": 0 },
+   "solve_call": { "call": "SolverSolve(True, \"SolverProgress\")", "result": -2146826273 },
+   "trace": { "count": 0 },
+   "before_setup": {
+    "enable_events": true,
+    "protect_contents": false,
+    "cells": { "A1": 1, "B1": "3  =2*A1+1" },
+    "names": {
+     "solver_adj": "=Capture!$A$1",
+     "solver_eng": "=2",
+     "solver_lhs1": "=Capture!$A$1",
+     "solver_neg": "=1",
+     "solver_num": "=1",
+     "solver_opt": "=Capture!$B$1",
+     "solver_rel1": "=1",
+     "solver_rhs1": "=5",
+     "solver_typ": "=1",
+     "solver_val": "=0",
+     "solver_ver": "=3"
+    }
+   },
+   "before_solve": {
+    "enable_events": true,
+    "protect_contents": true,
+    "cells": "same",
+    "names": { "solver_sho": "=1" }
+   },
+   "after_solve": { "enable_events": true, "protect_contents": true, "cells": "same", "names": "same" },
+   "after_save_reopen": { "enable_events": true, "protect_contents": true, "cells": "same", "names": "same" }
+  },
+  {
+   "case": "objective-error",
+   "requested_mode": "automatic",
+   "protection_call": "none",
+   "protection_timing": "none",
+   "setup_calls": [
+    { "call": "SolverReset()", "result": 0 },
+    { "call": "SolverOk(\"$B$1\", 1, , \"$A$1\", 2)", "result": 0 },
+    { "call": "SolverAdd(\"$A$1\", 1, 5)", "result": 0 },
+    { "call": "SolverOptions(, , , , True)", "result": 0 }
+   ],
+   "setup_trace": { "count": 0 },
+   "solve_call": { "call": "SolverSolve(True, \"SolverProgress\")", "result": 9 },
+   "trace": {
+    "count": 3,
+    "records": [ "change A1=0 B1=-2146826281", "change A1=1 B1=-2146826281", "change A1=1 B1=-2146826281" ]
+   },
+   "before_setup": {
+    "enable_events": true,
+    "protect_contents": false,
+    "cells": { "A1": 1, "B1": "-2146826281  =1/0" },
+    "names": {
+     "solver_adj": "=Capture!$A$1",
+     "solver_eng": "=2",
+     "solver_lhs1": "=Capture!$A$1",
+     "solver_neg": "=1",
+     "solver_num": "=1",
+     "solver_opt": "=Capture!$B$1",
+     "solver_rel1": "=1",
+     "solver_rhs1": "=5",
+     "solver_typ": "=1",
+     "solver_val": "=0",
+     "solver_ver": "=3"
+    }
+   },
+   "before_solve": {
+    "enable_events": true,
+    "protect_contents": false,
+    "cells": "same",
+    "names": { "solver_sho": "=1" }
+   },
+   "after_solve": { "enable_events": true, "protect_contents": false, "cells": "same", "names": "same" },
+   "after_save_reopen": { "enable_events": true, "protect_contents": false, "cells": "same", "names": "same" }
+  },
+  {
+   "case": "constraint-error",
+   "requested_mode": "automatic",
+   "protection_call": "none",
+   "protection_timing": "none",
+   "setup_calls": [
+    { "call": "SolverReset()", "result": 0 },
+    { "call": "SolverOk(\"$B$1\", 1, , \"$A$1\", 2)", "result": 0 },
+    { "call": "SolverAdd(\"$C$1\", 1, 5)", "result": 0 },
+    { "call": "SolverOptions(, , , , True)", "result": 0 }
+   ],
+   "setup_trace": { "count": 0 },
+   "solve_call": { "call": "SolverSolve(True, \"SolverProgress\")", "result": 9 },
+   "trace": {
+    "count": 6,
+    "records": [
+     "change A1=0 B1=3",
+     "calculate A1=0 B1=1",
+     "change A1=1 B1=1",
+     "calculate A1=1 B1=3",
+     "change A1=1 B1=3",
+     "calculate A1=1 B1=3"
+    ]
+   },
+   "before_setup": {
+    "enable_events": true,
+    "protect_contents": false,
+    "cells": { "A1": 1, "B1": "3  =2*A1+1", "C1": "-2146826281  =1/0" },
+    "names": {
+     "solver_adj": "=Capture!$A$1",
+     "solver_eng": "=2",
+     "solver_lhs1": "=Capture!$A$1",
+     "solver_neg": "=1",
+     "solver_num": "=1",
+     "solver_opt": "=Capture!$B$1",
+     "solver_rel1": "=1",
+     "solver_rhs1": "=5",
+     "solver_typ": "=1",
+     "solver_val": "=0",
+     "solver_ver": "=3"
+    }
+   },
+   "before_solve": {
+    "enable_events": true,
+    "protect_contents": false,
+    "cells": "same",
+    "names": { "solver_lhs1": "=Capture!$C$1", "solver_sho": "=1" }
+   },
+   "after_solve": { "enable_events": true, "protect_contents": false, "cells": "same", "names": "same" },
+   "after_save_reopen": { "enable_events": true, "protect_contents": false, "cells": "same", "names": "same" }
+  }
+ ]
+}

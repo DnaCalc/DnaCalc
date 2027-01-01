@@ -1,0 +1,47 @@
+# What the full-featured templates of Excel-DNA make, in DNA Calc on Windows. Only started by hand: docs/maintenance/EVERY_SYSTEM.md.
+name: excel-dna-templates
+on:
+  workflow_dispatch:
+    inputs:
+      page:
+        description: "The number of a run of program.yml whose page is taken, to try this commit's DNA Calc; empty tries the published one"
+        type: string
+        default: ""
+permissions:
+  contents: read
+  actions: read
+jobs:
+  templates:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: inputs.page
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: page
+          path: target/page
+          run-id: ${{ inputs.page }}
+          github-token: ${{ github.token }}
+      - if: inputs.page
+        run: rustup toolchain install && cargo build --locked -p dna-calc-desktop
+        shell: bash
+        env:
+          CARGO_INCREMENTAL: "0"
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGE: ${{ inputs.page }}
+        run: |
+          $own = if ($env:PAGE) { @{ Program = (Resolve-Path target/debug/dna-calc-desktop.exe).Path; Assets = (Resolve-Path target/page/files).Path } } else { @{} }
+          tools/excel-dna-templates-trial/run.ps1 @own *>&1 | Tee-Object "$env:RUNNER_TEMP\log.txt"; $code = $LASTEXITCODE
+          Copy-Item "$env:RUNNER_TEMP\log.txt" "$env:RUNNER_TEMP\templates\result"; exit $code
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: excel-dna-templates-${{ inputs.page && 'own' || 'published' }}
+          path: ${{ runner.temp }}/templates/result
