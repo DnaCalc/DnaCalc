@@ -14,6 +14,7 @@ version 2612, build 16.0.20729.20116. Other versions may behave differently. For
 | [A macro sorts a table without its header](#a-macro-sorts-a-table-without-its-header) | Sorts the header in among the rows | The header stays |
 | [Two arrays want the same cell](#two-arrays-want-the-same-cell) | Either can win | The first in row order wins |
 | [A what-if table frees a blocked array](#a-what-if-table-frees-a-blocked-array) | The array shows a value from the trial | `#SPILL!` |
+| [A what-if table that reads another one](#a-what-if-table-that-reads-another-one) | Which change you made first decides | The order of the changes doesn't matter |
 | [AGGREGATE and MATCH in an array formula](#aggregate-and-match-in-an-array-formula) | Goes by the kind of calculation that came last | Always as a full calculation |
 | [An array calculated in row order](#an-array-calculated-in-row-order) | Shows other values until it is calculated again | Always the usual values |
 | [Values that change in the file](#values-that-change-in-the-file) | Shows the changed value after opening | Calculates as it opens |
@@ -86,6 +87,18 @@ column input cell, and leave its first value blank. With the blank, the array ha
 
 If Excel saved the workbook, its file says that the 9 is a result of the array. DNA Calc calculates the array when it opens that file, so B2 then
 shows 2. Type the 9 again to get it back.
+
+## A what-if table that reads another one
+
+Type 7 in A1, 11 in A2, 17 in A3, 5 in C2 and 11 in F2. Give 19 the name `Birds`. Enter `=A1+A3` in D1, `=D2+A2` in G1 and `=A2+Birds` in H1. Make
+a what-if data table of C1:D2 with A1 as its column input cell, and one of F1:H2 with A2 as its column input cell. The second table now reads D2, a
+result of the first. Switch to manual calculation. Change A3 to 29, then change `Birds` to 47, and press F9 once.
+
+- **Excel:** H2 shows the new 58, but G2 still shows 33, worked out with the old D2. The next F9 gives 45. Change `Birds` first and A3 second, and
+  G2 shows 45 at once.
+- **DNA Calc:** H2 shows 58 and G2 shows 45 at once, in either order.
+
+If A3 is the only change, G2 can be one calculation behind in both programs. Press F9 again to bring it up to date.
 
 ## AGGREGATE and MATCH in an array formula
 
