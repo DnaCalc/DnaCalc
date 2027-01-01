@@ -30,3 +30,11 @@ d.ListFillRange = "$7:$8": r = r & "/" & d.ListFillRange: d.ListFillRange = "$E:
 Dim s, b, c, w, p: p = ThisWorkbook.Path & "\caption spaces.xlsx": Set w = Workbooks.Add(xlWBATWorksheet): Set s = w.Worksheets(1): Set b = s.Buttons.Add(10, 10, 80, 20): b.Caption = " a  b   c": Set c = s.CheckBoxes.Add(10, 40, 80, 20): c.Caption = "x  y "
 r = "[" & b.Caption & "][" & c.Caption & "]": w.SaveAs p, 51: w.Close False: Set w = Workbooks.Open(p): Set s = w.Worksheets(1): r = r & "/[" & s.Buttons(1).Caption & "][" & s.CheckBoxes(1).Caption & "]"
 s.Buttons(1).Caption = "p   q": w.Save: w.Close False: Set w = Workbooks.Open(p): r = r & "/[" & w.Worksheets(1).Buttons(1).Caption & "]": w.Close False
+# a_control_that_code_moved_goes_with_its_cells_when_rows_get_another_height | $A$7 90/$A$7 135/$A$7 165/$A$8 120/$A$7 165/$B$7 165
+Dim s, o: Set s = ThisWorkbook.Worksheets("Data"): s.Rows.RowHeight = 15: Set o = s.OLEObjects.Add("Forms.CheckBox.1", , , , , , , 10, 10, 30, 10)
+o.Top = 90: r = o.TopLeftCell.Address & " " & o.Top: s.Rows(1).RowHeight = 60: r = r & "/" & o.TopLeftCell.Address & " " & o.Top: s.Rows("2:3").RowHeight = 30: r = r & "/" & o.TopLeftCell.Address & " " & o.Top
+s.Rows("4:7").Hidden = True: r = r & "/" & o.TopLeftCell.Address & " " & o.Top: s.Rows("4:7").Hidden = False: r = r & "/" & o.TopLeftCell.Address & " " & o.Top: s.Columns(1).ColumnWidth = 1: r = r & "/" & o.TopLeftCell.Address & " " & o.Top
+# the_list_of_a_whole_column_ends_with_its_sheets_cells | 3 three/3 three/4 four
+Dim s, d, o: Set s = ThisWorkbook.Worksheets("Data"): s.Cells.ClearContents: s.Range("C1").Value2 = "one": s.Range("C2").Value2 = "two": s.Range("C3").Value2 = "three"
+Set o = s.OLEObjects.Add("Forms.ComboBox.1", , , , , , , 10, 40, 80, 20): o.ListFillRange = "$C:$C": r = o.Object.ListCount & " " & o.Object.List(2)
+Set d = s.DropDowns.Add(10, 10, 80, 20): d.ListFillRange = "$C:$C": r = r & "/" & d.ListCount & " " & d.List(3): s.Range("C4").Value2 = "four": r = r & "/" & o.Object.ListCount & " " & d.List(4)

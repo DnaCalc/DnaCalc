@@ -4722,7 +4722,7 @@ impl HostSession {
         let filled = self.filled_by_new_rows(edits);
         let base = self.host.revision();
         self.host.replaying = shown.is_some();
-        let mut moving: Vec<SheetId> = edits.iter().filter_map(|edit| if let CellEdit::Axis(edit) = edit { Some(edit.sheet()) } else { None }).collect();
+        let mut moving: Vec<SheetId> = edits.iter().filter_map(CellEdit::moves_objects_of).collect();
         moving.dedup();
         let committed = self.moving_controls(&moving, |session| dispatch_slice(&mut session.host, base, edits));
         self.host.replaying = false;
@@ -5022,7 +5022,10 @@ impl HostSession {
         } else {
             let same = self.host.axis_edits.iter().zip(&way.axis_edits).take_while(|(now, then)| now == then).count();
             let apart = self.host.axis_edits[same..].iter().chain(&way.axis_edits[same..]);
-            let sheets: BTreeSet<SheetId> = apart.map(|edit| edit.sheet()).collect();
+            let mut sheets: BTreeSet<SheetId> = apart.map(|edit| edit.sheet()).collect();
+            if self.host.model().definitions().axis_layouts() != model.definitions().axis_layouts() {
+                sheets.extend(model.sheets().iter().map(|entry| entry.id()));
+            }
             let sheets: Vec<SheetId> = sheets.into_iter().collect();
             self.moving_controls(&sheets, |session| crate::command::restore(&mut session.host, &model, way.clone(), shown[0]))
         }

@@ -560,6 +560,55 @@ End Sub
     assert_eq!([1, 2].map(|row| cell(&session, row)), ["SalesSalesSales9Sales", "sold 175"].map(|text| Some(text.to_owned())));
 }
 
+/// Code that holds a form as an Object reaches its controls and pages by their names, as with the form's own type.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_form_held_as_an_object_gives_its_controls() {
+    let mut book = control("Report", ControlKind::MultiPage, 4.0, "");
+    book.pages = ["Sales", "Costs"].map(|name| calc_vba::calcforms::PersistedPage { name: name.into(), caption: name.into(), ..Default::default() }).into();
+    let controls = vec![control("Amount", ControlKind::TextBox, 4.0, ""), control("Paid", ControlKind::CheckBox, 40.0, ""), book];
+    let design = FormDesign { saved: SavedForm { controls, ..Default::default() }, ..Default::default() };
+    let module = |name: &str, target, source: &str| ModuleSource { name: name.into(), target, source: source.into() };
+    let modules = [
+        module("Picker", ModuleTarget::Form, "\
+Public Total As Long
+Public Function Own() As String
+    Own = Amount.Text & Total
+End Function
+"),
+        module("Module1", ModuleTarget::Standard, "\
+Public Sub Run()
+    Dim Form As Object, Value As Variant
+    Set Form = New Picker
+    Form.Total = 5
+    ThisWorkbook.Worksheets(1).Range(\"A2\").Value2 = Form.Total
+    Form.Amount.Text = \"seven\"
+    Form.Paid.Value = True
+    Form.Amount = Form.Amount & \"teen\"
+    Set Value = Form
+    With Value
+        ThisWorkbook.Worksheets(1).Range(\"A1\").Value2 = .Own() & .Paid.Value & .Report.Value & .Report.Pages(1).Caption & Show(Form)
+    End With
+End Sub
+Private Function Show(ByVal Which As Object) As String
+    Dim Box As Object
+    Set Box = Which.Amount
+    Show = Box.Name & CallByName(Which, \"Amount\", VbGet).Text
+End Function
+"),
+    ];
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let project = prepare_with_forms(
+        &calc_host_vba::Placement::new_book_in(&runtime), session.host(), "Forms.xlsm", &modules,
+        &BTreeMap::from([("Picker".to_owned(), design)]), 1_000_000, None,
+    ).unwrap();
+    project.clone().install(&mut session);
+    let record = project.run_procedure(&mut session, "Module1.Run", &[]);
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?}", record.outcome);
+    assert_eq!(cell(&session, 1), Some("seventeen5True0CostsAmountseventeen".to_owned()));
+}
+
 /// A procedure asks for a `ByRef Control`, and a form gives it a control or a variable of the type Control. Excel's answers of
 /// 28 December 2026 (form-types Q01).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
