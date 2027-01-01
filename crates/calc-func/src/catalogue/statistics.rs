@@ -883,7 +883,8 @@ fn regression(
 /// and after them the probability list's, and the first that holds an error ([`paired_cell_error`]:
 /// #NULL! is #NUM!), a reference or an array (#NUM!) is the answer. A position where either list
 /// holds no number (blank, text, a logical) takes no part. With no position left the answer is
-/// #DIV/0!; the probabilities of the positions left, added in order, must equal 1 as `=` compares
+/// #DIV/0! when a list holds no number, and #NUM! when both do (`=PROB({"";0},{1;""},0)`, Excel 16.0.20729,
+/// 1 January 2027); the probabilities of the positions left, added in order, must equal 1 as `=` compares
 /// numbers ([`super::comparison::numbers`], 15 digits), or the answer is #NUM!; then the answer is
 /// those of them whose x lies between the bounds, added in order. Every addition is Excel's
 /// ([`Site::add`]). A list given as an array, a LAMBDA among them, is read as its cells, however
@@ -946,7 +947,7 @@ fn prob_of_bounds(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -
             total = site.add(total, p)?;
         }
     }
-    if positions == 0 {
+    if positions == 0 && !(xs.cells.iter().any(|(_, x)| number(x).is_some()) && ps.cells.iter().any(|(_, p)| number(p).is_some())) {
         return fail(WorksheetErrorCode::Div0);
     }
     if !sum.is_finite() || super::comparison::numbers(site, sum, 1.0)? != std::cmp::Ordering::Equal {

@@ -15,7 +15,7 @@ use crate::locale::{
     DateSystem as WorkbookDateSystem, excel_serial_from_ymd, ymd_from_excel_serial,
 };
 use crate::ported::excel_numeric::{excel_exp, excel_log, excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
-use crate::ported::real_policy::{excel_stored_div, excel_stored_mul, excel_stored_or_zero, excel_underflow_to_zero};
+use crate::ported::real_policy::{excel_last_sum, excel_stored_div, excel_stored_mul, excel_stored_or_zero, excel_underflow_to_zero};
 use crate::value::{CalcValue, CoreValue, WorksheetErrorCode};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -340,6 +340,15 @@ fn bond_pow(base: f64, exp: f64, log: impl Fn() -> f64) -> f64 {
         excel_exp(excel_x87_mul(exp, log()))
     }
 }
+/// The coupon per period of PRICE and DURATION: a hundred times the rate over the frequency, and where a
+/// hundred times the rate overflows 0 for one remaining coupon and past the range for more.
+fn coupon_per_period(rate: f64, frequency: f64, n: i64) -> f64 {
+    if excel_x87_mul(rate, 100.0).is_finite() {
+        return excel_x87_mul(rate, 100.0 / frequency);
+    }
+    if n == 1 { 0.0 } else { f64::INFINITY }
+}
+
 fn pcomp_disc(rate: f64, yld: f64, red: f64, c: Ctx, p: Period) -> Result<f64, BondCoreEvalError> {
     let f = c.frequency as f64;
     let e = dc(p.prev, p.next, c.basis, c.frequency)?;
@@ -358,11 +367,11 @@ fn pcomp_disc(rate: f64, yld: f64, red: f64, c: Ctx, p: Period) -> Result<f64, B
     // Every product and quotient is stored, +0 below the normal range; the sums keep a subnormal
     // (excel_stored_mul).
     let (mul, div) = (excel_stored_mul, excel_stored_div);
-    // Scale the coupon before a subnormal per-period rate loses bits. The coupon per period is
-    // stored as the odd-last bonds' steps are (excel_stored_or_zero): one past the largest double
-    // reads 0, so PRICE(DATE(2024,7,1),DATE(2025,1,1),1E+307,0,1E+308,1,0) is the redemption 1E+308
-    // (sweep280 cfr2 08b, Excel 16.0.20625). DURATION's coupon is not: it stays past the range.
-    let coup = excel_stored_or_zero(excel_x87_mul(rate, 100.0 / f));
+    // The coupon per period is stored from a hundred times the rate. Where that overflows, one remaining
+    // coupon is 0 and so is its accrued part: PRICE(DATE(2024,7,1),DATE(2025,1,1),1E+307,0,1E+308,1,0) is the
+    // redemption 1E+308 (sweep280 cfr2 08b, Excel 16.0.20625), and the limit is the same at frequency 1, 2 and 4.
+    // With more coupons it is #NUM! (Excel 16.0.20729, engine cases ms-cpdays-quarter, -edge and -edgefive).
+    let coup = excel_underflow_to_zero(coupon_per_period(rate, f, p.n));
     let accrued_fraction = div(a, e);
     if p.n == 1 {
         // The single-coupon path prorates the stored coupon (dc-bz31s). Its denominator is not
@@ -385,7 +394,8 @@ fn pcomp_disc(rate: f64, yld: f64, red: f64, c: Ctx, p: Period) -> Result<f64, B
         if !disc.is_finite() {
             return Err(derr(WorksheetErrorCode::Num));
         }
-        pv = excel_x87_add(pv, div(coup, disc));
+        let coupon_pv = div(coup, disc);
+        pv = if k + 1 == p.n { excel_last_sum(pv, coupon_pv) } else { excel_x87_add(pv, coupon_pv) };
     }
     let redemption_discount = excel_bond_pow(base, excel_x87_add(off, (p.n - 1) as f64));
     if !redemption_discount.is_finite() {
@@ -926,10 +936,10 @@ pub fn duration_kernel(
     // controls identify stored-PC64 redemption quotients separately from the
     // unresolved off-coupon producer. In this kernel,
     // numerator and denominator discount the SAME cashflows with the SAME `off`.
-    // The coupon per period is formed in the register and stored once: at a coupon of 2.5E+306, whose
-    // 100-fold alone overflows, DURATION(DATE(2024,7,1),DATE(2025,7,1),2.5E+306,0.06,2,0) prices on to
-    // #NUM! as its sums overflow (sweep280 cfr2 08b, Excel 16.0.20625).
-    let coup = crate::ported::excel_numeric::excel_x87_mul_div(100.0, coupon, f);
+    // At a coupon of 2.5E+306, whose 100-fold alone overflows, DURATION(DATE(2024,7,1),DATE(2025,7,1),2.5E+306,
+    // 0.06,2,0) is #NUM! (sweep280 cfr2 08b, Excel 16.0.20625), while with one coupon left the redemption alone
+    // gives the answer (16.0.20729, engine case ms-cpdays-edge).
+    let coup = coupon_per_period(coupon, f, p.n);
     let e = dc(p.prev, p.next, c.basis, c.frequency)?;
     // The accrued span A is `CoupDaysBS` (F# `IDayCount.DaysBetween`, numerator
     // position): for US 30/360 this is `dateDiff360US ... ModifyStartDate`
@@ -963,8 +973,10 @@ pub fn duration_kernel(
         // DATE(2024,1,31),1E+307,0.06,2,0) 0 (0 over an infinite sum) and MDURATION 0, while
         // DURATION(45000,46000,1E+307,0.06,2,0) is #NUM! (sweep280 cfr2 08b and the saved DURATION 0131).
         let weighted = if diff == 0.0 { 0.0 } else { excel_x87_mul(diff, coupon_pv) };
-        num = excel_x87_add(num, excel_underflow_to_zero(weighted));
-        den = excel_x87_add(den, coupon_pv);
+        // Both sums lose an overflow at the last coupon ([`excel_last_sum`]).
+        let add = if k + 1 == p.n { excel_last_sum } else { excel_x87_add };
+        num = add(num, excel_underflow_to_zero(weighted));
+        den = add(den, coupon_pv);
         if k + 1 == p.n {
             let redemption_time = excel_x87_sub(excel_x87_add(off, p.n as f64), 1.0);
             // The redemption is discounted with its own power of S(S(off + n) - 1), not with the last coupon's

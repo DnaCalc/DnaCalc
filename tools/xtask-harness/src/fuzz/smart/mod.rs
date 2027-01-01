@@ -431,8 +431,15 @@ fn keep(root: &Path, options: &Options) -> Result<(), String> {
     for (record, _) in still_open(&store).into_iter().filter(|(record, _)| excel_answered(record)) {
         *open.entry(record.function).or_default() += 1;
     }
-    let lines = table::lines(&store.visits(), &open);
-    std::fs::write(root.join(table::PATH), table::text(&lines)).map_err(|e| format!("{}: {e}", table::PATH))
+    let visits = store.visits();
+    let failed = |e: std::io::Error| format!("{}: {e}", table::PATH);
+    let lines = if visits.is_empty() {
+        // Findings handed over without the visits that made them.
+        table::with_open(table::read(&std::fs::read_to_string(root.join(table::PATH)).map_err(failed)?)?, &open)
+    } else {
+        table::lines(&visits, &open)
+    };
+    std::fs::write(root.join(table::PATH), table::text(&lines)).map_err(failed)
 }
 
 fn status(options: &Options) -> Result<(), String> {
