@@ -12,9 +12,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// DNA Kode's loader while it checks for .NET or asks about it: DNA Calc goes on meanwhile.
+/// DNA Calc IDE's loader while it checks for .NET or asks about it: DNA Calc goes on meanwhile.
 #[derive(Default)]
-pub(super) struct DnaKodeStart {
+pub(super) struct CalcIdeStart {
     runs: Cell<bool>,
     /// What it was to open, and what it came to.
     ended: Background<(PathBuf, Task, Answer)>,
@@ -23,7 +23,7 @@ pub(super) struct DnaKodeStart {
 /// What an editor opens.
 #[derive(Clone, Debug)]
 pub(super) enum Task {
-    /// The macros of a workbook. `new`: DNA Kode opens them without the person's choice, which is said once.
+    /// The macros of a workbook. `new`: DNA Calc IDE opens them without the person's choice, which is said once.
     Macros { new: bool },
     /// A project of the Workshop, by its name.
     Project(String),
@@ -67,9 +67,9 @@ impl App {
     /// The macros of each window's workbook go to a folder for a code editor where that was asked for, and the editor's
     /// edits come into the workbook. Another file opened in the window ends the editing.
     pub(super) fn sync_macro_editing(&self) {
-        for (what, task, answer) in self.dna_kode_start.ended.take() {
-            self.dna_kode_start.runs.set(false);
-            if let Err(why) = self.dna_kode_answered(what, &task, answer) {
+        for (what, task, answer) in self.calc_ide_start.ended.take() {
+            self.calc_ide_start.runs.set(false);
+            if let Err(why) = self.calc_ide_answered(what, &task, answer) {
                 self.tell(&why);
             }
         }
@@ -146,7 +146,7 @@ impl App {
             None => return Err(busy()),
         };
         if let Opens::In(id, editor) = opens {
-            return self.start_editor(&editor, &project, Task::Macros { new: self.tell_of_dna_kode(&id) });
+            return self.start_editor(&editor, &project, Task::Macros { new: self.tell_of_calc_ide(&id) });
         }
         let folder = project.parent().unwrap_or(&project);
         dialogs::show_folder(folder);
@@ -156,9 +156,9 @@ impl App {
 
     /// Opens `what` in the editor: a workbook's project file, or the file or folder of a project.
     pub(super) fn start_editor(&self, editor: &Editor, what: &Path, task: Task) -> Result<(), String> {
-        let start = &self.dna_kode_start;
+        let start = &self.calc_ide_start;
         if start.runs.get() {
-            return Err("DNA Kode is still starting. If it asks a question, its window may be behind this one.".into());
+            return Err("DNA Calc IDE is still starting. If it asks a question, its window may be behind this one.".into());
         }
         let started = match task {
             Task::Macros { .. } => editor.open(what)?,
@@ -175,19 +175,19 @@ impl App {
         Ok(())
     }
 
-    /// DNA Kode's loader has ended.
-    fn dna_kode_answered(&self, what: PathBuf, task: &Task, answer: Answer) -> Result<(), String> {
+    /// DNA Calc IDE's loader has ended.
+    fn calc_ide_answered(&self, what: PathBuf, task: &Task, answer: Answer) -> Result<(), String> {
         match answer {
             // The loader knows nothing of the Workshop.
             Answer::Started(said) => {
                 let own = matches!(task, Task::Macros { new: true });
-                self.say_of_macros(&said.filter(|_| !own).unwrap_or_else(|| task.opened_in("DNA Kode")));
+                self.say_of_macros(&said.filter(|_| !own).unwrap_or_else(|| task.opened_in("DNA Calc IDE")));
             }
-            Answer::Cancelled(said) => self.say_of_macros(&said.unwrap_or_else(|| "DNA Kode was not opened.".into())),
+            Answer::Cancelled(said) => self.say_of_macros(&said.unwrap_or_else(|| "DNA Calc IDE was not opened.".into())),
             Answer::Restart(said) => self.say_of_macros(
-                &said.unwrap_or_else(|| "DNA Kode is ready after a restart of Windows. Save your work, restart, and open the macros again.".into()),
+                &said.unwrap_or_else(|| "DNA Calc IDE is ready after a restart of Windows. Save your work, restart, and open the macros again.".into()),
             ),
-            Answer::Failed(said) => return Err(said.unwrap_or_else(|| "DNA Kode did not start.".into())),
+            Answer::Failed(said) => return Err(said.unwrap_or_else(|| "DNA Calc IDE did not start.".into())),
             Answer::OtherEditor => match task {
                 Task::Macros { .. } => self.ask_in_workshop(Kind::Vba, Waiting::Macros),
                 Task::Project(_) => {

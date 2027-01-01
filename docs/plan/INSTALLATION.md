@@ -56,7 +56,7 @@ gives the reasons and the comparison with WiX 7 and MSIX. Nothing here reopens t
 executable twice. One MSI named **DNA Calc** would install:
 
 - `dna-calc-desktop.exe`, `dna-onecalc-desktop.exe`, `XLCALL32.DLL`, `README.txt`, `LICENSE` in
-  `%LOCALAPPDATA%\Programs\DNA Calc`;
+  `%LOCALAPPDATA%\Programs\DnaCalc`;
 - two Start menu shortcuts: "DNA Calc" and "DNA Calc - Formula Explorer";
 - both sets of "Open with" entries (.xlsx .xlsm .xlsb for DNA Calc; .xll .xlam for the Formula Explorer).
 
@@ -91,7 +91,7 @@ the README so a user can delete them.
 
 **Before the first signed release (work for a Linux lane, section 8):**
 1. Merge the two `.wxs` files into one product if the owner agrees (question 1).
-2. Set the MSI `Manufacturer` to the name on the certificate ("DNA Kode"). Today it says "DNA Calc";
+2. Set the MSI `Manufacturer` to the name on the certificate ("DNA Kode"), which it is since 1 January 2027;
    Installed apps and winget show this field next to the signer's name.
 3. The Windows version resource: `ProductVersion` from the workspace version, `FILEVERSION` kept at
    16.0.0.1 until the add-in sets are run with a changed resource (RELEASES.md section 3).
