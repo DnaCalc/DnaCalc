@@ -245,6 +245,18 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, folded
             handle.press(early);
         }
     });
+    Effect::new(move |before: Option<u32>| {
+        let now = host.to_accept.get();
+        if before.is_some_and(|before| before != now) {
+            // The form has OK as a button to press only after this turn of the page.
+            set_timeout(move || {
+                if host.state.try_with_untracked(Option::is_some) == Some(true) {
+                    handle.focus(controls::OK);
+                }
+            }, std::time::Duration::ZERO);
+        }
+        now
+    });
     let answer = move |asked: Asked| match asked {
         Asked::Change(id, value) => host.change(id, value),
         Asked::Switch(id) => host.switch(id),

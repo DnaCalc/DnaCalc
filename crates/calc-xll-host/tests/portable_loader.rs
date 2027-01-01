@@ -681,3 +681,28 @@ fn fast_calc_watches_the_functions_of_an_addin() {
     enter(&mut session, 1, 1, "500");
     assert_eq!([2, 3, 4].map(|row| number(&session, row, 1)), [Some(1001.), Some(501.), Some(504.)]);
 }
+
+/// A C add-in asks with `xlUDF` what its function is called for, also one that is safe on other threads, and may end a
+/// call without a value.
+#[test]
+fn dc_5htuu__an_addin_hears_what_its_function_is_called_for_and_may_hold_back() {
+    use calc_host::{Why, value::CalcValue};
+    let host = XllHost::new(0);
+    host.load(&build_fixture("trial_addin")).unwrap();
+    let before = host.live_callback_allocations();
+    let mut session = book();
+    session.set_user_functions(host.functions().unwrap());
+    enter(&mut session, 1, 1, "3");
+    enter(&mut session, 2, 1, "=DnaTrialPurpose(A1)");
+    enter(&mut session, 3, 1, "=IFERROR(DnaTrialHolds(A1),7)");
+    assert_eq!([2, 3].map(|row| number(&session, row, 1)), [Some(3.1), Some(3.)]);
+    let (input, results) = (at(&session, 1, 1), [at(&session, 2, 1), at(&session, 3, 1)]);
+    for (exploring, purpose) in [(false, 5.2), (true, 5.3)] {
+        let told = session.host().with_fast_calc_of(|fast| {
+            if exploring { fast.exploring() } else { fast }.trial([(input, CalcValue::number(5.))].into(), &results)
+        }).unwrap();
+        assert_eq!(told[0].as_ref().unwrap().as_number(), Some(purpose));
+        assert_eq!(told[1].as_ref().unwrap_err().why, Why::HeldBack("it asks the bank".into()));
+    }
+    assert_eq!(host.live_callback_allocations(), before, "every result went back");
+}

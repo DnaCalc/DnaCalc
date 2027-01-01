@@ -469,19 +469,32 @@ pub enum WorkbookQuery {
     Drivers { scope: SourceRef },
     /// What `results` would show if other cells held other values, once for each of `states`. A cell that a state
     /// leaves out stays as it is. Nothing is written and nothing on the worksheet changes. At most [`MOST_TRIALS`]
-    /// results over all states; the answer can hold fewer states than were asked when their time is over. New in 1.118. Macros and add-in functions
-    /// are called for it only with `calls`, which is new in 1.120: set it when the person has asked for values that need
-    /// them. Otherwise a result that needs one is withheld.
+    /// results over all states; the answer can hold fewer states than were asked when their time is over. New in 1.118.
+    /// Macros and add-in functions are called for it only with `calls`, which is new in 1.120: set it when the person has
+    /// asked for values that need them. Otherwise a result that needs one is withheld. They can hear that a person
+    /// explores, and some then give no real answer. With `anyway`, new in 1.122, they hear of a search instead.
     Trials {
         states: Vec<Vec<(Key, RawValue)>>,
         results: Vec<Key>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         calls: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        anyway: bool,
     },
     /// Whether [`Self::Trials`] can tell `results` when `inputs` change, and if not, which cells stand in the way.
     /// Without inputs every formula that the results follow from counts. At most [`MOST_DRIVERS`] cells of each. New in
-    /// 1.120.
-    FastCalc { inputs: Vec<Key>, results: Vec<Key> },
+    /// 1.120. With `calls`, new in 1.122, the functions are called once with the values that the cells hold, and the
+    /// remark `UnlikeTheSheet` tells when one gives something else than its cell shows.
+    FastCalc {
+        inputs: Vec<Key>,
+        results: Vec<Key>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        calls: bool,
+    },
+    /// A Goal Seek in turns, for a search that can take long: each answer has the trials of a moment, and the next
+    /// question gives `gave` of the answer before. Who stops asking stops the search. Nothing is entered; the change of
+    /// the same name does that with the number found. Macros and add-in functions are called. New in 1.122.
+    GoalSeek { target: Key, goal: String, changing: Key, gave: Vec<RawValue> },
     /// The scenarios of a worksheet with the values they hold. New in 1.118.
     ScenarioCases { sheet: Sheet },
     ViewPart,
@@ -2182,11 +2195,14 @@ pub enum ModelChange {
         change: SparklineEdit,
     },
     /// Data > What-If Analysis > Goal Seek: `changing` gets the number with which the formula in `target` gives `goal`,
-    /// a number as a person types it. Refused when none is found. New in 1.32.
+    /// a number as a person types it. Refused when none is found. New in 1.32. With `found`, new in 1.122, nothing is
+    /// searched: `changing` gets this number, which the query of the same name has found.
     GoalSeek {
         target: Key,
         goal: String,
         changing: Key,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        found: Option<RawValue>,
     },
     /// Data > Remove Duplicates, with the arguments of [`WorkbookQuery::DuplicateRows`]: of the rows that show the same
     /// in `columns` the first stays, and the rows below move up inside the range. New in 1.34.
@@ -3393,6 +3409,27 @@ pub struct FastCalcAnswer {
     pub formulas: u64,
     pub cells_read: u64,
     pub calls: u64,
+}
+
+/// How far a Goal Seek in turns has come. New in 1.122.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GoalSeekAnswer {
+    /// What the formula gave for each trial so far; blank where it gave no number.
+    pub gave: Vec<RawValue>,
+    /// The number tried so far that came nearest to the goal, and what the formula shows for it.
+    pub best: Option<(RawValue, String)>,
+    /// How long one trial of this answer took, in thousandths of a second.
+    pub millis: u64,
+    pub end: Option<GoalSeekEnd>,
+}
+
+/// How a Goal Seek in turns ended. New in 1.122.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GoalSeekEnd {
+    Found,
+    NotFound,
+    /// It can only calculate the workbook for each trial, for this reason: the change `GoalSeek` does that in one go.
+    InTheSheet(FastCalcNote),
 }
 
 /// A cell that stands in the way of trials, or a remark about one.
