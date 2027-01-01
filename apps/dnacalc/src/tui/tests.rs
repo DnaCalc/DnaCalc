@@ -806,7 +806,8 @@ fn totals_of_a_line_take_the_same_cells() {
     assert_eq!(at(&window).1, "");
     enter(&window, &["5"]);
     assert_eq!(row(&window, 4), ["6", "15"]);
-    press(&window, "Ctrl+Home Ctrl+0 ArrowRight ArrowRight Shift+ArrowDown Shift+ArrowDown Alt+= Ctrl+Home ArrowRight ArrowRight");
+    // With column A hidden, Ctrl+Home goes to B1.
+    press(&window, "Ctrl+Home Ctrl+0 Ctrl+Home ArrowRight Shift+ArrowDown Shift+ArrowDown Alt+= Ctrl+Home ArrowRight");
     assert_eq!(at(&window), ("C1".into(), "=SUM(B1)".into()), "{}", window.screen());
 }
 
