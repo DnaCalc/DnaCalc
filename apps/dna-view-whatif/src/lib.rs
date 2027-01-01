@@ -194,3 +194,7 @@ fn view(part: PartContext, own: Option<Part>) -> impl IntoView {
 fn note(text: &'static str) -> AnyView {
     view! { <p class="dna-whatif-note" role="status" aria-busy="true">{text}</p> }.into_any()
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "../../dna-shell/tests/page/mod.rs"]
+mod page;
