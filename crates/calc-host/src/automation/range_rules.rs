@@ -91,7 +91,8 @@ impl WorkbookAutomation {
                 let host = Self::session_of(access, c)?.host();
                 // Only the upper left cell counts, also where the others have another rule (Microsoft's remarks on
                 // Validation.Value).
-                Ok(AutoValue::Bool(!host.shows_invalid(range.areas().first().map(|area| area.first()).into_iter())))
+                let valid = range.areas().first().map_or(Ok(true), |area| host.shows_valid(area.first()));
+                valid.map(AutoValue::Bool).map_err(|why| AutoError::not_modelled(format!("Validation.Value: {why}"), RANGES))
             })
         });
         macro_rules! flags { ($($member:literal, $field:ident);*) => {$(
