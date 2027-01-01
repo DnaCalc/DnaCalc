@@ -3297,3 +3297,47 @@ fn chart_spilled_counts() {
     assert_eq!(results[0], [vec![Some(20.), Some(29.)]]);
     assert_eq!(results[1], results[0]);
 }
+
+// The chart has its complete series. Compare the numbers stored with that reference in the file.
+#[test]
+fn saved_chart_counts() {
+    let caches = [true, false].map(|open_chart| {
+        let (start, sheet) = blank();
+        let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let put = |r, text: &str| Change::Model(ModelChange::Enter { at: at(r, 1), text: text.into(), over: false });
+        let selected = Area(at(1, 1), at(2, 1));
+        {
+            let port = connect(&start);
+            let mut edit = edits(&start, &port);
+            edit(vec![put(1, "71"), put(2, "74")]).unwrap();
+            edit(vec![Change::Model(ModelChange::InsertChart {
+                selected, chart: ChartChoice::Column, shown: Area(at(1, 1), at(26, 15)), by_rows: None,
+            })]).unwrap();
+        }
+        let host = if open_chart { reopen_survey(&start) } else { start };
+        let port = connect(&host);
+        let mut edit = edits(&host, &port);
+        edit(vec![Change::Model(ModelChange::ClearContents { areas: vec![selected] })]).unwrap();
+        edit(vec![put(1, "=SEQUENCE(2,1,11,9)")]).unwrap();
+        let live = |h: &SkinHost| h.with_session(SelectionCause::Open, |b| {
+            let id = b.host().sheets()[0].id();
+            assert_eq!([1, 2].map(|r| calculated(b, CellKey::new(id, r, 1).unwrap())), [11., 20.]);
+            assert_eq!(b.host().charts(id).0[0].plots[0].series[0].values, [Some(11.), Some(20.)]);
+        });
+        live(&host);
+        let back = reopen_survey(&host);
+        live(&back);
+        let cache = back.with_session(SelectionCause::Open, |b| {
+            let id = b.host().sheets()[0].id();
+            let series = &b.host().model().definitions().charts(id)[0].plots[0].series[0];
+            let data = series.values.as_ref().unwrap();
+            assert_eq!(data.formula.as_deref(), Some("Sheet1!$A$1:$A$2"));
+            data.cache.clone()
+        });
+        println!("Reopened before changing counts: {open_chart}, live 11 and 20, saved points {cache:?}");
+        cache
+    });
+    assert_eq!(caches[0], [Some("11".into()), Some("20".into())]);
+    assert_eq!(caches[1], caches[0]);
+}
