@@ -255,7 +255,8 @@ impl WorkbookAutomation {
             }
             use calc_engine::{InspectionRefusal, NotModeled};
             let open = session.host().inspect_formula(anchor).map_err(|why| AutoError::not_modelled(format!("Evaluate: {why}"), RANGES))?;
-            match open.evaluate_reference(&format!("={text}")) {
+            // Excel calls what the formula calls: macros and the functions of add-ins.
+            match open.with_calls_for_program().evaluate_reference(&format!("={text}")) {
                 Ok(value) => match value.as_reference().cloned() {
                     Some(reference) => self.acquire(access, &reference, RangeAxis::Cells),
                     None => worksheet_function::function_result(&value),

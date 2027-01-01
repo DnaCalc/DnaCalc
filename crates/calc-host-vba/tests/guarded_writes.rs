@@ -282,3 +282,103 @@ fn every_way_from_a_guarded_macro_into_another_workbook_holds_its_formulas() {
     let made = runtime.open_workbook_ids().into_iter().find(|id| !before.contains(id)).expect("a new workbook");
     assert!(runtime.session_of(made).unwrap().borrow().formulas_limited());
 }
+
+/// A Guarded macro loads no XLL by any way, also where the person allows the add-in itself. An Unguarded one asks the
+/// program, which decides by the add-in's own level (dc-3z08o).
+///
+/// Native-only: it runs whole macro projects. `RegisterXLL` is there on Windows alone.
+#[test]
+fn dc_3z08o__a_guarded_macro_loads_no_add_in() {
+    const GUARDED: &str = r#"
+Public Function Straight() As Variant
+    Straight = Application.RegisterXLL("C:\own\straight.xll")
+End Function
+Public Sub Straightly()
+    Application.RegisterXLL "C:\own\later.xll"
+End Sub
+Public Sub Way1()
+    Application.RegisterXLL "C:\own\a.xll"
+End Sub
+Public Sub Way2()
+    CallByName Application, "RegisterXLL", 1, "C:\own\b.xll"
+End Sub
+Public Sub Way3()
+    Application.Run "Straight"
+End Sub
+Public Sub Way4()
+    Application.Run "trusted.xlsm!Loads"
+End Sub
+Public Sub Way5()
+    Application.ExecuteExcel4Macro "REGISTER(""C:\own\c.xll"")"
+End Sub
+Public Sub Way6()
+    Application.ExecuteExcel4Macro "REGISTER(""C:\own\c.xll"",""f"",""B"")"
+End Sub
+Public Sub Way7()
+    Application.ExecuteExcel4Macro "CALL(""C:\own\d.xll"",""f"",""B"")"
+End Sub
+Public Sub Cells()
+    On Error Resume Next
+    Dim x
+    x = Application.Evaluate("'trusted.xlsm'!Loads()")
+    x = Application.Evaluate("REGISTER.ID(""C:\own\e.xll"",""f"",""B"")")
+    x = Workbooks("trusted.xlsm").Worksheets(1).Evaluate("IMPORTTEXT(""C:\own\secret.txt"","","")")
+    x = Workbooks("trusted.xlsm").Worksheets(1).Evaluate("WEBSERVICE(""https://new.example/"")")
+    x = Application.Evaluate("IMPORTTEXT(""C:\own\secret.txt"","","")")
+    Range("A1").Formula = "='trusted.xlsm'!Loads()"
+    Workbooks("trusted.xlsm").Worksheets(1).Range("A1").Formula = "=Loads()"
+End Sub
+Public Sub Later()
+    Application.OnTime 45000.5, "Straightly"
+End Sub
+"#;
+    const TRUSTED: &str = r#"
+Public Function Loads() As Variant
+    Loads = Application.RegisterXLL("C:\own\trusted.xll")
+End Function
+"#;
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let runtime = HostRuntime::new();
+        let asked = Rc::new(RefCell::new(Vec::new()));
+        let record = asked.clone();
+        runtime.set_addin_loader(Rc::new(move |path: &str| {
+            record.borrow_mut().push(path.to_owned());
+            Ok(true)
+        }));
+        let now = Rc::new(Cell::new(45000.0));
+        let clock = now.clone();
+        runtime.set_scheduled_macro_clock(move || Some(clock.get()));
+        let level = |policy| ProjectGrant::trust_all("test", policy);
+        let (theirs, session, reached) = open(&runtime, "trusted.xlsm", TRUSTED, &level(VbaPolicy::Full), backend);
+        let (code, own, read) = open(&runtime, "guarded.xlsm", GUARDED, &level(VbaPolicy::Guarded), backend);
+
+        let straight = run(&code, &own, "Straight");
+        assert!(!matches!(straight, Outcome::Success(_)), "{straight:?}");
+        #[cfg(windows)]
+        assert!(format!("{straight:?}").contains("cannot load an add-in at the macro level Guarded"), "{straight:?}");
+        for way in ["Way1", "Way2", "Way3", "Way4"] {
+            let outcome = run(&code, &own, way);
+            assert!(!matches!(outcome, Outcome::Success(_)), "{way}: {outcome:?}");
+        }
+        // A formula gives an error value and lets the macro go on.
+        for formulas in ["Way5", "Way6", "Way7", "Cells", "Later"] {
+            run(&code, &own, formulas);
+        }
+        now.set(45001.0);
+        let mut late = 0;
+        while let Some(outcome) = runtime.run_due_scheduled_macro(true) {
+            assert!(outcome.is_err());
+            late += 1;
+        }
+        assert_eq!(late, 1);
+        assert!(asked.borrow().is_empty(), "{asked:?}");
+        assert!(reached.0.borrow().is_empty() && read.0.borrow().is_empty(), "{reached:?} {read:?}");
+
+        #[cfg(windows)]
+        {
+            assert_eq!(run(&theirs, &session, "Loads"), Outcome::Success(ProcedureResult::Bool(true)));
+            assert_eq!(asked.take(), ["C:\\own\\trusted.xll"]);
+        }
+        let _ = (theirs, session);
+    }
+}

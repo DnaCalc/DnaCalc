@@ -47,6 +47,7 @@ impl App {
         if runtime.macro_waits() {
             return false;
         }
+        self.close_for_programs();
         let Some((id, ask)) = runtime.take_close() else { return false };
         let shows = |window: &std::rc::Rc<super::window::Window>| {
             let _for = self.serving(window);

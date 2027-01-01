@@ -927,7 +927,7 @@ pub fn prepare_edit_showing<'s, 'r>(
     roots.extend(table_roots);
     let rounded_again = rounded_again(state, change, &leaving, shows_another);
     roots.extend(rounded_again.iter().copied());
-    let areas = name_after.is_empty().then(|| {
+    let changed: Vec<GridArea> = {
         let changed = change.operations.iter().filter_map(|op| match op {
             WorkbookOp::Clear { area } => Some(*area),
             WorkbookOp::SetArray { array, .. } => Some(array.area()),
@@ -935,7 +935,8 @@ pub fn prepare_edit_showing<'s, 'r>(
             _ => None,
         });
         set.into_iter().chain(changed).collect()
-    });
+    };
+    let areas = name_after.is_empty().then(|| changed.clone());
     let tables_touched = areas.as_deref().map_or_else(Vec::new, |areas| crate::table_waits::touched(state, inputs, areas));
     // Every calculation of a table that reads itself gives all its cells other values.
     roots.extend(crate::table_waits::of_own_readers(state, inputs, &tables_touched));
@@ -957,9 +958,10 @@ pub fn prepare_edit_showing<'s, 'r>(
     };
     let members = members.members().to_vec();
     let reached = if everything { reached } else { members.clone() };
-    let tables_behind = areas.as_deref().filter(|_| !everything).map_or_else(Default::default, |areas| {
-        crate::table_waits::behind_another(state, inputs, areas, &roots, &reached)
-    }).with_fresh(crate::table_waits::fresh(state, inputs));
+    // A change of a name reaches the tables through the formulas that use it, as one of a cell does.
+    let tables_behind = (!everything).then(|| {
+        crate::table_waits::behind_another(state, inputs, &changed, &roots, &reached)
+    }).unwrap_or_default().with_fresh(crate::table_waits::fresh(state, inputs));
     let (mut invalidated, downstream): (Vec<_>, Vec<_>) =
         members.into_iter().partition(|node| roots.contains(node));
     invalidated.extend(node_changes.iter().filter_map(|change| {
