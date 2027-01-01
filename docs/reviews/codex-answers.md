@@ -66,3 +66,4 @@ Reports of `codex/findings-docs` and `codex/findings-page` whose result we keep,
 | rate-filter | A list filter keeps the shown text, as the file does, so another number format needs another choice. |
 | year-bills | COUNTIF and SUMIF read a criterion that looks like a date as one, text cells too, and a date without a year is in the current year. |
 | retype-total | An entry over a spilled value is taken and the formula shows #SPILL!, recorded by the workbook fuzzer's questions. |
+| hidden-fill | Recorded (16.0.20729, 1 January 2027): Fill Down in one cell takes the row above it, also when a filter or a person hides it. Over several rows a fill leaves the filtered ones alone. |

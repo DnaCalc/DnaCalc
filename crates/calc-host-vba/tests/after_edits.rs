@@ -235,3 +235,31 @@ fn a_column_formula_of_a_table_follows_a_cut_input_into_new_rows() {
 "#), "200 300");
     }
 }
+
+/// Find and Replace pass a filtered-out row by; a row or column hidden by hand is passed by only when Find looks in values
+/// (Excel 16.0.20729, 1 January 2027).
+/// Native-only: it runs whole macro projects for seconds.
+#[test]
+fn find_passes_hidden_cells_by() {
+    is(r#"
+ Dim s As Object, i As Long
+ Set s = Worksheets("Data")
+ s.Cells.Clear
+ s.Range("A1:B1").Value = Array("Branch", "Order")
+ For i = 2 To 4
+  s.Cells(i, 1).Value = IIf(i = 3, "South", "North")
+  s.Cells(i, 2).Value = 410
+ Next
+ s.Range("A1:B4").AutoFilter 1, "North"
+ r = s.Range("B2:B4").Find("410", s.Range("B2"), -4123).Address & s.Range("B2:B4").Find("410", s.Range("B2"), -4163).Address
+ r = r & (s.Cells.Find("South", , -4123) Is Nothing)
+ s.Range("B2:B4").Replace "410", "175"
+ s.AutoFilterMode = False
+ r = r & " " & s.Range("B3").Value & s.Range("B4").Value
+ s.Rows(3).Hidden = True
+ r = r & " " & s.Cells.Find("South", , -4123).Address & (s.Cells.Find("South", , -4163) Is Nothing)
+ s.Rows(3).Hidden = False
+ s.Columns(1).Hidden = True
+ r = r & " " & s.Cells.Find("South", , -4123).Address & (s.Cells.Find("South", , -4163) Is Nothing)
+"#, "$B$4$B$4True 410175 $A$3True $A$3True");
+}

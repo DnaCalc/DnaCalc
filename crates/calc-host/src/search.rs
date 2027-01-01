@@ -332,7 +332,7 @@ pub fn find_ordered(
     walk: SearchWalk,
     text_for: impl FnMut(&ProjectedCell) -> String,
 ) -> Result<SearchMatches, String> {
-    let (candidates, partial) = candidate_cells(host, options, walk, |sheet| {
+    let (candidates, partial) = candidate_cells(host, options, walk, !options.formulas, |sheet| {
         if options.formulas {
             host.input_cells(sheet)
                 .into_iter()
@@ -358,7 +358,7 @@ pub fn find_notes_ordered(
 ) -> Result<SearchMatches, String> {
     let definitions = host.model().definitions();
     let mut texts = BTreeMap::new();
-    let (candidates, partial) = candidate_cells(host, options, walk, |sheet| {
+    let (candidates, partial) = candidate_cells(host, options, walk, false, |sheet| {
         definitions
             .review_notes(sheet)
             .iter()
@@ -380,10 +380,27 @@ pub fn find_notes_ordered(
     })
 }
 
+/// Whether Find passes a cell of `sheet` by: always in a row that a filter hides, and with `values`, in what the cells show, in
+/// every other hidden row or column too (Excel 16.0.20729, 1 January 2027).
+pub(crate) fn passed_by(host: &HostState, sheet: SheetId, values: bool) -> impl Fn(CellKey) -> bool {
+    use calc_doc_model::value::{MAX_COLUMNS, MAX_ROWS};
+    let definitions = host.model().definitions();
+    let filtered = definitions.hidden_rows_count_as_filtered(sheet);
+    let rows: std::collections::HashSet<u32> =
+        if filtered || values { definitions.hidden_rows(sheet, 1, MAX_ROWS).map(|(row, _)| row).collect() } else { Default::default() };
+    let columns: std::collections::HashSet<u32> = if values {
+        definitions.visible_axis_layouts_for(sheet).bands(sheet, crate::Axis::Columns).filter(|(column, format)| *column <= MAX_COLUMNS && format.hidden()).map(|(column, _)| column).collect()
+    } else {
+        Default::default()
+    };
+    move |at| rows.contains(&at.row()) || columns.contains(&at.column())
+}
+
 fn candidate_cells(
     host: &HostState,
     options: &SearchOptions,
     walk: SearchWalk,
+    values: bool,
     mut areas_for_sheet: impl FnMut(SheetId) -> Vec<GridArea>,
 ) -> Result<(Vec<CellKey>, bool), String> {
     if options.areas.len() > 1024 {
@@ -412,6 +429,7 @@ fn candidate_cells(
             continue;
         }
         let mut cells = BTreeSet::new();
+        let passed = passed_by(host, entry.id(), values);
         let areas = areas_for_sheet(entry.id());
         let areas = areas.into_iter().flat_map(|area| {
             if options.scope != SearchScope::Selection {
@@ -452,6 +470,9 @@ fn candidate_cells(
                         break;
                     }
                     let at = CellKey::new(entry.id(), row, col).unwrap();
+                    if passed(at) {
+                        continue;
+                    }
                     cells.insert(at);
                     if cells.len() + candidates.len() > SEARCH_CELLS {
                         partial = true;
