@@ -300,7 +300,10 @@ def a_shown_number_format_is_given_in_the_regions_own_words(_):
         book = german.new_workbook()
         book["B1"] = 150.0
         cell = book.application.get("Range", "B1")
-        cell.FormatConditions.call("Add", 2, Missing, "=B1>100").NumberFormat = '"EUR "0.00'
+        cell.NumberFormat = '"EUR "0.00'
+        # Excel 16.0.20729: a conditional format's number format shows in Text, and DisplayFormat keeps the cell's own.
+        cell.FormatConditions.call("Add", 2, Missing, "=B1>100").NumberFormat = '"USD "0.00'
+        assert cell.Text == "USD 150,00"
         assert (cell.DisplayFormat.NumberFormat, cell.DisplayFormat.NumberFormatLocal) == ('"EUR "0.00', '"EUR "0,00')
 
 
