@@ -9203,7 +9203,10 @@ fn evaluate_with(
             _ => false,
         }
     {
+        // Its evaluations begin anew each time, so none may stop halfway for the budget (endless-array-lambda).
+        let quantum = std::mem::take(&mut local.quantum);
         let result = cell_by_cell(state, inputs, shared, local, node, area, functions, observer);
+        local.quantum = quantum;
         local.own_cells = None;
         attempt = result?;
     }
@@ -9910,6 +9913,8 @@ fn cell_by_cell(
                 let done = match evaluate(local, own, &mut crate::read::Unobserved)? {
                     Attempt::Done(done) => done,
                     Attempt::Waits { on, .. } if on == node => return refused(local),
+                    // A function that answers later would be asked anew each time.
+                    Attempt::AwaitExternal => return refused(local),
                     attempt => {
                         // Another formula comes first; then this starts again.
                         local.activation = None;
