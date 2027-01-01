@@ -465,6 +465,15 @@ impl DataTable {
         self.inputs
     }
 
+    /// Its input cells, without deleted ones.
+    pub fn input_cells(&self) -> impl Iterator<Item = CellKey> + use<> {
+        let cells = match self.inputs {
+            DataTableInputs::Row(cell) | DataTableInputs::Column(cell) => [Some(cell), None],
+            DataTableInputs::Both { row, column } => [Some(row), Some(column)],
+        };
+        cells.into_iter().zip(self.deleted).filter(|(_, deleted)| !deleted).filter_map(|(cell, _)| cell)
+    }
+
     /// This table with its first or second input cell deleted, as the file's `del1` and `del2` say: every result is
     /// #REF! then, and [`Self::inputs`] still names the cell that was last there (Excel 16.0.20729, engine case
     /// table-input-deleted).
