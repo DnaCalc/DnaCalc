@@ -4,6 +4,13 @@ use calc_host::automation::WorkbookFiles;
 use calc_object_model::AutoError;
 use std::path::Path;
 
+/// A workbook that a person's formula names, from the computer's own files. No device or pipe is opened.
+#[must_use]
+pub fn read_linked_file(path: &str) -> Option<Vec<u8>> {
+    std::fs::metadata(path).ok().filter(std::fs::Metadata::is_file)?;
+    std::fs::read(path).ok()
+}
+
 /// The files of an add-in's own code or of another program, which run with the person's rights.
 pub struct ComputerFiles;
 

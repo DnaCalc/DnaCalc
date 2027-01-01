@@ -2216,6 +2216,12 @@ fn dc_hnxds__a_page_pastes_what_a_macro_copied_in_another_workbook() {
     assert_ne!(shown(&other, 8, 2), "");
     second.run(Operation::Undo).unwrap();
     assert_eq!(shown(&other, 8, 2), "");
+    // What a macro changes in the marked cells comes along (Excel 16.0.20729, 1 January 2027).
+    let first = calc_host::value::CellKey::new(from.id(), 2, 2).unwrap();
+    let change = calc_host::SkinIntent::EnterCell { at: first, text: "31".into() };
+    assert!(session.borrow_mut().dispatch_from(calc_host::CommandIngress::Automation, change).accepted());
+    commit(&second, "3", ModelChange::PasteCopied { copy: 7, to: target, contents }).unwrap();
+    assert_eq!(shown(&other, 8, 2), "31");
 }
 
 /// Every window of the application hears what one of them put on the system clipboard, also after the cut was pasted and
