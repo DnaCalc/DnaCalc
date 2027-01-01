@@ -698,6 +698,8 @@ impl ModelRoot {
                 let Some(area) = moved_area(edit, filter.area) else {
                     continue;
                 };
+                let given = moved_area(edit, filter.given_area());
+                filter.taken_in = given.map_or(0, |given| area.last().row().saturating_sub(given.last().row()));
                 filter.area = area;
                 if edit.axis() == Axis::Rows {
                     filter.filtered_rows = filter
