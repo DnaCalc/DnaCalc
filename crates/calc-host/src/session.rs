@@ -3819,43 +3819,9 @@ impl HostSession {
         }
         let file_form = |formula: &FormulaText, sheet| {
             let lookup = |qualifier: Option<&str>, spelling: &str| {
-                let local = match qualifier {
-                    Some(name) => model
-                        .sheets()
-                        .iter()
-                        .find(|entry| {
-                            entry
-                                .name()
-                                .text()
-                                .to_string_lossy()
-                                .chars()
-                                .flat_map(char::to_uppercase)
-                                .eq(name.chars().flat_map(char::to_uppercase))
-                        })
-                        .map(|entry| entry.id())?,
-                    None => sheet,
-                };
-                for scope in [
-                    Some(calc_doc_model::NameScope::Sheet(local)),
-                    qualifier
-                        .is_none()
-                        .then_some(calc_doc_model::NameScope::Workbook),
-                ]
-                .into_iter()
-                .flatten()
-                {
-                    let key = calc_doc_model::value::NameKey::new(scope, spelling);
-                    match names.get(&key) {
-                        Some(Some(formula)) => return Some(formula.as_str()),
-                        Some(None) => continue,
-                        None => {
-                            if let Some(node) = model.definitions().name_table().lookup_key(&key) {
-                                return Some(node.definition().formula.as_str());
-                            }
-                        }
-                    }
-                }
-                None
+                calc_doc::name_meant(model, Some(sheet), qualifier, spelling, |scope, name| {
+                    names.get(&calc_doc_model::value::NameKey::new(scope, name)).map(Option::as_deref)
+                })
             };
             let mut links = model.definitions().external_file_names();
             if let Some(own) = model.definitions().workbook_name() {

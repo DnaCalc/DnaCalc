@@ -128,36 +128,21 @@ fn authored_dynamic_formula(
     )
     .map_err(|_| "The formula is empty")?;
     let table = host.model().definitions().name_table();
+    let sheet = match scope {
+        NameScope::Sheet(sheet) => Some(sheet),
+        NameScope::Workbook => None,
+    };
     let lookup = |qualifier: Option<&str>, spelling: &str| {
-        let local = match qualifier {
-            Some(name) => Some(
-                host.model()
-                    .sheets()
-                    .iter()
-                    .find(|sheet| {
-                        calc_value::workbook_names_equal(
-                            &sheet.name().text().to_string_lossy(),
-                            name,
-                        )
-                    })?
-                    .id(),
-            ),
-            None => match scope {
-                NameScope::Sheet(sheet) => Some(sheet),
-                NameScope::Workbook => None,
-            },
-        };
-        let named = |scope| {
-            table.lookup(scope, spelling).map(|node| node.definition().formula.as_str()).or_else(|| {
-                together
-                    .iter()
-                    .find(|name| name.scope == scope && calc_value::workbook_names_equal(name.name, spelling))
-                    .map(|name| name.formula.strip_prefix('=').unwrap_or(name.formula))
-            })
-        };
-        local
-            .and_then(|sheet| named(NameScope::Sheet(sheet)))
-            .or_else(|| qualifier.is_none().then(|| named(NameScope::Workbook)).flatten())
+        calc_doc::name_meant(host.model(), sheet, qualifier, spelling, |scope, spelling| {
+            // A name that stands already comes before one that is made with this one.
+            if table.lookup(scope, spelling).is_some() {
+                return None;
+            }
+            together
+                .iter()
+                .find(|name| name.scope == scope && calc_value::workbook_names_equal(name.name, spelling))
+                .map(|name| Some(name.formula.strip_prefix('=').unwrap_or(name.formula)))
+        })
     };
     let links = host.model().definitions().external_file_names();
     let form = calc_doc::file_form_with_lookup(&formula, &lookup, &links)
