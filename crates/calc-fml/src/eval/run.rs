@@ -797,7 +797,9 @@ fn evaluate_slice(
     let at = instance.anchor.cell();
     let mut remaining = quantum;
     cursor.placed_result = placed && !reference_result && instance.plan.form == FormulaForm::Dynamic;
-    let value = match run.block_slice(0, cursor, &mut remaining) {
+    let value = run.block_slice(0, cursor, &mut remaining);
+    run.note_each_time();
+    let value = match value {
         Ok(Some(value)) => Ok(value),
         Err(EvalFault::RecursionBudget) => Ok(CalcValue::error(WorksheetErrorCode::Num)),
         Err(fault) => Err(fault),
@@ -1115,6 +1117,17 @@ impl Run<'_, '_> {
         Err(not_modelled_by("fast-calc of a function that does more than work on its arguments", "dc-h25d7"))
     }
 
+    /// Takes up what functions asked for ([`calc_func::HostFacts::calculated_each_time`]): an event in the order of
+    /// execution, like a user function's own request, so it is noted before one is called and at the end.
+    fn note_each_time(&mut self) {
+        if self.reader.take_each_time()
+            && let Some(effects) = self.user_function_effects.as_deref_mut()
+        {
+            effects.volatility = super::UdfVolatility::Set(true);
+            effects.volatility_from_name = true;
+        }
+    }
+
     fn call_user_function(
         &mut self,
         name: &str,
@@ -1124,6 +1137,7 @@ impl Run<'_, '_> {
         pending: &mut Option<Box<PendingUserCall>>,
         quantum: usize,
     ) -> Result<bool, EvalFault> {
+        self.note_each_time();
         if self.read_policy == crate::ReadPolicy::DiagnosticSnapshot
             && !self.user_function_effects.as_ref().is_some_and(|effects| effects.asked)
             && !binding

@@ -189,6 +189,8 @@ pub struct PreparedEngineChange<'s, 'r> {
     regions: Vec<GridArea>,
     certificate_candidates: BTreeSet<NodeId>,
     schema_changed: bool,
+    /// Tables changed, and only the formulas bound to them are bound again.
+    table_users_alone: bool,
     base: AuthoredRevision,
     next: AuthoredRevision,
     node_changes: Vec<NodeChange>,
@@ -236,6 +238,11 @@ impl<'r> PreparedEngineChange<'_, 'r> {
     /// Inspect the formula node changes staged by this edit.
     pub fn node_changes(&self) -> &[NodeChange] {
         &self.node_changes
+    }
+
+    /// Whether tables change and only the formulas bound to them are bound again: the others keep their values.
+    pub fn binds_table_users_alone(&self) -> bool {
+        self.table_users_alone
     }
 
     /// Inspect the affected inputs and dependency seeds staged by this edit.
@@ -343,6 +350,7 @@ pub fn prepare_edit_showing<'s, 'r>(
             regions: Vec::new(),
             certificate_candidates: BTreeSet::new(),
             schema_changed: true,
+            table_users_alone: false,
             state,
             base: change.base,
             next,
@@ -711,6 +719,13 @@ pub fn prepare_edit_showing<'s, 'r>(
         rows_pending.extend(dependents.iter().copied());
         seeds.push(InputSeed::Area { area, dependents });
     }
+    // A new what-if table tries values in its input cells, so what reads those is calculated (Excel 16.0.20729, engine
+    // cases ms-fitpaths-build*, -dname and -dplacein).
+    for at in tables.iter().flat_map(DataTable::input_cells) {
+        let dependents = state.dependents_of_cell(inputs, at, &leaving);
+        rows_pending.extend(dependents.iter().copied());
+        seeds.push(InputSeed::Area { area: GridArea::cell(at), dependents });
+    }
 
     let mut node_changes: Vec<NodeChange> = adding
         .into_iter()
@@ -759,7 +774,13 @@ pub fn prepare_edit_showing<'s, 'r>(
             let tables = inputs.definitions().tables();
             !crate::read::same_table_bindings(tables, next)
         });
-    let schema_changed = tables_changed || !relinked_books.is_empty() || change.operations.iter().any(|op| {
+    // Tables that only get another size or other columns leave the formulas alone that name none of them: Excel does not
+    // calculate those (16.0.20729, engine cases ms-filterresize-shrink and -regrow).
+    let table_users = tables_changed
+        .then(|| change.operations.iter().rev().find_map(|op| if let WorkbookOp::SetTables(next) = op { Some(next) } else { None }))
+        .flatten()
+        .and_then(|next| users_of_tables(state, inputs, change, next));
+    let schema_changed = tables_changed && table_users.is_none() || !relinked_books.is_empty() || change.operations.iter().any(|op| {
         matches!(
             op,
             WorkbookOp::SetIteration(_) | WorkbookOp::SetPivots(_) | WorkbookOp::SetDataModel(_)
@@ -804,6 +825,7 @@ pub fn prepare_edit_showing<'s, 'r>(
         }
     }
     let mut names_rebind = BTreeSet::new();
+    let mut table_roots = BTreeSet::new();
     for key in name_keys {
         let mut users = BTreeSet::new();
         state.index.namespace_dependents(&key, &mut users);
@@ -817,7 +839,12 @@ pub fn prepare_edit_showing<'s, 'r>(
             dependents: users.into_iter().collect(),
         });
     }
-    if tables_changed || !relinked_books.is_empty() {
+    if let Some(mut users) = table_users {
+        users.retain(|node| !leaving.contains(node));
+        names_rebind.extend(users.iter().copied());
+        rows_pending.extend(users.iter().copied());
+        table_roots = users;
+    } else if tables_changed || !relinked_books.is_empty() {
         // Qualified callable plans embed the path selected by their workbook ordinal.
         names_rebind.extend(state.nodes().map(|node| node.id()));
     }
@@ -894,6 +921,7 @@ pub fn prepare_edit_showing<'s, 'r>(
         NodeChange::Replaced { node, .. } | NodeChange::Removed { node, .. } => Some(*node),
         _ => None,
     }));
+    roots.extend(table_roots);
     let rounded_again = rounded_again(state, change, &leaving, shows_another);
     roots.extend(rounded_again.iter().copied());
     let areas = name_after.is_empty().then(|| {
@@ -942,6 +970,7 @@ pub fn prepare_edit_showing<'s, 'r>(
         regions,
         certificate_candidates: certificate_candidates.into_iter().collect(),
         schema_changed,
+        table_users_alone: tables_changed && !schema_changed,
         state,
         base: change.base,
         next,
@@ -987,6 +1016,43 @@ fn deleted_area(op: &WorkbookOp) -> Option<GridArea> {
         WorkbookOp::EditSheet(SheetEdit::Remove { sheet }) => whole(*sheet, rows, columns),
         _ => None,
     }
+}
+
+/// The formulas that are bound to the place of a table, when `next` has the tables of `inputs` under the same names with
+/// other areas or columns: those with a table's name or brackets in their text, or in the text of a name they use. `None`
+/// when more than that changes, or the batch moves cells.
+fn users_of_tables(state: &EngineState, inputs: &ModelRoot, change: &OpBatch, next: &[calc_doc_model::Table]) -> Option<BTreeSet<NodeId>> {
+    let definitions = inputs.definitions();
+    let now = definitions.tables();
+    let same = |a: &calc_doc_model::Table, b: &calc_doc_model::Table| {
+        a.display_name == b.display_name && a.sheet == b.sheet && a.header_rows == b.header_rows && a.totals_rows == b.totals_rows
+    };
+    if now.len() != next.len()
+        || !now.iter().zip(next).all(|(a, b)| same(a, b))
+        || change.operations.iter().any(|op| matches!(op, WorkbookOp::SetNameFormula { .. } | WorkbookOp::RestoreNames(_)))
+    {
+        return None;
+    }
+    let names: Vec<String> = now.iter().map(|table| table.display_name.to_uppercase()).collect();
+    let mentions = |text: &str| {
+        let text = text.to_uppercase();
+        text.contains('[') || names.iter().any(|name| text.contains(name.as_str()))
+    };
+    let mut users = BTreeSet::new();
+    for node in state.nodes() {
+        if let Some(CellInput::Formula(formula)) = inputs.cell(node.anchor())
+            && mentions(&formula.text().to_string_lossy())
+        {
+            users.insert(node.id());
+        }
+    }
+    // A name's users include those that reach it through another name.
+    for name in definitions.name_table().nodes() {
+        if mentions(&name.definition().formula) {
+            state.index.name_dependents(name.id(), &mut users);
+        }
+    }
+    Some(users)
 }
 
 /// The last column of `sheet` that holds something, 1 for an empty one.
@@ -1070,6 +1136,9 @@ fn rows_shown_otherwise(state: &EngineState, inputs: &ModelRoot, change: &OpBatc
         rows.entry(area.sheet()).or_default().push((area.first().row(), area.last().row()));
     };
     let below_header = |area: GridArea| {
+        if area.row_count() == 1 {
+            return None;
+        }
         let first = CellKey::new(area.sheet(), area.first().row() + 1, area.first().column()).ok()?;
         GridArea::new(first, area.last()).ok()
     };
@@ -1092,10 +1161,21 @@ fn rows_shown_otherwise(state: &EngineState, inputs: &ModelRoot, change: &OpBatc
                 });
             }
             WorkbookOp::SetAutoFilter { sheet, filter } => {
+                let now = definitions.auto_filter(*sheet);
+                // Rows right below its list that the filter takes in with this command are not among them: what reads
+                // only those waits for its next calculation (Excel 16.0.20729, engine cases ms-fillrows-remote-*).
+                let next = filter.as_ref().and_then(|next| {
+                    let given = match now {
+                        Some(now) if now.area.first().row() == next.area.first().row() => now.area.last().row(),
+                        _ => next.given_area().last().row(),
+                    };
+                    let last = CellKey::new(*sheet, next.area.last().row().min(given), next.area.last().column()).ok()?;
+                    Some((next, GridArea::new(next.area.first(), last).ok()?))
+                });
+                let filters = || now.map(|now| (now, now.area)).into_iter().chain(next);
                 // Arrows alone hide and show nothing (Excel 16.0.20729).
-                let filters = || definitions.auto_filter(*sheet).into_iter().chain(filter);
-                if filters().any(|filter| !filter.arrows_alone()) {
-                    filters().filter_map(|filter| below_header(filter.area)).for_each(&mut add);
+                if filters().any(|(filter, _)| !filter.arrows_alone()) {
+                    filters().filter_map(|(_, area)| below_header(area)).for_each(&mut add);
                 }
             }
             WorkbookOp::SetTables(next) => {
@@ -1110,6 +1190,17 @@ fn rows_shown_otherwise(state: &EngineState, inputs: &ModelRoot, change: &OpBatc
                 let same = |table: &calc_doc_model::Table, others: &[calc_doc_model::Table]| {
                     let (rows, columns) = (filtered(table), conditions(table));
                     rows.is_empty() && columns.is_empty()
+                        // A table that gets another size shows the rows that leave it, but what reads only those keeps
+                        // its value (Excel 16.0.20729, engine cases ms-filterresize-shrink and filterhide-shrink).
+                        || others.iter().any(|other| {
+                            let inside = |of: &calc_doc_model::Table| {
+                                let last = table.area.last().row().min(other.area.last().row());
+                                filtered(of).into_iter().filter(|row| *row <= last).collect::<BTreeSet<_>>()
+                            };
+                            other.part == table.part && other.sheet == table.sheet && other.area != table.area
+                                && other.area.first() == table.area.first()
+                                && conditions(other) == columns && inside(other) == inside(table)
+                        })
                         || others.iter().any(|other| {
                             // Another table with the same filter says nothing about this one.
                             other.part == table.part && other.sheet == table.sheet && filtered(other) == rows && conditions(other) == columns

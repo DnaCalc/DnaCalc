@@ -12,7 +12,7 @@
 use crate::result::{Calculation, FormulaResult};
 use crate::spill::{Spill, SpillIndex};
 use crate::state::{ArrayRole, Binding, EngineState};
-use calc_doc_model::{CellInput, ExternalSheet, FormulaText, ModelRoot, NameScope, RowHidden};
+use calc_doc_model::{ArrayFormula, ArrayKind, CellInput, ExternalSheet, FormulaText, ModelRoot, NameScope, RowHidden};
 use calc_fml::reference::{
     CellRead, CellRun, ExternalBookRef, NameDefinition, NameScope as FmlNameScope,
     ReadContractError, ReferenceReader, SpillExtent, TableInfo, TableLookup,
@@ -2533,7 +2533,7 @@ impl<'a> WorkbookReader<'a> {
 /// The first cell of the legacy array formula (Ctrl+Shift+Enter) that fills `cell`.
 fn legacy_array(definitions: &calc_doc_model::Definitions, cell: CellKey) -> Option<CellKey> {
     let array = definitions.array_containing(cell)?;
-    (array.kind() == calc_doc_model::ArrayKind::Legacy).then(|| array.anchor())
+    (array.kind() == ArrayKind::Legacy).then(|| array.anchor())
 }
 
 /// One cell that holds an input or a formula node, as [`WorkbookReader::single`] reads it.
@@ -2752,6 +2752,23 @@ pub(crate) fn not_calculated_yet() -> calc_fml::EvalFault {
     calc_fml::EvalFault::NotModelled { construct, owner }
 }
 
+/// The Ctrl+Shift+Enter arrays that meet `area`. A dynamic array's area in the definitions is the one its file had: its
+/// spill says what it fills now (Excel 16.0.20729, engine case ms-dbedit-frommany).
+fn legacy_arrays(definitions: &calc_doc_model::Definitions, area: GridArea) -> impl Iterator<Item = &ArrayFormula> {
+    definitions.arrays_meeting(area).filter(|array| array.kind() == ArrayKind::Legacy)
+}
+
+impl WorkbookReader<'_> {
+    /// The input cells of what-if tables that a formula reads: they count as cells while the table is there, blank or not
+    /// (Excel 16.0.20729, engine cases ms-fitpaths-buildend, -buildin and -buildside; without a reader, -buildnocall and
+    /// -dplace, they don't).
+    fn tried_input_cells(&self) -> impl Iterator<Item = CellKey> + '_ {
+        let tables = self.view.inputs.definitions().data_tables().iter();
+        let state = self.view.state;
+        tables.flat_map(|table| table.input_cells()).filter(|at| state.readers_of_area(self.view.inputs, GridArea::cell(*at)).next().is_some())
+    }
+}
+
 impl ReferenceReader for WorkbookReader<'_> {
     // dc-n15y2: a cell met but not used leaves no wait and no read of a kept formula.
     fn read_area_lazily(
@@ -2825,7 +2842,10 @@ impl ReferenceReader for WorkbookReader<'_> {
         if whole_rows && definitions.hidden_rows(area.sheet(), first.row(), last.row()).next().is_some()
             || !self.view.spills.meeting(area).is_empty()
             || !self.view.state.spills.meeting(area).is_empty()
-            || definitions.arrays_meeting(area).next().is_some()
+            || !self.view.state.cached_arrays.meeting(area).is_empty()
+            || legacy_arrays(definitions, area).next().is_some()
+            || self.tried_input_cells().any(|at| area.contains(at))
+            || whole_rows && self.view.workbook_facts.is_some_and(|facts| facts.rows_were_hidden(area.sheet(), first.row(), last.row()))
         {
             return Some(true);
         }
@@ -3467,12 +3487,14 @@ impl HostFacts for WorkbookReader<'_> {
         }
         let full = GridArea::full_sheet(sheet);
         let definitions = self.view.inputs.definitions();
-        let arrays = definitions.arrays_meeting(full).map(|array| array.area().last().row());
+        let arrays = legacy_arrays(definitions, full).map(|array| array.area().last().row());
+        let inputs = self.tried_input_cells().filter(|at| at.sheet() == sheet).map(CellKey::row);
         let unloaded = definitions.unloaded_in(full).map(|(at, _)| at.row());
         let spills = self
             .view
             .state
             .spills()
+            .chain(self.view.state.cached_arrays())
             .filter(|spill| spill.anchor().sheet() == sheet)
             .map(|spill| spill.area().last().row());
         // A list this recalculation has filled counts already (Excel 16.0.20729, engine cases ms-dbedit-growing and
@@ -3484,7 +3506,7 @@ impl HostFacts for WorkbookReader<'_> {
             .filter(|table| table.area.sheet() == sheet)
             .map(|table| table.area.last().row());
         let formatted = self.view.workbook_facts.and_then(|facts| facts.last_formatted_row(sheet));
-        arrays.chain(unloaded).chain(spills).chain(filled).chain(pivots).chain(formatted).chain([last]).max()
+        arrays.chain(inputs).chain(unloaded).chain(spills).chain(filled).chain(pivots).chain(formatted).chain([last]).max()
     }
 
     fn workbook_facts(&mut self) -> Option<std::sync::Arc<dyn calc_fml::WorkbookFacts>> {
