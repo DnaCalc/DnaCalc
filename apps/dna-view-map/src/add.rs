@@ -156,6 +156,15 @@ fn change(session: Session, state: MapState, at: Key, line: Line, model: calc_sk
 }
 
 fn create(session: Session, state: MapState, sheet: Sheet, line: Line) {
+    // A block that goes elsewhere would read the cells of that worksheet.
+    if let Some(open) = state.scope(session).sheet().filter(|open| *open != sheet) {
+        return refuse(session, state, Refusal::Invalid {
+            reason: format!(
+                "{} can't take a block. Open another worksheet on the map first; a block there can read {0}'s cells, such as {}!B2.",
+                sheet_name(session, open), calc_skin::address::quoted_sheet(&sheet_name(session, open)),
+            ),
+        });
+    }
     let free = query::Placement { sheet, kind: PlacementKind::Scalar, shape: None, reserved: Vec::new() };
     session.ask_once_with_budget(free, LOOKUP, move |answer| match answer {
         Ok(answer) => {

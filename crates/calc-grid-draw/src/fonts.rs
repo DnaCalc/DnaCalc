@@ -300,4 +300,18 @@ mod tests {
         };
         assert_eq!(["Cambria", "Consolas", "Segoe UI"].map(last), ["Times New Roman", "Menlo", "Arial"]);
     }
+
+    /// Hebrew runs from right to left, and the numbers in it from left to right.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_hebrew_word_starts_at_the_right() {
+        let mut db = fontdb::Database::new();
+        db.load_font_data(include_bytes!("../../calc-chart-render/fonts/Carlito-Regular.ttf").to_vec());
+        let fonts = Fonts::new(db).unwrap();
+        let face = CellFace { name: "Calibri".into(), size: 11. };
+        let line = fonts.line(Style { face: &face, bold: false, italic: false, size: 15. }, "שכר 12");
+        let shown: Vec<_> = line.runs.iter()
+            .flat_map(|run| run.glyphs.iter().map(|glyph| run.text[glyph.from..glyph.to].to_owned())).collect();
+        assert_eq!(shown, ["1", "2", " ", "ר", "כ", "ש"]);
+    }
 }

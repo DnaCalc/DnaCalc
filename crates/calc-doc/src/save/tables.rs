@@ -465,6 +465,7 @@ pub(super) fn finish(
     sheets: &[Cow<'_, LoadedSheet>],
     base: &ModelRoot,
     model: &ModelRoot,
+    shifted: &dyn Fn(calc_doc_model::value::SheetId) -> bool,
     out: &mut Changes,
 ) -> Result<(), SaveRefusal> {
     for table in model.definitions().tables() {
@@ -478,7 +479,9 @@ pub(super) fn finish(
         // A total's own formula follows the cells it reads, also where nothing else of the table changes.
         let totals_changed = old.is_some_and(|t| totals_formulas(t, base) != totals_formulas(table, model));
         let filled = old.is_some_and(|t| base.table_is_empty(t) != model.table_is_empty(table));
+        let shifted = shifted(table.sheet);
         if old == Some(table)
+            && !shifted
             && !totals_changed
             && !filled
             && (!visibility_changed || table.filter.as_ref().is_none_or(|f| f.unsupported))
@@ -516,7 +519,7 @@ pub(super) fn finish(
             )?);
         }
         if !table.filter.as_ref().is_some_and(|f| f.unsupported)
-            && (old.is_none_or(|t| t.filter != table.filter)
+            && (shifted || old.is_none_or(|t| t.filter != table.filter)
                 || (visibility_changed && table.filter.is_some()))
         {
             let source =

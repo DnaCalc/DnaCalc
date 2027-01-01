@@ -702,12 +702,14 @@ pub(crate) fn serve_on(
     serve_mode(dir, headers, port, false, None)
 }
 
+/// Every 2D canvas in memory and none for WebGL, so that the sheet is the table: on every page that a Safari run shows.
+/// GitHub's Macs have no graphics chip, and Safari waits 15 seconds there for each drawing in its graphics process,
+/// which then fails.
+static PLAIN_CANVAS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 #[derive(Clone, Copy)]
 enum WorkerTest {
     Latency,
-    /// Every 2D canvas in memory and none for WebGL, so that the sheet is the table. GitHub's Macs have no graphics chip, and Safari waits 15 seconds there for each drawing in its
-    /// graphics process, which then fails.
-    PlainCanvas,
     FormsCode { missing: bool },
 }
 
@@ -839,7 +841,7 @@ fn answer(
         }
     }
     let worker_latency = matches!(mode, Some(WorkerTest::Latency));
-    let plain_canvas = matches!(mode, Some(WorkerTest::PlainCanvas));
+    let plain_canvas = PLAIN_CANVAS.load(std::sync::atomic::Ordering::Relaxed);
     let body = if worker_fault && name.as_deref() == Some("worker.js") {
         // Tool-only network fault: exercise the actual Worker error path with no product hook.
         thread::sleep(Duration::from_secs(3));
@@ -867,11 +869,12 @@ for (const type of ["keydown", "input", "change", "focusin", "paste"]) addEventL
   __dcEvents.splice(0, __dcEvents.length - 24);
 }, true);"#.to_vec())
     } else if (worker_latency || plain_canvas) && name.as_deref() == Some("index.html") {
-        let script = if plain_canvas { "smoke-canvas.js" } else { "smoke-latency.js" };
+        let scripts: String = [(plain_canvas, "smoke-canvas.js"), (worker_latency, "smoke-latency.js")].iter()
+            .filter(|(wanted, _)| *wanted).map(|(_, script)| format!("<script src=\"{script}\"></script>")).collect();
         fs::read_to_string(dir.join("index.html")).ok().map(|html| {
             html.replacen(
                 "<head>",
-                &format!("<head><script src=\"{script}\"></script>"),
+                &format!("<head>{scripts}"),
                 1,
             )
             .into_bytes()
@@ -1051,6 +1054,13 @@ impl Drop for DriverProcess {
             .args(["-KILL", "--", &format!("-{}", self.child.id())])
             .stderr(Stdio::null())
             .status();
+        // A Firefox that outlives geckodriver keeps our output open, and a job that waits for its end stands for hours.
+        #[cfg(windows)]
+        let _ = Command::new("taskkill")
+            .args(["/F", "/T", "/PID", &self.child.id().to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
         let _ = self.child.kill();
         let _ = self.child.wait();
         if let Some(dir) = SCRATCH
@@ -1189,14 +1199,19 @@ if (window.__dcKeys) return;
 window.__dcKeys = true;
 const named = /^(Arrow(Left|Right|Up|Down)|Page(Up|Down)|Home|End|Delete|F\d+)$/;
 for (const kind of ["keydown", "keyup"]) window.addEventListener(kind, event => {
-  const key = event.keyCode === 45 ? "Insert" : event.key === "Dead" && event.code === "Space" ? " " : event.code, line = /^(Home|End)$/.test(key) && event.target.matches("textarea, input:not([type]), input[type=text], input[type=search]");
+  const key = event.keyCode === 45 ? "Insert" : event.key === "Dead" ? " " : event.code, line = /^(Home|End)$/.test(key) && event.target.matches("textarea, input:not([type]), input[type=text], input[type=search]");
   if (!event.isTrusted || key !== "Insert" && key !== " " && !named.test(key) || event.key === key && !line) return;
   event.stopImmediatePropagation();
   event.preventDefault();
   const taken = !event.target.dispatchEvent(new KeyboardEvent(kind, { key, code: key === " " ? "Space" : key, bubbles: true, cancelable: true, composed: true,
     repeat: event.repeat, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey, altKey: event.altKey, metaKey: event.metaKey }));
   // A key that the page leaves alone moves the caret of a text box.
-  if (kind === "keydown" && !taken && /^(Arrow|Home|End)/.test(key)) getSelection().modify(event.shiftKey ? "extend" : "move",
+  const box = document.activeElement;
+  if (kind === "keydown" && !taken && line && !event.shiftKey && box === event.target) {
+    const at = box.selectionStart, end = box.value.indexOf("\n", at);
+    const to = key === "Home" ? box.value.lastIndexOf("\n", at - 1) + 1 : end < 0 ? box.value.length : end;
+    box.setSelectionRange(to, to);
+  } else if (kind === "keydown" && !taken && /^(Arrow|Home|End)/.test(key)) getSelection().modify(event.shiftKey ? "extend" : "move",
     /Left|Up|Home/.test(key) ? "backward" : "forward", line ? "lineboundary" : /Up|Down/.test(key) ? "line" : event.altKey ? "word" : "character");
 }, true);"#;
 
@@ -1231,31 +1246,27 @@ impl Session {
         )
     }
 
-    /// Posts a command. Safari's driver finds no place, or a wrong one, on a part of an SVG drawing: there the pointer goes to the middle of what
-    /// the page says the part covers.
+    /// Posts a command. For Safari the page says where the middle of a part is, right before the press: its driver finds no
+    /// place, or a wrong one, on a part of an SVG drawing, and looks so late that a part drawn anew is gone by then.
     fn post(&self, path: &str, body: Value) -> Result<Value, String> {
-        match self.send(path, &body) {
-            Err(error) if self.safari && path == "/actions"
-                && (error.contains("element not interactable") || error.contains("move target out of bounds")) =>
-            {
-                let mut placed = body;
-                for action in placed["actions"].as_array_mut().into_iter().flatten()
-                    .flat_map(|source| source["actions"].as_array_mut().into_iter().flatten())
-                    .filter(|action| action["origin"].is_object())
-                {
-                    let middle = self.post("/execute/sync", json!({
-                        "script": "const r=arguments[0].getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2];",
-                        "args": [action["origin"]]
-                    }))?;
-                    for (axis, index) in [("x", 0), ("y", 1)] {
-                        action[axis] = json!((middle[index].as_f64().unwrap_or(0.) + action[axis].as_f64().unwrap_or(0.)).round());
-                    }
-                    action["origin"] = json!("viewport");
-                }
-                self.send(path, &placed)
-            }
-            other => other,
+        if !self.safari || path != "/actions" {
+            return self.send(path, &body);
         }
+        let mut placed = body;
+        for action in placed["actions"].as_array_mut().into_iter().flatten()
+            .flat_map(|source| source["actions"].as_array_mut().into_iter().flatten())
+            .filter(|action| action["origin"].is_object())
+        {
+            let middle = self.post("/execute/sync", json!({
+                "script": "const r=arguments[0].getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2];",
+                "args": [action["origin"]]
+            }))?;
+            for (axis, index) in [("x", 0), ("y", 1)] {
+                action[axis] = json!((middle[index].as_f64().unwrap_or(0.) + action[axis].as_f64().unwrap_or(0.)).round());
+            }
+            action["origin"] = json!("viewport");
+        }
+        self.send(path, &placed)
     }
 
     /// Safari saves where its own settings say, by default in the person's Downloads folder. This brings a file that it saved
@@ -2192,6 +2203,25 @@ fn capture_print_pdf(
     Ok(())
 }
 
+/// Whether `there` is `text` without one of its letters.
+fn one_letter_short(there: &str, text: &str) -> bool {
+    text.char_indices().any(|(at, letter)| {
+        let after = &text[at + letter.len_utf8()..];
+        there.len() + letter.len_utf8() == text.len() && there.starts_with(&text[..at]) && there.ends_with(after)
+    })
+}
+
+/// An action, and for Safari the same once more when the part it goes to was drawn anew between the look and the press.
+fn act_in(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<(), String> {
+    match act(ws, app, session, action) {
+        Err(error) if session.safari && error.contains("stale element reference") => {
+            session.let_go()?;
+            act(ws, app, session, action)
+        }
+        other => other,
+    }
+}
+
 fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<(), String> {
     if session.attached && chooses_guarded(action) {
         return Ok(());
@@ -2375,7 +2405,15 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             act_click(app, session, name)?;
             // A Mac's fields select everything with Command.
             session.keys(&css, if session.safari { "\u{E03D}a\u{E000}" } else { "\u{E009}a\u{E000}" })?;
-            session.keys(&css, &format!("\u{E003}{text}"))
+            session.keys(&css, &format!("\u{E003}{text}"))?;
+            // Safari's driver loses a letter now and then.
+            let quoted = serde_json::to_string(&css).unwrap();
+            let typed = || session.script(&format!("return document.querySelector({quoted})?.value;"));
+            if session.safari && typed()?.as_str().is_some_and(|there| one_letter_short(there, text)) {
+                session.keys(&css, "\u{E03D}a\u{E000}")?;
+                session.keys(&css, &format!("\u{E003}{text}"))?;
+            }
+            Ok(())
         }
         Action::PauseMillis(ms) => {
             thread::sleep(Duration::from_millis(*ms));
@@ -2870,7 +2908,8 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             clicks.push(json!({"type":"pointerUp","button":0}));
             anew_if_stale(|| {
                 let element = session.element(&select(app, name))?;
-                let mut actions = vec![json!({"type":"pointerMove","duration":0,"origin":{"element-6066-11e4-a52e-4f735466cecf":element},"x":0,"y":0})];
+                let origin = json!({"element-6066-11e4-a52e-4f735466cecf":element});
+                let mut actions = vec![json!({"type":"pointerMove","duration":0,"origin":origin,"x":0,"y":0})];
                 actions.extend(clicks.iter().cloned());
                 session.post("/actions", json!({"actions":[{"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":actions}]}))
             })?;
@@ -3469,7 +3508,7 @@ fn run_case(ws: &Workspace, app: &App, session: &Session, case: &Case) -> Vec<St
     let mut failures = Vec::new();
     for (index, action) in case.actions.iter().enumerate() {
         let step_started = Instant::now();
-        let acted = act(ws, app, session, action);
+        let acted = act_in(ws, app, session, action);
         note_slow_step(app, session, case, "action", index + 1, step_started);
         if let Err(e) = acted {
             failures.push(format!("action {} failed: {e}", index + 1));
@@ -3678,6 +3717,20 @@ fn act_click(app: &App, session: &Session, name: &str) -> Result<(), String> {
             );
         }
     }
+    if session.safari {
+        // Its driver looks for the place first and clicks later, and by then a card that gets its text has moved.
+        let quoted = serde_json::to_string(&selector).unwrap();
+        let place = || session.script(&format!("const r=document.querySelector({quoted})?.getBoundingClientRect();return r&&[r.x,r.y,r.width,r.height];"));
+        let mut before = place()?;
+        for _ in 0..20 {
+            thread::sleep(Duration::from_millis(60));
+            let now = place()?;
+            if now == before {
+                break;
+            }
+            before = now;
+        }
+    }
     let element = session.element(&selector)?;
     match session.post(&format!("/element/{element}/click"), json!({})) {
         // A worker reply can replace a control between lookup and click. The stale-reference
@@ -3841,6 +3894,8 @@ fn start_group(app: &App, session: &Session, page: &str) -> Result<(), String> {
             phases.report(app, session);
             if session.safari {
                 println!("{} DRAWING {}", app.label, session.script(DRAWING)?.as_str().unwrap_or_default());
+                // The first replies still draw parts of the page anew, and a click of Safari's driver is lost in that.
+                thread::sleep(Duration::from_millis(400));
             }
             return Ok(());
         }
@@ -4125,7 +4180,7 @@ fn run_browser(
             }
             let mut unprepared = None;
             for (number, action) in group.setup.iter().enumerate() {
-                if let Err(error) = act(ws, app, &session, action) {
+                if let Err(error) = act_in(ws, app, &session, action) {
                     // Which step of the group's setup, and where the keys were going.
                     let state = session
                         .script(r#"return {focus:document.activeElement?.getAttribute('data-dnacalc')??document.activeElement?.tagName,editing:window.__dnaProbe?.().draft??null,dialogs:Array.from(document.querySelectorAll('dialog[open],[data-dialog]')).map(e=>e.getAttribute('data-dialog')||e.getAttribute('data-dnacalc')),status:document.querySelector('[data-dnacalc=status]')?.textContent};"#)
@@ -4459,8 +4514,8 @@ fn smoke_selected(
                     return ExitCode::from(1);
                 }
             };
-            let canvas = (only == Some("safari")).then_some(WorkerTest::PlainCanvas);
-            let port = match serve_mode(dir.clone(), Some(headers.clone()), 0, false, canvas) {
+            PLAIN_CANVAS.store(only == Some("safari"), std::sync::atomic::Ordering::Relaxed);
+            let port = match serve_mode(dir.clone(), Some(headers.clone()), 0, false, None) {
                 Ok(port) => port,
                 Err(e) => {
                     println!("{} RESULT failed: {e}", app.label);

@@ -385,6 +385,14 @@ fn copy_edits(
 ) -> Result<Vec<crate::CellEdit>, AutoError> {
     let Records { all, columns, selected, kept } = found;
     let header = &all[..*columns];
+    // What stands below the headings of the output is emptied before the list is read: of a list there, nothing is found
+    // (Excel 16.0.20729, 1 January 2027).
+    let (top, left) = (destination.first().row(), destination.first().column());
+    let emptied = list.sheet() == destination.sheet()
+        && list.first().row() > top
+        && list.first().column() >= left
+        && list.last().column() < left + selected.len() as u32;
+    let kept: &[usize] = if emptied { &[] } else { kept };
     let out_rows = kept.len() as u32 + 1;
     let out_columns = selected.len() as u32;
     let end_row = destination.first().row() + out_rows - 1;

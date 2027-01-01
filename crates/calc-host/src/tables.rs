@@ -2204,6 +2204,73 @@ fn column_rules(host: &HostState, old: &Table, bottom: u32) -> Result<Vec<CellEd
     Ok(edits)
 }
 
+/// Whether a row that an entry form or a card adds to `table` calculates the column `index`: the column has a formula of its
+/// own, or none is recorded and its last rows (five at most) all hold the same one.
+pub fn new_row_calculates(host: &HostState, table: &Table, index: usize) -> bool {
+    table.column_formulas.get(index).is_some_and(Option::is_some) || repeated_formula(host, table, index).is_some()
+}
+
+/// The formula that the last rows of a column without a formula of its own have in common, as the last row holds it.
+fn repeated_formula(host: &HostState, table: &Table, index: usize) -> Option<(CellKey, FormulaText)> {
+    let (first, last) = (table.area.first().row() + table.header_rows, table.area.last().row().checked_sub(table.totals_rows)?);
+    let at = |row| CellKey::new(table.sheet, row, table.area.first().column() + index as u32).ok();
+    let formula = |at: CellKey| match host.model().cell(at) {
+        Some(CellInput::Formula(formula)) if host.model().definitions().array(at).is_none() => Some(formula),
+        _ => None,
+    };
+    if first > last {
+        return None;
+    }
+    let end = at(last)?;
+    let model = formula(end)?;
+    let same = |row| Some(calc_engine::relocate_formula(host.model(), model, end, at(row)?)?.text() == formula(at(row)?)?.text());
+    (first.max(last.saturating_sub(4))..last).all(|row| same(row) == Some(true)).then(|| (end, model.clone()))
+}
+
+/// What the new last row of `table`, which `edits` add and fill, takes from the row above it where the table itself says
+/// nothing: a formula that the column repeats, the number format, and the data validation of a rule that covers only a part
+/// of the column. With `joined` the row was there already and only joined the table; one that was inserted has its format.
+/// A row that a person types under a table is Excel's own case, not this one.
+pub fn new_row_follows(host: &HostState, table: &Table, joined: bool, edits: &mut Vec<CellEdit>) {
+    let last = table.area.last().row() - table.totals_rows;
+    let mut rules = edits.iter().rev().find_map(|edit| match edit {
+        CellEdit::Validations { sheet, rules } if *sheet == table.sheet => Some(rules.clone()),
+        _ => None,
+    }).unwrap_or_else(|| host.model().definitions().validations(table.sheet).to_vec());
+    let held = rules.clone();
+    for index in 0..table.columns.len() {
+        let column = table.area.first().column() + index as u32;
+        let (Ok(like), Ok(at)) = (CellKey::new(table.sheet, last, column), CellKey::new(table.sheet, last + 1, column)) else { continue };
+        if table.column_formulas[index].is_none()
+            && put(edits, at).flatten().is_none()
+            && let Some((from, formula)) = repeated_formula(host, table, index)
+            && let Some(formula) = calc_engine::relocate_formula(host.model(), &formula, from, at)
+        {
+            edits.push(CellEdit::Set { at, input: CellInput::Formula(formula) });
+        }
+        let general = |code: Option<&str>| code.is_none_or(|code| code.eq_ignore_ascii_case("General"));
+        let own = table.column_formats.get(index).copied().flatten()
+            .and_then(|id| host.styles().differential_formats.get(id as usize)).is_some_and(|format| format.number_format.is_some());
+        if joined && !own && general(host.number_format(at)) && !general(host.number_format(like)) {
+            edits.push(CellEdit::SetFormat { at, format: Some(host.cell_style(like)) });
+        }
+        let covers = |rule: &calc_doc_model::Validation, at: CellKey| rule.areas.iter()
+            .any(|&(top, left, bottom, right)| (top..=bottom).contains(&at.row()) && (left..=right).contains(&at.column()));
+        if !rules.iter().any(|rule| covers(rule, at))
+            && let Some(rule) = rules.iter_mut().find(|rule| covers(rule, like))
+        {
+            let longer = rule.areas.iter_mut().find(|area| (area.1, area.2, area.3) == (column, like.row(), column));
+            match longer {
+                Some(area) => area.2 = at.row(),
+                None => rule.areas.push((at.row(), column, at.row(), column)),
+            }
+        }
+    }
+    if rules != held {
+        edits.push(CellEdit::Validations { sheet: table.sheet, rules });
+    }
+}
+
 /// The table that `entered` stands under or beside, and the rows or the columns that would join it: `entered` starts
 /// right under its last row within its columns, or reaches past its last column within its rows. With `over`, `entered`
 /// starts in the table and reaches past its last row, and these rows are the ones that join. Cells that stand out on

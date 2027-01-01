@@ -143,7 +143,9 @@ mod browser {
     }
 
     #[wasm_bindgen(start)]
-    pub fn start() -> Result<(), JsValue> {
+    pub async fn start() -> Result<(), JsValue> {
+        // Before anything is shown, because what the page before it left is offered at once.
+        let journal = crate::recovery_store::place().await;
         let window = web_sys::window().ok_or("No browser window")?;
         if js_sys::Reflect::has(&window, &"__dnacalcDesktop".into())? {
             dna_kit::ribbon::RibbonProfile::show_developer();
@@ -200,7 +202,7 @@ mod browser {
                 }
             });
             // The crash-recovery journal lives in this browser, never in a workbook file.
-            if let Some(store) = crate::recovery_store::browser_store() {
+            if let Some(store) = crate::recovery_store::browser_store(journal) {
                 dna_kit::recovery::attach(state, store);
             }
             // The test probe can stop the workbook worker, as a crash would.

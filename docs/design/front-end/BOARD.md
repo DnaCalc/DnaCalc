@@ -42,7 +42,7 @@ asks for its list first: one that the workbook has, or a new one. The list of bo
 
 Lanes, the column across, the total, the title and fields of a card, empty lanes and lanes that were added are kept in the board's document,
 under the name of the list. They take one step of Undo each. A search, a value that rows are limited to and the number of cards
-belong to the window. A Board that a page places has its choices from the page.
+belong to the window, and stay with the workbook they were made for. A Board that a page places has its choices from the page.
 
 A new lane is added to the column's typed list of allowed values. Where it has none, the Board keeps the lane until a card is in it.
 

@@ -4,6 +4,7 @@
 
 use crate::model::{Kind, Source};
 use crate::sources::{self, BUDGET};
+use crate::state::State;
 use calc_skin::grid::{Area, Key};
 use calc_skin::{Batch, Change, Interest, ModelChange, TableEdit, TableShift, WorkbookCell, query};
 use dna_kit::{DockSide, DockSpec, Live, Session, ToolSpec, ViewCommand, dock};
@@ -88,9 +89,20 @@ fn panel(session: Session, side: DockSide) -> impl IntoView {
     });
     // The fields are made anew for another table or row, and stay while their values change.
     let columns = Memo::new(move |_| place.with(|place| place.as_ref().map(|place| place.table.columns.clone()).unwrap_or_default()));
-    let go = move |to: fn(&Place) -> u32| {
+    let entering = StoredValue::new(false);
+    let go = move |to: fn(&Place, Session) -> u32| {
         if let (Some(place), Some(at)) = (place.get_untracked(), session.active()) {
-            session.navigate_cell(Key(at.0, at.1, to(&place), at.3));
+            let (row, rejected) = (to(&place, session), StoredValue::new(false));
+            // What was typed goes in first. A value that is refused keeps its row, where it can be put right.
+            dna_kit::changes::after(session, || true, move || {
+                if entering.try_update_value(std::mem::take) == Some(true) {
+                    rejected.set_value(true);
+                }
+                if !rejected.get_value() {
+                    session.navigate_cell(Key(at.0, at.1, row, at.3));
+                }
+                Ok(())
+            });
         }
     };
     let heading = move || place.get().map(|place| {
@@ -108,10 +120,10 @@ fn panel(session: Session, side: DockSide) -> impl IntoView {
                 <p class="dna-board-note">"Select a cell in a table to see its row here."</p>
             }>
                 <nav>
-                    <button type="button" data-row="previous" disabled=move || place.get().is_none_or(|place| place.row == place.body.0.2)
-                        on:click=move |_| go(|place| place.row - 1)>"Previous"</button>
-                    <button type="button" data-row="next" disabled=move || place.get().is_none_or(|place| place.row >= place.body.1.2)
-                        on:click=move |_| go(|place| place.row + 1)>"Next"</button>
+                    <button type="button" data-row="previous" disabled=move || place.get().is_none_or(|place| before(&place, session) == place.row)
+                        on:click=move |_| go(before)>"Previous"</button>
+                    <button type="button" data-row="next" disabled=move || place.get().is_none_or(|place| behind(&place, session) == place.row)
+                        on:click=move |_| go(behind)>"Next"</button>
                     // Only a table says where its next row goes.
                     <Show when=move || place.get().is_some_and(|place| place.table.kind == Kind::Table)>
                         <button type="button" data-row="add"
@@ -120,7 +132,7 @@ fn panel(session: Session, side: DockSide) -> impl IntoView {
                 </nav>
                 <div class="dna-row-fields">
                     {move || columns.get().into_iter().enumerate()
-                        .map(|(column, name)| field(session, place, read, column, name)).collect_view()}
+                        .map(|(column, name)| field(session, place, read, entering, column, name)).collect_view()}
                 </div>
             </Show>
         </aside>
@@ -128,7 +140,7 @@ fn panel(session: Session, side: DockSide) -> impl IntoView {
 }
 
 fn field(
-    session: Session, place: Memo<Option<Place>>, read: Memo<(u32, Vec<WorkbookCell>)>, column: usize, name: String,
+    session: Session, place: Memo<Option<Place>>, read: Memo<(u32, Vec<WorkbookCell>)>, entering: StoredValue<bool>, column: usize, name: String,
 ) -> impl IntoView {
     let at = Memo::new(move |_| place.get().map(|place| place.cell(column)));
     let cell = Memo::new(move |_| read.with(|(_, cells)| cells.iter().find(|cell| Some(cell.at) == at.get()).cloned()));
@@ -143,13 +155,15 @@ fn field(
         Some(cell) if cell.input.starts_with('=') || cell.spill.is_some() => "formula",
         Some(cell) if cell.mark.as_ref().is_some_and(|mark| mark.checkbox.is_some()) => "checkbox",
         _ if allowed.with(|allowed| !allowed.is_empty()) => "list",
+        // A field of one line would take the line breaks out.
+        Some(cell) if cell.input.contains('\n') => "lines",
         _ => "text",
     }));
     let text = move || cell.with(|cell| cell.as_ref().map(|cell| cell.text.clone()).unwrap_or_default());
     let fill = move || cell.with(|cell| cell.as_ref().and_then(|cell| cell.conditional_fill.or(cell.solid_fill)))
         .map(|[red, green, blue]| format!("rgb({red} {green} {blue})"));
     let enter = move |entry: String| if let Some(at) = at.get_untracked() {
-        submit(session, at, entry);
+        submit(session, at, entry, entering);
     };
     let (label, mark) = (name.clone(), name.clone());
     view! {
@@ -168,14 +182,18 @@ fn field(
                         {move || {
                             let own = text();
                             let other = (!allowed.with(|allowed| allowed.contains(&own)))
-                                .then(|| view! { <option value=own.clone() selected=true>{own.clone()}</option> });
+                                .then(|| view! { <option value=own.clone() prop:selected=true>{own.clone()}</option> });
                             let all = allowed.get().into_iter().map(|value| {
                                 let selected = value == own;
-                                view! { <option value=value.clone() selected=selected>{value.clone()}</option> }
+                                view! { <option value=value.clone() prop:selected=selected>{value.clone()}</option> }
                             }).collect_view();
                             view! { {other}{all} }
                         }}
                     </select>
+                }.into_any(),
+                "lines" => view! {
+                    <textarea rows="4" aria-label=label.clone() prop:value=move || cell.with(|cell| cell.as_ref().map(|cell| cell.input.clone()))
+                        on:change=move |event| enter(event_target_value(&event))></textarea>
                 }.into_any(),
                 // The value as the cell shows it. With the keyboard in the field it is the text the cell would
                 // edit, so that a rounded value on show is not entered in place of the exact one.
@@ -194,10 +212,26 @@ fn set_text(event: &leptos::web_sys::FocusEvent, text: &str) {
     event_target::<leptos::web_sys::HtmlInputElement>(event).set_value(text);
 }
 
-fn submit(session: Session, at: Key, text: String) {
+fn submit(session: Session, at: Key, text: String, entering: StoredValue<bool>) {
     if let Some(batch) = batch(session, None, ModelChange::Enter { at, text, over: false }) {
-        session.submit(batch);
+        entering.set_value(true);
+        session.submit_then(batch, move || { entering.try_set_value(false); });
     }
+}
+
+/// The row before this one and the row after it: of the table, or of the cards that a filter of the Board leaves.
+fn before(place: &Place, session: Session) -> u32 {
+    let near = |rows: &[u32]| rows.iter().copied().filter(|row| *row < place.row).max();
+    filtered(place, session, near).unwrap_or_else(|| Some(place.row - 1).filter(|row| *row >= place.body.0.2)).unwrap_or(place.row)
+}
+
+fn behind(place: &Place, session: Session) -> u32 {
+    let near = |rows: &[u32]| rows.iter().copied().filter(|row| *row > place.row).min();
+    filtered(place, session, near).unwrap_or_else(|| Some(place.row + 1).filter(|row| *row <= place.body.1.2)).unwrap_or(place.row)
+}
+
+fn filtered(place: &Place, session: Session, near: impl Fn(&[u32]) -> Option<u32>) -> Option<Option<u32>> {
+    session.local::<State>().filtered.with(|rows| rows.as_ref().filter(|(name, _)| *name == place.table.name).map(|(_, rows)| near(rows)))
 }
 
 /// Adds a row under the last one and goes to it. A table without totals takes in the row under it, as when its

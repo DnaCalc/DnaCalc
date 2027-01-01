@@ -653,7 +653,7 @@ impl Window {
 
     fn walk_on(&self, walk: Walk) {
         let (Some(mut selection), Some(layout)) = (self.selection(), self.layout()) else { return };
-        if walk.in_selection(&mut selection, &layout.merges) {
+        if walk.in_selection(&mut selection, &layout.metrics, &layout.merges) {
             return self.update(|client| client.select(selection));
         }
         if self.limited() {

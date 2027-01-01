@@ -165,6 +165,25 @@ fn dc_y2o__circular_reference_in_a_session_is_the_cell_whose_entry_closed_the_cy
     );
 }
 
+/// Excel 16.0.20729, 1 January 2027: in manual mode an entry names nothing, the next calculation names the last cell of
+/// those entered that is circular; in automatic mode the entry names it at once.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_circular_reference_entered_in_manual_mode_is_named_by_the_next_calculation() {
+    for mode in [CalcMode::Automatic, CalcMode::Manual] {
+        let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(calc_doc::blank_package_named("Off")));
+        let options = HostOptions { calc_mode: Some(mode), ..HostOptions::default() };
+        let mut session = HostSession::open(source, &OpenPolicy::default(), options).expect("it opens");
+        enter(&mut session, "B2", "=C3+1");
+        enter(&mut session, "C3", "=B2+1");
+        enter(&mut session, "E5", "=E5+1");
+        let own = Some(off_cell(session.host(), "E5"));
+        assert_eq!(session.host().circular_reported(), if mode == CalcMode::Manual { None } else { own }, "{mode:?}");
+        assert!(session.dispatch(SkinIntent::Recalculate).accepted());
+        assert_eq!(session.host().circular_reported(), own, "{mode:?}");
+    }
+}
+
 /// Excel's Worksheet.CircularReference for the closing entries in Q19 b3 and Q23 s1–s6.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -3999,4 +4018,30 @@ fn an_iteration_goes_on_while_any_cell_of_an_array_changes() {
         });
         assert_eq!(shown.collect::<Vec<_>>().join(" "), excel, "{formula}");
     }
+}
+
+/// A formula that keeps its own value goes on from it after Undo of what replaced it (Excel 16.0.20729, 1 January 2027).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn undo_brings_back_what_a_formula_on_a_circle_held() {
+    let mut session = session(&oracle());
+    set_iteration(&mut session, IterationSettings::new(true, 100, 0.001));
+    enter(&mut session, "K1", "1");
+    enter(&mut session, "L1", "=IF(ISODD(K1),7,L1)");
+    enter(&mut session, "K1", "2");
+    let held = |session: &HostSession| {
+        let at = CellKey::new(off_sheet(session.host()), 1, 12).unwrap();
+        project(session.host(), &ProjectionRequest { cells: vec![at] }).unwrap().cells()[0].value().shown().unwrap().into_owned()
+    };
+    assert_eq!(held(&session), CalcValue::number(7.0));
+    for replaced in ["99", "=K1*3"] {
+        enter(&mut session, "L1", replaced);
+        for step in [SkinIntent::Undo, SkinIntent::Redo, SkinIntent::Undo, SkinIntent::Recalculate] {
+            let back = !matches!(step, SkinIntent::Redo);
+            assert!(session.dispatch(step).accepted());
+            assert_eq!(held(&session) == CalcValue::number(7.0), back, "{replaced}");
+        }
+    }
+    enter(&mut session, "K1", "4");
+    assert_eq!(held(&session), CalcValue::number(7.0));
 }

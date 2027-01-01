@@ -565,6 +565,9 @@ pub struct EngineState {
     pub(crate) entry_log: Vec<CellKey>,
     /// The cell a host names as the circular reference ([`EngineState::circular_reported`]).
     pub(crate) circular_reported: Option<CellKey>,
+    /// The circular cells before the entries since the last command that calculated more than its own entry. Excel names
+    /// no circular reference for such an entry until then.
+    pub(crate) circular_before_entries: Option<Vec<CellKey>>,
     /// The formula nodes a cell edit added or replaced since their last published result
     /// (dc-10y): with iteration off, such a formula on a circular reference shows 0, where one
     /// that was not entered again keeps its value.
@@ -961,6 +964,7 @@ impl EngineState {
             calc_chain: self.calc_chain.clone(),
             entry_log: self.entry_log.clone(),
             circular_reported: self.circular_reported,
+            circular_before_entries: self.circular_before_entries.clone(),
             entered: self.entered.clone(),
             tables_deferred: self.tables_deferred,
             table_waits: self.table_waits.clone(),
@@ -1180,6 +1184,7 @@ impl EngineState {
             calc_chain: None,
             entry_log: Vec::new(),
             circular_reported: None,
+            circular_before_entries: None,
             tables_deferred: false,
             table_waits: Default::default(),
             spill_epoch: 0,
@@ -2266,6 +2271,7 @@ impl EngineState {
         // F1 B1 A1 ...) but the name stays J1 on dc_y2o (Q19 a3, a4). The rebuilt order is not derived; the
         // saved chain stands, which gives J1 there (dc-y2o.1).
         self.circular_reported = None;
+        self.circular_before_entries = None;
         // Every binding is discarded together. Removing its edges individually
         // would repeatedly search and mutate indexes that are about to be empty.
         self.index.clear();

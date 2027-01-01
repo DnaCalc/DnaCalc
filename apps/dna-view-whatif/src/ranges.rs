@@ -23,6 +23,8 @@ pub(crate) struct Unsure {
     pub low: f64,
     pub likely: f64,
     pub high: f64,
+    /// Its cell holds a formula by now, so a value for it would take the place of a calculation.
+    pub formula: bool,
     /// Its row on the worksheet.
     pub row: u32,
 }
@@ -30,6 +32,9 @@ pub(crate) struct Unsure {
 impl Unsure {
     /// Why its three values make no range.
     pub(crate) fn fault(&self) -> Option<String> {
+        if self.formula {
+            return Some(format!("{}: its cell holds a formula now, so it is no input. Take it out of the table Uncertainty", self.name));
+        }
         (!(self.low <= self.likely && self.likely <= self.high && self.low < self.high))
             .then(|| format!("{}: low, most likely and high must go up", self.name))
     }
@@ -43,11 +48,26 @@ pub(crate) struct Ranges {
     pub rows: Vec<Unsure>,
     /// Rows that say nothing the view can use, and why.
     pub faults: Vec<String>,
+    /// Another table or name of the workbook is called Uncertainty.
+    pub taken: bool,
 }
 
 impl Ranges {
     pub(crate) fn of(&self, at: Key) -> Option<&Unsure> {
         self.rows.iter().find(|row| row.at == at)
+    }
+
+    /// The ranges, where these cells hold a formula.
+    pub(crate) fn beside(mut self, formulas: &std::collections::BTreeSet<Key>) -> Self {
+        for row in self.rows.iter_mut().filter(|row| formulas.contains(&row.at)) {
+            // One reason is enough.
+            if let Some(fault) = row.fault() {
+                self.faults.retain(|own| *own != fault);
+            }
+            row.formula = true;
+            self.faults.extend(row.fault());
+        }
+        self
     }
 
     /// Those that make a range.
@@ -60,20 +80,23 @@ impl Ranges {
 pub(crate) fn follow(session: Session) -> Memo<Option<Ranges>> {
     let structure = session.following_with_budget::<query::StructureOf>(crate::asking::BUDGET);
     let values = session.following_with_budget::<query::EvaluateDraftPart>(crate::asking::BUDGET);
-    let table = Memo::new(move |before: Option<&Option<Option<(Area, [u32; 5])>>>| {
+    let table = Memo::new(move |before: Option<&Option<Result<(Area, [u32; 5]), bool>>>| {
         let Live::Ready(answer) = structure.at(session.stamp().map(|_| query::StructureOf { scope: SourceRef::Workbook })) else {
             return before.copied().flatten();
         };
-        let (Evidence::Derived { body, .. } | Evidence::Observed { body, .. }) = answer.body else { return Some(None) };
-        Some(body.tables.into_iter().find(|table| table.name.eq_ignore_ascii_case(TABLE)).and_then(|table| {
-            let places: Vec<u32> = COLUMNS.iter().filter_map(|name| {
-                table.columns.iter().position(|own| own.eq_ignore_ascii_case(name)).map(|place| table.area.0.3 + place as u32)
-            }).collect();
-            Some((table.area, places.try_into().ok()?))
-        }))
+        let (Evidence::Derived { body, .. } | Evidence::Observed { body, .. }) = answer.body else { return Some(Err(false)) };
+        let named = body.ports.iter().map(|port| &port.name).chain(body.values.iter().map(|value| &value.name)).any(|name| name.eq_ignore_ascii_case(TABLE));
+        let Some(table) = body.tables.into_iter().find(|table| table.name.eq_ignore_ascii_case(TABLE)) else { return Some(Err(named)) };
+        let places: Vec<u32> = COLUMNS.iter().filter_map(|name| {
+            table.columns.iter().position(|own| own.eq_ignore_ascii_case(name)).map(|place| table.area.0.3 + place as u32)
+        }).collect();
+        Some(places.try_into().map(|places| (table.area, places)).map_err(|_| true))
     });
     Memo::new(move |before: Option<&Option<Ranges>>| {
-        let Some(table) = table.get()? else { return Some(Ranges::default()) };
+        let table = match table.get()? {
+            Ok(table) => table,
+            Err(taken) => return Some(Ranges { taken, ..Ranges::default() }),
+        };
         let [input, now, low, likely, high] = COLUMNS.map(|column| format!("{TABLE}[{column}]"));
         let formula = format!("=HSTACK({input},IFERROR(FORMULATEXT({now}),\"\"),{low},{likely},{high})");
         let asked = query::EvaluateDraftPart { at: table.0.0, len: formula.encode_utf16().count() - 1, formula, start: 1, calls: false };
@@ -97,7 +120,7 @@ fn read(table: (Area, [u32; 5]), values: &[String], sheets: &[(String, Sheet)]) 
             (None, _) => ranges.faults.push(format!("{name}: its cell under Now is no formula to one cell")),
             (_, None) => ranges.faults.push(format!("{name}: low, most likely and high must be numbers")),
             (Some(at), Some([low, likely, high])) if ranges.of(at).is_none() => {
-                let row = Unsure { at, name: name.clone(), low: *low, likely: *likely, high: *high, row: table.0.0.2 + 1 + row as u32 };
+                let row = Unsure { at, name: name.clone(), low: *low, likely: *likely, high: *high, formula: false, row: table.0.0.2 + 1 + row as u32 };
                 ranges.faults.extend(row.fault());
                 ranges.rows.push(row);
             }
@@ -165,8 +188,12 @@ fn percents(rows: Vec<Area>) -> Vec<Change> {
 }
 
 /// Makes the table, with a row for each of these inputs.
-pub(crate) fn make(session: Session, inputs: Vec<Input>) -> Result<(), String> {
+pub(crate) fn make(session: Session, ranges: Option<&Ranges>, inputs: Vec<Input>) -> Result<(), String> {
     const MAKE: &str = "Give inputs a range";
+    // Known before a worksheet is made for nothing.
+    if ranges.is_some_and(|ranges| ranges.taken) {
+        return Err("What-if keeps the ranges in a table called Uncertainty, and this workbook has another table or name called that. Give it another name first.".into());
+    }
     if inputs.is_empty() {
         return Err("Choose an input first.".into());
     }
@@ -203,6 +230,12 @@ pub(crate) fn add(session: Session, ranges: &Ranges, input: &Input) -> Result<()
     let taken: Vec<String> = ranges.rows.iter().map(|row| row.name.clone()).collect();
     let name = names(std::iter::once(input), &taken).remove(0);
     let (sheet, new) = (Sheet(first.0, first.1), last.2 + 1);
+    // The new row moves what stands under the table, and the input can stand there.
+    let mut input = input.clone();
+    if (input.at.0, input.at.1) == (last.0, last.1) && input.at.2 > last.2 && (first.3..=last.3).contains(&input.at.3) {
+        input.at.2 += 1;
+    }
+    let input = &input;
     let below = Area(Key(last.0, last.1, last.2, first.3), Key(last.0, last.1, last.2, first.3));
     let mut changes = vec![Change::Model(ModelChange::ShiftTable { selected: below, shift: TableShift::RowBelow })];
     changes.extend(row(sheet, new, columns, name, input, &sheets(session))?);
@@ -281,7 +314,7 @@ mod tests {
 
     #[test]
     fn a_name_is_given_once() {
-        let input = |label: &str| Input { at: Key(0, 1, 7, 2), label: label.into(), now: 1.0, text: "1".into(), low: 0.0, high: 2.0, own: false };
+        let input = |label: &str| Input { at: Key(0, 1, 7, 2), label: label.into(), now: 1.0, text: "1".into(), low: 0.0, high: 2.0, own: false, whole: false };
         let inputs = [input("Growth"), input("growth "), input("")];
         assert_eq!(names(inputs.iter(), &["Price".into()]), ["Growth", "growth (2)", "B7"]);
     }

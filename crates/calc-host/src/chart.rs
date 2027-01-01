@@ -984,7 +984,9 @@ impl HostState {
                                                 let read = self.source_values(source, origin, None);
                                                 saved |= read.saved;
                                                 let shown = read.values.into_iter().flatten().next();
-                                                source.cache = vec![shown.map(|value| self.source_text(Some(source), origin, &value))];
+                                                // A label whose cell was deleted says so (Excel 16.0.20729, 1 January 2027).
+                                                let gone = source.formula.as_deref().is_some_and(|formula| formula.contains("#REF!"));
+                                                source.cache = vec![if gone { Some("#REF!".into()) } else { shown.map(|value| self.source_text(Some(source), origin, &value)) }];
                                             }
                                         }
                                         labels
@@ -1743,6 +1745,16 @@ impl HostState {
             .map(|(level, _)| level.into_iter().map(|name| name.map(|name| text_of(&name)).filter(|name| !name.is_empty())).collect())
             .collect();
         Some((leaves, outer))
+    }
+
+    /// Names that stand in several lines of cells as one text for each point, the outermost name first.
+    pub(crate) fn joined_names(&self, series: &ChartSeries, origin: CellKey, layouts: Option<&AxisLayouts>) -> Option<Vec<Option<String>>> {
+        let (leaves, outer) = self.category_levels(series, origin, layouts)?;
+        Some(leaves.values.iter().enumerate().map(|(at, leaf)| {
+            let above = outer.iter().rev().filter_map(|level| level.get(at).cloned().flatten());
+            let names: Vec<_> = above.chain(leaf.as_ref().map(text_of)).collect();
+            (!names.is_empty()).then(|| names.join(" "))
+        }).collect())
     }
 
     pub(crate) fn series_source_visible(
@@ -4239,12 +4251,13 @@ pub(crate) fn with_x_values(shape: SourceShape, area: calc_value::GridArea, layo
 
 /// Insert > Charts: a chart of `kind` over `selected`, made in one step as `Shapes.AddChart2` makes it (a title, a
 /// legend once there is data, the default 360 by 216 points) in the middle of the cells `shown`. Without data at the
-/// selection the chart is empty.
+/// selection the chart is empty. `by_rows` says which way the series run where that is known.
 pub(crate) fn prepare_insert(
     host: &HostState,
     selected: calc_value::GridArea,
     kind: &str,
     shown: calc_value::GridArea,
+    by_rows: Option<bool>,
 ) -> Result<Vec<crate::CellEdit>, String> {
     let fail = |s: &str| s.to_owned();
     let sheet = selected.sheet();
@@ -4256,7 +4269,7 @@ pub(crate) fn prepare_insert(
     if let Some(area) = selected.and_then(|area| crate::chart_source::data_region(host, area)) {
         let shape = SourceShape::of(kind);
         // Rows or columns as for any other chart, also for a bubble chart and a stock (Excel, dc-zjsg.6).
-        let mut layout = crate::chart_source::source_layout(host, area, None, None);
+        let mut layout = crate::chart_source::source_layout(host, area, by_rows, None);
         with_x_values(shape, area, &mut layout);
         series = make_series(host, area, shape, layout.rows, layout.headers, layout.categories, &fail)?;
     }

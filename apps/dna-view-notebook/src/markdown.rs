@@ -111,15 +111,15 @@ fn safe(address: &str) -> bool {
     })
 }
 
-fn draw(session: Session, pieces: Vec<Piece>) -> Vec<AnyView> {
+fn draw(state: State, links: &[prose_links::Link], pieces: Vec<Piece>) -> Vec<AnyView> {
     pieces.into_iter().map(|piece| match piece {
-        Piece::Text(text) => stage::chips(session, &text).into_any(),
+        Piece::Text(text) => stage::chips(state, links, &text).into_any(),
         Piece::Code(text) => view! { <code>{text}</code> }.into_any(),
         Piece::Break => view! { <br/> }.into_any(),
         Piece::Rule => view! { <hr/> }.into_any(),
         Piece::Mark(done) => if done { "☑ " } else { "☐ " }.into_any(),
         Piece::Part(part, inside) => {
-            let inside = draw(session, inside);
+            let inside = draw(state, links, inside);
             match part {
                 Part::Paragraph => view! { <p>{inside}</p> }.into_any(),
                 Part::Heading(1) => view! { <h1>{inside}</h1> }.into_any(),
@@ -146,8 +146,8 @@ fn draw(session: Session, pieces: Vec<Piece>) -> Vec<AnyView> {
     }).collect()
 }
 
-pub(super) fn rendered(session: Session, text: &str) -> Vec<AnyView> {
-    draw(session, read(text))
+pub(super) fn rendered(state: State, links: &[prose_links::Link], text: &str) -> Vec<AnyView> {
+    draw(state, links, read(text))
 }
 
 #[cfg(test)]

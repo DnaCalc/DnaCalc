@@ -16,7 +16,8 @@ const RECOVERED: &str = "dna.journal.recovered";
 struct BrowserStore {
     storage: web_sys::Storage,
     session: Option<String>,
-    /// Which of the program's windows this page is in, when it is not the first: each window has a journal of its own.
+    /// Which of the program's windows, or of the browser's tabs, this page is in, when it is not the first: each has a
+    /// journal of its own.
     window: Option<String>,
 }
 
@@ -225,13 +226,75 @@ fn tell_program(what: &str) {
     });
 }
 
+/// Takes a place for the journal of this tab that no other open tab has, and holds it until the page goes. A tab that is
+/// loaded again gets its own place again. A new one gets a place in which a closed tab left something, else the first
+/// that is free. `None` is the first place, which is also for a browser that cannot tell.
+pub async fn place() -> Option<String> {
+    const TAB: &str = "dna.journal.tab";
+    /// A tab beyond these shares the last place.
+    const TABS: usize = 64;
+    let window = web_sys::window()?;
+    if Reflect::has(&window, &"__dnacalcDesktop".into()).unwrap_or(true) {
+        return None;
+    }
+    let (own, all) = (window.session_storage().ok()??, window.local_storage().ok()??);
+    let locks = Reflect::get(&window.navigator(), &"locks".into()).ok().filter(|locks| locks.is_object())?;
+    let name = |place: usize| (place > 0).then(|| format!("tab-{place}"));
+    let before = own.get_item(TAB).ok().flatten().and_then(|place| place.parse::<usize>().ok());
+    if let Some(place) = before {
+        // The page before this one in the same tab may take a moment to let go. A copy of a tab has the place of a tab
+        // that stays open.
+        for _ in 0..10 {
+            if hold(&locks, place).await {
+                return name(place);
+            }
+            pause(&window, 50).await;
+        }
+    }
+    let left = |place: &usize| {
+        let key = name(*place).map_or_else(|| CURRENT.to_owned(), |name| format!("{CURRENT}.window-{name}"));
+        all.get_item(&key).ok().flatten().is_some_and(|text| !text.is_empty())
+    };
+    for place in (0..TABS).filter(left).chain(0..TABS) {
+        if hold(&locks, place).await {
+            let _ = own.set_item(TAB, &place.to_string());
+            return name(place);
+        }
+    }
+    name(TABS - 1)
+}
+
+async fn pause(window: &web_sys::Window, millis: i32) {
+    let waited = Promise::new(&mut |resolve, _| {
+        let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, millis);
+    });
+    let _ = JsFuture::from(waited).await;
+}
+
+/// Whether this page has the place now. The browser gives it back when the page goes, also after a crash.
+async fn hold(locks: &JsValue, place: usize) -> bool {
+    let options = Object::new();
+    let _ = Reflect::set(&options, &"ifAvailable".into(), &true.into());
+    let answered = Promise::new(&mut |resolve, _| {
+        let taken = wasm_bindgen::closure::Closure::once_into_js(move |lock: JsValue| -> JsValue {
+            let held = !lock.is_null() && !lock.is_undefined();
+            let _ = resolve.call1(&JsValue::NULL, &held.into());
+            // A promise that is never kept holds the lock.
+            if held { Promise::new(&mut |_, _| {}).into() } else { JsValue::UNDEFINED }
+        });
+        let request = Reflect::get(locks, &"request".into()).ok().and_then(|request| request.dyn_into::<Function>().ok());
+        let _ = request.and_then(|request| request.call3(locks, &format!("dna-journal-{place}").into(), &options, &taken).ok());
+    });
+    JsFuture::from(answered).await.is_ok_and(|held| held.is_truthy())
+}
+
 /// The page's journal store, or `None` where the browser gives the page no local storage.
-pub fn browser_store() -> Option<Rc<dyn JournalStore>> {
+pub fn browser_store(place: Option<String>) -> Option<Rc<dyn JournalStore>> {
     let window = web_sys::window()?;
     let storage = window.local_storage().ok()??;
     let field = |key: &str| Reflect::get(window.as_ref(), &key.into()).ok()?.as_string();
     let session = field("__dnaDesktopSession");
-    let store = Rc::new(BrowserStore { storage, session, window: field("__dnaDesktopWindow") });
+    let store = Rc::new(BrowserStore { storage, session, window: field("__dnaDesktopWindow").or(place) });
     if store.session.is_some() {
         let owner = store.storage.get_item(&store.key(OWNER)).ok().flatten();
         let closed = field("__dnaDesktopClosed");

@@ -3579,24 +3579,7 @@ impl calc_func::CellReader for SessionCells<'_> {
         Ok(())
     }
     fn subtotal_exclusions(&mut self, area: GridArea) -> Option<calc_func::SubtotalExclusions> {
-        let host = self.0.host();
-        let mut left_out = calc_func::SubtotalExclusions {
-            nested_subtotals: host.engine.subtotal_cells_in(area),
-            ..Default::default()
-        };
-        let rows = (area.first().row(), area.last().row());
-        for (row, why) in host.model().definitions().hidden_rows(area.sheet(), rows.0, rows.1) {
-            match why {
-                crate::RowHidden::Manual => left_out.hidden_rows.push(row),
-                crate::RowHidden::Filtered => left_out.filtered_rows.push(row),
-            }
-        }
-        left_out.hidden_rows.extend(host.engine.rows_hidden_by_default(host.model(), area));
-        if host.model().definitions().hidden_rows_count_as_filtered(area.sheet()) {
-            left_out.filtered_rows.append(&mut left_out.hidden_rows);
-            left_out.filtered_rows.sort_unstable();
-        }
-        Some(left_out)
+        Some(self.0.host().subtotal_exclusions(area))
     }
 }
 

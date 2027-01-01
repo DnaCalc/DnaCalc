@@ -24,6 +24,8 @@ pub enum PageReport {
 pub struct ReportCosts {
     pub annual: Option<u32>,
     pub full: Option<u32>,
+    /// The page has rows that are not in the report, because there are too many of them for one.
+    pub too_many: bool,
 }
 
 fn bindings(page: &Page, report: PageReport) -> Vec<Bound> {
@@ -137,6 +139,7 @@ pub fn costs(page: &Page, snapshot: &BindingSnapshot) -> ReportCosts {
     ReportCosts {
         annual: total(PageReport::AnnualSchedule),
         full: total(PageReport::FullSchedule),
+        too_many: bindings(page, PageReport::FullSchedule).iter().any(|bound| schedule(snapshot, bound).is_none()),
     }
 }
 

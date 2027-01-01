@@ -39,7 +39,12 @@ fn screen(studio: Studio, run: &Run) -> Screen {
 
 pub(super) fn dock(session: Session, state: MapState, reading: Reading) -> impl IntoView {
     let studio = state.studio;
-    let names = move |at: Key| reading.picture.with(|picture| picture.as_ref().and_then(|picture| picture.name_of(at).map(str::to_owned))).unwrap_or_else(|| a1(at));
+    let called = Memo::new(move |_| {
+        let probes = studio.probes.get();
+        let names = studio.called(session, &probes);
+        probes.into_iter().zip(names).collect::<std::collections::BTreeMap<_, _>>()
+    });
+    let names = move |at: Key| called.with(|called| called.get(&at).cloned()).unwrap_or_else(|| a1(at));
     // How far along the plot the pointer is, from 0 to 1.
     let pointer = RwSignal::new(None::<f64>);
     let face = move |own: Face, title: &'static str| view! {

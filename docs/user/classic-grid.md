@@ -184,7 +184,7 @@ All behaviour described here is verified from the application code (`apps/dna-ca
 
 - **Find (`Ctrl+F`):** Searches `Worksheet`, `Original selection`, or `Workbook, including hidden sheets`, looking in `Formulas & entries` or `Displayed values`, with `Match case`, `Whole cell`, and `Wildcards (* ? ~)` toggles. `Enter` runs Find then steps to the next match; `Shift+Enter` steps to the previous match (wrapping and skipping hidden-sheet hits, which stay visible but disabled).
 - **Replace (`Ctrl+H`):** Replaces one selected match or all matches in one undoable workbook command. Requires `Formulas & entries` with `Wildcards` off and a complete (non-partial) search; any validation failure aborts the whole Replace command.
-- **Go To (`Ctrl+G` or `F5`, or Name Box):** Navigates to an address, range, or defined name (including names scoped to hidden sheets).
+- **Go To (`Ctrl+G` or `F5`, or Name Box):** Navigates to an address, range, or defined name. The Name Box does not go to cells on a hidden sheet, as in Excel: it says which sheet to unhide.
 - **Go To Special (in the Go To dialog, `dc-971p.68`):** Selects `Formulas` (authored formulas, legacy arrays, data tables), `Constants` (non-formula occupied cells), or `Blanks` (leaving `=""` formula results and spilled child cells unselected). Operates on the current multi-cell selection if larger than one cell, or the whole sheet (`used_area` for `Blanks`) from a single active cell.
 
 ### Differences from Excel today

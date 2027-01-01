@@ -2,7 +2,7 @@
 
 use calc_skin::address::address;
 use calc_skin::grid::{Area, Key};
-use calc_skin::{ModelChange, Provenance, RawValue, WorkbookCell, WorksheetGeometry};
+use calc_skin::{ModelChange, Provenance, RawValue, WorkbookCell, WorksheetGeometry, worksheet_metrics};
 use std::collections::BTreeMap;
 
 /// The farthest cells examined in one direction.
@@ -86,10 +86,11 @@ pub fn count(at: Key, vertical: bool, cells: &[WorkbookCell]) -> u32 {
 pub fn formula(function: &str, at: Key, above: u32, left: u32) -> String {
     let Key(_, _, row, column) = at;
     let function = if function == SUBTOTAL { "SUBTOTAL(9," } else { &format!("{function}(") };
+    let call = |first: String, last: String| if first == last { format!("={function}{first})") } else { format!("={function}{first}:{last})") };
     if above > 0 {
-        format!("={function}{}:{})", address(row - above, column), address(row - 1, column))
+        call(address(row - above, column), address(row - 1, column))
     } else if left > 0 {
-        format!("={function}{}:{})", address(row, column - left), address(row, column - 1))
+        call(address(row, column - left), address(row, column - 1))
     } else {
         format!("={function})")
     }
@@ -123,24 +124,33 @@ impl Line {
         Area(previous(self.first, self.vertical, self.limit()), self.last)
     }
 
-    /// The totals, given every cell of [`Line::reads`], or what cannot be done.
+    /// The totals, given every cell of [`Line::reads`], or what cannot be done. As in Excel 16.0.20729 they all take the
+    /// same cells, those of the longest run, so that an amount entered in a gap later counts too, and they stop at a
+    /// hidden column. Hidden rows count: a filter hides them, and SUBTOTAL leaves them out.
     pub fn totals(&self, function: &'static str, geometry: Option<&WorksheetGeometry>, cells: &[WorkbookCell]) -> Result<Vec<ModelChange>, &'static str> {
         let (first, vertical, limit, cells) = (self.first, self.vertical, self.limit(), indexed(cells));
+        let layout = geometry.map(worksheet_metrics).unwrap_or_default();
+        let shown = (1..=limit).take_while(|&distance| vertical || layout.width(previous(first, vertical, distance).3) > 0.0).count() as u32;
         let (start, end) = if vertical { (first.3, self.last.3) } else { (first.2, self.last.2) };
         let taken = |line: &u32| self.among.as_ref().is_none_or(|among| among.contains(line));
-        (start..=end).filter(taken).map(|line| {
+        let mut runs = Vec::new();
+        for line in (start..=end).filter(taken) {
             let at = if vertical { Key(first.0, first.1, first.2, line) } else { Key(first.0, first.1, line, first.3) };
             if cells.get(&at).is_some_and(|cell| !cell.input.is_empty() || cell.shown.value != RawValue::Blank) {
                 return Err("AutoSum over destination cells that already have contents");
             }
-            let count = run(at, vertical, limit, &cells);
+            let count = run(at, vertical, shown, &cells);
             if count == 0 || (count == limit && limit < self.available) {
                 return Err("AutoSum without a complete adjacent run of numbers");
             }
-            let (above, left) = if vertical { (count, 0) } else { (0, count) };
+            runs.push((at, count));
+        }
+        let longest = runs.iter().map(|(_, count)| *count).max().unwrap_or(0);
+        let (above, left) = if vertical { (longest, 0) } else { (0, longest) };
+        Ok(runs.into_iter().map(|(at, _)| {
             let function = if vertical { below_filter(function, at, geometry) } else { function };
-            Ok(ModelChange::Enter { at, text: formula(function, at, above, left), over: false })
-        }).collect()
+            ModelChange::Enter { at, text: formula(function, at, above, left), over: false }
+        }).collect())
     }
 }
 
