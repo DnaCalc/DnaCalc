@@ -24,7 +24,7 @@ fn take_links_in(session: &mut HostSession) -> bool {
 }
 
 /// Calculates what waits, up to an answer from outside. Whether anything did.
-fn calculate_to_the_end(session: &mut HostSession) -> bool {
+pub(crate) fn calculate_to_the_end(session: &mut HostSession) -> bool {
     let waits = session.has_pending_calculation();
     while session.has_pending_calculation()
         && matches!(session.advance_calculation(), crate::HostProgress::Calculating { .. } | crate::HostProgress::Published(_))
@@ -80,17 +80,7 @@ impl WorkbookAutomation {
 
     /// Takes in what the open workbooks show that this one is linked to, before a macro looks at this one.
     pub(super) fn follow_open_links(&self, call: &Call<'_>) {
-        let Ok(own) = self.workbook_identity() else { return };
-        if !self.runtime().open_providers.has_links(own) {
-            return;
-        }
-        // Not while a worksheet function runs: nothing can be taken in then.
-        if !self.with_access(|access| Ok(matches!(access, Access::Session(..)))).is_ok_and(|open| open) {
-            return;
-        }
-        self.follow_links_beside(own);
-        let behind = self.with_access(|access| Ok(matches!(access, Access::Session(session, _) if session.links_behind())));
-        if behind.is_ok_and(|behind| behind) {
+        if self.links_behind() {
             // Where the workbook cannot be written now, as while it calculates, the next call finds it still behind.
             let _ = self.with_write(|session| {
                 if session.follow_links() { self.calculate_volatile(session, call) } else { Ok(AutoValue::Empty) }
@@ -98,9 +88,43 @@ impl WorkbookAutomation {
         }
     }
 
+    /// The same before a program looks at this workbook without the object model. Its formulas are calculated then.
+    pub fn follow_open_workbooks(&self) {
+        if self.links_behind() {
+            let _ = self.with_write(|session| {
+                take_links_in(session);
+                Ok(AutoValue::Empty)
+            });
+        }
+    }
+
+    /// Whether an open workbook that this one is linked to changed since this one took its values in. The workbooks between
+    /// the two have taken them in then.
+    fn links_behind(&self) -> bool {
+        let Ok(own) = self.workbook_identity() else { return false };
+        if !self.runtime().open_providers.has_links(own) {
+            return false;
+        }
+        // Not while a worksheet function runs: nothing can be taken in then.
+        if !self.with_access(|access| Ok(matches!(access, Access::Session(..)))).is_ok_and(|open| open) {
+            return false;
+        }
+        self.follow_links_beside(own);
+        self.with_access(|access| Ok(matches!(access, Access::Session(session, _) if session.links_behind()))).unwrap_or(false)
+    }
+
     /// The same for the other open workbooks: a link of workbook `own` can go through them, and through more than one.
     fn follow_links_beside(&self, own: u64) {
         let runtime = self.runtime();
+        // A macro asks at each of its calls, and each workbook looks at all others: once is enough until one changes.
+        let states = || -> Option<Vec<crate::open_books::BookState>> {
+            let state = |session: &HostSession| (session.file_full_name().to_owned(), session.host().revision(), session.host().engine.result_view());
+            runtime.open_beside(None).iter().map(|book| book.look(state).map(|(name, revision, results)| (book.id, name, revision, results))).collect()
+        };
+        let now = states();
+        if now.is_some() && runtime.open_providers.settled.borrow().as_ref().is_some_and(|(of, then)| *of == own && Some(then) == now.as_ref()) {
+            return;
+        }
         let mut linked = runtime.open_beside(Some(own));
         linked.retain(|book| runtime.open_providers.has_links(book.id));
         // Each round takes a value one workbook further. Those that read each other end with the last round.
@@ -116,6 +140,8 @@ impl WorkbookAutomation {
                 break;
             }
         }
+        let behind = linked.iter().any(|book| book.look(HostSession::links_behind) != Some(false));
+        *runtime.open_providers.settled.borrow_mut() = if behind { None } else { states().map(|now| (own, now)) };
     }
 
     /// Runs `enter` with the files that this macro may read at hand, for the workbooks its formulas name.

@@ -503,16 +503,35 @@ impl CopySnapshot {
         self.model.same_lineage(&host.model)
     }
 
-    /// Whether the cells were copied from the worksheet that `sheet` of `host` stands for: the sheet itself, or for cells of
-    /// another workbook the one at the same tab. A sheet's identity is its own workbook's, and the same tab can have another
-    /// one after the file is opened again.
-    pub fn is_from_tab(&self, host: &HostState, sheet: SheetId) -> bool {
-        let from = self.area().sheet();
-        if self.is_of(host) {
-            return from == sheet;
+    /// Which of `copied`, the cells of a group of worksheets, each of the worksheets `targets` of `host` gets (Excel
+    /// 16.0.20729, 1 January 2027). On the worksheets that they came from each gets its own. In another workbook worksheets
+    /// that stand side by side go to the selected ones in their order. Of worksheets with others between them, the first
+    /// one goes to every selected one of the same workbook.
+    pub fn for_group<'c>(copied: &'c [Self], host: &HostState, targets: &[SheetId]) -> Result<Vec<&'c Self>, &'static str> {
+        if copied.len() != targets.len() {
+            return Err("You can't paste this here because the Copy area and paste area aren't the same size.");
         }
         let tab = |model: &calc_doc_model::ModelRoot, sheet| model.sheets().iter().position(|entry| entry.id() == sheet);
-        tab(&self.model, from).is_some_and(|at| tab(&host.model, sheet) == Some(at))
+        let mut copied: Vec<_> = copied.iter().map(|cells| (tab(&cells.model, cells.area().sheet()), cells)).collect();
+        copied.sort_by_key(|(tab, _)| *tab);
+        let here = copied[0].1.is_of(host);
+        if here {
+            let own = |sheet: &SheetId| copied.iter().find(|(_, cells)| cells.area().sheet() == *sheet).map(|(_, cells)| *cells);
+            if let Some(own) = targets.iter().map(own).collect() {
+                return Ok(own);
+            }
+        }
+        let side_by_side = copied.windows(2).all(|pair| pair[1].0 == pair[0].0.map(|tab| tab + 1));
+        match (here, side_by_side) {
+            (true, false) => Ok(vec![copied[0].1; targets.len()]),
+            (true, true) => Err("Select the worksheets you copied from."),
+            (false, false) => Err("This action won't work on multiple selections."),
+            (false, true) => {
+                let mut order: Vec<_> = targets.iter().map(|sheet| tab(&host.model, *sheet)).collect();
+                order.sort_unstable();
+                Ok(targets.iter().map(|sheet| copied[order.binary_search(&tab(&host.model, *sheet)).expect("its own place")].1).collect())
+            }
+        }
     }
 
     /// Whether `host` still holds the workbook as it was when the cells were cut.

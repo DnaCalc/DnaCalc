@@ -1985,15 +1985,8 @@ pub(crate) fn prepare(
                     table.column_formulas[i] = formula.map(|source| {
                         let Ok(formula) = formula_text(&source) else { return source };
                         let stored = crate::shown::stored_references(host.model(), first, &formula).unwrap_or(formula);
-                        let names = host.model().definitions().name_table();
-                        let named = |sheet: Option<&str>, name: &str| {
-                            if sheet.is_some() {
-                                return None;
-                            }
-                            let node = names
-                                .lookup(calc_doc_model::NameScope::Sheet(table.sheet), name)
-                                .or_else(|| names.lookup(calc_doc_model::NameScope::Workbook, name))?;
-                            Some(node.definition().formula.as_str())
+                        let named = |qualifier: Option<&str>, name: &str| {
+                            calc_doc::name_meant(host.model(), Some(table.sheet), qualifier, name, |_, _| None)
                         };
                         match calc_doc::file_form_with_lookup(&stored, &named, &[]) {
                             Ok(form) => {

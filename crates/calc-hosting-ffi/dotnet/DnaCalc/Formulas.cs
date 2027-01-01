@@ -21,8 +21,9 @@ public unsafe class DnaCalcFormulas(string locale = "en-US", DateTime? now = nul
     public DnaCalcFormula Formula(string text) => new(this, text);
 
     /// <summary>Makes a method or a lambda a worksheet function, by Excel-DNA's rules. A parameter's type converts what the
-    /// cell holds: double, int, bool, string, DateTime, double[], double[,]; an object, object[] or object[,] parameter gets
-    /// the values as they are. A value that does not convert, and an exception, give #VALUE!.</summary>
+    /// cell holds, by Excel's rules and with the engine's locale for a text: double, int, long, decimal, bool, string, DateTime,
+    /// double[], double[,]. A nullable type such as double? gets null for an empty cell. An object, object[] or object[,] parameter
+    /// gets the values as they are. A value that does not convert, and an exception, give #VALUE!.</summary>
     public void Define(string name, Delegate function)
     {
         GCHandle held = GCHandle.Alloc(function);
@@ -35,9 +36,8 @@ public unsafe class DnaCalcFormulas(string locale = "en-US", DateTime? now = nul
     {
         try
         {
-            object?[] given = new object?[count];
-            for (int i = 0; i < given.Length; i++) given[i] = Unpack.One(arguments[i]);
-            using Packed answer = new([Conversion.Invoke((Delegate)GCHandle.FromIntPtr(user).Target!, given)], objectModel: false);
+            object? given = new Conversion(call).Invoke((Delegate)GCHandle.FromIntPtr(user).Target!, arguments, (int)count);
+            using Packed answer = new([given], objectModel: false);
             if (answer.Values->Kind == Kind.Range) answer.Values->Kind = Kind.Array;
             Native.dna_answer(call, answer.Values);
         }

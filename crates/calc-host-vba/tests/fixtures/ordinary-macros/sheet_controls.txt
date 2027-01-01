@@ -1,0 +1,32 @@
+# a_control_follows_a_renamed_sheet_and_a_renamed_name | Archive!C5 Choices 2 True/Archive!C5 Choices 2 True/'Old stock'!C5 Paid
+Dim s, t, o, l, w, p: p = ThisWorkbook.Path & "\renamed controls.xlsm": Set w = ThisWorkbook: Set s = w.Worksheets("Data"): Set t = w.Worksheets("Results")
+s.Range("A1").Value2 = "one": s.Range("A2").Value2 = "two": w.Names.Add "Kinds", "=Data!$A$1:$A$2"
+Set o = s.OLEObjects.Add("Forms.CheckBox.1", , , , , , , 10, 10, 80, 20): o.LinkedCell = "Results!C5": Set l = s.OLEObjects.Add("Forms.ComboBox.1", , , , , , , 10, 40, 80, 20): l.ListFillRange = "Kinds"
+t.Name = "Archive": w.Names("Kinds").Name = "Choices": r = o.LinkedCell & " " & l.ListFillRange & " " & l.Object.ListCount: o.Object.Value = True: r = r & " " & t.Range("C5").Value2
+w.SaveCopyAs p: Set w = Workbooks.Open(p): Set s = w.Worksheets("Data"): r = r & "/" & s.OLEObjects(1).LinkedCell & " " & s.OLEObjects(2).ListFillRange & " " & s.Range("Choices").Rows.Count & " " & w.Worksheets("Archive").Range("C5").Value2
+w.Worksheets("Archive").Name = "Old stock": w.Names("Choices").Name = "Paid": w.Save: w.Close False: Set w = Workbooks.Open(p): Set s = w.Worksheets("Data"): r = r & "/" & s.OLEObjects(1).LinkedCell & " " & s.OLEObjects(2).ListFillRange: w.Close False
+# a_control_leaves_a_new_sheet_with_an_old_name_alone | True/True =6*7
+Dim s, t, o, d, w: Application.DisplayAlerts = False: Set w = ThisWorkbook: Set s = w.Worksheets("Data"): Set t = w.Worksheets.Add(, s): t.Name = "Stock"
+Set o = s.OLEObjects.Add("Forms.CheckBox.1", , , , , , , 10, 10, 80, 20): o.LinkedCell = "Stock!C5": Set d = s.DropDowns.Add(10, 40, 80, 20): d.LinkedCell = "Stock!C5"
+t.Delete: r = (UCase(o.LinkedCell) = UCase(d.LinkedCell)): Set t = w.Worksheets.Add(, s): t.Name = "Stock": t.Range("C5").Formula = "=6*7": o.Object.Value = True: r = r & "/" & (InStr(o.LinkedCell, "#REF!") > 0) & " " & t.Range("C5").Formula
+# controls_of_sheets_copied_together_read_the_copies | 'Results (2)'!C5 'Results (2)'!E1:E2 2 'Results (2)'!$C$5 True =6*7
+Dim s, there, b, a, o, l, t
+Set s = ThisWorkbook.Worksheets("Data"): Set there = ThisWorkbook.Worksheets("Results"): there.Range("C5").Value2 = False: there.Range("E1").Value2 = "one": there.Range("E2").Value2 = "two"
+Set o = s.OLEObjects.Add("Forms.CheckBox.1", , False, False, , , , 10, 10, 80, 20): o.LinkedCell = "Results!C5": Set l = s.OLEObjects.Add("Forms.ComboBox.1", , , , , , , 10, 40, 80, 20): l.ListFillRange = "Results!E1:E2"
+s.DropDowns.Add(10, 70, 80, 20).LinkedCell = "Results!$C$5"
+Set b = Workbooks.Add(xlWBATWorksheet): Set a = b.Worksheets(1): a.Name = "Results": a.Range("C5").Formula = "=6*7"
+ThisWorkbook.Worksheets(Array("Data", "Results")).Copy After:=a
+Set s = b.Worksheets("Data"): r = s.OLEObjects(1).LinkedCell & " " & s.OLEObjects(2).ListFillRange & " " & b.Worksheets("Results (2)").Range("E1:E2").Count & " " & s.DropDowns(1).LinkedCell & " " & (there.Range("C5").Value2 = False) & " " & a.Range("C5").Formula: b.Close False
+# a_control_that_code_moved_goes_with_its_cells | $A$7 15/$A$9 15/$A$8 15/$B$8 15/$B$8 15/$B$8 15
+Dim s, o, w, p: p = ThisWorkbook.Path & "\moved controls.xlsm": Set w = ThisWorkbook: Set s = w.Worksheets("Data"): s.Rows.RowHeight = 15: Set o = s.OLEObjects.Add("Forms.CheckBox.1", , , , , , , 10, 10, 30, 15)
+o.Top = 95: r = o.TopLeftCell.Address & " " & o.Height: s.Rows("1:2").Insert: r = r & "/" & o.TopLeftCell.Address & " " & o.Height: s.Rows(3).Delete: r = r & "/" & o.TopLeftCell.Address & " " & o.Height
+s.Columns(1).Insert: r = r & "/" & o.TopLeftCell.Address & " " & o.Height: s.Rows(20).Insert: r = r & "/" & o.TopLeftCell.Address & " " & o.Height
+w.SaveCopyAs p: Set w = Workbooks.Open(p): Set o = w.Worksheets("Data").OLEObjects(1): r = r & "/" & o.TopLeftCell.Address & " " & o.Height: w.Close False
+# the_list_of_a_whole_column_stays_on_it | $C:$C/$D:$D/$C:$D/$C:$D/$7:$8 $E:$E
+Dim s, d: Set s = ThisWorkbook.Worksheets("Data"): s.Columns(1).Insert: Set d = s.DropDowns.Add(10, 10, 80, 20)
+d.ListFillRange = "$C:$C": r = d.ListFillRange: s.Columns(2).Insert: r = r & "/" & d.ListFillRange: d.ListFillRange = "$C:$D": r = r & "/" & d.ListFillRange: s.Rows(2).Insert: r = r & "/" & d.ListFillRange
+d.ListFillRange = "$7:$8": r = r & "/" & d.ListFillRange: d.ListFillRange = "$E:$E": r = r & " " & d.ListFillRange
+# a_caption_keeps_its_spaces | [ a  b   c][x  y ]/[ a  b   c][x  y ]/[p   q]
+Dim s, b, c, w, p: p = ThisWorkbook.Path & "\caption spaces.xlsx": Set w = Workbooks.Add(xlWBATWorksheet): Set s = w.Worksheets(1): Set b = s.Buttons.Add(10, 10, 80, 20): b.Caption = " a  b   c": Set c = s.CheckBoxes.Add(10, 40, 80, 20): c.Caption = "x  y "
+r = "[" & b.Caption & "][" & c.Caption & "]": w.SaveAs p, 51: w.Close False: Set w = Workbooks.Open(p): Set s = w.Worksheets(1): r = r & "/[" & s.Buttons(1).Caption & "][" & s.CheckBoxes(1).Caption & "]"
+s.Buttons(1).Caption = "p   q": w.Save: w.Close False: Set w = Workbooks.Open(p): r = r & "/[" & w.Worksheets(1).Buttons(1).Caption & "]": w.Close False

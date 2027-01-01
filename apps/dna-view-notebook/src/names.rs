@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::BTreeSet;
 use calc_skin::{Batch, Change, InventoryItem, InventoryKind, ModelChange, NameChange, NameScope};
 
 /// The names that the results of the Notebook have in the workbook. A name can be renamed, deleted or given to
@@ -8,16 +9,19 @@ pub(super) enum Current {
     /// There are too many names to read: the Notebook goes by the names it gave.
     Unknown,
     Reading,
-    /// The results whose name is another one now, or none.
-    Changed(BTreeMap<AnchorId, Option<String>>),
+    /// The results whose name is another one now, or none, and the functions whose name is no longer theirs.
+    Changed(BTreeMap<AnchorId, Option<String>>, BTreeSet<AnchorId>),
 }
 
 impl Current {
     pub(super) fn correct(&self, chain: &mut Chain) {
-        let Self::Changed(names) = self else { return };
+        let Self::Changed(names, lost) = self else { return };
         for item in &mut chain.cells {
             if let Some(name) = names.get(&item.id) {
                 item.output_name = name.clone();
+            }
+            if let Kind::Function { owns_name, .. } = &mut item.kind && lost.contains(&item.id) {
+                *owns_name = false;
             }
         }
     }
@@ -32,18 +36,26 @@ pub(super) fn follow(session: Session, part: Watch<query::ViewPartOf>) -> Memo<C
                 .filter(|item| item.owns_cell())
                 .filter_map(|item| Some((item.id, item.output_name.clone()?, snapshot.source(item.id).and_then(first_cell))))
         }).collect();
-        if named.is_empty() {
-            return Current::Changed(BTreeMap::new());
+        let functions: Vec<_> = snapshot.iter().flat_map(|snapshot| &snapshot.chain.cells).filter_map(|item| match &item.kind {
+            Kind::Function { name, owns_name: true, formula } => Some((item.id, name.to_lowercase(), formula.clone())),
+            _ => None,
+        }).collect();
+        if named.is_empty() && functions.is_empty() {
+            return Current::Changed(BTreeMap::new(), BTreeSet::new());
         }
         let answer = match session.read(watch) {
             Live::Ready(answer) => answer,
             Live::Idle | Live::Loading | Live::Outdated => return Current::Reading,
             Live::Refused(_) => return Current::Unknown,
         };
-        let names: Vec<(String, String)> = answer.body.into_iter().filter_map(|item| match item {
-            InventoryItem::Name { scope: NameScope::Workbook, name, formula, .. } => Some((name, place(&formula))),
+        let defined: Vec<(String, String)> = answer.body.into_iter().filter_map(|item| match item {
+            InventoryItem::Name { scope: NameScope::Workbook, name, formula, .. } => Some((name, formula)),
             _ => None,
         }).collect();
+        let lost = functions.into_iter().filter(|(_, given, formula)| {
+            !defined.iter().any(|(name, now)| name.to_lowercase() == *given && still_defines(now, formula.as_deref()))
+        }).map(|(id, ..)| id).collect();
+        let names: Vec<(String, String)> = defined.into_iter().map(|(name, formula)| (name, place(&formula))).collect();
         Current::Changed(named.into_iter().filter_map(|(id, given, at)| {
             let own = names.iter().find(|(name, _)| name.to_lowercase() == given.to_lowercase());
             let name = match at {
@@ -56,8 +68,22 @@ pub(super) fn follow(session: Session, part: Watch<query::ViewPartOf>) -> Memo<C
                 None => own.filter(|(_, to)| to.contains("#ref!")),
             }.map(|(name, _)| name.clone());
             (name.as_ref() != Some(&given)).then_some((id, name))
-        }).collect())
+        }).collect(), lost)
     })
+}
+
+/// Whether a name is still the function that the Notebook defined. Where that was not written down, any function is.
+fn still_defines(now: &str, given: Option<&str>) -> bool {
+    // Capitals and spaces outside a text make no other formula.
+    fn plain(formula: &str) -> String {
+        let mut text = false;
+        formula.trim_start().trim_start_matches('=').chars().filter_map(|letter| {
+            text ^= letter == '"';
+            (text || !letter.is_whitespace()).then(|| if text { letter } else { letter.to_ascii_lowercase() })
+        }).collect()
+    }
+    let now = plain(now);
+    given.map_or_else(|| now.starts_with("lambda("), |given| now == plain(given))
 }
 
 /// The cell a definition stands for, or whose spill it stands for, without the quotes of the worksheet's name.
@@ -162,7 +188,7 @@ pub(super) fn define_lambda(
     let place = place.unwrap_or_else(|| {
         state.selected(&snapshot).map_or(author::Place::Top, |index| author::Place::After(chain.cells[index].id))
     });
-    let kind = Kind::Function { name: name.clone(), owns_name: true };
+    let kind = Kind::Function { name: name.clone(), owns_name: true, formula: Some(formula.clone()) };
     let id = author::put(&snapshot, &mut chain.cells, place, |item| *item = Item::new(item.id, kind))?;
     let definition = change(NameChange::DefineFunction { name, formula });
     let mut batch = state.prepare_batch(

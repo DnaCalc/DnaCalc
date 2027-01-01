@@ -337,7 +337,7 @@ fn workbook(add: &mut dyn FnMut(&'static str, Run)) {
     add(PALETTE, Box::new(|window| told(window.open(crate::ask::Ask::Palette { text: String::new(), selected: 0 }))));
     add("shell.help", Box::new(|window| told(window.open(crate::ask::Ask::Help { from: 0 }))));
     add("file.save", Box::new(|window| match window.host(|host| host.location()) {
-        Some(path) => window.save_to(&path).map(drop),
+        Some(path) => window.save_in_place(&path, |_| {}),
         None => window.command_result("file.save-as"),
     }));
     add("file.save-as", Box::new(|window| {
@@ -768,14 +768,41 @@ impl Window {
         if !path.rsplit(['/', '\\']).next().is_some_and(|name| name.contains('.')) {
             path.push_str(".xlsx");
         }
-        let its_own = self.host(|host| host.location()).as_deref() == Some(path.as_str());
-        if its_own || !self.host(|host| host.exists(&path)) {
+        if self.host(|host| host.location()).as_deref() == Some(path.as_str()) {
+            return self.save_in_place(&path, |_| {});
+        }
+        if !self.host(|host| host.exists(&path)) {
             return self.save_to(&path).map(drop);
         }
         // The name alone: a whole path is often longer than the line.
         let name = path.rsplit(['/', '\\']).next().unwrap_or(&path);
         self.ask_choice(&format!("{name} exists. Replace it?"), &["Cancel", "Replace"], 0, move |window, chosen| {
             if chosen == 1 { window.save_to(&path).map(drop) } else { Ok(()) }
+        });
+        Ok(())
+    }
+
+    /// Saves to the workbook's own file and then does `then`. When another window or program saved there since, the
+    /// person decides, because what that one saved would be lost.
+    fn save_in_place(&self, path: &str, then: impl Fn(&Self) + 'static) -> Done {
+        if !self.host(|host| host.changed_elsewhere(path)) {
+            if self.save_to(path)? {
+                then(self);
+            }
+            return Ok(());
+        }
+        let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+        let place = path.to_owned();
+        let choices = ["Cancel", "Save as another file", "Replace what was saved there"];
+        self.ask_choice(&format!("{name} was changed by another program since it was opened here."), &choices, 0, move |window, chosen| match chosen {
+            0 => Ok(()),
+            1 => window.command_result("file.save-as"),
+            _ => {
+                if window.save_to(&place)? {
+                    then(window);
+                }
+                Ok(())
+            }
         });
         Ok(())
     }
@@ -845,16 +872,15 @@ impl Window {
 
     /// Does `then` once the workbook on show may go: at once when nothing changed, or when the person says so.
     fn leaving(&self, then: impl Fn(&Self) + 'static) {
+        let then = std::rc::Rc::new(then);
         if !self.summary().is_some_and(|book| book.edited || book.layout_edited) {
             return then(self);
         }
         self.ask_choice("Save the changes to this workbook?", &["Save", "Don't save", "Cancel"], 0, move |window, chosen| {
             match (chosen, window.host(|host| host.location())) {
                 (0, Some(path)) => {
-                    if window.save_to(&path)? {
-                        then(window);
-                    }
-                    Ok(())
+                    let then = then.clone();
+                    window.save_in_place(&path, move |window| then(window))
                 }
                 (0, None) => window.command_result("file.save-as"),
                 (1, _) => {

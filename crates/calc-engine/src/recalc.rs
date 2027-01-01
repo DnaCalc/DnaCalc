@@ -4147,8 +4147,13 @@ fn update_circular_reported(
     was_circular: &[CellKey],
     kept: &BTreeSet<NodeId>,
 ) {
-    let entries = std::mem::take(&mut state.entry_log);
     let now = state.circular_cells();
+    // In manual mode an entry calculates its own cell alone. The ring that it closes shows when the rest is calculated.
+    let entries = if now.is_empty() && !state.pending.is_empty() {
+        state.entry_log.clone()
+    } else {
+        std::mem::take(&mut state.entry_log)
+    };
     let on_cycle = |at: &CellKey| now.binary_search(at).is_ok();
     state.circular_reported = if now.is_empty() {
         None

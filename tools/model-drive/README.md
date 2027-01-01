@@ -1,6 +1,6 @@
 # model-drive
 
-Drives one workbook as a program drives one: inputs in, calculate, answers out, many times over. The same case runs in DNA Calc and in Excel, and every answer is kept to its last bit. Two runs are compared for their values first and for their times second.
+Drives one workbook as a program drives one: inputs in, calculate, answers out, many times over. The same case runs in DNA Calc and in Excel, and every answer is compared to its last bit. Two runs are compared for their values first and for their times second.
 
 ## Cases
 
@@ -16,7 +16,7 @@ Drives one workbook as a program drives one: inputs in, calculate, answers out, 
 }
 ```
 
-`setup` holds steps done once before the first repetition. `each` is one repetition. `whole` is read in full before the first repetition and after the last. `macros` allows the workbook's macros. `addins` names XLL files that are loaded before the workbook.
+`setup` holds steps done once before the first repetition. `each` is one repetition. `whole` is read in full before the first repetition and after the last. `whole`, like `setup`, `each` and `addins`, is a list in square brackets even with one entry. A case that reads no value fails. `macros` allows the workbook's macros. `addins` names XLL files that are loaded before the workbook.
 
 | step | what it does |
 |---|---|
@@ -52,5 +52,7 @@ With several rounds, each must give the first round's answers. Only where add-in
 Use the PC's own processor model (3 for an AMD) when the values are compared with that PC's Excel, and the default when only time matters.
 
 Each case leaves `<case>.times.json` and `<case>.answers.tsv`. `model-drive compare <folder> <folder> [--markdown <file>]` compares them, names the first values whose bits differ, and fails when there is one, when an answer is missing or when a round of either run failed. A run first removes what an earlier one left for its cases.
+
+The answers hold every value of `whole`, and for `setup` and each repetition one digest of all that was read, which differs when any bit does. The values themselves stand beside the digest for a read of at most 32 cells. For a larger one, `whole` shows the values after a run with a smaller `--repeat`.
 
 Excel's reference values come from one thread. A run with several is compared with them.

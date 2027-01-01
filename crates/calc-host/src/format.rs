@@ -112,6 +112,21 @@ mod regional_format_tests {
         assert_eq!(imported.number_format_code(0), calc_doc_model::builtin_number_format(8));
     }
 
+    #[test]
+    fn the_currency_shortcut_writes_the_regions_own_money() {
+        for (locale, code) in [
+            ("en-US", "$#,##0.00_);($#,##0.00)"),
+            ("en-GB", "£#,##0.00;[Red]-£#,##0.00"),
+            ("en-ZA", "R#,##0.00;[Red]-R#,##0.00"),
+            ("de-DE", "#,##0.00 €;[Red]-#,##0.00 €"),
+        ] {
+            let profile = crate::FormatProfile::for_culture(locale).unwrap();
+            assert_eq!(currency_format_of(&profile).as_deref(), Some(code), "{locale}");
+        }
+        let euros = crate::FormatProfile::for_culture("fr-FR").unwrap();
+        assert_eq!(regional_currency(&euros, false).as_deref(), Some("#,##0 €;[Red]-#,##0 €"));
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn builtins_follow_the_profile_and_declared_codes_win() {
@@ -671,10 +686,53 @@ pub(crate) fn regional_currency(profile: &crate::FormatProfile, decimals: bool) 
     if profile.id == LocaleId::EnUs {
         return Some(format!("{amount}_);[Red]({amount})"));
     }
+    // After the amount and apart from it: `#,##0 €;[Red]-#,##0 €` in German and in French
+    // (docs/research/locale-regions-2026-12-23, regions.tsv, the entry `5 €`).
+    if profile.currency_placement == CurrencyPlacement::After
+        && profile.currency_spacing != CurrencySpacing::None
+        && profile.currency_symbol == "€"
+        && profile.currency_negative_pattern == CurrencyNegativePattern::LeadingMinus
+    {
+        let amount = format!("{} €", if decimals { "#,##0.00" } else { "#,##0" });
+        return Some(format!("{amount};[Red]-{amount}"));
+    }
     (profile.currency_placement == CurrencyPlacement::Before
         && profile.currency_spacing == CurrencySpacing::None
         && profile.currency_negative_pattern == CurrencyNegativePattern::LeadingMinus)
         .then(|| format!("{amount};[Red]-{amount}"))
+}
+
+/// The format that Ctrl+Shift+$ gives for Windows' currency settings: LOCALE_ICURRENCY says how a positive amount is
+/// written and LOCALE_INEGCURR, on its own, how a negative one is.
+pub fn currency_format(symbol: &str, positive: u32, negative: u32) -> Option<String> {
+    // Keep format metacharacters and date/time letters in an override literal.
+    let symbol = match symbol {
+        "" => return None,
+        "$" | "£" | "€" | "¥" | "R" => symbol.to_owned(),
+        _ if symbol.contains('"') || symbol.chars().any(char::is_control) => return None,
+        _ => format!("\"{symbol}\""),
+    };
+    // Substitute the symbol last so an override cannot change the template.
+    let positive = *["$n", "n$", "$ n", "n $"].get(positive as usize)?;
+    let negative = *[
+        "($n)", "-$n", "$-n", "$n-", "(n$)", "-n$", "n-$", "n$-",
+        "-n $", "-$ n", "n $-", "$ n-", "$ -n", "n- $", "($ n)", "(n $)",
+    ].get(negative as usize)?;
+    let separator = if negative.starts_with('(') { "_);" } else { ";[Red]" };
+    Some(format!("{positive}{separator}{negative}").replace('n', "#,##0.00").replace('$', &symbol))
+}
+
+/// [`currency_format`] as the region writes amounts, where the computer has no settings of its own.
+pub fn currency_format_of(profile: &crate::FormatProfile) -> Option<String> {
+    use calc_func::locale::{CurrencyNegativePattern::*, CurrencyPlacement::*, CurrencySpacing};
+    let apart = profile.currency_spacing != CurrencySpacing::None;
+    let (positive, negative) = match (profile.currency_placement, apart, profile.currency_negative_pattern) {
+        (Before, false, how) => (0, match how { Parentheses => 0, LeadingMinus => 1, MinusOnAmount => 2, TrailingMinus => 3 }),
+        (Before, true, how) => (2, match how { Parentheses => 14, LeadingMinus => 9, MinusOnAmount => 12, TrailingMinus => 11 }),
+        (After, false, how) => (1, match how { Parentheses => 4, LeadingMinus | MinusOnAmount => 5, TrailingMinus => 7 }),
+        (After, true, how) => (3, match how { Parentheses => 15, LeadingMinus | MinusOnAmount => 8, TrailingMinus => 10 }),
+    };
+    currency_format(profile.currency_symbol, positive, negative)
 }
 
 /// Excel stores the regional currency with red negatives as number format 6

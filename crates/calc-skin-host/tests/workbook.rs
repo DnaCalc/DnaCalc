@@ -5558,24 +5558,38 @@ fn a_whole_validation_rule_round_trips_enforces_its_limits_and_clears() {
     let custom = ValidationRule { allow: ValidationAllow::Custom, first: "=LEN(B2)<5".into(), ..ValidationRule::default() };
     operator.commit(revised(7, stamp(&operator), ModelChange::SetValidationRule { selected, rule: Box::new(custom.clone()) })).unwrap();
     assert_eq!(ask(&operator, request.clone()), custom);
+    // A function newer than Excel 2007 and `A1#` are kept as a file spells them, and shown as they were written.
+    for (id, allow, first, filed) in [
+        (8, ValidationAllow::Custom, "=LET(q,B2,q<5)", "_xlfn.LET(_xlpm.q,B2,_xlpm.q<5)"),
+        (9, ValidationAllow::List, "=F1#", "_xlfn.ANCHORARRAY(F1)"),
+        (10, ValidationAllow::Custom, "=LEN(B2)<5", "LEN(B2)<5"),
+    ] {
+        let rule = ValidationRule { allow, first: first.into(), ..ValidationRule::default() };
+        operator.commit(revised(id, stamp(&operator), ModelChange::SetValidationRule { selected, rule: Box::new(rule.clone()) })).unwrap();
+        assert_eq!(ask(&operator, request.clone()), rule);
+        let held = host.with_session(SelectionCause::History, |session| {
+            session.host().model().definitions().all_validations().flat_map(|(_, rules)| rules).next().unwrap().formula1.clone()
+        });
+        assert_eq!(held.as_deref(), Some(filed));
+    }
     // What a rule lacks is refused with Excel's text; a partly selected rule is not edited.
     for (id, lacking, text) in [
-        (8, ValidationRule { allow: ValidationAllow::List, ..ValidationRule::default() }, "You must enter a Source."),
-        (9, ValidationRule { allow: ValidationAllow::Decimal, first: "1".into(), ..ValidationRule::default() }, "You must enter both a Maximum and Minimum."),
-        (10, ValidationRule { allow: ValidationAllow::TextLength, operator: ValidationOperator::LessThan, ..ValidationRule::default() }, "You must enter a Value."),
+        (11, ValidationRule { allow: ValidationAllow::List, ..ValidationRule::default() }, "You must enter a Source."),
+        (12, ValidationRule { allow: ValidationAllow::Decimal, first: "1".into(), ..ValidationRule::default() }, "You must enter both a Maximum and Minimum."),
+        (13, ValidationRule { allow: ValidationAllow::TextLength, operator: ValidationOperator::LessThan, ..ValidationRule::default() }, "You must enter a Value."),
     ] {
         let refused = operator.commit(revised(id, stamp(&operator), ModelChange::SetValidationRule { selected, rule: Box::new(lacking) }));
         assert_eq!(refused, Err(Refusal::Invalid { reason: text.into() }));
     }
     let part = Area(key(2, 2), key(2, 2));
     assert!(matches!(
-        operator.commit(revised(11, stamp(&operator), ModelChange::SetValidationRule { selected: part, rule: Box::new(list) })),
+        operator.commit(revised(14, stamp(&operator), ModelChange::SetValidationRule { selected: part, rule: Box::new(list) })),
         Err(Refusal::NotModelled { .. })
     ));
     // Any value with no messages removes the rule; Undo brings it back.
-    operator.commit(revised(12, stamp(&operator), ModelChange::SetValidationRule { selected, rule: Box::default() })).unwrap();
+    operator.commit(revised(15, stamp(&operator), ModelChange::SetValidationRule { selected, rule: Box::default() })).unwrap();
     assert_eq!(ask(&operator, request.clone()), ValidationRule::default());
-    operator.commit(batch(13, vec![enter(key(3, 2), "anything")])).unwrap();
+    operator.commit(batch(16, vec![enter(key(3, 2), "anything")])).unwrap();
     operator.run(Operation::Undo).unwrap();
     operator.run(Operation::Undo).unwrap();
     assert_eq!(ask(&operator, request), custom);

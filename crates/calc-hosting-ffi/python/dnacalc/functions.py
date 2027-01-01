@@ -5,7 +5,7 @@
 
 A list of rows, a NumPy array or a data frame is an array; a flat list is one column. It goes in cells where a parameter
 takes only cells, as COUNTIF's does, and always as Cells([...]). An array answer is a list of rows. None is an empty
-cell, a CellError an error in a cell, and Missing an argument left out.
+cell, a CellError an error in a cell, and Missing an argument left out between two commas, or after the last one.
 `Functions(locale="de-DE")` gives the same functions with settings of their own.
 """
 import threading
@@ -16,8 +16,6 @@ class Functions(Engine):
     """Every function as a method, in any case of letters: `excel.PMT(...)`, `excel("T.DIST", 1, 10, True)`."""
     def __call__(self, name, *arguments):
         keep = []
-        while arguments and arguments[-1] is Missing and len(arguments) > 1:
-            arguments = arguments[:-1]
         return self.table("call", self.handle, utf16(name), pack(arguments, keep), len(arguments), single=True)
 
     def __getattr__(self, name):

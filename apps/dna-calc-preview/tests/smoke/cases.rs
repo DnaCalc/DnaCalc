@@ -29819,6 +29819,23 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             // Four times around the seven entries, and two further.
             Action::Wait(Check::Js("the third entry of the submenu has the keyboard", "document.activeElement.closest('[data-depth=\"1\"]') && document.activeElement.innerText === 'Begins With…'")),
             Action::Wait(Check::Value("name-box", "A1")),
+            // S came before the submenu had the keyboard, and sorted the rows.
+            Action::Wait(Check::Js("keys follow at once to a submenu", "(dnaPress('Escape'), ['f', 's', 'ArrowDown'].forEach(key => dnaPress(key)), true)")),
+            Action::Wait(Check::Js("the second entry of the submenu has the keyboard", r#"(() => {
+                const panel = document.activeElement.closest('[data-depth="1"]');
+                return !!panel && [...panel.querySelectorAll('[role^=menuitem]:not(:disabled)')].indexOf(document.activeElement) === 1;
+            })()"#)),
+            Action::Wait(Check::Js("the menu closes", "(dnaPress('Escape'), dnaPress('Escape'), true)")),
+            Action::Wait(Check::Absent("#dna-column-entry-list")),
+            Action::Click("[data-cell=A2]"),
+            Action::Keys("grid", "\u{e008}\u{e03a}\u{e000}"),
+            Action::Wait(Check::Focused("[data-dnacalc=worksheet-cell-menu] [data-command='classic.cut-cells']")),
+            Action::Wait(Check::Js("keys follow at once to a submenu of the cell's menu", r#"(() => {
+                document.querySelector("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-filter']").focus();
+                ['ArrowRight', 'ArrowDown', 'ArrowDown'].forEach(key => dnaPress(key));
+                return true;
+            })()"#)),
+            Action::Wait(Check::Focused("[data-dnacalc=worksheet-cell-menu] [data-command='grid.filter-cell-value']")),
         ],
         checks: &[Check::Text("[data-cell=A1]", "Region"), Check::Text("[data-cell=A2]", "West"), Check::Absent("[data-dnacalc=refusal]")],
     },

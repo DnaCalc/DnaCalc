@@ -52,7 +52,11 @@ impl Node {
 /// The mark of a `<br>` in the text of a legacy drawing.
 const LINE_BREAK: char = '\u{b}';
 
-/// The text of a legacy drawing's `textbox`. The line ends and indents of the markup are spaces, and a `<br>` ends a line.
+/// The mark of a space that the text of a legacy drawing keeps.
+const KEPT_SPACE: char = '\u{1f}';
+
+/// The text of a legacy drawing's `textbox`. The line ends and indents of the markup are one space, and a `<br>` ends a
+/// line. Office keeps several spaces in a `span` with the style `mso-spacerun:yes`.
 /// Any other space, such as a nonbreaking one, is text.
 fn legacy_text(textbox: &Node) -> Option<String> {
     fn text(node: &Node, out: &mut String) {
@@ -65,7 +69,7 @@ fn legacy_text(textbox: &Node) -> Option<String> {
     text(textbox, &mut whole);
     let lines: Vec<String> =
         whole.split(LINE_BREAK).map(|line| line.split_ascii_whitespace().collect::<Vec<_>>().join(" ")).collect();
-    let text = lines.join("\n");
+    let text = lines.join("\n").replace(KEPT_SPACE, " ");
     (!text.trim_ascii().is_empty()).then_some(text)
 }
 
@@ -99,6 +103,15 @@ fn tree(events: &mut Events<'_>, start: crate::xml::XmlElement) -> Result<Node, 
             Some(XmlEvent::Start(child)) if child.name.namespace.is_none() && child.name.local == "br" => {
                 tree(events, child)?;
                 node.text.push(LINE_BREAK);
+            }
+            Some(XmlEvent::Start(child)) if child.name.namespace.is_none() && child.name.local == "span" => {
+                let child = tree(events, child)?;
+                let style = child.attribute("style").unwrap_or_default().replace(' ', "").to_ascii_lowercase();
+                if style.contains("mso-spacerun:yes") {
+                    node.text.extend(child.text.chars().map(|letter| if letter == ' ' { KEPT_SPACE } else { letter }));
+                } else {
+                    node.children.push(child);
+                }
             }
             Some(XmlEvent::Start(child)) => node.children.push(tree(events, child)?),
             Some(XmlEvent::Text(text)) => node.text.push_str(&text),

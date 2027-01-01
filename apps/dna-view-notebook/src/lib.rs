@@ -224,7 +224,14 @@ enum Kind {
         text: String,
     },
     Formula,
-    Function { name: String, #[serde(default)] owns_name: bool },
+    Function {
+        name: String,
+        #[serde(default)]
+        owns_name: bool,
+        /// What the Notebook defined under this name. Older ones don't say.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        formula: Option<String>,
+    },
     Table { name: Option<String> },
     Prose { markdown: String },
 }

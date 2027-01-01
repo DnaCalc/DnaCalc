@@ -57,7 +57,7 @@ static unsafe partial class Native
     [LibraryImport(Lib)] public static partial uint dna_processor(nint engine);
     [LibraryImport(Lib)] public static partial uint dna_excel_version(nint engine);
     [LibraryImport(Lib)] public static partial int dna_engine_new(Settings* settings, out nint engine);
-    [LibraryImport(Lib)] public static partial void dna_engine_free(nint engine);
+    [LibraryImport(Lib)] public static partial int dna_engine_free(nint engine);
     [LibraryImport(Lib)] public static partial char* dna_last_error(nint engine);
     [LibraryImport(Lib)] public static partial void dna_free(Table* answer);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_call(nint engine, string function, Value* arguments, uint count, out Table* answer);
@@ -80,13 +80,14 @@ static unsafe partial class Native
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_call_at(nint engine, string text, uint caret, out Table* answer);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_highlight(nint engine, string text, out Table* answer);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_define(nint engine, string name, delegate* unmanaged[Stdcall]<nint, nint, Value*, uint, void> function, nint user);
+    [LibraryImport(Lib)] public static partial int dna_convert(nint call, Value* given, uint kind, Value* converted);
     [LibraryImport(Lib)] public static partial void dna_answer(nint call, Value* value);
     // dnacalc.h
     [LibraryImport(Lib)] public static partial int dna_allow_macros(nint engine, uint level);
     [LibraryImport(Lib)] public static partial int dna_workbook_new(nint engine, out nint book);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_workbook_open(nint engine, string path, out nint book);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_workbook_save(nint book, string path);
-    [LibraryImport(Lib)] public static partial void dna_workbook_close(nint book);
+    [LibraryImport(Lib)] public static partial int dna_workbook_close(nint book);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_enter(nint book, string address, string text);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_set(nint book, string address, Value* cells, uint count);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_get(nint book, string address, out Table* answer);
@@ -141,11 +142,12 @@ sealed unsafe class Packed : IDisposable
         for (int i = 0; i < values.Length; i++) Values[i] = One(values[i]);
     }
 
-    /// <summary>The cells of an array, or of one value.</summary>
+    /// <summary>What an assignment gives cells. Rows and columns keep their shape, which the cells must have; an array of one
+    /// dimension fills a row or a column.</summary>
     public Packed(object? cells)
     {
         _objectModel = false;
-        if (cells is Array array) { Table table = Cells(array); Values = table.Cells; Count = table.Rows * table.Columns; return; }
+        if (cells is Array { Rank: 1 } array) { Table table = Cells(array); Values = table.Cells; Count = table.Columns; return; }
         Values = (Value*)Hold(16);
         *Values = One(cells);
         Count = 1;
@@ -177,10 +179,15 @@ sealed unsafe class Packed : IDisposable
             case var x when x.GetType().FullName == "ExcelDna.Integration.ExcelEmpty": return default;
             case var x when x.GetType().FullName == "ExcelDna.Integration.ExcelMissing": return new() { Kind = Kind.Missing };
             case Enum: goto default;
+            // Two whole numbers must not become one.
+            case long x when (Int128)(double)x != x: throw TooLong(x);
+            case ulong x when (Int128)(double)x != x: throw TooLong(x);
             case IConvertible x: return new() { Kind = Kind.Number, Number = x.ToDouble(null) };
             default: throw new ArgumentException($"A {value.GetType()} is no value of Excel.");
         }
     }
+
+    static ArgumentException TooLong(object number) => new($"{number} has more digits than a number in a cell holds; give it as a text.");
 
     Value OfTable(Kind kind, Array array)
     {

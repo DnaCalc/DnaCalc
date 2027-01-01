@@ -439,6 +439,15 @@ impl Build<'_> {
         Err(differs.filter(|why| !why.starts_with("cannot start")).unwrap_or_else(|| format!("the output differs:\n{said}")))
     }
 
+    /// The outcome of a wrapper's own cases. A published package can be older than they are.
+    fn cases(&self, said: Result<String, String>) -> Result<(), String> {
+        match said {
+            Err(why) if !self.published => Err(why),
+            Ok(said) if !self.published && said.trim_end() != "ok" => Err(said),
+            _ => Ok(()),
+        }
+    }
+
     /// Runs the examples of a page, which are one program, and compares what each prints with what the page says.
     fn page(&self, page: &str, language: &str, between: &str, start: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
         let examples = examples(&read(&self.ws.root.join(GUIDE).join(page))?, language);
@@ -529,6 +538,8 @@ impl Build<'_> {
             let result = self.sample(&format!("{sample}.py"), said);
             self.outcome.note(&format!("Python {sample}"), result);
         }
+        let result = self.cases(python(&self.home().join("tests/cases.py")));
+        self.outcome.note("Python cases", result);
         for (page, name) in [("python.md", "Python guide"), (SITE_PAGE, "Python website page")] {
             let result = self.page(page, "python", &format!("print({NEXT:?}, flush=True)"), |program| {
                 let script = folder.join("guide.py");
@@ -578,6 +589,9 @@ impl Build<'_> {
             let result = self.sample(&format!("{}.cs", sample.to_lowercase()), project(sample, &program));
             self.outcome.note(&format!("C# {sample}"), result);
         }
+        let program = read(&self.home().join("dotnet/examples/Cases/Program.cs"))?;
+        let result = self.cases(project("Cases", &format!("#nullable enable\n{program}")));
+        self.outcome.note("C# cases", result);
         // A program published for one system has all its files in one folder.
         let published = run(Command::new("dotnet")
             .current_dir(folder.join("Mortgage"))
@@ -660,6 +674,9 @@ impl Build<'_> {
             let result = self.sample(&file, node(&file));
             self.outcome.note(&format!("JavaScript {sample}"), result);
         }
+        copy(&self.home().join("tests/cases.js"), &folder.join("cases.js"))?;
+        let result = self.cases(node("cases.js"));
+        self.outcome.note("JavaScript cases", result);
         for (page, name) in [("javascript.md", "JavaScript guide"), (SITE_PAGE, "JavaScript website page")] {
             let result = self.page(page, "js", &format!("console.log({NEXT:?});"), |program| {
                 write(&folder.join("guide.js"), program)?;
