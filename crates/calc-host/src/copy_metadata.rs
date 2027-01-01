@@ -1107,6 +1107,9 @@ fn append_notes(
                     all.entry(to.sheet()).or_default().push(note);
                     continue;
                 }
+                if !own {
+                    note.serial = Default::default();
+                }
                 match &original.source {
                     Some(ReviewSource::Thread {
                         id,

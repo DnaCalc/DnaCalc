@@ -2185,6 +2185,7 @@ impl WorkbookAutomation {
                 | ObjectKey::RangeFormat(held)
                 | ObjectKey::ShownFormat(held)
                 | ObjectKey::Characters { reference: held, .. }
+                | ObjectKey::Note { reference: held, .. }
                 | ObjectKey::RangeEdge {
                     reference: held, ..
                 }
@@ -2687,6 +2688,7 @@ impl ObjectModel for WorkbookAutomation {
         | ObjectKey::RangeFormat(reference)
         | ObjectKey::ShownFormat(reference)
         | ObjectKey::Characters { reference, .. }
+        | ObjectKey::Note { reference, .. }
         | ObjectKey::RangeEdge { reference, .. }
         | ObjectKey::RangeView { reference, .. }
         | ObjectKey::Areas(reference)

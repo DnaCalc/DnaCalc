@@ -1,7 +1,7 @@
-//! Which record of a list this is, for whoever keeps hold of one (a macro's `FormatCondition`, `Scenario`).
+//! Which record of a list this is, for whoever keeps hold of one (a macro's `FormatCondition`, `Scenario`, `Comment`).
 use std::sync::atomic::{AtomicU32, Ordering};
 
-/// A number that a rule or scenario keeps while it is changed, renamed or moved in its list, also through Undo. It is no
+/// A number that a rule, scenario or note keeps while it is changed, renamed or moved in its list, also through Undo. It is no
 /// part of the content: two records with the same content are equal, and no file holds it.
 #[derive(Clone, Copy, Debug)]
 pub struct Serial(u32);

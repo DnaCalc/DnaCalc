@@ -1375,6 +1375,7 @@ impl WorkbookAutomation {
             let reference = match &target.key {
                 ObjectKey::Range(held)
                 | ObjectKey::RangeFormat(held)
+                | ObjectKey::Note { reference: held, .. }
                 | ObjectKey::RangeEdge {
                     reference: held, ..
                 }

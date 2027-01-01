@@ -342,6 +342,8 @@ fn apply(session: Session, invocation: &Invocation) -> Result<(), String> {
         RawValue::Text(text) if choices.typed => {
             ModelChange::Enter { at, text: String::from_utf16_lossy(&text), over: false }
         }
+        // A blank cell of the list's source empties the cell.
+        RawValue::Blank => ModelChange::ClearContents { areas: vec![Area(at, at)] },
         value => ModelChange::EnterLiteral { at, areas: vec![Area(at, at)], value },
     };
     submit(session, list.request, "Pick Cell Entry", change);
@@ -526,17 +528,18 @@ pub(super) fn view(session: Session) -> impl IntoView {
             };
             let names: Vec<String> = match choices.totals {
                 Some(totals) => totals.functions.into_iter().map(|(name, _)| name).chain(["More Functions…".to_owned()]).collect(),
-                None => choices.entries.iter().map(|value| match value {
-                    RawValue::Blank => "Blank".into(),
-                    value => value.display(),
-                }).collect(),
+                None => choices.entries.iter().map(|value| if *value == RawValue::Blank { String::new() } else { value.display() }).collect(),
             };
             let options = names
                 .into_iter()
                 .enumerate()
                 .map(|(index, label)| {
+                    // An empty item, as a blank cell of a list's source gives, is as high as the others.
+                    let empty = label.is_empty();
+                    let label = if empty { "\u{a0}".to_owned() } else { label };
                     view! {
                         <button type="button" role="option" tabindex="-1" id=option_id(index)
+                            aria-label=empty.then_some("Blank")
                             aria-selected=move || (picker.selected.get() == index).to_string()
                             on:click=move |_| { let _ = session.run(&Invocation {
                                 command: CommandId::new(APPLY), args: serde_json::json!(index),

@@ -25,10 +25,9 @@ Private Sub NewSheet()
  Set t = s.ListObjects.Add(1, s.Range("A1:D5"), , 1): t.Name = "T"
  Application.AutoCorrect.AutoFillFormulasInLists = True
  s.Range("D2:D5").Formula = "=[@Qty]*[@Rate]"
- s.Range("A7").Value2 = "under"
- ' Excel made this of what the script typed beside the table.
+ ' Excel made this of what the script typed beside the table. A total row that was typed moves nothing and has no formats.
  t.Resize s.Range("A1:F5"): t.ShowTotals = True
- s.Range("A6").ClearContents
+ s.Range("A6:F6").Clear: s.Range("A7").Value2 = "under"
  s.Range("F1").Value2 = "0": s.Range("E3").Value2 = "beside"
  s.Range("F2:F5").Formula = "=B4"
  Application.AutoCorrect.AutoFillFormulasInLists = False

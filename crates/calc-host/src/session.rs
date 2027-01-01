@@ -2169,6 +2169,30 @@ impl HostSession {
         (!outside.is_empty() && !(typed && self.any_filled(&outside))).then_some(outside)
     }
 
+    /// What the data validation of a table says of an entry in the cell `at` beside it, which the table is about to take
+    /// in: a new row comes under its columns' rules before the entry is accepted, and an entry that they refuse neither
+    /// stands nor lets the table grow (Excel 16.0.20729, 1 January 2027). `after` is the workbook with the entry.
+    pub fn check_table_growth(&self, after: &Arc<calc_doc_model::ModelRoot>, at: CellKey) -> Option<crate::ValidationFailure> {
+        let entered = GridArea::cell(at);
+        if !self.table_typing().grow
+            || self.host.model().definitions().validations(at.sheet()).is_empty()
+            || self.host.validation(at).is_some()
+            || after.cell(at).is_none()
+            || self.joins_table(entered, true).is_none()
+            || crate::tables::beside(&self.host, entered, false).is_none()
+        {
+            return None;
+        }
+        let mut grown = self.host.isolated_at(after.clone());
+        let mut edits = crate::tables::auto_expansion(&grown, entered, false)?;
+        edits.retain(|edit| matches!(edit, CellEdit::Validations { .. }));
+        if edits.is_empty() {
+            return None;
+        }
+        let after = crate::command::preview_slice(&mut grown, &edits).ok()?;
+        self.host.check_entries_in(&after, &[(at, after.cell(at))]).into_iter().next().map(|(_, failure)| failure)
+    }
+
     /// Make room under the table that a paste or fill into `entered` starts in, when cells there are in its way. What was
     /// done is part of that paste's step in the history: [`Self::join_room`] once it is made. Returns how many steps
     /// that takes, or why the cells can't move, with nothing changed: the paste would write over them.

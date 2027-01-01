@@ -170,15 +170,15 @@ impl WorkbookAutomation {
             no_args(c)?;
             let workbook = m.workbook_identity()?;
             m.with_range(t, |access, _, range, _| {
-                let at = range.areas()[0].first();
-                let held = comment_cells(Self::session_of(access, c)?.host(), at.sheet()).contains(&at);
-                if held { Ok(report(workbook, at.sheet(), "Shape", ReportItem::Note(at, NotePart::Box))) } else { Err(refused()) }
+                let at = Self::noted_cell(Self::session_of(access, c)?, t, range)?;
+                Ok(report(workbook, at.sheet(), "Shape", ReportItem::Note(at, NotePart::Box)))
             })
         });
         handlers.on("Comment", "Delete", Method, |m, t, c| {
             no_args(c)?;
             m.edit_range(t, c, |_, session, range| {
-                crate::prepare_clear(session.host(), range, crate::ClearWhat::Notes)
+                let at = Self::noted_cell(session, t, range)?;
+                crate::prepare_clear(session.host(), &ReferenceLike::cell(at), crate::ClearWhat::Notes)
                     .map_err(|why| AutoError::not_modelled(format!("Comment.Delete: {why}"), RANGES))
             })
         });
@@ -445,16 +445,35 @@ impl WorkbookAutomation {
         })
     }
 
+    /// The note of the cell `at` as an object.
     pub(super) fn comment_at(&self, access: &mut Access<'_>, at: CellKey) -> Reply {
-        self.component_at(access, &ReferenceLike::cell(at), "Comment")
+        let Access::Session(session, _) = access else {
+            return Err(AutoError::not_modelled("Comment inside a worksheet function", RANGES));
+        };
+        let serial = session.host().model().definitions().review_notes(at.sheet()).iter()
+            .find(|note| note.at == at && is_note(note)).ok_or_else(refused)?.serial.get();
+        let reference = self.retain_range(access, &ReferenceLike::cell(at))?;
+        Ok(AutoValue::Object(object("Comment", ObjectKey::Note { reference, serial })))
+    }
+
+    /// The cell of the note that `target` is about: a `Comment` finds its note where a sort has moved it, any other object
+    /// has that of the first cell of its `range`.
+    fn noted_cell(session: &HostSession, target: &ObjectRef, range: &ReferenceLike) -> Result<CellKey, AutoError> {
+        let at = range.areas()[0].first();
+        session.host().model().definitions().review_notes(at.sheet()).iter()
+            .find(|note| is_note(note) && match &target.key {
+                ObjectKey::Note { serial, .. } => note.serial.get() == *serial,
+                _ => note.at == at,
+            })
+            .map(|note| note.at).ok_or_else(refused)
     }
 
     fn comment(&self, target: &ObjectRef, call: &Call<'_>, read: impl Fn(&ReviewNote) -> AutoValue) -> Reply {
         no_args(call)?;
         self.with_range(target, |access, _, range, _| {
-            let at = range.areas()[0].first();
-            let host = Self::session_of(access, call)?.host();
-            host.model().definitions().review_notes(at.sheet()).iter()
+            let session = Self::session_of(access, call)?;
+            let at = Self::noted_cell(session, target, range)?;
+            session.host().model().definitions().review_notes(at.sheet()).iter()
                 .find(|note| note.at == at && is_note(note)).map(&read).ok_or_else(refused)
         })
     }
@@ -466,7 +485,7 @@ impl WorkbookAutomation {
         change: impl Fn(&crate::HostState, &mut ReviewNote) -> Result<(), AutoError>,
     ) -> Reply {
         self.edit_range(target, call, |_, session, range| {
-            let at = range.areas()[0].first();
+            let at = Self::noted_cell(session, target, range)?;
             let mut notes = session.host().model().definitions().review_notes(at.sheet()).to_vec();
             let note = notes.iter_mut().find(|note| note.at == at && is_note(note)).ok_or_else(refused)?;
             if !note.editable {
@@ -513,7 +532,7 @@ impl WorkbookAutomation {
             Ok(AutoValue::Empty)
         })?;
         self.put_note(target, call, &text)?;
-        self.component(target, &call.with(Vec::new()), "Comment")
+        self.with_range(target, |access, _, range, _| self.comment_at(access, range.areas()[0].first()))
     }
 
     /// `Comment.Text(Text, Start, Overwrite)`: the note's text after the change, if any.
@@ -593,8 +612,9 @@ impl WorkbookAutomation {
     fn comment_beside(&self, target: &ObjectRef, call: &Call<'_>, step: isize) -> Reply {
         no_args(call)?;
         self.with_range(target, |access, _, range, _| {
-            let at = range.areas()[0].first();
-            let cells = comment_cells(Self::session_of(access, call)?.host(), at.sheet());
+            let session = Self::session_of(access, call)?;
+            let at = Self::noted_cell(session, target, range)?;
+            let cells = comment_cells(session.host(), at.sheet());
             let next = cells.iter().position(|cell| *cell == at)
                 .and_then(|index| index.checked_add_signed(step)).and_then(|index| cells.get(index).copied());
             match next {

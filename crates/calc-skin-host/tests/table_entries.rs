@@ -823,3 +823,66 @@ fn a_total_over_two_workbooks_comes_back_with_each_undo_also_after_it_moved() {
         CellKey::new(session.host().sheets()[0].id(), row, 1).unwrap()
     }
 }
+
+/// An entry typed right below a table is under the rule of its column already: what the rule refuses neither stands nor
+/// lets the table grow (Excel 16.0.20729, 1 January 2027; docs/reviews/findings.tsv, new-row-rule). Where the table would
+/// not take the row in, the rule is not asked.
+#[test]
+fn an_entry_right_below_a_table_meets_the_rule_of_its_column() {
+    let (host, sheet) = blank();
+    let port = host.connect(Origin::User { view: ViewId("grid".into()) }, WritePolicy::Commit);
+    let mut commit: Commit = Box::new(edits(&host, &port));
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let enter = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: true });
+    commit(vec![
+        enter(1, 1, "Item"), enter(1, 2, "Percent"), enter(2, 1, "a"), enter(2, 2, "10"), enter(3, 1, "b"), enter(3, 2, "20"),
+    ]).unwrap();
+    commit(vec![Change::Model(ModelChange::SetValidationRule {
+        selected: Area(at(2, 2), at(3, 2)),
+        rule: Box::new(ValidationRule {
+            allow: ValidationAllow::WholeNumber, operator: ValidationOperator::LessThanOrEqualTo, first: "100".into(), ..Default::default()
+        }),
+    })]).unwrap();
+    commit(vec![Change::Model(ModelChange::CreateTable {
+        selected: Area(at(1, 1), at(3, 2)), headers: true, style: None, name: None,
+    })]).unwrap();
+    let state = || host.read_session(|book| {
+        let host = book.host();
+        let under = CellKey::new(host.sheets()[0].id(), 4, 2).unwrap();
+        (host.model().definitions().tables()[0].area.last().row(), calc_host::search::entry_text(host.model().cell(under)))
+    }).unwrap();
+    assert!(matches!(commit(vec![enter(4, 2, "500")]), Err(Refusal::Validation { .. })));
+    assert_eq!(state(), (3, String::new()));
+    commit(vec![enter(4, 2, "50")]).unwrap();
+    assert_eq!(state(), (4, "50".into()));
+    // Further down the cells are no part of it.
+    commit(vec![enter(6, 2, "500")]).unwrap();
+    // Nor is the row whose other cells hold something, which stays outside.
+    commit(vec![enter(6, 1, "x")]).unwrap();
+    commit(vec![enter(5, 1, "")]).unwrap();
+    assert_eq!(state().0, 4);
+}
+
+/// The drop-down of a list in cells shows an empty item for a blank cell between them; the blanks of a whole column after
+/// its last value are not drawn (docs/reviews/findings.tsv, list-blank-item).
+#[test]
+fn a_drop_down_shows_the_blank_cells_of_its_source() {
+    let (host, sheet) = blank();
+    let port = host.connect(Origin::User { view: ViewId("grid".into()) }, WritePolicy::Commit);
+    let mut commit: Commit = Box::new(edits(&host, &port));
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let enter = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: true });
+    commit(vec![enter(1, 1, "11"), enter(3, 1, "33"), enter(1, 2, "11")]).unwrap();
+    for (source, shown) in [("=$A$1:$A$3", 3), ("=$A$1:$A$5", 5), ("=$A:$A", 3)] {
+        commit(vec![Change::Model(ModelChange::SetValidationRule {
+            selected: Area(at(1, 2), at(1, 2)),
+            rule: Box::new(ValidationRule { allow: ValidationAllow::List, first: source.into(), ..Default::default() }),
+        })]).unwrap();
+        let asked = query::ColumnEntries { at: at(1, 2), use_validation: true };
+        let list = <query::ColumnEntries as query::Query>::decode(port.ask(query::Query::request(&asked), BUDGET).unwrap()).unwrap().body;
+        assert_eq!(list.entries.len(), shown, "{source}");
+        assert!(matches!(list.entries[..3], [RawValue::Number { .. }, RawValue::Blank, RawValue::Number { .. }]), "{source}");
+        // A typed 0 is none of them.
+        assert!(matches!(commit(vec![enter(1, 2, "0")]), Err(Refusal::Validation { .. })), "{source}");
+    }
+}

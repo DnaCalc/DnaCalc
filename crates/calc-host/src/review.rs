@@ -89,6 +89,7 @@ pub(crate) fn new_note(host: &HostState, at: CellKey, author: &str, text: &str) 
         compatibility: false,
         shown: false,
         frame: Some(new_frame(host, at)),
+        serial: Default::default(),
     });
     refresh_compatibility(&mut notes, at);
     validate(host, at.sheet(), &notes)?;
@@ -200,6 +201,7 @@ pub(crate) fn prepare(
                     compatibility: false,
                     shown: false,
                     frame: None,
+                    serial: Default::default(),
                 });
                 if root {
                     let part = part_for(host, at.sheet(), &notes, false)?;
@@ -230,6 +232,7 @@ pub(crate) fn prepare(
                         compatibility: true,
                         shown: false,
                         frame: None,
+                        serial: Default::default(),
                     });
                 }
             } else {
@@ -245,6 +248,7 @@ pub(crate) fn prepare(
                     compatibility: false,
                     shown: false,
                     frame: Some(new_frame(host, at)),
+                    serial: Default::default(),
                 });
             }
         }
@@ -612,6 +616,7 @@ pub fn prepare_convert_notes(host: &HostState, sheet: SheetId) -> Result<Vec<Cel
             compatibility: true,
             shown: false,
             frame: None,
+            serial: Default::default(),
         });
         *note = ReviewNote {
             at: note.at,
@@ -625,6 +630,7 @@ pub fn prepare_convert_notes(host: &HostState, sheet: SheetId) -> Result<Vec<Cel
             compatibility: false,
             shown: false,
             frame: None,
+            serial: Default::default(),
         };
     }
     notes.extend(copies);
