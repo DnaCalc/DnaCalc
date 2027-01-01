@@ -703,12 +703,13 @@ fn an_app_shows_no_part_of_a_number_and_all_of_a_table() {
         let cell = |row, column| calc_skin::grid::Key(sheet.0, sheet.1, row, column);
         vec![calc_skin::ModelChange::InsertCells {
             selected: calc_skin::grid::Area(cell(12, 1), cell(311, 4)), shift: calc_skin::InsertShift::EntireRow,
-        }]
+        }, calc_skin::ModelChange::SetRowsHidden { sheet, bands: vec![(11, 11)], hidden: true }]
     });
     let window = open(Some(&path), Some("en-US")).unwrap();
     window.open_app(true).unwrap();
     settle(&window);
     press(&window, "End");
+    assert!(window.screen().contains("Rows in gray (1) are hidden on the sheet"), "{}", window.screen());
     assert!(window.screen().contains("more rows: Enter shows more"), "{}", window.screen());
     press(&window, "Enter End");
     assert!(!window.screen().contains("more rows") && window.screen().contains("11"), "{}", window.screen());

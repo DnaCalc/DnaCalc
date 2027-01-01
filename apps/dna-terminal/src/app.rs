@@ -471,7 +471,7 @@ impl Layouter<'_> {
         }
         let end = end + u16::from(more > 0);
         if page.hidden_rows > 0 {
-            self.put(x, end, width, format!("gray: {} rows that the sheet hides. A total can leave them out", page.hidden_rows), QUIET, None);
+            self.put(x, end, width, format!("Rows in gray ({}) are hidden on the sheet; a total can leave them out", page.hidden_rows), QUIET, None);
         }
         end + 1 + u16::from(page.hidden_rows > 0)
     }
