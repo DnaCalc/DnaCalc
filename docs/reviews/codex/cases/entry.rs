@@ -3640,3 +3640,100 @@ fn trial_name(replace: bool) -> Change {
 fn linked_trial_name() {
     check_linked_trial(true);
 }
+
+// Every Calculate Now applies to both copies of the same one-cell workbook.
+#[test]
+fn calculate_both_copies() {
+    use calc_host::CalcEvent;
+
+    let (base, sheet) = blank();
+    let classic = |host: &SkinHost| host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let port = classic(&base);
+    let mut edit = edits(&base, &port);
+    edit(vec![Change::Model(ModelChange::Iteration(IterationChoice {
+        enabled: true, max_iterations: 100, max_change_bits: 0.5f64.to_bits(),
+    }))]).unwrap();
+    edit(vec![Change::Model(ModelChange::Enter {
+        at: Key(sheet.0, sheet.1, 1, 1), text: "=A1+1".into(), over: false,
+    })]).unwrap();
+    let mut bytes = Vec::new();
+    base.with_session(SelectionCause::Open, |b| b.save_copy(&Default::default(), &mut bytes).unwrap());
+
+    let results = [(0, true), (1, true), (0, false), (1, false)].map(|(active, wait)| {
+        let window = WireSession::open_blank(Default::default()).unwrap();
+        let host = window.host();
+        host.follow_active_workbook();
+        let p = classic(host);
+        p.welcome().unwrap();
+        let request = |id, op, bytes| {
+            let reply = p.handle(Packet { envelope: Envelope::new(id, Message::WorkbookRequest(op)), bytes });
+            assert_eq!(reply.envelope.request, id);
+            let Message::WorkbookReply(WorkbookReply::Stamp(stamp)) = reply.envelope.message else {
+                panic!("request {id}: {:?}", reply.envelope.message);
+            };
+            stamp.workbook
+        };
+        let books = [(1, "Finch.xlsx"), (2, "Robin.xlsx")].map(|(id, name)| {
+            let book = request(id, WorkbookRequest::Open { name: name.into() }, Some(bytes.clone()));
+            settle(&window);
+            (book, host.runtime().session_of(host.shown_workbook().unwrap()).unwrap())
+        });
+        assert_ne!(books[0].0, books[1].0);
+        let show = |to| {
+            if host.workbook_id() != Some(to) { p.run(Operation::SwitchWorkbook { to }).unwrap(); }
+            settle(&window);
+            assert_eq!(host.workbook_id(), Some(to));
+        };
+        show(books[active].0);
+        p.run(Operation::SetCalculation(CalculationMode::Manual)).unwrap();
+        settle(&window);
+        let calculate = |id| {
+            let op = Operation::Calculate { scope: SourceRef::Workbook };
+            assert_eq!(request(id, WorkbookRequest::Run(op), None), books[active].0);
+        };
+        calculate(3);
+        settle(&window);
+        let read = || books.each_ref().map(|(_, session)| {
+            let book = session.borrow();
+            assert!(!book.has_unfinished_calculation());
+            calculated(&book, CellKey::new(book.host().sheets()[0].id(), 1, 1).unwrap())
+        });
+        let start = read();
+        assert_eq!(start[0], start[1]);
+        for (_, session) in &books { session.borrow_mut().take_calculation_events(); }
+        for id in 4..=6 {
+            calculate(id);
+            if wait { settle(&window); }
+        }
+        settle(&window);
+        let end = read();
+        let counts = books.each_ref().map(|(_, session)| {
+            let events = session.borrow_mut().take_calculation_events();
+            let mut starts = Vec::new();
+            let mut ends = Vec::new();
+            for event in events {
+                match event {
+                    CalcEvent::Admitted(a) => starts.push(a.command),
+                    CalcEvent::Completed(c) => ends.push(c.command),
+                    _ => (),
+                }
+            }
+            assert_eq!(starts, ends);
+            ends.len()
+        });
+        show(books[active].0);
+        let sheet = Sheet::of(books[active].1.borrow().host().sheets()[0].id());
+        let one = |c| { let k = Key(sheet.0, sheet.1, 1, c); Area(k, k) };
+        p.run(Operation::CopyCells { workbook: books[active].0, copy: 1, from: one(1) }).unwrap();
+        edits(host, &p)(vec![Change::Model(ModelChange::PasteCopied {
+            copy: 1, to: one(2), contents: PasteContents::Values,
+        })]).unwrap();
+        let copied = reopen_survey(host).read_session(|b| {
+            b.host().model().cell(CellKey::new(b.host().sheets()[0].id(), 1, 2).unwrap()).cloned()
+        }).unwrap();
+        println!("active {active}, wait {wait}: {start:?} -> {end:?}, commands {counts:?}, reopened B1 {copied:?}");
+        assert_eq!(copied, calc_host::interpret_entry(&end[active].to_string()).unwrap());
+        (counts, [end[0] - start[0], end[1] - start[1]])
+    });
+    assert_eq!(results, [([3, 3], [300., 300.]); 4]);
+}

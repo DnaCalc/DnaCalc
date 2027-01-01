@@ -89,6 +89,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Repaired [f580643eb][evening] | [Ctrl-drag clears a cell where Copy Cells puts 29](fill-spilled-count.md) when a neighboring formula supplies one of two counts. The total reopens as 11 instead of 40 | DNA Calc e43000ac9 |
 | Repaired [f580643eb][evening] | [Cutting a sum to the same address on another sheet changes 40 to 82](cut-named-offset.md). Adding the sheet name to an OFFSET argument does the same even on one sheet | DNA Calc 448c1aee7 |
 | Open for names, cell edit [repaired][evening] | [A what-if table keeps 30 when its formula gives 58](linked-trial.md) after changing a defined name in Manual. Paste Values keeps 30 after reopening | DNA Calc 0e06372fd |
+| Open | [Three Calculate Now commands run twice in the active workbook](calculate-both-copies.md). Two identical copies reach 500 and 600. Switching the active copy reverses the answers | DNA Calc 644f7267b |
 | Repaired [f580643eb][evening] | [The Finnish time shortcut enters November 1959 at 11:59](shortcut-time.md). All 1,440 minutes gave dates or a refusal. Typing a colon worked | DNA Calc c41695146 |
 | Repaired [f580643eb][evening] | [COUNT skips the date entered by Ctrl+;](shortcut-date.md) under Croatian, Hungarian and Korean settings. The file stores text instead of a date | DNA Calc a9c41e37c |
 | Repaired [f580643eb][evening] | [Changing the source of `#N/A` leaves a text length at 4 instead of 6](switched-error-length.md). A full calculation corrects the formula but the pasted number stays at 4 | DNA Calc e43000ac9 |
@@ -178,6 +179,8 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 ## Calculation progress and parallel results
 
+**A workbook can finish without running every command.** [TLA+](cases/Requests.tla) found a sequence where [two identical copies complete different numbers of calculations](calculate-both-copies.md). All 40 three-request sequences matched the model. [Lean](cases/RequestBalance.lean) predicted the run counts and remaining work in 294 longer trials. Waiting for each calculation before requesting the next kept both workbooks in step.
+
 **One edit changed the work for one result from 14 name calls to 16,383.** The [benchmark](../../../tools/scale-suite/NAMES.md) predicted this from timings. We checked it against [DNA Calc's invocation records](../../../crates/calc-host/src/names.rs#L483-L512), adding the count beyond the first 1,024 records. All 384 counts matched [Lean's prediction](cases/NameVisits.lean) on `9a935e5e5`, including after Undo and Redo. The answers were correct. This explains a slowdown, not a permanent hang.
 
 `Step_0` reads A1. Each of the next 13 names uses `IF(previous=1,1,previous+1)`. Changing A1 from 1 to 2 makes both the test and the chosen branch read the preceding name. Binding it once with `LET(term,previous,IF(term=1,1,term+1))` kept the count at 14. Reading the final name inside MAP over four rows took 65,532 calls. Moving the read outside MAP took 16,383. With the desktop budget of 64 evaluations, those two edits needed eight and two further calculation steps respectively. A step is not a time limit.
@@ -214,6 +217,7 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [Do two open copies advance equally on consecutive F9 presses?](excel-questions/calculate-both-copies.md)
 - [What does TRIMRANGE show for two trim choices?](excel-questions/trimrange-spill.md)
 - [Does a sheet-local name in OFFSET behave like a workbook name after Cut and reopening?](excel-questions/cut-named-offset.md#does-a-sheet-local-name-behave-the-same-way)
 - [When does the second what-if table update after editing a name, Undo or reopening?](excel-questions/linked-trial.md)
