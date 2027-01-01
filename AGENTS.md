@@ -176,6 +176,7 @@ command or document, look for the one that already exists and extend it. There i
   changed only by commit with its tests passing, never while it runs.
 - one list of every case where we and Excel differ, `crates/calc-func/differences.tsv`, each with a cause and a decision; how
   results are tested again, repaired, explained and published: docs/maintenance/RESULTS.md;
+- one policy for where we are not as Excel, and one sign for it in the UI: docs/design/COMPATIBILITY.md;
 - one list of the worksheet functions whose code has been reviewed, `crates/calc-func/function-sweep.tsv` (dc-mdn6p); only
   `cargo xtask cells sweep` sets a tick in it.
 
