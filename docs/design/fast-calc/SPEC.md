@@ -2,7 +2,7 @@
 
 This spec describes how DNA Calc's engine answers "what would these results be if these inputs held these values?", how it gives the slopes of those results, and how Goal Seek uses both. The Solver has its own document, [SOLVER.md](SOLVER.md), and builds on this one.
 
-Status, 29 December 2026: sections 2 to 5.4, 6 and 7.1 to 7.3 are built, for Rust, macros and the views. Section 8.1 lists what isn't built yet.
+Status, 1 January 2027: sections 2 to 6 and 7.1 to 7.3 are built, for Rust, macros and the views. Section 8.1 lists what isn't built yet.
 
 ## 1. Scope and words
 
@@ -595,11 +595,10 @@ These compare the engine with itself, except for Goal Seek's trials. That the en
 
 | Step | Contents | Done when |
 |---|---|---|
-| 3a | Exploring (5.5): starting, suspending, the hidden window, calls from Function Arguments and F9, slow functions | An Excel-DNA add-in with `IsInFunctionWizard` holds back in What-if and in Function Arguments on Windows, and calculates in the sheet |
 | 4 | The search as Excel does it (7.4) | Excel has answered the questions, and each rule holds for cases that didn't help to find it |
 | 5 | The C library's calls (5.4 and 6.6) | A small C program searches with them |
 
-Steps 3a and 5 need no Excel. Step 4 needs a few short runs, and so do `DNACALC.PURPOSE` and `DNACALC.HOLDBACK`, which follow after that.
+Step 5 needs no Excel. Step 4 needs a few short runs. One more shows that asking for the unknown `DNACALC.PURPOSE` does no harm there.
 
 If a real workbook turns out slow, three improvements are at hand, in this order: the short route for texts, logicals and dates that recalculation already has; a list in place of the map of values; and starting each trial in the order in which the last one finished. They don't change what fast-calc answers.
 
