@@ -181,7 +181,7 @@ const PRESSED: &str = "[data-dnacalc=macro-prompt], [data-dnacalc=add-in-dialog]
     [data-dialog]:not([data-dialog=macro-security]):not([data-dialog=add-ins])";
 
 /// The element with the keyboard, when it is in what `selector` finds.
-fn focused_in(selector: &str) -> Option<leptos::web_sys::HtmlElement> {
+pub fn focused_in(selector: &str) -> Option<leptos::web_sys::HtmlElement> {
     use leptos::wasm_bindgen::JsCast;
     let element = document().active_element()?;
     element.closest(selector).ok()??;
@@ -1822,6 +1822,30 @@ impl Session {
             let (text, caret) = calc_skin::editor::replace_text(&edit.text, start, end, &answer.body.literal);
             self.update(|client| client.apply_draft_evaluation(text, (start, end)));
             (selection.place)((start, caret));
+        });
+    }
+
+    /// Types the text that the workbook answers with: at the caret of the open entry, or as the start of one in `at`. The keys
+    /// after it wait.
+    pub fn type_text_of<Q: Query<Answer = String>>(self, at: Key, query: Q) {
+        let selection = self.inner().editor_selection.borrow().clone();
+        let (edit, view) = (self.edit(), self.view());
+        self.ask_in_turn(query, move |result| {
+            if self.edit() != edit || self.view() != view || edit.is_none() && self.active() != Some(at) {
+                return;
+            }
+            let typed = match result {
+                Ok(answer) => answer.body,
+                Err(reason) => return self.refuse(reason),
+            };
+            let Some(edit) = edit else { return self.begin_edit(at, Some(typed)) };
+            let end = edit.text.encode_utf16().count();
+            let (start, end) = selection.as_ref().map_or((end, end), |selection| selection.bounds);
+            let (text, caret) = calc_skin::editor::replace_text(&edit.text, start, end, &typed);
+            self.edit_text(text);
+            if let Some(selection) = selection {
+                (selection.place)((caret, caret));
+            }
         });
     }
 

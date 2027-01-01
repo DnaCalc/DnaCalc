@@ -6,6 +6,16 @@ foreach($kind in 'subtotal9','subtotal109','aggregate0','aggregate4','sparse'){
     $AggregateShapes+="$kind-aligned","$kind-below"
 }
 
+function Get-ScaleColumn([int]$Index){
+    $name=''
+    while($Index -gt 0){
+        $Index--
+        $name=[char](65+($Index%26))+$name
+        $Index=[math]::Floor($Index/26)
+    }
+    return $name
+}
+
 function New-AggregateBook($Job){
     $m=[int]$Job.cols
     $n=[int]$Job.rows
@@ -108,8 +118,9 @@ function Read-FanPoint($Job,[string]$Line,$Threads){
         if($phase -ne 'save'){$phases[$phase+'_published']=$r.($phase+'_published')}
     }
     # The raw growth record describes the fan oracle. The spill cases have one anchor.
-    if($Job.lookup -and ($r.first_published -ne $Job.rows -or $r.full_published -ne $Job.rows -or $r.edit_published -ne $Job.rows)){
-        throw 'Expected one published result per lookup per phase'
+    if(($Job.lookup -or ($Job.aggregate -and $Job.shape -cin $GapShapes)) -and
+        ($r.first_published -ne $Job.rows -or $r.full_published -ne $Job.rows -or $r.edit_published -ne $Job.rows)){
+        throw 'Expected one published result per reader per phase'
     }
     if(($Job.unique -or $Job.slice) -and ($r.first_published -ne 1 -or $r.full_published -ne 1 -or $r.edit_published -ne 1)){
         throw 'Expected one published anchor per phase'

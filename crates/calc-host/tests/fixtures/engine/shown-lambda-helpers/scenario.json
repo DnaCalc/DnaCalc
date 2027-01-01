@@ -1,0 +1,199 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "shown-lambda-helpers",
+ "shape": [
+  "reentry"
+ ],
+ "source": {
+  "author": "DNA Calc",
+  "section": "Where the shown @ stands",
+  "statement": "LAMBDA bodies, names that hold a LAMBDA, and spilled ranges in ordinary formulas"
+ },
+ "description": "Ordinary formulas entered with Range.Formula: where Excel shows @ and which value it gives",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A2": "=SEQUENCE(3)",
+     "B2": 10,
+     "C2": 11,
+     "D2": 12,
+     "B3": 20,
+     "C3": 21,
+     "D3": 22,
+     "B4": 30,
+     "C4": 31,
+     "D4": 32,
+     "K2": "=FORMULATEXT(H2)",
+     "K3": "=FORMULATEXT(H3)",
+     "K4": "=FORMULATEXT(H4)",
+     "K5": "=FORMULATEXT(H5)",
+     "K6": "=FORMULATEXT(H6)",
+     "K7": "=FORMULATEXT(H7)",
+     "K8": "=FORMULATEXT(H8)",
+     "K9": "=FORMULATEXT(H9)",
+     "K10": "=FORMULATEXT(H10)",
+     "K11": "=FORMULATEXT(H11)",
+     "K12": "=FORMULATEXT(H12)",
+     "K13": "=FORMULATEXT(H13)",
+     "K14": "=FORMULATEXT(H14)",
+     "K15": "=FORMULATEXT(H15)",
+     "K16": "=FORMULATEXT(H16)",
+     "K17": "=FORMULATEXT(H17)",
+     "K18": "=FORMULATEXT(H18)",
+     "K19": "=FORMULATEXT(H19)",
+     "K20": "=FORMULATEXT(H20)",
+     "K21": "=FORMULATEXT(H21)",
+     "K22": "=FORMULATEXT(H22)",
+     "K23": "=FORMULATEXT(H23)",
+     "K24": "=FORMULATEXT(H24)",
+     "K25": "=FORMULATEXT(H25)",
+     "K26": "=FORMULATEXT(H26)",
+     "K27": "=FORMULATEXT(H27)"
+    }
+   }
+  ],
+  "names": [
+   {
+    "name": "Twice",
+    "refers_to": "=LAMBDA(x,x*2)"
+   }
+  ]
+ },
+ "steps": [
+  [
+   "type",
+   "Grid!H2",
+   "=BYROW(B2:D4,LAMBDA(r,SUM(r*2)))"
+  ],
+  [
+   "type",
+   "Grid!H3",
+   "=SUM(BYROW(B2:D4,LAMBDA(r,SUM(r*2))))"
+  ],
+  [
+   "type",
+   "Grid!H4",
+   "=SUM(BYCOL(B2:D4,LAMBDA(c,MAX(ABS(c)))))"
+  ],
+  [
+   "type",
+   "Grid!H5",
+   "=SUM(MAP(B2:D4,LAMBDA(x,x*2)))"
+  ],
+  [
+   "type",
+   "Grid!H6",
+   "=SUMPRODUCT(MAP(B2:D4,LAMBDA(x,x*2)))"
+  ],
+  [
+   "type",
+   "Grid!H7",
+   "=SUM(REDUCE({1,2},B2:B4,LAMBDA(a,b,a+b)))"
+  ],
+  [
+   "type",
+   "Grid!H8",
+   "=SUM(SCAN(0,B2:B4,LAMBDA(a,b,ABS(a)+b)))"
+  ],
+  [
+   "type",
+   "Grid!H9",
+   "=SUM(GROUPBY({\"a\";\"a\";\"b\"},B2:B4,LAMBDA(x,ABS(x)),0,0))"
+  ],
+  [
+   "type",
+   "Grid!H10",
+   "=SUM(GROUPBY({\"a\";\"a\";\"b\"},B2:B4,LAMBDA(x,SUM(x*2)),0,0))"
+  ],
+  [
+   "type",
+   "Grid!H11",
+   "=SUM(LAMBDA(x,x)(B2:B4)*2)"
+  ],
+  [
+   "type",
+   "Grid!H12",
+   "=SUMPRODUCT(LAMBDA(x,x*2)(B2:B4))"
+  ],
+  [
+   "type",
+   "Grid!H13",
+   "=LAMBDA(x,LAMBDA(y,x+y)(B2:B4))(C2:C4)"
+  ],
+  [
+   "type",
+   "Grid!H14",
+   "=Twice(B2:B4)"
+  ],
+  [
+   "type",
+   "Grid!H15",
+   "=SUM(Twice(B2:B4))"
+  ],
+  [
+   "type",
+   "Grid!H16",
+   "=SUM(COUNTIF(A2#,A2#))"
+  ],
+  [
+   "type",
+   "Grid!H17",
+   "=SUMPRODUCT(1/COUNTIF(A2#,A2#))"
+  ],
+  [
+   "type",
+   "Grid!H18",
+   "=SUM(SUMIF(A2#,A2#,B2:B4))"
+  ],
+  [
+   "type",
+   "Grid!H19",
+   "=SUM(IF(A2#>1,A2#,0))"
+  ],
+  [
+   "type",
+   "Grid!H20",
+   "=LET(x,B2:B4,y,x*2,SUM(y))"
+  ],
+  [
+   "type",
+   "Grid!H21",
+   "=SUM(LET(x,B2:B4,x*2))"
+  ],
+  [
+   "type",
+   "Grid!H22",
+   "=IF(ABS({-1,-2})>1,1,0)"
+  ],
+  [
+   "type",
+   "Grid!H23",
+   "=CHOOSE(1,A2#*2)"
+  ],
+  [
+   "type",
+   "Grid!H24",
+   "=IFNA(A2#*2,0)"
+  ],
+  [
+   "type",
+   "Grid!H25",
+   "=SUM(XLOOKUP(2,A2:A4,B2:B4,C2:C4)*2)"
+  ],
+  [
+   "type",
+   "Grid!H26",
+   "=SUM(MAP(B2:B4,LAMBDA(x,x+C2:C4)))"
+  ],
+  [
+   "type",
+   "Grid!H27",
+   "=SUM(REDUCE({1,2},B2:B4,LAMBDA(a,b,VSTACK(a,b*2))))"
+  ],
+  [
+   "calculate-full"
+  ]
+ ]
+}

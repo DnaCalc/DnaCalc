@@ -54,7 +54,8 @@
 //! IF, IFERROR and the other lazy functions intersect a range there again. Every other place is
 //! [`Place::Unknown`], where a range or an array that meets a single-value place is refused,
 //! since the measurements above do not say what Excel does there. A LAMBDA's body is a
-//! [`Place::Lambda`]: no legacy reading reaches into it, unless the LAMBDA is called where it is written.
+//! [`Place::Lambda`]: no legacy reading reaches into it. Entering an ordinary formula writes its `@` there
+//! ([`with_lambda_intersections`]).
 
 use super::Admission;
 use crate::syntax::{SyntaxChild, SyntaxKind, SyntaxNode};
@@ -255,26 +256,47 @@ pub fn explicit_legacy_intersections(
     text: &str,
     name_shows: impl Fn(&str) -> Option<bool>,
 ) -> Option<String> {
-    let tree = crate::parse_formula(text);
-    if !tree.diagnostics().is_empty() {
+    let read = Readback::of(text, name_shows, false)?;
+    apply_readback_edits(text, read.intersections.into_iter().map(|at| (at, at, "@")).collect())
+}
+
+/// The ordinary formula `text`, as it is entered, with the `@` of its LAMBDA bodies. Excel keeps these in the formula and
+/// writes them to the file, so that a body without them in a file takes all values: `=SUM(BYROW(B2:D4,LAMBDA(r,SUM(r*2))))`
+/// is entered as `=SUM(BYROW(B2:D4,LAMBDA(r,SUM(@r*2))))` (Excel 16.0.20729, engine case shown-lambda-helpers).
+/// `None` when it has none.
+pub fn with_lambda_intersections(text: &str, name_shows: impl Fn(&str) -> Option<bool>) -> Option<String> {
+    if !text.to_ascii_uppercase().contains("LAMBDA") {
         return None;
     }
-    let mut renderer = Readback {
-        indirect: false,
-        name_is_range: name_shows,
-        variables: Vec::new(),
-        intersections: Vec::new(),
-        visits: 0,
-    };
-    renderer.visit(tree.expression()?, Place::Value, Admission::IntersectAll, 0)?;
-    apply_readback_edits(
-        text,
-        renderer
-            .intersections
-            .into_iter()
-            .map(|at| (at, at, "@"))
-            .collect(),
-    )
+    let mut read = Readback::of(text, name_shows, true)?;
+    read.in_bodies.sort_unstable();
+    read.in_bodies.dedup();
+    if read.in_bodies.is_empty() {
+        return None;
+    }
+    apply_readback_edits(text, read.in_bodies.into_iter().map(|at| (at, at, "@")).collect())
+}
+
+/// The ordinary formula `text` without the `@` of its LAMBDA bodies, as `Range.Formula` gives it.
+pub fn without_lambda_intersections(text: &str) -> Option<String> {
+    if !text.contains('@') || !text.to_ascii_uppercase().contains("LAMBDA") {
+        return None;
+    }
+    let tree = crate::parse_formula(text);
+    let mut todo = vec![(tree.root(), false)];
+    let mut edits = Vec::new();
+    while let Some((node, inside)) = todo.pop() {
+        if let [SyntaxChild::Token(operator), SyntaxChild::Node(_)] = node.children()
+            && inside
+            && node.kind() == SyntaxKind::PrefixExpr
+            && operator.text() == "@"
+        {
+            edits.push((operator.span().start, operator.span().end(), ""));
+        }
+        let inside = inside || is_lambda(node);
+        todo.extend(node.child_nodes().map(|child| (child, inside)));
+    }
+    apply_readback_edits(text, edits)
 }
 
 /// Whether an ordinary formula shows `@` before a name with this formula, where it takes one value; `None` when the
@@ -304,7 +326,7 @@ pub fn name_shows_intersection(formula: &str) -> Option<bool> {
 
 /// Read a cell or rectangle's syntactic shape without evaluating its values.
 /// A one-cell rectangle still takes an explicit intersection in Formula2.
-fn spelled_reference_is_range(node: &SyntaxNode) -> Option<bool> {
+pub(super) fn spelled_reference_is_range(node: &SyntaxNode) -> Option<bool> {
     use crate::reference::{ReferenceNotation, is_cell_callee};
     // `A!A!A!A1` holds each qualifier in the next.
     let mut node = node;
@@ -366,6 +388,8 @@ pub(super) fn indirect_spill_anchor(expression: &SyntaxNode) -> Option<bool> {
         name_is_range: |_: &str| None,
         variables: Vec::new(),
         intersections: Vec::new(),
+        entered: false,
+        in_bodies: Vec::new(),
         visits: 0,
     };
     let shape = reader.visit(expression, Place::Array, Admission::Lift, 0)?;
@@ -379,11 +403,34 @@ struct Readback<F> {
     /// or column of INDEX.
     variables: Vec<(String, Shape, bool)>,
     intersections: Vec<usize>,
+    /// Whether the formula is entered, so that its LAMBDA bodies get an `@` where they take one value, and where those are.
+    /// Later each has its own in the text.
+    entered: bool,
+    in_bodies: Vec<usize>,
     /// How many parts were looked at.
     visits: usize,
 }
 
 impl<F: Fn(&str) -> Option<bool>> Readback<F> {
+    /// The ordinary formula `text` read; `None` when it is not known for all of it.
+    fn of(text: &str, name_is_range: F, entered: bool) -> Option<Self> {
+        let tree = crate::parse_formula(text);
+        if !tree.diagnostics().is_empty() {
+            return None;
+        }
+        let mut read = Self {
+            indirect: false,
+            name_is_range,
+            variables: Vec::new(),
+            intersections: Vec::new(),
+            entered,
+            in_bodies: Vec::new(),
+            visits: 0,
+        };
+        read.visit(tree.expression()?, Place::Value, Admission::IntersectAll, 0)?;
+        Some(read)
+    }
+
     /// The shape of what `node` gives at its place, with the `@` of the parts below it noted.
     ///
     /// A part whose shape isn't known here shows none itself and takes none from the rest of the formula.
@@ -537,23 +584,25 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
     }
 
     /// What a LAMBDA called where it is written gives: several values for all that is known, `=@LAMBDA(x,@x+1)(B2#)`.
-    /// Its body is read as the formula around it, with each parameter a range: `=@LAMBDA(x,SUM(@x+1))(B2:B4)` and
+    /// Its body is read with each parameter a range: `=@LAMBDA(x,SUM(@x+1))(B2:B4)` and
     /// `=@LAMBDA(x,TYPE(@x))(B2#)` (Excel 16.0.20729, engine cases shown-spill, ms-typehash-parameter and -lambda).
     fn invoked(&mut self, node: &SyntaxNode, place: Place, depth: usize) -> Option<Shape> {
         let [SyntaxChild::Node(callee), SyntaxChild::Node(args)] = node.children() else {
             return None;
         };
-        if !self.lambda_body(callee, place, depth)? {
+        if !self.lambda_body(callee, depth)? {
             self.visit(callee, Place::Unknown, Admission::Lift, depth + 1)?;
         }
         for argument in args.child_nodes() {
             self.visit(argument, place, Admission::Lift, depth + 1)?;
         }
-        Some(Shape::Array)
+        // It may be cells: `=SUM(@LAMBDA(x,x)(B2:B4)*2)`, and `=SUMPRODUCT(LAMBDA(x,@x*2)(B2:B4))`.
+        Some(Shape::Range)
     }
 
-    /// Read the body of the LAMBDA `node` at `place`; false when `node` is no LAMBDA.
-    fn lambda_body(&mut self, node: &SyntaxNode, place: Place, depth: usize) -> Option<bool> {
+    /// Read the body of the LAMBDA `node` as a formula of its own, whatever takes what it gives; false when `node` is no
+    /// LAMBDA.
+    fn lambda_body(&mut self, node: &SyntaxNode, depth: usize) -> Option<bool> {
         let [SyntaxChild::Token(name), SyntaxChild::Node(args)] = node.children() else {
             return Some(false);
         };
@@ -562,14 +611,17 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
         }
         let args: Vec<_> = args.child_nodes().collect();
         let (body, parameters) = args.split_last()?;
+        let before = self.intersections.len();
         let scope = self.variables.len();
         for parameter in parameters {
             let name = parameter.text();
             let name = name.trim().trim_start_matches('[').trim_end_matches(']').to_owned();
-            self.variables.push((name, Shape::Range, false));
+            // In a formula that is held, the `@` of a parameter is in its text, and that of a range is not.
+            self.variables.push((name, if self.entered { Shape::Range } else { Shape::Scalar }, false));
         }
-        let read = self.visit(body, place, Admission::Lift, depth + 1);
+        let read = self.visit(body, Place::Value, Admission::Lift, depth + 1);
         self.variables.truncate(scope);
+        self.in_bodies.extend_from_slice(&self.intersections[before..]);
         read.map(|_| true)
     }
 
@@ -629,12 +681,10 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
                 shapes.push(self.visit(argument, Place::Array, Admission::Lift, depth + 1)?);
                 continue;
             }
-            // What these hand to a LAMBDA is a parameter there: `=@REDUCE(0,A1:A3,LAMBDA(a,b,@a+@b))`,
-            // `=CONCAT(MAP({1,2,3},LAMBDA(x,@x*2)))` (Excel 16.0, captures f3_arrays and dc_10y).
-            if position + 1 == args.len()
-                && reads_body(&name)
-                && self.lambda_body(argument, Place::Value, depth + 1)?
-            {
+            // What a function hands to a LAMBDA is a parameter there: `=@REDUCE(0,A1:A3,LAMBDA(a,b,@a+@b))`,
+            // `=CONCAT(MAP({1,2,3},LAMBDA(x,@x*2)))`, `=SUM(BYROW(B2:D4,LAMBDA(r,SUM(@r*2))))` (Excel 16.0, captures
+            // f3_arrays and dc_10y, engine case shown-lambda-helpers).
+            if self.lambda_body(argument, depth + 1)? {
                 shapes.push(Shape::Scalar);
                 continue;
             }
@@ -657,8 +707,9 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
                 // `=TYPE(XLOOKUP(A2,A1:A3,B1:C3))` is 64 and `=SUM(TRANSPOSE(XLOOKUP(A2,A1:A3,B1:C3)))` adds both
                 // (Excel 16.0.20729, both without `@`).
                 Admission::Lift
-            } else if legacy == LegacyPlace::IntersectReference && place != Place::Array && fills_from_cell(argument) {
-                // `=COUNTIF(B2#,@B2#)` (Excel 16.0.20729, engine case shown-spill).
+            } else if legacy == LegacyPlace::IntersectReference && place == Place::Value && fills_from_cell(argument) {
+                // `=COUNTIF(B2#,@B2#)`, `=SUM(COUNTIF(B2#,B2#))` (Excel 16.0.20729, engine cases shown-spill and
+                // shown-lambda-helpers).
                 Admission::IntersectAll
             } else if !lazy && legacy.intersects_reference(place == Place::Array) {
                 Admission::IntersectReferences
@@ -850,10 +901,11 @@ fn may_give_reference(node: &SyntaxNode) -> bool {
     }
 }
 
-/// Whether an ordinary formula reads the body of the LAMBDA that the function `name` is given as a formula of its own,
-/// with `@` where it takes one value.
-pub(super) fn reads_body(name: &str) -> bool {
-    ["MAP", "SCAN", "REDUCE", "MAKEARRAY"].iter().any(|helper| name.eq_ignore_ascii_case(helper))
+/// Whether `node` is a LAMBDA that an ordinary formula gives to a function.
+pub(super) fn is_lambda(node: &SyntaxNode) -> bool {
+    node.kind() == SyntaxKind::CallExpr
+        && matches!(node.children(), [SyntaxChild::Token(name), SyntaxChild::Node(_)]
+            if name.text().to_ascii_uppercase().trim_start_matches("_XLFN.") == "LAMBDA")
 }
 
 /// Whether `node` is the spill of a cell, `B2#`.
@@ -1047,6 +1099,25 @@ pub(super) fn apply_readback_edits(
 mod tests {
     use super::*;
 
+    /// Entering an ordinary formula writes the `@` of its LAMBDA bodies, and `Range.Formula` leaves them out again
+    /// (Excel 16.0.20729, engine case shown-lambda-helpers).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn an_entered_lambda_gets_its_intersections() {
+        for (text, entered) in [
+            ("SUM(BYROW(B2:D4,LAMBDA(r,SUM(r*2))))", "SUM(BYROW(B2:D4,LAMBDA(r,SUM(@r*2))))"),
+            ("SUM(MAP(B2:B4,LAMBDA(x,x+C2:C4)))", "SUM(MAP(B2:B4,LAMBDA(x,@x+@C2:C4)))"),
+            ("LAMBDA(x,LAMBDA(y,x+y)(B2:B4))(C2:C4)", "LAMBDA(x,LAMBDA(y,@x+@y)(B2:B4))(C2:C4)"),
+        ] {
+            assert_eq!(with_lambda_intersections(text, |_| None).as_deref(), Some(entered));
+            assert_eq!(with_lambda_intersections(entered, |_| None), None);
+            assert_eq!(without_lambda_intersections(entered).as_deref(), Some(text));
+        }
+        for text in ["SUM(B2:B4*2)", "SUM(LAMBDA(x,x)(B2:B4)*2)", "REDUCE({1,2},B2:B4,LAMBDA(a,b,VSTACK(a,b*2)))"] {
+            assert_eq!(with_lambda_intersections(text, |_| None), None, "{text}");
+        }
+    }
+
     /// Several keys leave one row or column of the block that XLOOKUP returns from, and one cell of a line. A row of keys
     /// over a column of results counts as one cell too, as it does where a formula is entered.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -1087,7 +1158,7 @@ mod tests {
             ("SUM(TRIMRANGE(A1:A3)*2)", "SUM(@TRIMRANGE(A1:A3)*2)"),
             ("SUM(Unknown*2)+SUM(A1:A3*2)", "SUM(Unknown*2)+SUM(@A1:A3*2)"),
             ("SUM(A1:A3*2)+SUM(BYROW(B1:B3,LAMBDA(x,x+A1)))", "SUM(@A1:A3*2)+SUM(BYROW(B1:B3,LAMBDA(x,x+A1)))"),
-            ("SUM(A1:A3*2)+SUM(MAP(B1:B3,LAMBDA(x,x+A1:A3)))", "SUM(@A1:A3*2)+SUM(MAP(B1:B3,LAMBDA(x,@x+@A1:A3)))"),
+            ("SUM(A1:A3*2)+SUM(MAP(B1:B3,LAMBDA(x,x+A1:A3)))", "SUM(@A1:A3*2)+SUM(MAP(B1:B3,LAMBDA(x,x+@A1:A3)))"),
             ("SUM(A1:A3*2)+XLOOKUP(1,Keys,Values)", "SUM(@A1:A3*2)+XLOOKUP(1,Keys,Values)"),
             ("Unknown+1", "Unknown+1"),
         ] {

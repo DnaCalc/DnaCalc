@@ -70,6 +70,9 @@ pub struct MacroReview {
     /// New in 1.95.
     #[serde(default)]
     pub code_access: Option<bool>,
+    /// The macros that Excel's Macro box lists, each with its module before it. New in 1.124.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub macros: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
