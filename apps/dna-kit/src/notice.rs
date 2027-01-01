@@ -158,7 +158,7 @@ pub(crate) fn sign(panel: Panel, gap: Memo<Option<Gap>>, place: impl Fn() -> Opt
     let side = move |at: fn([f64; 4]) -> f64| move || place().map(|place| format!("{}px", at(place)));
     view! {
         <Show when=move || is_there.get()>
-            <div class="dna-notice" data-dnacalc="notice" style:left=side(|[x, _, w, _]| x + w - 7.) style:top=side(|[_, y, ..]| y - 7.)
+            <div class="dna-notice" data-dnacalc="compatibility-sign" style:left=side(|[x, _, w, _]| x + w - 7.) style:top=side(|[_, y, ..]| y - 7.)
                 on:pointerenter=move |_| panel.stay() on:pointerleave=move |_| panel.leave()
                 on:focusin=move |_| panel.stay() on:focusout=move |_| panel.leave()
                 on:keydown=move |event| if event.key() == "Escape" {

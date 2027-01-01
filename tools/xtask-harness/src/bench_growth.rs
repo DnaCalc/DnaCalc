@@ -1035,7 +1035,7 @@ impl Phases {
 /// `fixture`), and what was written is opened again: every checked cell must hold its closed
 /// form with the edited input as the package's cached value, and again once the reopened
 /// workbook has calculated it.
-fn run_one(fixture: &Path, shape: Shape, n: u32, threads: usize) -> Result<Value, String> {
+fn run_one(fixture: &Path, shape: Shape, n: u32, threads: usize, edit_cycle: bool) -> Result<Value, String> {
     let (initial, edited) = shape.inputs(n);
     let generated = shape.generate(n);
     let checked = generated.checked();
@@ -1082,21 +1082,32 @@ fn run_one(fixture: &Path, shape: Shape, n: u32, threads: usize) -> Result<Value
         .map(|sheet| (sheet.name().text().to_string_lossy(), sheet.id()))
         .collect();
     let at = key(&ids, &generated, sheet, row, column)?;
-    let base = host.revision();
-    let clock = phases.begin();
-    dispatch(
-        &mut host,
-        HostCommand {
-            base,
-            edits: vec![CellEdit::Set {
-                at,
-                input: CellInput::Number(FiniteNumber::new(edited).ok_or("not finite")?),
-            }],
-        },
-    )
-    .map_err(|e| format!("the edit was refused: {e}"))?;
-    let (edit_published, edit) = phases.calculate(&mut host, &request, "edit", &clock)?;
-    check(&host, &request, edited, false, "edit")?;
+    let mut set = |value: f64, phase: &str| -> Result<_, String> {
+        let base = host.revision();
+        let clock = phases.begin();
+        dispatch(
+            &mut host,
+            HostCommand {
+                base,
+                edits: vec![CellEdit::Set {
+                    at,
+                    input: CellInput::Number(FiniteNumber::new(value).ok_or("not finite")?),
+                }],
+            },
+        )
+        .map_err(|e| format!("the {phase} was refused: {e}"))?;
+        let sent = edit_cycle.then(|| clock.wall.elapsed().as_secs_f64());
+        let (published, elapsed) = phases.calculate(&mut host, &request, phase, &clock)?;
+        check(&host, &request, value, false, phase)?;
+        Ok((published, elapsed, sent))
+    };
+    let (edit_published, edit, sent) = set(edited, "edit")?;
+    // Finish with the usual edited value for the save and reopen checks.
+    let cycle = if edit_cycle {
+        Some([set(initial, "restore")?, set(edited, "reedit")?])
+    } else {
+        None
+    };
 
     let written = fixture.with_extension(format!("saved-{}.xlsx", std::process::id()));
     let clock = Clock::start();
@@ -1138,6 +1149,14 @@ fn run_one(fixture: &Path, shape: Shape, n: u32, threads: usize) -> Result<Value
         "edit_cell": format!("{}!{}", generated.sheets[sheet].name, a1(row, column)),
         "peak_rss": super::resident("VmHWM:"),
     });
+    if let Some(cycle) = cycle {
+        result["edit_dispatch_s"] = json!(sent);
+        for (name, (published, elapsed, dispatched)) in ["restore", "reedit"].into_iter().zip(cycle) {
+            result[format!("{name}_published")] = json!(published);
+            result[format!("{name}_s")] = json!(elapsed.0);
+            result[format!("{name}_dispatch_s")] = json!(dispatched);
+        }
+    }
     for (phase, clock) in PHASES.iter().zip([open, first, full, edit, save]) {
         let names = ["user_s", "sys_s", "minflt", "majflt", "nvcsw", "nivcsw"];
         for (name, value) in names.iter().zip(clock.2) {
@@ -1161,12 +1180,18 @@ fn run_one(fixture: &Path, shape: Shape, n: u32, threads: usize) -> Result<Value
 
 /// `bench --one-growth --fixture <xlsx> --shape <s> --rung <n> --threads <t> [--repeat <k>]`: one
 /// run, printed on one line; with `--repeat`, `k` runs in this one process, a line each (for
-/// measuring the clock itself; the growth bench never passes it).
+/// measuring the clock itself; the growth bench never passes it). With
+/// `--edit-cycle`, restore the input and edit it again in the same workbook.
 pub(super) fn one(args: &[String]) -> u8 {
     let (mut fixture, mut shape, mut rung, mut threads) = (None, None, None, 1usize);
     let mut repeat = 1u32;
+    let mut edit_cycle = false;
     let mut rest = args.iter();
     while let Some(flag) = rest.next() {
+        if flag == "--edit-cycle" {
+            edit_cycle = true;
+            continue;
+        }
         let Some(value) = rest.next() else {
             eprintln!("xtask bench: {flag} needs a value");
             return EXIT_USAGE;
@@ -1188,7 +1213,7 @@ pub(super) fn one(args: &[String]) -> u8 {
         return EXIT_USAGE;
     };
     for _ in 0..repeat.max(1) {
-        let result = run_one(&fixture, shape, rung, threads.max(1))
+        let result = run_one(&fixture, shape, rung, threads.max(1), edit_cycle)
             .unwrap_or_else(|failed| json!({ "failed": failed }));
         println!("{LINE}{result}");
     }
@@ -1837,8 +1862,15 @@ mod tests {
             let n = 40;
             let fixture = dir.join(format!("{}.xlsx", shape.name()));
             fs::write(&fixture, shape.generate(n).package()).unwrap();
-            let run =
-                run_one(&fixture, shape, n, 2).unwrap_or_else(|e| panic!("{}: {e}", shape.name()));
+            let run = run_one(&fixture, shape, n, 2, shape == Shape::Fan)
+                .unwrap_or_else(|e| panic!("{}: {e}", shape.name()));
+            if shape == Shape::Fan {
+                for name in ["restore", "reedit"] {
+                    assert_eq!(run[format!("{name}_published")], n);
+                    let sent = run[format!("{name}_dispatch_s")].as_f64().unwrap();
+                    assert!(sent <= run[format!("{name}_s")].as_f64().unwrap());
+                }
+            }
             assert_eq!(
                 run["formulas"].as_u64(),
                 Some(match shape {
@@ -1867,9 +1899,9 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let fixture = dir.join("fan.xlsx");
         fs::write(&fixture, Shape::Fan.generate(1024).package()).unwrap();
-        let run = run_one(&fixture, Shape::Fan, 1024, 1).unwrap();
+        let run = run_one(&fixture, Shape::Fan, 1024, 1, false).unwrap();
         // A wide enough fan to enter the engine's parallel evaluator.
-        let parallel = run_one(&fixture, Shape::Fan, 1024, 2).unwrap();
+        let parallel = run_one(&fixture, Shape::Fan, 1024, 2, false).unwrap();
         assert_eq!(run["work"], parallel["work"]);
         for calc in ["first", "full", "edit"] {
             for phase in ["start", "evaluate", "publish", "current"] {
@@ -1899,7 +1931,7 @@ mod tests {
             let fixture = dir.join(format!("{}.xlsx", shape.name()));
             for (n, threads) in [(500, 1), (4_000, 1), (4_000, 3)] {
                 fs::write(&fixture, shape.generate(n).package()).unwrap();
-                let run = run_one(&fixture, shape, n, threads).unwrap();
+                let run = run_one(&fixture, shape, n, threads, false).unwrap();
                 for calc in ["first", "full", "edit"] {
                     let visited = run["work"][calc]["evaluate"]["visited"].as_u64().unwrap();
                     assert!(

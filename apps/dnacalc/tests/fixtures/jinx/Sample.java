@@ -220,6 +220,12 @@ public class Sample {
         return addIn.getCachedObjectsCount();
     }
 
+    /** Lets go of an object that a macro was given, which Jinx would keep for some seconds. */
+    @ExcelMacro("jx.release")
+    public boolean release(String id) {
+        return addIn.releaseTransientObject(id);
+    }
+
     // Converters.
     public enum Side {
         LEFT, RIGHT

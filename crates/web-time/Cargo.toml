@@ -1,0 +1,15 @@
+[package]
+name = "web-time"
+# The version of crates.io that it stands in for.
+version = "1.1.0"
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Our own web-time, in the place of the one from crates.io: in WebAssembly the program gives the clock, so that a library needs no browser."
+
+[package.metadata.dnacalc]
+portability = "portable"
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen = "=0.2.117"
+wasm-bindgen-test = "=0.3.67"

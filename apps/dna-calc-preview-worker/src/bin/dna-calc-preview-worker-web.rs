@@ -392,6 +392,7 @@ mod worker {
     #[wasm_bindgen(start)]
     pub fn start() -> Result<(), JsValue> {
         let scope: DedicatedWorkerGlobalScope = js_sys::global().dyn_into()?;
+        web_time::set_clock(|| js_sys::Date::now() / 1000.);
         calc_vba::set_forms_code_source(
             || fetch("forms.code"),
             |line| web_sys::console::warn_1(&line.into()),

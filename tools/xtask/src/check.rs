@@ -740,6 +740,10 @@ fn execute_checks(ws: &Workspace, options: &Options) -> Result<Report, String> {
             );
         }
     }
+    if build_files && let Err(why) = libraries::stays_plain(&ws.root) {
+        println!("CHECK {why}");
+        errors.push("the JavaScript library's dependencies".into());
+    }
     if cfg!(all(target_os = "linux", target_arch = "x86_64"))
         && !options.all
         && libraries::CRATES.iter().any(|package| touched.contains(*package))

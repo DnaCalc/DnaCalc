@@ -34,3 +34,7 @@ calc-doc = { path = "../calc-doc" }
 calc-platform-desktop = { path = "../../platform/calc-platform-desktop" }
 calc-com-host = { path = "../calc-com-host", default-features = false }
 windows = { version = "=0.61.3", features = ["Win32_Globalization"] }
+
+# The clock that the Solver's linear methods read there.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-time = { path = "../web-time" }

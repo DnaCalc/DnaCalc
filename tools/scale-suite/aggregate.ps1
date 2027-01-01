@@ -6,6 +6,16 @@ foreach($kind in 'subtotal9','subtotal109','aggregate0','aggregate4','sparse'){
     $AggregateShapes+="$kind-aligned","$kind-below"
 }
 
+function Get-ScaleColumn([int]$Index){
+    $name=''
+    while($Index -gt 0){
+        $Index--
+        $name=[char](65+($Index%26))+$name
+        $Index=[math]::Floor($Index/26)
+    }
+    return $name
+}
+
 function New-AggregateBook($Job){
     $m=[int]$Job.cols
     $n=[int]$Job.rows
@@ -98,7 +108,7 @@ function Read-FanPoint($Job,[string]$Line,$Threads){
     $r=$Line.Substring($prefix.Length)|ConvertFrom-Json
     # --one-growth also returns exit code zero for a failed correctness check.
     if($r.failed){throw $r.failed}
-    if($r.shape -ne 'fan' -or $r.checked -ne $Job.rows -or $r.rung -ne $Job.rows -or
+    if($r.shape -ne 'fan' -or $r.checked -ne $Job.outputs -or $r.rung -ne $Job.outputs -or
         $r.threads -ne $Threads -or $r.edit_cell -ne 'Sheet1!A1'){throw 'Unexpected growth result'}
     $phases=[ordered]@{}
     foreach($phase in 'first','full','edit','save'){
@@ -107,9 +117,30 @@ function Read-FanPoint($Job,[string]$Line,$Threads){
         $phases[$phase]=1e6*$seconds
         if($phase -ne 'save'){$phases[$phase+'_published']=$r.($phase+'_published')}
     }
-    # The raw growth record describes the fan oracle. The spill cases have one anchor.
-    if($Job.lookup -and ($r.first_published -ne $Job.rows -or $r.full_published -ne $Job.rows -or $r.edit_published -ne $Job.rows)){
-        throw 'Expected one published result per lookup per phase'
+    # The fan oracle counts checked B cells. Spill cases also publish their C anchors.
+    if($Job.window -or $Job.wave -or $Job.rank -or $Job.interleave){
+        $expected=if($Job.wave){2*$Job.outputs}
+            elseif($Job.rank -or $Job.interleave){$Job.anchors}
+            else{$Job.outputs}
+        foreach($phase in 'edit','restore','reedit'){
+            $seconds=$r.($phase+'_s')
+            $sent=$r.($phase+'_dispatch_s')
+            if($null -eq $seconds -or $null -eq $sent -or $sent -lt 0 -or $sent -gt $seconds -or
+                $r.($phase+'_published') -ne $expected){throw "Invalid edit cycle result for $phase"}
+            $phases[$phase]=1e6*$seconds
+            $phases[$phase+'_published']=$r.($phase+'_published')
+            $phases[$phase+'_dispatch']=1e6*$sent
+        }
+    }
+    if(($Job.rank -or $Job.interleave) -and ($r.first_published -ne $expected -or $r.full_published -ne $expected)){
+        throw 'Unexpected published formula count in array case'
+    }
+    if($Job.wave -and ($r.first_published -ne $expected -or $r.full_published -ne $expected)){
+        throw 'Expected two formulas per spill row'
+    }
+    if(($Job.window -or $Job.lookup -or ($Job.aggregate -and $Job.shape -cin $GapShapes)) -and
+        ($r.first_published -ne $Job.outputs -or $r.full_published -ne $Job.outputs -or $r.edit_published -ne $Job.outputs)){
+        throw 'Expected one published result per formula per phase'
     }
     if(($Job.unique -or $Job.slice) -and ($r.first_published -ne 1 -or $r.full_published -ne 1 -or $r.edit_published -ne 1)){
         throw 'Expected one published anchor per phase'

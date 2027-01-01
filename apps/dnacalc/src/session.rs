@@ -106,7 +106,7 @@ fn settle(addins: &ApplicationAddins, wait: Option<Duration>, session: &mut Host
         // First: an add-in's edit starts the calculation again, with other calls.
         addins.take_messages_on(session);
         let calls = session.host().pending_async();
-        let came = addins.poll(!calls.is_empty());
+        let came = addins.poll(!calls.is_empty(), session.host().calculates_everything());
         // Thousands of clocks always have news, and their cells may never all be answered at once.
         let late = Instant::now() >= end && calls.is_empty() && !session.has_pending_calculation();
         if (late || came.is_empty()) && (!calls.is_empty() || !session.has_pending_calculation()) {

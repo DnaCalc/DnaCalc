@@ -2,11 +2,15 @@
 
 See the measurements and reproduction commands for
 [spills and navigation](FINDINGS.md), [repeated aggregates](AGGREGATES.md),
-[UNIQUE on mixed keys](UNIQUE.md), [sparse range selection](SLICE.md)
-and [shared text lookups](LOOKUP.md).
+[UNIQUE on mixed keys](UNIQUE.md), [sparse range selection](SLICE.md),
+[shared text lookups](LOOKUP.md), [runs of blank cells](GAPS.md),
+[sliding references between formulas](WINDOW.md),
+[blocked spills and linked arrays](WAVE.md),
+[sorting with calculated keys](RANK.md) and
+[shared ranges and changing spills](INTERLEAVE.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
-makes its own single-sheet, macro-free workbooks and never needs a user workbook.
+makes its own macro-free workbooks and never needs a user workbook.
 
 ```powershell
 cargo build --locked --profile perf -p xtask-harness
@@ -148,6 +152,47 @@ the saved-file checks. These counters also apply to UNIQUE and slice tests.
 Older builds only have the sampled memory limit for this worker. Use
 `meta.json` to identify the checkout and binary separately.
 
+### Changing the arrangement of blanks
+
+Use the same `-Aggregate` command with a method and a gap layout. See
+[measurements and full commands](GAPS.md). A run is a contiguous group
+of blanks in the order the range is read, from left to right across each row.
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Aggregate -Shapes 'sum-g32,sum-g33,source-g32,source-g33' -Readers '32,128' -Inputs '256,1024' -Runs 3 -Excel
+```
+
+The source starts at C1. Column A has the same values and gaps before
+the edit. B contains the readers. The `source` method sums A, including
+the edited cell. All other methods read the range starting at C1 and add
+A1 separately. The reader formulas subtract the expected constant and
+add ROW() for the same checks as above. DNA must publish one result per
+reader per calculation.
+
+| Method | Expression or input |
+| --- | --- |
+| sum, source | SUM of the fixed range or the edited range |
+| average, max, median, countblank | Corresponding function on the fixed range |
+| countif, sumif | Criterion 1, which matches every number |
+| filled | SUM with a literal zero in every gap |
+| match, front | Exact MATCH of 2 at the end or 1 at the start of the same data |
+
+Except in the MATCH pair the numbers are all 1 before the edit, with
+zeros added only for `filled`.
+
+| Layout | Where the gaps go |
+| --- | --- |
+| g1 through g64 | 64 blanks in G runs. Leave G − 1 isolated blanks at positions 2, 4, … and the rest together starting at 2G |
+| tail32, tail33 | Reverse the g32 or g33 pattern |
+| row32, row33 | Same sequence in one row, for sum and average |
+| box32, box33 | Same sequence in a 16-column rectangle, for sum and average |
+| packed, alternating | Half the inputs minus one are blank, either together after the first value or at every even position except the last |
+
+Choose 4–8,192 readers and 130–65,536 input positions, with at most
+8,388,608 reader × input pairs. A single row allows 16,382 inputs and
+a rectangle needs a multiple of 16. The packed and alternating layouts
+require even lengths and at most 1,048,576 pairs.
+
 ## UNIQUE with mixed numeric and text keys
 
 See the [measurements and source explanation](UNIQUE.md). Use `-Unique`
@@ -256,3 +301,202 @@ Every query has an exact hit, including in these last two modes.
 
 Only the first three pairs are available with `binary`, `smaller` and
 `larger`. They keep the same prefix throughout the sorted table.
+
+## Sliding references between formulas
+
+Use `-Window` with N readers (`-Readers`, 4–4,096) and an initial width
+M (`-Width`, 1–4,096). These are `rows` and `cols` in the runner output.
+N × M is capped at 4,194,304. See [measurements and commands](WINDOW.md).
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Window -Shapes 'growing,sliding,extent,extent-literals' -Readers '64,256' -Width '64,256' -Runs 3 -Excel
+```
+
+Every workbook has M + N formulas in B and the same number of literal
+row numbers in C. The M seed formulas compute A1 + ROW(). Each reader
+also returns A1 plus its own row. The sliding range covers the M preceding
+B cells. The fixed range covers the first M cells. The growing range
+starts at B1 and ends just before the current row.
+
+| Shape | What the reader does |
+| --- | --- |
+| direct, point | Add one to the preceding result directly or via INDEX of one cell |
+| sliding, growing | Add one to INDEX of the last cell of the indicated range |
+| first, fixed | Select the first cell of the sliding range or last cell of the fixed range and add the row distance |
+| block2, block4, block8, block16, block64, block256 | Keep the start fixed for this many readers. Always select the preceding cell |
+| literals | Select the last cell of the sliding range in C and add one and A1 |
+| extent, extent-fixed, extent-literals | Use only ROWS of the range and subtract its known length |
+| skipped, skipped-fixed, skipped-literals | Place SUM of the range in an unselected IF branch |
+| reverse, reverse-direct, reverse-growing | Put the seeds last and subtract one from the following result using a forward range, one cell or a range ending at the last seed |
+| indirect, relative | Construct the sliding range via INDIRECT in A1 or relative R1C1 notation and select its last cell |
+| indirect-point, indirect-fixed | Use INDIRECT for the preceding cell or the fixed range |
+| offset | Use OFFSET to construct the sliding range and select its last cell |
+| rows-c, index-c, skip-c | Place four identical literal columns in C:F and reference C with ROWS, INDEX or the unselected SUM branch |
+
+For the last group, change the suffix to `-d`, `-e` or `-f` to change
+just the column letter in the reader formulas. B always holds the formulas.
+
+The growth worker's optional `--edit-cycle` is required here. A1 changes
+from 1 to 2, back to 1, then to 2 again without reopening the workbook.
+Both engines check all M + N values after each change. DNA must publish
+M + N results each time and pass both saved-file checks. The three DNA
+`*_dispatch` timings are included in `edit`, `restore` and `reedit`
+respectively. These cases omit navigation.
+
+## Blocked spills and linked arrays
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Wave -Shapes 'error,denied3,denied3-flip' -Depth 1 -Chains '128,512' -Runs 3 -Excel
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Wave -Shapes 'anchor,tail,tail-up,blocked-tail-up' -Depth '8,32,128' -Chains '1,4' -Runs 3 -Excel
+```
+
+Each of the `-Chains` groups occupies `-Depth` rows. Use depth 1 for
+independent rows. Defaults are depths 8, 32 and 64 with 1 and 4 groups.
+Use 1–256 rows per group, 1–4,096 groups, 4–4,096 rows in total and
+depth × total rows ≤ 131,072. The saved rows and cols fields mean depth
+and group count here.
+
+Each row has a formula in C, a potential spill cell in D and a
+literal 99 in E. A1 goes from 1 to 2, back to 1, then to 2 again. The
+first state depends on the shape. In the second state C returns 2,
+optionally spilling another 2 into D. Append `-flip` to swap states.
+
+| Shape | First state | Second state | Signal |
+| --- | --- | --- | --- |
+| scalar, error | 1 or #N/A respectively | Single cell | A1 |
+| denied3, denied4, denied64, denied256 | #SPILL! at the specified request width | Single cell | A1 |
+| one, quarter, half, last, even | First row, first quarter, first half, last half or even rows request three cells. Others return #N/A | Single cell | A1 |
+| independent, anchor, tail, hash | 1 with D blank | Two cells | See below |
+| fixed-anchor, fixed-tail | Two ones | Two cells | See below |
+| blocked-independent, blocked-anchor, blocked-tail | #SPILL! from a three-cell request | Two cells | See below |
+
+For `error`, `one`, `quarter`, `half`, `last` and `even`, the optional
+`plain-` and `marked-` prefixes replace the non-blocked formulas with
+the same scalar expression returning #N/A or 2. Only `marked-` gives
+those formulas dynamic array metadata. These pairs omit `-flip`.
+
+The first formula in each group reads A1. The others read A1
+(`independent`), the preceding C (`anchor`), the preceding D (`tail`)
+or the column count of the preceding C# (`hash`). Append `-up` before
+any `-flip` to run these groups from bottom to top.
+
+Each B formula uses only its own C and D to encode the observed state.
+It checks blank tails, both values of a two-cell result and the expected
+error type as applicable. Both engines must see the row number plus the
+current input in every B cell after every phase. DNA must publish two
+formulas per row each time and pass the saved-file checks. These cases
+use the same edit cycle and timing conventions as the window tests.
+See [the measurements and full commands](WAVE.md).
+
+## Sorting with calculated keys
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Rank -Length 128 -Group '8,32,128' -Shapes 'second,second-direct,second-ref,second-static' -Runs 3 -Excel
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Rank -Length 128 -Group '1,2,3' -Shapes 'indirect-array-calc,indirect-array-one-calc,array-calc' -Runs 3 -Excel
+```
+
+One dynamic formula in B1 must spill the consecutive integers 1 to N
+plus A1. The edit cycle goes from 1 to 2 to 1 to 2. Both engines
+verify the entire column of N outputs after each phase. Excel checks
+the next cell is blank. DNA checks the number of published results,
+the saved cache and the reopened calculation. Compare the first
+calculation separately from the warmed one. See [measurements and
+reproduction commands](RANK.md).
+
+`-Length` is N and `-Group` is K (rows and cols in the raw data).
+Use 4 ≤ N ≤ 256 and 1 ≤ K ≤ N. Defaults are lengths 64, 128 and 256,
+K of 16 and 64, and shapes second, second-ref, second-direct and
+second-static. Two sets of shapes vary different quantities.
+
+### Number of calculated keys
+
+The first K cells in E are formulas returning the row number plus
+zero times A1. The rest are literal row numbers. C holds the IDs
+1 to N, and D is all ones. R below means `INDIRECT("E1:EN")` with
+N replaced by the last row. Each result also adds A1.
+
+| Shape | Expression or comparison |
+| --- | --- |
+| read, plus, direct-plus | R, R+0 or the literal range reference plus zero |
+| material, sort-plus | SORT of R or R+0 |
+| filter, filter-plus | FILTER of R or R+0, keeping all positive IDs |
+| sum-plus | Add SUM of R+0 to the IDs and subtract the expected sum |
+| sort-key, second, third-key | SORTBY on R+0 after zero, one or two constant keys |
+| second-ref, second-offset, second-direct | Change second to R alone, OFFSET plus zero or the direct range plus zero |
+| second-static | Add zero times SUM of the direct range to second |
+| second-last | As second, with the last K rows calculated |
+| pre-first, pre-last, pre-rows | Add zero times E1, the last E cell or ROWS of E1 through EN to second |
+| pre-at | Calculate all N keys, then vary which E row K appears in the zero term of the formula |
+| pre-dead, pre-other | Include SUM of the E range in an unselected IF branch or add zero times SUM of C |
+| distinct, distinct-plus, distinct-direct, distinct-static | UNIQUE of R, R+0, the direct range plus zero, or R+0 with a separate zero times SUM of E |
+| swap, fixed, swap-offset, fixed-offset | Use E or F as the second key, switching columns on each edit or always using E, via INDIRECT or OFFSET |
+
+The two-column cases put K formulas in each key column. In the
+switching cases the unused column negates the first K IDs, so a stale
+choice changes the order for K ≥ 2.
+
+### Number of tied IDs
+
+In these shapes K is the size of each group of tied IDs. C contains
+IDs from N down to 1. D contains their group numbers and E duplicates
+the IDs. SORTBY uses D first and E to break ties unless specified.
+
+| Shape | Keys |
+| --- | --- |
+| by, array | E as a reference or E+0 as an array after D |
+| indirect, indirect-array, offset | E via INDIRECT, INDIRECT plus zero or OFFSET after D |
+| single, indirect-single, offset-single | E as the sole key, directly or via INDIRECT or OFFSET |
+| third, both | Repeat D, then use E. For both, add zero to the last two keys |
+| switch, switch-array | Switch the primary key between D and C. The secondary key is E or E+0 |
+| sort | SORT of C alone |
+
+Optional suffixes in order are `-asc` or `-zip` for ascending or
+alternating low and high IDs, `-one` to group only the lowest K IDs,
+then `-calc` for N calculated E keys. Where E is used, the calculated
+variant reverses both the sign of E and the sort direction on each
+edit. Literal-key cases allow N up to 16,384.
+
+## Shared ranges and changing spills
+
+```powershell
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Interleave -Readers '32,128' -Inputs '1024,8192' -Shapes 'sum-side,sum-halfway,sum-below' -Runs 3 -Excel
+pwsh -NoProfile -File tools/scale-suite/run.ps1 -Interleave -Readers 128 -Inputs 4096 -Shapes 'match-1,match-2,match-3,match-all' -Runs 3 -Excel
+```
+
+N readers use the same M literal integers 1 through M in G. Dynamic
+arrays in C can expand into D or E. None can reach G. Changing A1
+from 1 to 2 to 1 to 2 changes the values of the arrays and normally
+switches their width from one to two columns and back. Every B result
+must equal its row number plus A1. Each query checks its expected
+answer. Spill checks cover C and the values or blanks in the tail.
+DNA must publish all formulas each time and pass the saved-file checks.
+These cases use the window edit cycle without navigation.
+See [measurements and commands](INTERLEAVE.md).
+
+Use `-Readers` for N (4–1,024) and `-Inputs` for M (4–32,768),
+with N × M ≤ 4,194,304. Defaults are 16, 64 and 256 readers,
+256 and 4,096 inputs, and shapes sum-1, sum-all, match-1 and match-all.
+
+Choose a shape as `method-layout` with one optional suffix.
+
+| Method | What the B reader checks |
+| --- | --- |
+| sum, zero | SUM of G, with an extra zero argument in zero |
+| match, xmatch, lookup | Exact MATCH, XMATCH or VLOOKUP for M, at the end |
+| front, index | Exact MATCH for 1 at the start or INDEX of element M |
+| countif | Exactly one occurrence of M |
+
+| Layout | Calculation order and checks |
+| --- | --- |
+| side, halfway, below | Independent readers in B1 through BN. Start the arrays in C at row 1, after half the readers, or after all readers. Another N formulas below the readers check the arrays. |
+| free | Each reader also checks the array on its own row. No dependencies between rows. |
+| 1, 2, 3, 4, 8, 16, 32, 64, all | Each reader checks its own array. Zero times the previous result creates a chain. Each block calculates its C formulas first, then its B formulas. The final block may be shorter. |
+
+| Suffix | Change |
+| --- | --- |
+| -fixed, -scalar | Keep width at two or one throughout |
+| -shrink, -resize | Switch from two columns to one or from two to three |
+| -local, -remote | Duplicate G on a second sheet. Read the original or the copy |
+| -every2, -every4, -every8, -every16, -every32 | Only every kth array changes width, starting at row one of the array group |
+| -pack2, -pack4, -pack8 | Change the same number of widths as every k, starting with consecutive anchors |
+| -height2, -height3, -height4, -height8, -height16, -height32, -height64, -heightAll | For side, halfway and below only, use taller arrays for the same N output rows. The last array may be shorter. |

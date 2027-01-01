@@ -692,6 +692,9 @@ pub fn complete_in(text: &str, caret: usize, scope: &Scope) -> Option<Completion
             let descriptor = (kind == ProposalKind::Registered)
                 .then(|| scope.descriptor(name).cloned())
                 .flatten();
+            if descriptor.as_ref().is_some_and(|descriptor| descriptor.hidden) {
+                return;
+            }
             // The provider's own spelling, where it documented the function (the table folds names).
             let label = descriptor
                 .as_ref()
@@ -1303,6 +1306,9 @@ mod tests {
             .unwrap();
         assert_eq!(proposal.label(), "MyAdd");
         assert_eq!(proposal.descriptor.as_ref(), Some(&descriptor));
+        let hidden = crate::CallableDescriptor { hidden: true, ..descriptor.clone() };
+        let hiding = complete_in("=MyA", 4, &Scope { described: vec![hidden], ..scope.clone() });
+        assert!(hiding.is_none_or(|found| found.proposals.iter().all(|p| p.kind != ProposalKind::Registered)));
         assert_eq!(descriptor.signature(), "MyAdd(first, second)");
         assert_eq!(
             descriptor.signature_pieces(1),
