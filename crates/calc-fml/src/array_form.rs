@@ -1033,9 +1033,10 @@ impl Walk<'_, '_> {
             // and PIVOTBY's field_headers and depths) takes one value: an array there runs the call
             // once per element, though their ranges make no dynamic array (Excel 16.0.20625,
             // sweep280 money r9 TRIM1, r11 TR1, GBV: `=ROWS(INDEX(TRIMRANGE(B1:B10,{1,2}),2))` 5,
-            // `=COLUMNS(TRIMRANGE(B1:B10,{1,2}))` 2, `=ROWS(GROUPBY({"a";"b";"c"},{1;2;3},SUM,{0;0}))` 2).
+            // `=COLUMNS(TRIMRANGE(B1:B10,{1,2}))` 2, `=ROWS(GROUPBY({"a";"b";"c"},{1;2;3},SUM,{0;0}))` 2), and so does a range there:
+            // `=SUM(TRIMRANGE(J1:J2,K1:K2))` is 0 over two rows of 0, not the 1 in J2 (16.0.20729, fuzz-20270101T1955).
             let lifts_value = takes_ranges
-                && (shape.constant_array || shape.array_result)
+                && (shape.constant_array || shape.array_result || shape.multi)
                 && declaration.is_some_and(|declaration| {
                     declaration
                         .parameter(position)

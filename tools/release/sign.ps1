@@ -14,7 +14,7 @@
     1. .\sign.ps1 -Phase Payload -PackageDir <folder>
        <folder> is the output of `cargo xtask package onecalc`: DNA-Calc\, DNA-OneCalc\,
        package-manifest.json and the zips. Checks every file against package-manifest.json, signs
-       the executables and libraries (in DNA Kode's folder only those without a signature of
+       the executables and libraries (in the IDE's folder only those without a signature of
        their maker), writes the signed sizes and SHA-256 back into
        package-manifest.json and rebuilds the zips from the signed folders.
 
@@ -160,7 +160,7 @@ function Test-SignedBy([string]$Path, $Cert) {
     ($signature.Status -eq 'Valid') -and ($signature.SignerCertificate.Thumbprint -eq $Cert.Thumbprint) -and ($null -ne $signature.TimeStamperCertificate)
 }
 
-# A library in DNA Kode's folder that its own maker signed, such as Microsoft, keeps that signature. Signing it again would
+# A library in the IDE's folder that its own maker signed, such as Microsoft, keeps that signature. Signing it again would
 # also change the file in every release, and updates would have to bring it each time.
 function Test-SignedByMaker([string]$Path, [string]$Name) {
     ($Name -match '[\\/]') -and ((Get-AuthenticodeSignature -LiteralPath $Path).Status -eq 'Valid')

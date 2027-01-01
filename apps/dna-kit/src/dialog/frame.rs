@@ -96,11 +96,9 @@ pub enum Commit {
     EditRange(crate::dialogs::edit_ranges::Step),
     /// Keep these as the user's own fill lists. No workbook changes.
     FillLists(Vec<Vec<String>>),
-    /// Calculate as this processor and this version of Excel, and keep that as the person's own setting. What is
-    /// absent stays.
-    CalculateAs { processor: Option<calc_skin::Processor>, excel: Option<u32> },
-    /// Show Aptos in Morrow Sans or not, and show the sign for a missing font or not. What is absent stays.
-    Compatibility { own: Option<bool>, sign: Option<bool> },
+    /// The person's own settings for what depends on the computer: whether Aptos is shown in Morrow Sans, whether the card
+    /// for a missing font is shown, and as which processor and version of Excel to calculate. What is absent stays.
+    Compatibility { own: Option<bool>, card: Option<bool>, processor: Option<calc_skin::Processor>, excel: Option<u32> },
     /// Change what macros may do, in the open workbook and in those the person has not decided about.
     MacroSecurity(crate::dialogs::macro_security::Change),
     /// Let tables do this by themselves, and keep that as the person's own setting.
@@ -583,20 +581,18 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
         Commit::EditRange(step) => crate::dialogs::edit_ranges::proceed(session, target, step, range)?,
         Commit::Run(operation, notice) => session.operate(operation, notice),
         Commit::FillLists(lists) => crate::fill_lists::set(session, lists),
-        Commit::CalculateAs { processor, excel } => {
+        Commit::Compatibility { own, card, processor, excel } => {
+            if let Some(own) = own {
+                crate::fonts::choose(own);
+            }
+            if let Some(card) = card {
+                crate::notice::show(crate::fonts::NOTICE, card);
+            }
             if let Some(processor) = processor {
                 crate::processor::choose(session, processor);
             }
             if let Some(version) = excel {
                 crate::excel_version::choose(session, version);
-            }
-        }
-        Commit::Compatibility { own, sign } => {
-            if let Some(own) = own {
-                crate::fonts::choose(own);
-            }
-            if let Some(sign) = sign {
-                crate::notice::show(crate::fonts::NOTICE, sign);
             }
         }
         Commit::MacroSecurity(change) => crate::dialogs::macro_security::apply(session, change),

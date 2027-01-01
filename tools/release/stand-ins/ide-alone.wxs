@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A stand-in for the installer of DNA Calc IDE alone, for tools/release/Try-OneFolder.ps1. Never published. The UpgradeCode, the
+     folders and the registry key are those of the real one. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="6D1B7C52-3E4A-4F8B-9A60-2C5D8E7F1B93" Name="DNA Calc IDE" Language="1033" Version="0.3.9"
+           Manufacturer="DNA Kode" UpgradeCode="EAC504F9-6564-471A-9C0F-CEE5EA919EFF">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Description="Stand-in" Comments="Stand-in" />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer one is installed." />
+    <Media Id="1" Cabinet="ide.cab" EmbedCab="yes" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsDir" Name="Programs">
+          <Directory Id="INSTALLDIR" Name="DnaCalc">
+            <Directory Id="IDEDIR" Name="IDE">
+              <Component Id="Ide" Guid="0F5A3B8E-7C21-4D96-8E4B-A1C9D2F06735">
+                <File Id="IdeExe" Name="CalcIDE.exe" Source="$(var.Src)/IDE/CalcIDE.exe" />
+                <File Id="Loader" Name="CalcIDE.Loader.exe" Source="$(var.Src)/IDE/CalcIDE.Loader.exe" />
+                <File Id="Same" Name="same.dll" Source="$(var.Src)/IDE/same.dll" />
+                <File Id="Text" Name="text.txt" Source="$(var.Src)/IDE/text.txt" />
+                <File Id="Only" Name="only-alone.txt" Source="$(var.Src)/IDE/only-alone.txt" />
+                <RegistryValue Root="HKCU" Key="Software\DNA Calc\IDE" Name="InstallDir" Type="string" Value="[IDEDIR]" KeyPath="yes" />
+                <RemoveFolder Id="RemoveIde" On="uninstall" />
+              </Component>
+            </Directory>
+            <Directory Id="VBADIR" Name="CalcVBA">
+              <Component Id="Vba" Guid="9E4D7A16-5B3F-4C82-B7D0-6F8A1E2C9B54">
+                <File Id="Service" Name="calcvba-service.exe" Source="$(var.Src)/CalcVBA/calcvba-service.exe" />
+                <File Id="Cli" Name="calcvba-cli.exe" Source="$(var.Src)/CalcVBA/calcvba-cli.exe" />
+                <RegistryValue Root="HKCU" Key="Software\DNA Calc\IDE" Name="CalcVba" Type="integer" Value="1" KeyPath="yes" />
+                <RemoveFolder Id="RemoveVba" On="uninstall" />
+              </Component>
+            </Directory>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Component Id="Entry" Guid="C7B20E95-4A6D-4138-9F57-D3E8B5A1046C">
+          <Shortcut Id="StartMenu" Name="DNA Calc IDE" Target="[IDEDIR]CalcIDE.Loader.exe" WorkingDirectory="IDEDIR" />
+          <RegistryValue Root="HKCU" Key="Software\DNA Calc\IDE" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </Directory>
+    <Feature Id="Main" Level="1">
+      <ComponentRef Id="Ide" />
+      <ComponentRef Id="Vba" />
+      <ComponentRef Id="Entry" />
+    </Feature>
+  </Product>
+</Wix>

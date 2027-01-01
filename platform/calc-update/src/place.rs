@@ -12,8 +12,12 @@ use std::{
 /// What a program says of itself.
 #[derive(Clone, Debug)]
 pub struct Program {
-    /// What the site calls it: `dna-calc-windows-x64`.
+    /// What the site calls it: `dnacalc-windows-x64`.
     pub product: String,
+    /// The product's name before. This program finishes an update of that name, and looks for none.
+    pub formerly: Option<String>,
+    /// Folders with helpers, which run on for some minutes: as beside the program, one that runs is put aside by an update.
+    pub helpers: Vec<String>,
     pub build: u64,
     /// The public keys whose signatures count.
     pub keys: Vec<String>,
@@ -137,6 +141,25 @@ fn note(path: &Path) -> Option<String> {
     fs::read_to_string(path).ok()
 }
 
+/// The state's folder of the installation in `install`, which has the form of `canonicalize`: versions that are out find their
+/// state by it.
+fn state_of(install: &Path, updates: &Path) -> PathBuf {
+    let mut key = install.to_string_lossy().into_owned();
+    if cfg!(windows) {
+        key = key.to_lowercase();
+    }
+    updates.join(&crate::sha256(key.as_bytes())[..16])
+}
+
+/// Removes the state of an installation that is gone: what was prepared for it can be large. `exe` is where its program was,
+/// in a folder beside that of the program that runs, `here`.
+pub fn forget(here: &Path, exe: &Path, updates: &Path) -> io::Result<()> {
+    let folder = exe.parent().and_then(Path::file_name);
+    let here = here.canonicalize()?;
+    let Some((folder, beside)) = folder.zip(here.parent().and_then(Path::parent)).filter(|_| !exe.exists()) else { return Ok(()) };
+    crate::stage::clear(&state_of(&beside.join(folder), updates))
+}
+
 impl Place {
     /// The installation that `exe` belongs to, with its state in a folder of its own under `updates`. The program is in its
     /// main folder, or in `bin` below it.
@@ -146,12 +169,7 @@ impl Place {
         let (folder, name) = named.ok_or_else(|| io::Error::other("the program's file has no usable name"))?;
         let above = folder.parent().filter(|_| folder.ends_with("bin"));
         let (install, name) = above.map_or_else(|| (folder, name.to_owned()), |above| (above, format!("bin/{name}")));
-        // On Windows this has the form of `canonicalize`, and must keep it: versions that are out find their state by it.
-        let mut key = install.to_string_lossy().into_owned();
-        if cfg!(windows) {
-            key = key.to_lowercase();
-        }
-        let state = updates.join(&crate::sha256(key.as_bytes())[..16]);
+        let state = state_of(install, updates);
         fs::create_dir_all(state.join("running"))?;
         fs::create_dir_all(state.join("reopen"))?;
         Ok(Self { program, install: plain(install), exe: name, state })

@@ -3,6 +3,7 @@
 //! DNA Calc may be forked. A fork with our identity would take our next release for its own update, send us reports about
 //! its changes, and share settings and COM keys with an installed DNA Calc. So all of it stands in one value, [`THIS`], in
 //! a file of its own (`this.rs`) that a fork changes. `cargo xtask package` refuses a build whose identity has [`faults`].
+pub mod places;
 mod this;
 pub use this::THIS;
 

@@ -408,6 +408,8 @@ pub struct HostState {
     pub(crate) book_protection: Option<Option<calc_doc::BookProtection>>,
     /// Who the edit under way comes from (dc-l74t0): a program inside an object-model write, else a person.
     pub(crate) editor: crate::Editor,
+    /// Whether that program is a Guarded macro or add-in ([`crate::HostState::formulas_limited`]).
+    pub(crate) guarded_code: bool,
     /// `Workbook.DisplayDrawingObjects` as set since the file was opened, saved as `showObjects`.
     pub(crate) display_objects: Option<calc_doc::DisplayObjects>,
     /// The definitions whose names were searched for the macro language's functions. An edit of cells
@@ -587,13 +589,7 @@ impl HostState {
                 .or_else(|| book.absolute_target.clone())
                 .or_else(|| book.file_name.clone())
                 .unwrap_or_else(|| format!("[{number}]"));
-            let capability = crate::formula_policy::external_link_capability(&subject);
-            let allowed = self.formula_policy.borrow_mut().decide_and_audit(
-                capability,
-                "ExternalLink",
-                subject,
-            );
-            if !allowed {
+            if !self.formula_policy.borrow_mut().decide_open_workbook(subject) {
                 return Err("policy denied external workbook link (dc-hk7im)");
             }
         }
@@ -813,6 +809,27 @@ impl HostState {
         }
     }
 
+    /// Whether a Guarded macro or add-in changed what this workbook calculates. Its formulas then reach outside it only
+    /// where they did before, whatever the level, until [`Self::lift_formula_limit`].
+    pub fn formulas_limited(&self) -> bool {
+        self.formula_policy.borrow().limited()
+    }
+
+    /// Hold this workbook's formulas as after such a change, for a file that was saved after one.
+    pub fn limit_formulas(&mut self) {
+        self.formula_policy.borrow_mut().limit();
+    }
+
+    /// The person decided about the workbook as it is now. Whether formulas were held back, which then want calculating.
+    pub fn lift_formula_limit(&mut self) -> bool {
+        let held = self.formula_policy.borrow_mut().lift_limit();
+        if held {
+            self.published = None;
+            self.last_failure = None;
+        }
+        held
+    }
+
     /// Snapshot of outside-reach decisions recorded on formula routes since the last drain.
     pub fn formula_audit(&self) -> Vec<crate::FormulaAuditRecord> {
         self.formula_policy.borrow().audit.clone()
@@ -998,6 +1015,7 @@ impl HostState {
             unlocked_ranges: std::collections::BTreeSet::new(),
             book_protection: None,
             editor: crate::Editor::Person,
+            guarded_code: false,
             display_objects: None,
             macro_names_seen: None,
             saved: Some(saved),
@@ -1027,13 +1045,14 @@ impl HostState {
             self.options.clone(),
         );
         host.editor = self.editor;
+        host.guarded_code = self.guarded_code;
         host.axis_edits = self.axis_edits.clone();
         host.moves = self.moves.clone();
         host.rtd_moves = self.rtd_moves.clone();
         host.file = self.file.clone();
         host.application = self.application.clone();
         host.formula_policy = std::rc::Rc::new(std::cell::RefCell::new(
-            crate::formula_policy::FormulaPolicyState::new(self.formula_policy()),
+            self.formula_policy.borrow().of_copy(),
         ));
         host.sheet_view_overrides = std::cell::RefCell::new(std::rc::Rc::new(std::cell::RefCell::new(self.overrides().borrow().clone())));
         host.sheet_protection_saves = self.sheet_protection_saves.clone();
@@ -1721,6 +1740,22 @@ impl HostState {
         self.engine.spill(anchor).or_else(of_file).map(|spill| spill.area())
     }
 
+    /// The cells that `array` fills: those of its definition where it is fixed, and those it fills now where it is dynamic,
+    /// for then the definition tells how far it reached in the file.
+    pub(crate) fn array_extent(&self, array: &calc_doc_model::ArrayFormula) -> GridArea {
+        if array.kind() == calc_doc_model::ArrayKind::Legacy {
+            return array.area();
+        }
+        let anchor = array.anchor();
+        let area = self.spill_area(anchor).unwrap_or_else(|| match self.engine.result(anchor) {
+            Some(calc_engine::FormulaResult::Calculated { .. }) => GridArea::cell(anchor),
+            _ => array.area(),
+        });
+        // What was entered there since stands in its way.
+        let entered = self.model.cells(area).into_iter().flatten().any(|(at, _)| at != anchor);
+        if entered { GridArea::cell(anchor) } else { area }
+    }
+
     /// What the formula in the cell `at` reads (dc-gf0, a skin's dependency trace): each placed
     /// reference and each area its last evaluation computed (INDIRECT's, OFFSET's, a spill's),
     /// as areas in the order the engine holds them, each once. Whole rows or columns are the
@@ -1921,7 +1956,7 @@ impl HostState {
         let tables = definitions.data_tables().iter().map(|table| table.area());
         let filled: Vec<GridArea> = legacy
             .chain(tables)
-            .filter(|area| area.sheet() == sheet && area.cell_count() > 1)
+            .filter(|area| area.sheet() == sheet)
             .collect();
         if filled.is_empty() {
             return inputs;

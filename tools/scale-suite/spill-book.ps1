@@ -1,4 +1,4 @@
-function Write-SpillBook($Job,$Template,$formula,[scriptblock]$WriteRows){
+function Write-SpillBook($Job,$Template,$formula,[scriptblock]$WriteRows,[string]$DefinedNames=''){
     # Reuse the growth harness's dynamic-array metadata and relationships.
     # Only a tiny, locally generated SEQUENCE book is used as the template.
     [IO.File]::Copy($Template,$Job.path,$false)
@@ -8,6 +8,7 @@ function Write-SpillBook($Job,$Template,$formula,[scriptblock]$WriteRows){
         $reader=[IO.StreamReader]::new($book.Open())
         try {$xml=$reader.ReadToEnd()} finally {$reader.Dispose()}
         if(!$xml.Contains('name="Grid"')){throw 'Unexpected scale workbook'}
+        if($DefinedNames){$xml=$xml.Replace('</sheets>','</sheets>'+$DefinedNames)}
         $book.Delete()
         $writer=[IO.StreamWriter]::new($zip.CreateEntry('xl/workbook.xml').Open())
         try {$writer.Write($xml.Replace('name="Grid"','name="Sheet1"'))} finally {$writer.Dispose()}

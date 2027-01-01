@@ -35,6 +35,14 @@ Each workbook and each add-in has a level of its own, which the person chooses i
 - **A workbook and an add-in stay apart.** An add-in's functions, commands, events and panes have the add-in's level in every workbook,
   also in one that is Guarded or Off. So a Guarded workbook can call a function of an add-in that the person made Unguarded.
 - **Formulas** that reach outside the workbook follow the workbook's level (`FormulaPolicy::for_workbook_level`).
+  Guarded code can write into every open workbook, and a formula or value in one at Unguarded would reach outside for it. So
+  once Guarded code changes what such a workbook calculates, its formulas go on reaching what they reached before and nothing new
+  (`FormulaPolicyState::limit`), until the person presses Allow or chooses the workbook's level. Saving keeps that in
+  `workbooks.json`. Values of other open workbooks are not held, because macros of every level read those. What counts is the code
+  that runs: a macro at Unguarded that a Guarded one calls works for the Guarded one. Started later by `OnTime`, `OnKey` or
+  `OnUndo` nothing would hold it, so Guarded code starts only Guarded macros that way.
+- **Live data in Formula Explorer.** `RTD` starts the COM server that the formula names. In a session that comes from a file it
+  waits for the person's Allow, unless the level is Unguarded or the person enabled the file's macros (`Session::allow_rtd`).
 - **A page** (the browser, `dnacalc serve`) offers Off and Guarded for the open workbook, and keeps nothing. A page cannot tell where a
   file came from, so nothing of it runs before the person's own press on Run Guarded, which starts all its macros, those of
   events too (Govert, 2026-12-28). The page's default level starts no file; it is for add-ins and for macros that are

@@ -31,6 +31,11 @@ pub struct FileMacros {
     /// hold any more.
     #[serde(default)]
     pub changed: Option<MacroSecurity>,
+    /// What the formulas of a workbook at Unguarded ask for outside it and do not get, because a Guarded macro changed
+    /// the workbook: each a function and what it asks for. [`crate::Operation::SetWorkbookMacros`] with the workbook's
+    /// own level as it is allows them.
+    #[serde(default)]
+    pub held_formulas: Vec<String>,
 }
 
 impl FileMacros {

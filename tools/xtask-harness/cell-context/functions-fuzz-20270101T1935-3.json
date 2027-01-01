@@ -1,0 +1,3 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"fuzz-20270101T1935-3 0000":{"names":{},"sheets":[{"cells":{"C1":"0x0000000000000000","C2":"0x0000000000000000"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=TOCOL(IFNA(#N/A,B1),C1:C2)","function":"TOCOL","id":"fuzz-20270101T1935-3 0000","layout":"fuzz-20270101T1935-3 0000","layout_sha":"bf501c943ba886141c72e427648e738144871d29babdf3a5e51448653ad91aae"}
+]}

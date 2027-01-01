@@ -97,6 +97,3 @@ required-features = ["window"]
 name = "mac_page"
 harness = false
 required-features = ["window"]
-
-[target.'cfg(windows)'.dev-dependencies]
-windows = { version = "=0.61.3", features = ["Win32_Storage_FileSystem"] } # reads a Start menu entry back

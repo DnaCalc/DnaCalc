@@ -22,7 +22,7 @@ mod place;
 pub mod release;
 mod stage;
 
-pub use place::{Entry, Held, Kind, Place, Program, Running};
+pub use place::{Entry, Held, Kind, Place, Program, Running, forget};
 pub use release::Release;
 pub use stage::{Found, Get};
 

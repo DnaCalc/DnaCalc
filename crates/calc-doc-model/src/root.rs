@@ -765,9 +765,13 @@ impl ModelRoot {
         &self.definitions
     }
 
-    /// The array formula whose area holds `at`, its anchor included.
+    /// The array formula whose area holds `at`, its anchor included. A cell with an entry of its own belongs to no dynamic
+    /// array, whatever that one filled in the file.
     pub fn array_containing(&self, at: CellKey) -> Option<&ArrayFormula> {
-        self.definitions.array_containing(at)
+        let entered = |array: &ArrayFormula| {
+            matches!(array.kind(), ArrayKind::Dynamic { .. }) && array.anchor() != at && self.cell(at).is_some()
+        };
+        self.definitions.array_containing(at).filter(|array| !entered(array))
     }
 
     pub fn sheet_by_key(&self, key: SheetKey) -> Option<&SheetEntry> {

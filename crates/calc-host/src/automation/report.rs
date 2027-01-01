@@ -712,7 +712,7 @@ impl WorkbookAutomation {
         let mut around = None;
         self.with_access(|access| {
             if let Access::Session(session, _) = access {
-                around = Some(crate::filter::current_region_of(session.host(), selected.areas()[0].first()));
+                around = Some(crate::filter::current_region(session.host(), selected.areas()[0].first()));
             }
             Ok(())
         })?;

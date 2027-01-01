@@ -584,7 +584,7 @@ pub struct MacroHistory {
 }
 
 /// Hears where the workbook's file is and what it holds now.
-pub type FileWritten = Rc<dyn Fn(&str, &[u8])>;
+pub type FileWritten = Rc<dyn Fn(&str, &[u8], bool)>;
 
 /// Gives those of the asked requests that have returned, each once.
 pub type AsyncSource = std::rc::Rc<dyn Fn(&[u64]) -> Vec<(u64, calc_doc_model::value::CalcValue)>>;
@@ -873,6 +873,26 @@ impl HostSession {
         self.host.set_formula_policy(policy);
     }
 
+    /// Whether a Guarded macro or add-in changed what the workbook calculates, so that its formulas reach nothing new.
+    pub fn formulas_limited(&self) -> bool {
+        self.host.formulas_limited()
+    }
+
+    /// Whether that holds them back from more than their level does.
+    pub fn formulas_held(&self) -> bool {
+        self.formulas_limited() && self.formula_policy().level() == calc_object_model::policy::MacroSecurity::Unguarded
+    }
+
+    /// Hold the formulas as after such a change, for a file that was saved after one.
+    pub fn limit_formulas(&mut self) {
+        self.host.limit_formulas();
+    }
+
+    /// The person decided about the workbook as it is now. Whether formulas were held back, which then want calculating.
+    pub fn lift_formula_limit(&mut self) -> bool {
+        self.host.lift_formula_limit()
+    }
+
     /// Snapshot of outside-reach decisions recorded on formula routes since the last drain.
     pub fn formula_audit(&self) -> Vec<crate::FormulaAuditRecord> {
         self.host.formula_audit()
@@ -996,14 +1016,15 @@ impl HostSession {
     pub fn file_location(&self) -> Option<&str> {
         self.file_location.as_deref()
     }
-    /// `told` hears the place and the bytes of the workbook's file each time DNA Calc has written it, whoever saved.
+    /// `told` hears the place and the bytes of the workbook's file each time DNA Calc has written it, whoever saved, and
+    /// whether its formulas are held ([`Self::formulas_held`]).
     pub fn on_file_written(&mut self, told: Option<FileWritten>) {
         self.file_written = told;
     }
     /// The workbook's file, whose place the session knows by now, holds `bytes`.
     pub fn file_was_written(&self, bytes: &[u8]) {
         if let (Some(told), Some(place)) = (&self.file_written, &self.file_location) {
-            told(place, bytes);
+            told(place, bytes, self.formulas_held());
         }
     }
     /// What a save as the file `full_name` does with the links to files, whose addresses are relative to the folder of

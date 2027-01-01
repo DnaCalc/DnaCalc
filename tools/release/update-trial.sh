@@ -8,7 +8,7 @@
 set -eu
 page=$(realpath "$1") out=$(realpath -m "$2")
 here=$(dirname "$(realpath "$0")") root=$(realpath "$(dirname "$0")/../..")
-product=dna-calc-windows-x64 target=x86_64-pc-windows-msvc
+product=dnacalc-windows-x64 target=x86_64-pc-windows-msvc
 [ ! -e "$out" ] || { echo "update-trial.sh: $out is there already" >&2; exit 1; }
 cd "$root"
 case $(uname) in

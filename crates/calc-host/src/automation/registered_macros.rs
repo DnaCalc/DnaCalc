@@ -211,11 +211,16 @@ impl HostRuntime {
 
     /// Whose `procedure` is when `workbook` registers it: an add-in's command stays when the workbook closes.
     fn macro_owner(&self, workbook: u64, procedure: &str) -> u64 {
-        if !self.project_knows(workbook, procedure) && self.addin_command(procedure).is_some() {
+        if !self.project_knows(workbook, procedure) && self.addin_command(procedure).is_some() && !self.registers_guarded(workbook) {
             NO_WORKBOOK
         } else {
             workbook
         }
+    }
+
+    /// Whether Guarded macros of `workbook` register. Like `Application.Run` from them, that starts no add-in's command.
+    fn registers_guarded(&self, workbook: u64) -> bool {
+        self.registered_macro_runner(workbook).is_some_and(|runner| runner.runs_guarded())
     }
 
     /// Run a macro that `workbook` registered.
@@ -223,6 +228,9 @@ impl HostRuntime {
         if !self.project_knows(workbook, procedure)
             && let Some(commands) = self.addin_command(procedure)
         {
+            if self.registers_guarded(workbook) {
+                return Err(AutoError::excel(1004, format!("A Guarded macro cannot start the add-in's command '{procedure}'.")));
+            }
             return commands.run(procedure).map_err(|why| AutoError::excel(1004, why));
         }
         // An add-in can name a macro of the workbook that is in front.

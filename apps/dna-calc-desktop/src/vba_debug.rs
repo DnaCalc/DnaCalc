@@ -1,5 +1,5 @@
 //! Debug VBA (dc-21icn): the project of Classic's workbook under CalcVBA's debugger, on the thread
-//! that owns the page's workbook, so an IDE (DNA Kode, through `calcvba-cli dap`) attaches to this
+//! that owns the page's workbook, so an IDE (DNA Calc IDE, through `calcvba-cli dap`) attaches to this
 //! process by its id.
 //!
 //! [`VbaDebugging::start`] compiles the window's project again for the debugger

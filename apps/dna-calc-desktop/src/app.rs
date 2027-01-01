@@ -286,9 +286,9 @@ struct App {
     /// refusal is reported once.
     vba_debugging: RefCell<Option<crate::vba_debug::VbaDebugging>>,
     vba_debug_tried: Cell<Option<calc_skin::WorkbookId>>,
+    calc_ide_start: macro_tools::CalcIdeStart,
     /// The add-ins of the command line that did not load, until the page has said so.
     not_loaded: RefCell<Vec<PathBuf>>,
-    dna_kode_start: macro_tools::DnaKodeStart,
     /// What opens once the person has chosen an editor in the Workshop.
     waiting: RefCell<Option<workshop::Waiting>>,
     /// The page's messages that arrived while VBA was stopped and wait for the stopped call to return,
@@ -1103,6 +1103,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let settings = calc_platform_desktop::macro_security::default_folder();
     // Before a window shows: while an update exchanges the program's files, the new program opens what this one was given.
     let Some(updates) = update::Updates::enter(&o, &settings) else { return Ok(()) };
+    #[cfg(windows)]
+    crate::updates::follow_move();
     let opening = o.open.as_deref().map(read_open_file).transpose()?;
     #[cfg(not(windows))]
     if o.automation {
@@ -1297,8 +1299,8 @@ Open the download page now?"
         debug_vba: Cell::new(o.debug_vba),
         vba_debugging: RefCell::new(None),
         vba_debug_tried: Cell::new(None),
+        calc_ide_start: macro_tools::CalcIdeStart::default(),
         not_loaded: RefCell::new(not_loaded.into_iter().map(|(path, _)| path).collect()),
-        dna_kode_start: macro_tools::DnaKodeStart::default(),
         waiting: RefCell::default(),
         break_held: RefCell::default(),
         replaying: Cell::new(false),

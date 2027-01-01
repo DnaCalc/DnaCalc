@@ -88,9 +88,11 @@ impl MacroSession {
         self.project.as_ref().filter(|_| self.installed).map(|p| p.functions())
     }
 
-    pub(super) fn status(&self) -> Option<FileMacros> {
-        let formulas_only = !self.has_project && !self.own_levels().is_empty()
-            && (self.policy.own().is_some() || self.policy.held() && self.policy.default_level() == MacroSecurity::Unguarded);
+    /// `held_formulas`: see [`FileMacros::held_formulas`].
+    fn status(&self, held_formulas: Vec<String>) -> Option<FileMacros> {
+        let held = !held_formulas.is_empty();
+        let formulas_only = !self.has_project && (held || !self.own_levels().is_empty()
+            && (self.policy.own().is_some() || self.policy.held() && self.policy.default_level() == MacroSecurity::Unguarded));
         (self.carrier.is_some() && self.has_project || formulas_only).then(|| FileMacros {
             formulas_only,
             policy: self.policy,
@@ -100,6 +102,7 @@ impl MacroSession {
             windows_compatibility: self.choices.windows_offered().then_some(self.choices.windows),
             levels: self.own_levels(),
             changed: self.choices.changed,
+            held_formulas,
         })
     }
 
@@ -212,9 +215,7 @@ impl SkinHost {
             let has_project = session.host().has_vba_project();
             state.choice_for(session.file_location(), origin, has_project, state.macros.choices.file.clone())
         };
-        let level = choice.policy.level();
         state.take_choice(choice);
-        state.session_mut().set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(level));
         state.focus_scope();
         state.open_file_macros(origin);
         Ok(())
@@ -257,6 +258,12 @@ impl SkinHost {
 }
 
 impl State {
+    /// What the pages know of the open workbook's macros and of what its formulas may reach.
+    pub(super) fn macro_status(&self) -> Option<FileMacros> {
+        let session = self.session();
+        self.macros.status(if session.formulas_held() { session.host().formula_denials() } else { Vec::new() })
+    }
+
     pub(super) fn open_file_macros(&mut self, origin: FileOrigin) {
         self.stop_project();
         self.macros.edited = false;
@@ -287,9 +294,7 @@ impl State {
             .map_or((FileOrigin::Local, None), |place| self.macros.choices.opened_file(place));
         let file = file.filter(|_| has_project && place.is_some()).map(|file| crate::file_fingerprint(&file));
         let choice = self.choice_for(place.as_deref(), origin, has_project, file);
-        let level = choice.policy.level();
         self.take_choice(choice);
-        self.session_mut().set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(level));
         self.macros.origin = origin;
         self.macros.has_project = has_project;
         self.hold_what_is_saved();
@@ -358,6 +363,19 @@ impl State {
         }
     }
 
+    /// The person decided about the workbook as it is now: its formulas reach what its level allows.
+    fn allow_formulas(&mut self) {
+        let mut session = self.session_mut();
+        if session.lift_formula_limit() {
+            session.dispatch(calc_host::SkinIntent::Calculate {
+                scope: calc_host::CalcScope::Workbook,
+                selection: calc_host::EvalSelection::ForceAll,
+            });
+        }
+        drop(session);
+        self.macros.epoch += 1;
+    }
+
     /// The project that ran ends, and the workbook's formulas reach what `level` allows.
     fn end_project_for(&mut self, level: MacroSecurity) {
         self.session_mut().set_macros_disabled(true);
@@ -372,7 +390,9 @@ impl State {
         self.open_scope();
         // Formulas are code: the workbook's outside-reach routes follow the level before any
         // macro runs, as in the worker (GUARDED_EXECUTION 4.1).
-        self.session_mut().set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(level));
+        let mut session = self.session_mut();
+        session.set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(level));
+        session.lift_formula_limit();
     }
 
     /// Starts the running project anew under the same grant, with the files as the person now chose them.
@@ -561,10 +581,17 @@ impl Connection {
         unblock: bool,
     ) -> Result<(), Refusal> {
         self.check_macro_operator(state)?;
-        if state.stamp().workbook != workbook || state.macros.status().is_none() {
+        if state.stamp().workbook != workbook {
             return Err(Refusal::PolicyRefused);
         }
+        let Some(status) = state.macro_status() else { return Err(Refusal::PolicyRefused) };
+        // The level stays as it is: the person allows what a Guarded macro put in the formulas.
+        let allows = !status.held_formulas.is_empty() && level == state.macros.policy.own();
         let levels = state.macros.own_levels();
+        if allows && levels.is_empty() {
+            state.allow_formulas();
+            return Ok(());
+        }
         if levels.is_empty() || level.is_some_and(|level| !levels.contains(&level)) {
             return Err(invalid("This program does not take a level for one workbook."));
         }
@@ -576,6 +603,7 @@ impl Connection {
         state.macros.policy.choose_own(level).map_err(invalid)?;
         let kept = state.keep_level(level);
         state.follow_level(before);
+        state.allow_formulas();
         if let Err(why) = kept {
             state.macros.error = Some(format!("The choice holds until you close the workbook. {why}"));
         }

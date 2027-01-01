@@ -703,7 +703,7 @@ impl WorkbookAutomation {
             let mut area = range.areas()[0];
             // Sorting one cell sorts its current region, as Excel does.
             if area.cell_count() == 1 {
-                area = crate::filter::current_region(session.host().model(), area.first());
+                area = crate::filter::current_region(session.host(), area.first());
                 if area.cell_count() == 1 {
                     return Err(AutoError::excel(
                         1004,

@@ -872,7 +872,9 @@ fn answer(
         Some(br#"for (const kind of [HTMLCanvasElement, OffscreenCanvas]) { const own = kind.prototype.getContext; kind.prototype.getContext = function (name, options) { return name === "webgl2" ? null : own.call(this, name, name === "2d" ? { ...options, willReadFrequently: true } : options); }; }
 // What reached the page last, for a case that fails.
 window.__dcEvents = [];
-for (const type of ["keydown", "input", "change", "focusin", "paste"]) addEventListener(type, event => {
+window.__dcPresses = 0;
+addEventListener("pointerdown", () => { __dcPresses++; }, true);
+for (const type of ["pointerdown", "keydown", "input", "change", "focusin", "paste"]) addEventListener(type, event => {
   const at = event.target;
   __dcEvents.push([type, at.dataset?.dnacalc || at.dataset?.cell || at.tagName || "", event.key || at.files?.length || "", String(at.value ?? "").slice(0, 20)].join(" "));
   __dcEvents.splice(0, __dcEvents.length - 24);
@@ -3769,8 +3771,19 @@ fn act_click(app: &App, session: &Session, name: &str) -> Result<(), String> {
             before = now;
         }
     }
+    let presses = || session.script("return window.__dcPresses ?? null;").ok().and_then(|count| count.as_u64()).filter(|_| session.safari);
+    let before = presses();
     let element = session.element(&selector)?;
-    match session.post(&format!("/element/{element}/click"), json!({})) {
+    let clicked = session.post(&format!("/element/{element}/click"), json!({}));
+    // Safari's driver says that it clicked, but no press reached the page when the part was drawn anew just then: a cell
+    // after the change to another sheet. A page that is left by the click starts a count of its own.
+    if clicked.is_ok() && before.is_some() && before == presses() {
+        println!("{} SMOKE safari pressed nothing at {selector}, once more", app.label);
+        let current = session.element(&selector)?;
+        session.post(&format!("/element/{current}/click"), json!({}))?;
+        return Ok(());
+    }
+    match clicked {
         // A worker reply can replace a control between lookup and click. The stale-reference
         // response means no click was dispatched; reacquire once, including field clicks.
         Err(error) if error.contains("stale element reference") => {

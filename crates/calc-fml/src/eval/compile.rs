@@ -824,6 +824,15 @@ impl<'c> Lowering<'c> {
             .map(|(_, slot)| *slot)
     }
 
+    /// Whether `node` is a range or a defined name, in parentheses or not.
+    fn is_reference(&self, node: &SyntaxNode) -> bool {
+        match node.kind() {
+            SyntaxKind::GroupingExpr => node.child_nodes().next().is_some_and(|inner| self.is_reference(inner)),
+            SyntaxKind::IdentifierExpr => self.local(&parameter_key(&node.text())).is_none(),
+            kind => matches!(kind, SyntaxKind::RangeExpr | SyntaxKind::QualifiedReferenceExpr),
+        }
+    }
+
     /// How a call at `place` admits a range or an array given to a single-value parameter.
     fn admission(&self, place: Place) -> Admission {
         match self.form {
@@ -1687,13 +1696,9 @@ impl<'c> Lowering<'c> {
                 }
                 // In a name OFFSET takes of a range of offsets the one in the row of the formula's cell, as an
                 // ordinary formula does: `=OFFSET($B$1,$A$2:$A$3,0,2)` is #VALUE! in row 1 (Excel 16.0.20729, engine
-                // cases ms-lastrows-aligned and -location).
-                if self.in_name
-                    && index > 0
-                    && target.0.id() == calc_catalogue::offset::OFFSET
-                    && matches!(argument.kind(), SyntaxKind::RangeExpr | SyntaxKind::QualifiedReferenceExpr)
-                {
-                    tasks.push(Task::Emit { block, instruction: Instruction::Implicit });
+                // cases ms-lastrows-aligned and -location). A name there is taken as the range it stands for, with its sheet or without.
+                if self.in_name && index > 0 && target.0.id() == calc_catalogue::offset::OFFSET && self.is_reference(argument) {
+                    tasks.push(Task::Emit { block, instruction: Instruction::ImplicitOffset });
                 }
                 let class = target.0.parameter_class(index);
                 let under = place.argument(spelled, index, class, false);

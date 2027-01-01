@@ -2,9 +2,10 @@
 //! active one, and the fill handle's square. Of several ranges none has the border or the handle: the shade takes the
 //! grid line before each range as well, and the active cell has a thin line. Inside each edge lies a line of paper.
 //! Measured in Excel's pictures at 100%.
-use super::merged;
+use super::{fill_handle, merged};
 use super::objects::{PaneAxis, Viewport, pane_axes, pane_place, pixels};
 use calc_skin::grid::{Area, Key, Sheet};
+use dna_kit::Session;
 use leptos::prelude::*;
 use std::sync::Arc;
 
@@ -67,7 +68,7 @@ pub(super) struct Selected {
 }
 
 /// The selection over the cells of every pane. `merges` are the sheet's merged areas.
-pub(super) fn layer(selected: Selected, merges: Arc<[Area]>, viewport: Viewport<'_>) -> AnyView {
+pub(super) fn layer(session: Session, selected: Selected, merges: Arc<[Area]>, viewport: Viewport<'_>) -> AnyView {
     let Viewport { page: Area(first, last), layout, column_scale, frozen_rows, frozen_columns, scroll, range } = viewport;
     let Selected { areas, active, corner } = selected;
     let columns = pane_axes(first.3, last.3, frozen_columns, layout.header_w, |index| layout.col_start(index) * column_scale);
@@ -136,13 +137,13 @@ pub(super) fn layer(selected: Selected, merges: Arc<[Area]>, viewport: Viewport<
                         .map(|(x, y)| lined("dna-selection-box", LINE, (x, y), x.border(column), y.border(row)).into_any())
                 };
                 let handle = (!several).then(|| corner.get()).flatten().filter(on_sheet)
-                    .and_then(|corner| place(Area(corner, corner))).filter(|(x, y)| x.ends && y.ends).map(|(x, y)| {
+                    .and_then(|corner| Some((corner, place(Area(corner, corner))?)))
+                    .filter(|(_, (x, y))| x.ends && y.ends).map(|(corner, (x, y))| {
                         let square = |end: f64, pane: PaneAxis| {
                             let end = (end + 2.).min(pane.extent);
                             (end - HANDLE, end)
                         };
-                        let (left, top, width, height) = boxed(square(x.to, column), square(y.to, row));
-                        view! { <div class="dna-selection-handle" style:left=left style:top=top style:width=width style:height=height></div> }
+                        fill_handle::handle(session, corner, boxed(square(x.to, column), square(y.to, row)))
                     });
                 view! { {shades}{border}{handle} }
             };

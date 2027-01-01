@@ -48,7 +48,7 @@ impl WorkbookAutomation {
         self.with_range(target, |access, _, range, _| {
             let Access::Session(session, _) = access else { return Err(geometry::type_mismatch()) };
             let [area] = range.areas() else { return Err(format_error()) };
-            whole = Some(if area.cell_count() == 1 { crate::filter::current_region_of(session.host(), area.first()) } else { *area });
+            whole = Some(if area.cell_count() == 1 { crate::filter::current_region(session.host(), area.first()) } else { *area });
             Ok(AutoValue::Empty)
         })?;
         let area = whole.ok_or_else(format_error)?;

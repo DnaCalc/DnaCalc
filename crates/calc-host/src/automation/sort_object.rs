@@ -488,7 +488,7 @@ impl WorkbookAutomation {
             };
             let mut area = area;
             if header.is_none() && area.cell_count() == 1 {
-                area = crate::filter::current_region(host.model(), area.first());
+                area = crate::filter::current_region(host, area.first());
             }
             self.guard_edit_as(session, area.sheet(), crate::ProtectedEdit::Sort(area), || failed("Sort", "Apply"))?;
             if across {

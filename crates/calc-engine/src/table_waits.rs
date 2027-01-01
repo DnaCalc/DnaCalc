@@ -39,6 +39,10 @@ pub(crate) struct TableWaits {
     always: BTreeSet<NodeId>,
     /// The cells of the tables that an edit since the last calculation reached only through another table.
     behind: BTreeSet<NodeId>,
+    /// The cells of the tables that such an edit reached past the other tables: these don't wait, whatever else changes.
+    direct: BTreeSet<NodeId>,
+    /// The cells of the tables that came with the file and that no edit has reached since; `None` before the first edit.
+    fresh: Option<BTreeSet<NodeId>>,
     /// Those of them that the last calculation left for the next one.
     left: BTreeSet<NodeId>,
 }
@@ -51,7 +55,7 @@ impl TableWaits {
 
     /// Whether the next calculation has to look which tables keep their values.
     pub(crate) fn in_question(&self) -> bool {
-        !self.kept.is_empty() || !self.watched.is_empty() || !self.behind.is_empty()
+        !self.kept.is_empty() || !self.watched.is_empty() || !self.behind.is_empty() || !self.direct.is_empty()
     }
 
     pub(crate) fn keeps(&self, node: NodeId) -> bool {
@@ -80,12 +84,49 @@ impl TableWaits {
         self.watched.remove(&node);
         self.always.remove(&node);
         self.behind.remove(&node);
+        self.direct.remove(&node);
+        if let Some(fresh) = &mut self.fresh {
+            fresh.remove(&node);
+        }
         self.left.remove(&node);
     }
 
-    /// An edit reached the table cells `nodes` only through another table ([`behind_another`]).
-    pub(crate) fn wait_behind(&mut self, nodes: Vec<NodeId>) {
-        self.behind.extend(nodes);
+    /// An edit reached table cells through another table, or past it.
+    pub(crate) fn wait_behind(&mut self, reached: Reached) {
+        if let Some(nodes) = reached.fresh {
+            self.fresh = Some(nodes.into_iter().collect());
+        }
+        if let Some(fresh) = &mut self.fresh {
+            for node in reached.direct.iter().chain(&reached.behind) {
+                fresh.remove(node);
+            }
+        }
+        self.direct.extend(reached.direct);
+        self.behind.extend(reached.behind);
+        self.behind.retain(|node| !self.direct.contains(node));
+    }
+}
+
+/// The table cells that an edit reaches ([`behind_another`]).
+#[derive(Debug, Default)]
+pub(crate) struct Reached {
+    /// Only through another table.
+    behind: Vec<NodeId>,
+    /// Also without one.
+    direct: Vec<NodeId>,
+    /// Before the first edit of a file: the cells of all its tables.
+    fresh: Option<Vec<NodeId>>,
+}
+
+/// The cells of all tables, when no edit came before.
+pub(crate) fn fresh(state: &EngineState, inputs: &ModelRoot) -> Option<Vec<NodeId>> {
+    let tables = inputs.definitions().data_tables().iter();
+    state.table_waits.fresh.is_none().then(|| tables.flat_map(|table| cells(state, inputs, table)).collect())
+}
+
+impl Reached {
+    pub(crate) fn with_fresh(self, fresh: Option<Vec<NodeId>>) -> Self {
+        Self { fresh, ..self }
     }
 }
 
@@ -160,19 +201,22 @@ pub(crate) fn touched(state: &EngineState, inputs: &ModelRoot, areas: &[GridArea
     tables.filter(entered).flat_map(|table| cells(state, inputs, table)).collect()
 }
 
-/// The cells of the tables that an edit of the cells `areas` reaches only through another table's cells, or through the
-/// table's own input cells. `roots` are the formulas that the edit concerns, and `members` they and all that follow
-/// from them.
+/// The cells of the tables that an edit of the cells `areas` reaches, apart from those it reaches through the table's own
+/// input cells: those it reaches only through another table's cells, and the others. `roots` are the formulas that the
+/// edit concerns, and `members` they and all that follow from them.
+///
+/// The first edit that reaches a table of the file counts as one past the other tables also when it is of the table's
+/// input cell. Later ones don't, so the table is then left behind every other time (engine cases cw-triallink-linked-*).
 pub(crate) fn behind_another(
     state: &EngineState,
     inputs: &ModelRoot,
     areas: &[GridArea],
     roots: &BTreeSet<NodeId>,
     members: &[NodeId],
-) -> Vec<NodeId> {
+) -> Reached {
     let tables = inputs.definitions().data_tables();
     if tables.iter().nth(1).is_none() {
-        return Vec::new();
+        return Reached::default();
     }
     let in_table = |node: NodeId| {
         state.node(node).is_some_and(|record| crate::data_table::is_table_cell(inputs, record.anchor()))
@@ -183,16 +227,19 @@ pub(crate) fn behind_another(
         .map(|table| (table, cells(state, inputs, table)))
         .filter(|(_, cells)| cells.iter().any(|cell| concerned.contains(cell)))
         .collect();
-    if concerned.len() < 2 {
-        return Vec::new();
-    }
-    let mut behind = Vec::new();
+    let mut found = Reached::default();
     for (table, cells) in concerned {
         let at_input = |area: &GridArea| {
             input_cells(table).iter().any(|cell| *area == GridArea::cell(*cell) && state.node_at(*cell).is_none())
         };
+        let tried = areas.iter().any(at_input);
+        let untouched = state.table_waits.fresh.as_ref().is_none_or(|fresh| cells.iter().all(|cell| fresh.contains(cell)));
+        if tried && untouched {
+            found.direct.extend(cells);
+            continue;
+        }
         // The table puts its own values into its input cells.
-        let roots: BTreeSet<NodeId> = match areas.iter().any(at_input) {
+        let roots: BTreeSet<NodeId> = match tried {
             false => roots.clone(),
             true => {
                 let mut others = BTreeSet::new();
@@ -211,14 +258,13 @@ pub(crate) fn behind_another(
             let found = reached(state, inputs, roots, &|node| invalidation_areas(state, inputs, node), Some(&passes));
             found.members().iter().any(|node| sources.contains(node))
         };
-        if !reaches(&roots, &|node| !in_table(node))
-            && reaches(&others, &|node| !cells.contains(&node))
-            && !calculated_first(state, inputs, table, &cells)
-        {
-            behind.extend(cells);
+        if reaches(&roots, &|node| !in_table(node)) {
+            found.direct.extend(cells);
+        } else if reaches(&others, &|node| !cells.contains(&node)) {
+            found.behind.extend(cells);
         }
     }
-    behind
+    found
 }
 
 /// Whether the formulas of `table` follow from its own cells: `=A1+D2` above D2 and D3, which put 3 and 4 into A1.
@@ -262,31 +308,6 @@ pub(crate) fn own_edges(state: &EngineState, inputs: &ModelRoot) -> BTreeMap<Nod
     edges
 }
 
-/// Whether a formula that neither `table` nor its cells `own` have to do with reads the other table that `table`
-/// follows from. Then that one is calculated first (engine case creator-trial-linked, with `=SUM(D2:D4)` beside).
-fn calculated_first(state: &EngineState, inputs: &ModelRoot, table: &DataTable, own: &[NodeId]) -> bool {
-    let sources = source_formulas(state, table);
-    let reads = |node: NodeId, area: GridArea| {
-        state.node(node).is_some_and(|node| {
-            node.prerequisites().into_iter().flatten().chain(node.dynamic_prerequisites()).any(|read| read.meets_area(area))
-        })
-    };
-    let others = inputs.definitions().data_tables().iter().filter(|other| other.area() != table.area());
-    others.filter(|other| sources.iter().any(|source| reads(*source, other.area()))).any(|other| {
-        let mut readers = BTreeSet::new();
-        for cell in cells(state, inputs, other) {
-            let at = crate::recalc::live_anchor(state, cell);
-            state.index.dependents_of_area(inputs, GridArea::cell(at), &mut readers);
-        }
-        readers.iter().any(|reader| {
-            !sources.contains(reader)
-                && !own.contains(reader)
-                && !state.node(*reader).is_some_and(|node| crate::data_table::is_table_cell(inputs, node.anchor()))
-                && !reads(*reader, table.area())
-        })
-    })
-}
-
 /// Before a calculation, which `renewed` says calculates everything: finds the tables that keep their values. `changed`
 /// are the formulas that waited before what every calculation calculates was added.
 ///
@@ -308,6 +329,7 @@ pub(crate) fn settle(
     touch(state, left);
     settle_volatile(state, inputs, changed, renewed);
     let behind = std::mem::take(&mut state.table_waits.behind);
+    state.table_waits.direct.clear();
     if !renewed {
         let has_value = |node: &NodeId| state.results.of(*node).is_some_and(|result| result.calculated().is_some());
         let behind: BTreeSet<NodeId> =

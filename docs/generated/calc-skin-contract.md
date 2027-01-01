@@ -3819,7 +3819,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `FastCalcAnswer` | `obstacles: Vec<FastCalcNote>`, `more: u64`, `remarks: Vec<FastCalcNote>`, `slower_goal_seek?: Option<FastCalcNote>`, `formulas: u64`, `cells_read: u64`, `calls: u64` | `crates/calc-skin/src/workbook.rs` |
 | `FastCalcNote` | `code: String`, `at: Key`, `function?: Option<String>`, `text: String`, `results: Vec<u32>` | `crates/calc-skin/src/workbook.rs` |
 | `FileFilter` | `label: String`, `patterns: Vec<String>` | `crates/calc-skin/src/surface.rs` |
-| `FileMacros` | `policy: MacroPolicy`, `enabled: bool`, `blocked?: Option<String>`, `error?: Option<String>`, `windows_compatibility?: Option<bool>`, `levels?: Vec<MacroSecurity>`, `formulas_only?: bool`, `changed?: Option<MacroSecurity>` | `crates/calc-skin/src/macros.rs` |
+| `FileMacros` | `policy: MacroPolicy`, `enabled: bool`, `blocked?: Option<String>`, `error?: Option<String>`, `windows_compatibility?: Option<bool>`, `levels?: Vec<MacroSecurity>`, `formulas_only?: bool`, `changed?: Option<MacroSecurity>`, `held_formulas?: Vec<String>` | `crates/calc-skin/src/macros.rs` |
 | `FilePrompt` | `kind: FileKind`, `filters: Vec<FileFilter>`, `filter_index: u32`, `suggested_name?: Option<String>`, `multi_select: bool`, `title?: Option<String>` | `crates/calc-skin/src/surface.rs` |
 | `FillSeriesOptions` | `in_columns: bool`, `kind: FillSeriesKind`, `step: f64`, `stop?: Option<f64>`, `trend: bool` | `crates/calc-skin/src/workbook.rs` |
 | `FilterColor` | `color?: Option<String>`, `at: Key` | `crates/calc-skin/src/filter.rs` |

@@ -142,8 +142,8 @@ fn build_command(options: &Options, dependents: &BTreeSet<String>) -> Command {
     check
 }
 
-/// The packages with a window of their own on Linux, behind the feature `window`: it links the system's WebKitGTK,
-/// which not every machine has, so the workspace's build leaves it out.
+/// The packages with a window of their own on Linux and the Mac, behind the feature `window`. On Linux it links the
+/// system's WebKitGTK, which not every machine has, so the workspace's build leaves it out.
 const WINDOW_PACKAGES: [&str; 2] = ["calc-platform-desktop", "dna-calc-desktop"];
 
 fn window_command() -> Command {
@@ -155,8 +155,9 @@ fn window_command() -> Command {
     check
 }
 
+/// A Mac brings its WebKit.
 fn has_window_libraries() -> bool {
-    Command::new("pkg-config")
+    cfg!(target_os = "macos") || Command::new("pkg-config")
         .args(["--exists", "webkit2gtk-4.1"])
         .status()
         .is_ok_and(|status| status.success())
@@ -730,9 +731,9 @@ fn execute_checks(ws: &Workspace, options: &Options) -> Result<Report, String> {
     if errors.is_empty() && !packages.is_empty() && !repeated {
         (found, identified_test_failures) = run_tests(ws, options, &packages, &left, &log, &mut errors)?;
     }
-    if cfg!(target_os = "linux") && WINDOW_PACKAGES.iter().any(|package| packages.contains(*package)) {
+    if cfg!(any(target_os = "linux", target_os = "macos")) && WINDOW_PACKAGES.iter().any(|package| packages.contains(*package)) {
         if has_window_libraries() {
-            step(ws, &mut window_command(), &log, "the Linux window", &mut errors)?;
+            step(ws, &mut window_command(), &log, "the window of Linux and the Mac", &mut errors)?;
         } else {
             println!(
                 "CHECK note: DNA Calc's Linux window was not compiled; it needs the package libwebkit2gtk-4.1-dev"
@@ -866,7 +867,7 @@ mod tests {
     }
 
     #[test]
-    fn the_linux_window_is_compiled_with_its_feature() {
+    fn the_window_is_compiled_with_its_feature() {
         assert_eq!(
             cargo::argv(&window_command())[1..],
             [

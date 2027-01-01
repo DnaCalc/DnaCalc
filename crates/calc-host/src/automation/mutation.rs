@@ -379,10 +379,12 @@ impl WorkbookAutomation {
             let from_undo = runtime.app.invoking_undo.get();
             let before = (registered.is_some() || from_undo).then(|| session.host().skin_stamp());
             let previous = std::mem::replace(&mut session.host.editor, crate::Editor::Program);
+            let guarded = std::mem::replace(&mut session.host.guarded_code, runtime.guarded_code().runs());
             session.program_edited = true;
             let meant = session.host().cells_meant();
             let reply = self.with_linked_files(|| call(session));
             session.host.editor = previous;
+            session.host.guarded_code = guarded;
             if session.host().cells_meant() != meant {
                 session.tell_cells_moved();
             }

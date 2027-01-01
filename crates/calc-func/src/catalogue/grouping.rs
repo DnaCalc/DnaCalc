@@ -357,13 +357,18 @@ fn named_columns(entries: Vec<i64>, fields: usize, shown: usize) -> Step<Vec<i64
     Ok(entries)
 }
 
-/// The rows the filter keeps, of `count` data rows (`all` rows with the header row).
+/// The rows the filter keeps, of `count` data rows (`all` rows with the header row). `one_for_all`: one flag may stand
+/// for every row. It may only where the fields and the values have one column each and there is no header row; otherwise
+/// it is as any other wrong height, #VALUE!, for TRUE, {TRUE} and a cell alike (Excel 16.0.20729, sets
+/// fuzz-20270101T1955 and -b: `=GROUPBY(B1:B3,D1:D3,SUM,0,0,,TRUE)` keeps all three rows, with B1:C3, with D1:E3 or with
+/// field_headers 1 or 3 it is #VALUE!, and PIVOTBY the same).
 fn filter(
     site: &Site<'_>,
     a: &[CalcValue],
     index: usize,
     count: usize,
     all: usize,
+    one_for_all: bool,
     sv: &mut EvalServices<'_>,
 ) -> Step<Vec<bool>> {
     let Some(value) = a.get(index) else {
@@ -387,7 +392,7 @@ fn filter(
         &t.rows[..]
     } else if t.height() == all {
         &t.rows[all - count..]
-    } else if t.height() == 1 {
+    } else if t.height() == 1 && one_for_all {
         &t.rows[..]
     } else {
         return fail(W::Value);
@@ -1025,7 +1030,7 @@ fn groupby(
     }
     fields.fields_from(start)?;
     let count = values.height() - start;
-    let keep = filter(site, a, 6, count, values.height(), sv)?;
+    let keep = filter(site, a, 6, count, values.height(), !has_header && fields.cols <= 1 && values.cols <= 1, sv)?;
     let k = fields.cols;
     // A subtotal level for each row field below the depth, as PIVOTBY's (lookup r12 A13 and B-grp:
     // with three fields depth 3 and -3 subtotal the first two fields, 4 is #VALUE!, and with two 3).
@@ -1394,7 +1399,8 @@ fn pivotby(
     row_fields.fields_from(start)?;
     col_fields.fields_from(start)?;
     let count = values.height() - start;
-    let keep = filter(site, a, 9, count, values.height(), sv)?;
+    let narrow = [&row_fields, &col_fields, &values].iter().all(|table| table.cols <= 1);
+    let keep = filter(site, a, 9, count, values.height(), !has_header && narrow, sv)?;
     // An axis left out takes no total depth and no sort order: either given is #VALUE! (Excel 16.0,
     // sweep280 cfr2 fx-fn-uc5-4: `=PIVOTBY(,G2:G7,I2:I7,SUM,,0)`, `..,SUM,,-1)` and `..,SUM,,1,1)`
     // are #VALUE!, as are `=PIVOTBY(E2:E7,,I2:I7,SUM,,,,0)` and `..,,,,-1)`).
