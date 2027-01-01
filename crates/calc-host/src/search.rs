@@ -281,16 +281,32 @@ pub fn now_text(host: &HostState, now: f64, time: bool) -> Option<String> {
     let shown = |number: f64, code: &str| {
         calc_func::cell_text(&profile, calc_func::locale::DateSystem::System1900, &calc_value::CalcValue::number(number), code).ok()
     };
+    let reads_as = |text: &String, wanted: f64| {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        matches!(calc_fml::read_entry_text(&units, &environment), Ok(Some((read, _))) if (read - wanted).abs() < 1e-6)
+    };
     if !time {
-        return shown(now.trunc(), &profile.short_date_pattern.to_ascii_lowercase());
+        let day = now.trunc();
+        let wanted = match environment.date_system {
+            calc_func::locale::DateSystem::System1904 => day - 1_462.0,
+            calc_func::locale::DateSystem::System1900 => day,
+        };
+        let text = shown(day, &profile.short_date_pattern.to_ascii_lowercase())?;
+        // Croatian and Hungarian dates end in a point, which no typed date has, and Korean ones have points where a
+        // typed one has the region's separator.
+        let plain = text.trim_end_matches('.').to_owned();
+        let separated = plain.replace(". ", profile.date_separator);
+        let forms = [text.clone(), plain, separated];
+        let iso = || shown(day, "yyyy-mm-dd").filter(|text| reads_as(text, wanted));
+        return forms.into_iter().find(|text| reads_as(text, wanted)).or_else(iso).or(Some(text));
     }
     let minutes = (now.fract() * 1_440.0 + 1e-6).floor() / 1_440.0;
     let zero = host.options().time_leading_zero.then_some("hh:mm");
     let forms = [zero, profile.system_time, Some("h:mm AM/PM"), Some("h:mm")];
-    forms.into_iter().flatten().filter_map(|code| shown(minutes, &code.replace(":ss", ""))).find(|text| {
-        let units: Vec<u16> = text.encode_utf16().collect();
-        matches!(calc_fml::read_entry_text(&units, &environment), Ok(Some(_)))
-    })
+    let texts = || forms.into_iter().flatten().filter_map(|code| shown(minutes, &code.replace(":ss", "")));
+    // `11.59` is a time in Finland's form and a date or a number when it is typed.
+    texts().find(|text| reads_as(text, minutes))
+        .or_else(|| texts().map(|text| text.replace(profile.time_separator, ":")).find(|text| reads_as(text, minutes)))
 }
 
 /// The text of the cell `at` in which Find and Replace look: [`edited_text`], and a formula as the formula bar shows it, with

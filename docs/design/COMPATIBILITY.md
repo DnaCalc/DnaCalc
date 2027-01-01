@@ -57,7 +57,8 @@ WEBSERVICE and IMAGE fetch from the network, and macro security has a say in tha
 | Changes from one version of Excel to the next | The newest version we know is the default, and older ones from 2606 on can be chosen ([versions](excel-versions.md)) |
 | Excel for Mac | Its last digits are its own. We give those of Excel for Windows, on a Mac too |
 | Formulas that hang or crash Excel | We give the result, or a refusal. We don't copy the failure |
-| An answer that depends on what Excel calculated before, or on one computer | No workbook can rely on it. We follow Excel where the order is certain (WEEKNUM) and decline where it isn't (AMORDEGRC for a period below 1, the short month name in a few calendars that a number in the format chooses) |
+| An answer that depends on chance, or on what Excel calculated before | We keep one steady answer, or decline (owner, 1 January 2027). No workbook can rely on Excel's. Each kind, with the version of Excel, an example and both answers, is on the page for users, [steady answers](../user/steady-answers.md); the test workbooks are in [`known-differences.tsv`](../../crates/calc-host/tests/fixtures/engine/known-differences.tsv). A new kind goes into both |
+| An answer that depends on one computer | We decline: the short month name in a few calendars that a number in the format chooses |
 | RANDARRAY with a bound that is an overflow | We decline. Excel's numbers lie outside the bounds |
 | Near ties in FORECAST.ETS and its seasons | Left as they are, where the choice hangs on the last digits of the history |
 

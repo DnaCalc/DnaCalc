@@ -189,5 +189,6 @@ Excel saved, and reads or changes cells. `dnacalc tui book.xlsx` opens a workboo
 - [Macros in DNA Calc](macros.md)
 - [Add-ins in DNA Calc](add-ins.md)
 - [Where DNA Calc differs from Excel](compatibility.md)
+- [Where Excel's answer can change and DNA Calc's stays the same](steady-answers.md)
 - [Your own agent in a workbook](your-own-agent.md)
 - [What an AI agent can use](agents.md)
