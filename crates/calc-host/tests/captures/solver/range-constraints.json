@@ -1,0 +1,195 @@
+{
+ "runs": [
+  {
+   "case": "pair",
+   "right_expression": "\"$D$1:$D$2\"",
+   "setup_calls": [
+    { "call": "SolverReset()", "result": 0 },
+    { "call": "SolverOk(\"$B$1\", 1, , \"$A$1:$A$2\", 2)", "result": 0 }
+   ],
+   "add_call": { "call": "SolverAdd(\"$A$1:$A$2\", 1, \"$D$1:$D$2\")", "result": 0 },
+   "solve_call": { "call": "SolverSolve(True)", "result": 0 },
+   "finish_call": { "call": "SolverFinish(1)", "result": 0 },
+   "before_add": {
+    "cells": { "A1": 0, "A2": 0, "B1": "0  =SUM(A1:A2)", "D1": 2, "D2": 5, "D3": 7 },
+    "names": {
+     "solver_adj": "=Capture!$A$1:$A$2",
+     "solver_eng": "=2",
+     "solver_lhs1": "=Capture!$A$1",
+     "solver_neg": "=1",
+     "solver_num": "=0",
+     "solver_opt": "=Capture!$B$1",
+     "solver_rel1": "=1",
+     "solver_rhs1": "=5",
+     "solver_typ": "=1",
+     "solver_val": "=0",
+     "solver_ver": "=3"
+    }
+   },
+   "after_add": {
+    "cells": "same",
+    "names": { "solver_lhs1": "=Capture!$A$1:$A$2", "solver_num": "=1", "solver_rhs1": "=Capture!$D$1:$D$2" }
+   },
+   "after_solve": {
+    "cells": { "A1": 2, "A2": 5, "B1": "7  =SUM(A1:A2)" },
+    "names": "same"
+   },
+   "after_finish": { "cells": "same", "names": "same" },
+   "after_save_reopen": { "cells": "same", "names": "same" }
+  },
+  {
+   "case": "scalar",
+   "right_expression": "CDbl(4)",
+   "setup_calls": [
+    { "call": "SolverReset()", "result": 0 },
+    { "call": "SolverOk(\"$B$1\", 1, , \"$A$1:$A$2\", 2)", "result": 0 }
+   ],
+   "add_call": { "call": "SolverAdd(\"$A$1:$A$2\", 1, 4)", "result": 0 },
+   "solve_call": { "call": "SolverSolve(True)", "result": 0 },
+   "finish_call": { "call": "SolverFinish(1)", "result": 0 },
+   "before_add": {
+    "cells": { "A1": 0, "A2": 0, "B1": "0  =SUM(A1:A2)", "D1": 2, "D2": 5, "D3": 7 },
+    "names": {
+     "solver_adj": "=Capture!$A$1:$A$2",
+     "solver_eng": "=2",
+     "solver_lhs1": "=Capture!$A$1",
+     "solver_neg": "=1",
+     "solver_num": "=0",
+     "solver_opt": "=Capture!$B$1",
+     "solver_rel1": "=1",
+     "solver_rhs1": "=5",
+     "solver_typ": "=1",
+     "solver_val": "=0",
+     "solver_ver": "=3"
+    }
+   },
+   "after_add": {
+    "cells": "same",
+    "names": { "solver_lhs1": "=Capture!$A$1:$A$2", "solver_num": "=1", "solver_rhs1": "=4" }
+   },
+   "after_solve": {
+    "cells": { "A1": 4, "A2": 4, "B1": "8  =SUM(A1:A2)" },
+    "names": "same"
+   },
+   "after_finish": { "cells": "same", "names": "same" },
+   "after_save_reopen": { "cells": "same", "names": "same" }
+  },
+  {
+   "case": "formula",
+   "right_expression": "\"=$D$1+1\"",
+   "setup_calls": [
+    { "call": "SolverReset()", "result": 0 },
+    { "call": "SolverOk(\"$B$1\", 1, , \"$A$1:$A$2\", 2)", "result": 0 }
+   ],
+   "add_call": { "call": "SolverAdd(\"$A$1:$A$2\", 1, \"=$D$1+1\")", "result": 0 },
+   "before_add": {
+    "cells": { "A1": 0, "A2": 0, "B1": "0  =SUM(A1:A2)", "D1": 2, "D2": 5, "D3": 7 },
+    "names": {
+     "solver_adj": "=Capture!$A$1:$A$2",
+     "solver_eng": "=2",
+     "solver_lhs1": "=Capture!$A$1",
+     "solver_neg": "=1",
+     "solver_num": "=0",
+     "solver_opt": "=Capture!$B$1",
+     "solver_rel1": "=1",
+     "solver_rhs1": "=5",
+     "solver_typ": "=1",
+     "solver_val": "=0",
+     "solver_ver": "=3"
+    }
+   },
+   "after_add": {
+    "cells": "same",
+    "names": { "solver_lhs1": "=Capture!$A$1:$A$2", "solver_num": "=1", "solver_rhs1": "=Capture!$D$1+1" }
+   },
+   "after_finish": { "cells": "same", "names": "same" },
+   "after_save_reopen": { "cells": "same", "names": "same" }
+  },
+  {
+   "case": "mismatch",
+   "right_expression": "\"$D$1:$D$3\"",
+   "setup_calls": [
+    { "call": "SolverReset()", "result": 0 },
+    { "call": "SolverOk(\"$B$1\", 1, , \"$A$1:$A$2\", 2)", "result": 0 }
+   ],
+   "add_call": { "call": "SolverAdd(\"$A$1:$A$2\", 1, \"$D$1:$D$3\")", "result": 3 },
+   "before_add": {
+    "cells": { "A1": 0, "A2": 0, "B1": "0  =SUM(A1:A2)", "D1": 2, "D2": 5, "D3": 7 },
+    "names": {
+     "solver_adj": "=Capture!$A$1:$A$2",
+     "solver_eng": "=2",
+     "solver_lhs1": "=Capture!$A$1",
+     "solver_neg": "=1",
+     "solver_num": "=0",
+     "solver_opt": "=Capture!$B$1",
+     "solver_rel1": "=1",
+     "solver_rhs1": "=5",
+     "solver_typ": "=1",
+     "solver_val": "=0",
+     "solver_ver": "=3"
+    }
+   },
+   "after_add": { "cells": "same", "names": "same" },
+   "after_finish": { "cells": "same", "names": "same" },
+   "after_save_reopen": { "cells": "same", "names": "same" }
+  },
+  {
+   "case": "cross-sheet",
+   "right_expression": "\"Other!$D$1:$D$2\"",
+   "setup_calls": [
+    { "call": "SolverReset()", "result": 0 },
+    { "call": "SolverOk(\"$B$1\", 1, , \"$A$1:$A$2\", 2)", "result": 0 }
+   ],
+   "add_call": { "call": "SolverAdd(\"$A$1:$A$2\", 1, \"Other!$D$1:$D$2\")", "result": 0 },
+   "solve_call": { "call": "SolverSolve(True)", "result": 0 },
+   "finish_call": { "call": "SolverFinish(1)", "result": 0 },
+   "before_add": {
+    "cells": { "A1": 0, "A2": 0, "B1": "0  =SUM(A1:A2)", "D1": 2, "D2": 5, "D3": 7 },
+    "other_cells": {
+     "gone": [ "A1", "A2", "B1", "D3" ]
+    },
+    "names": {
+     "solver_adj": "=Capture!$A$1:$A$2",
+     "solver_eng": "=2",
+     "solver_lhs1": "=Capture!$A$1",
+     "solver_neg": "=1",
+     "solver_num": "=0",
+     "solver_opt": "=Capture!$B$1",
+     "solver_rel1": "=1",
+     "solver_rhs1": "=5",
+     "solver_typ": "=1",
+     "solver_val": "=0",
+     "solver_ver": "=3"
+    }
+   },
+   "after_add": {
+    "cells": { "A1": 0, "A2": 0, "B1": "0  =SUM(A1:A2)", "D3": 7 },
+    "other_cells": {
+     "gone": [ "A1", "A2", "B1", "D3" ]
+    },
+    "names": { "solver_lhs1": "=Capture!$A$1:$A$2", "solver_num": "=1", "solver_rhs1": "=Other!$D$1:$D$2" }
+   },
+   "after_solve": {
+    "cells": { "A1": 2, "A2": 5, "B1": "7  =SUM(A1:A2)", "D3": 7 },
+    "other_cells": {
+     "gone": [ "A1", "A2", "B1", "D3" ]
+    },
+    "names": "same"
+   },
+   "after_finish": {
+    "cells": { "A1": 2, "A2": 5, "B1": "7  =SUM(A1:A2)", "D3": 7 },
+    "other_cells": {
+     "gone": [ "A1", "A2", "B1", "D3" ]
+    },
+    "names": "same"
+   },
+   "after_save_reopen": {
+    "cells": { "A1": 2, "A2": 5, "B1": "7  =SUM(A1:A2)", "D3": 7 },
+    "other_cells": {
+     "gone": [ "A1", "A2", "B1", "D3" ]
+    },
+    "names": "same"
+   }
+  }
+ ]
+}

@@ -32,6 +32,7 @@ members = [
     "crates/calc-xll-fixture",
     "crates/calc-clock",
     "crates/calc-clock-addin",
+    "crates/calc-solver",
     "crates/calc-uncertain",
     "crates/calc-uncertain-addin",
     "crates/calc-xll-demo",
