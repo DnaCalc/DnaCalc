@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **2762 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **2772 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,11 +26,11 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 2762 or select a group](#run-from-the-repository-root).
+[Run all 2772 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
-This snapshot covers all 2762 workbooks on 1 January 2027. 1904 agree with Excel and 858 differ: most of those came in while repairs were paused, and the last rows under "Open" count them by group. Three cases (`countblank-blocks`, `whole-column`, `outside-countblank`) are an older fault of Excel's own COUNTBLANK. The figures under [further experiments](#further-experiments) are from the day each round was made.
+This snapshot covers all 2772 workbooks on 1 January 2027. 2018 agree with Excel and 754 differ: most of those came in while repairs were paused, and the last rows under "Open" count them by group. Three cases (`countblank-blocks`, `whole-column`, `outside-countblank`) are an older fault of Excel's own COUNTBLANK. The figures under [further experiments](#further-experiments) are from the day each round was made.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -110,6 +110,10 @@ This snapshot covers all 2762 workbooks on 1 January 2027. 1904 agree with Excel
 | What COUNTBLANK counts too much | An empty block of 16 rows counts whole only inside the used range, above and below it and in its columns. A hidden row or what an array fills makes the block count exactly. What-if tables count the same way. | `ms-fitpaths-*` |
 | DCOUNT without a field, beside a filter | Blank records count down to the last used row. Rows that only a filter hides are not used. | `ms-fitpaths-df*` |
 | Groups with equal amounts in a table of GROUPBY | Sorted by an amount, the first group of every parent comes first, then the second of every parent, and so on. Sorted by a field, equal ones keep the order of the fields. | calc-host's tests/fixtures/group-tied-amounts.tsv |
+| LOOKUP past a short result | With keys given as an array, a cell right after the result range is taken but not depended on: a change to it alone calculates nothing. With a range of keys it is depended on. | `lookuppast-*`, `ms-lastrows-*` |
+| Labels of GROUPBY and PIVOTBY | A group shows the spelling of its first row in the order of the fields, before any sorting by an amount. Subtotals and parents stand in the order of the data. | `ms-groupedit-*` |
+| A copy of a filtered list | Takes only the rows that show. Rows hidden by hand are copied too. | `ms-pastegrid-*` |
+| TAKE, DROP, IFS and SWITCH inside an aggregate | They are taken whole and get no `@`. CHOOSE, IF and TRIMRANGE give a range, which gets one. | `ms-typehash-*` |
 
 | Open | What Excel does | Workbooks |
 |---|---|---|
@@ -123,8 +127,8 @@ This snapshot covers all 2762 workbooks on 1 January 2027. 1904 agree with Excel
 | INDIRECT with one dot or three and more dots | Excel takes them while it opens the workbook and refuses them later. DNA Calc refuses them always. | `ms-refspell-*` (20) |
 | A COM criterion with a thousands separator | `1,234` given by a program is read with US separators, whatever the region. | `ms-digitkey-maskgroup` |
 | Repaired in part | Iteration over arrays (dotorder 67), SCAN over a rolling range (rollgrid 63), ranks with ties (rankties 32), sorting under a filter (sortkeys 49). | in brackets, `ms-` before each |
-| Cause known, not repaired | LOOKUP that takes a cell past a short result does not depend on it when its keys are an array (about 45 of lastrows). A name that gives an array where a range should end, and OFFSET or INDEX with an array of offsets in a name (about 12 of lastrows). WEEKNUM keeps what it did before (weekmask 67, weekstate 4). INDEX and OFFSET inside an aggregate in a Ctrl+Shift+Enter array over several cells (csefit 30). Rows that were hidden, or that an earlier trial filled, stay used for COUNTBLANK and DCOUNT until everything is calculated (fitpaths 33). A formula that gives `#GETTING_DATA` is saved as `#N/A` and shows that when the workbook is opened. The replay calculates once at opening, so these differ here and not in the program (recalcmap 11, and part of numtxt). Blanks and IFERROR inside VSTACK (numtxt 19). Copying a filtered range takes only the rows that show (pastegrid 19). MULTINOMIAL and MOD of the largest and smallest numbers (countgrid 12, roundgrid 7). Subtotals of only the rows that a filter takes in below its list wait for their next calculation (fillrows 6). | in brackets, `ms-` before each |
-| Cause not looked for yet | rankcut 41, spillturn 26, cpdays 24, dep 22, groupedit 22, phasor 17, dbedit 16, lineedit 15, typehash 14, delimgrid 13, flowedit 13, matchgrid 12, trialself 12, distedit 11, histedit 11, reopen 10, unitpath 10, fitedit 9, cellformat 7, inorder 6, reftext 6, and `cw-` triallink 10, loopoff 7. | the number that differs, `ms-` before each |
+| Cause known, not repaired | A name that gives an array where a range should end, and OFFSET or INDEX with an array of offsets in a name (lastrows 27). WEEKNUM keeps what it did before (weekmask 67, weekstate 4). INDEX and OFFSET inside an aggregate in a Ctrl+Shift+Enter array over several cells (csefit 30). Rows that were hidden, or that an earlier trial filled, stay used for COUNTBLANK and DCOUNT until everything is calculated (fitpaths 33). A formula that gives `#GETTING_DATA` is saved as `#N/A` and shows that when the workbook is opened. The replay calculates once at opening, so these differ here and not in the program (recalcmap 11, and part of numtxt). Blanks and IFERROR inside VSTACK (numtxt 14). MULTINOMIAL and MOD of the largest and smallest numbers (countgrid 12, roundgrid 7). Subtotals of only the rows that a filter takes in below its list wait for their next calculation (fillrows 6). | in brackets, `ms-` before each |
+| Cause not looked for yet | rankcut 22 (a full calculation takes the first rank for every cell of the array, any other calculation the rank for each place), spillturn 26, cpdays 24, dep 22, phasor 17, dbedit 16, lineedit 15, delimgrid 12, typehash 12, flowedit 13, matchgrid 12, trialself 12, distedit 11, histedit 11, reopen 10, unitpath 10, fitedit 9, cellformat 7, inorder 6, reftext 6, and `cw-` triallink 10, loopoff 7. | the number that differs, `ms-` before each |
 
 ## Further experiments
 
