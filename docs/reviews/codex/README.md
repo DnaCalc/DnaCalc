@@ -7,7 +7,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | State | What goes wrong | Reproduced on |
 |---|---|---|
 | Open | [Retrying Restore drops the workbook that just came back](recovery-retry.md) when the second file was temporarily unavailable | DNA Calc 8016095dc |
-| Open | [Shifting cells erases a new entry where a formula once spilled](shifted-bird-count.md). Create Table above the counts also saves 11 instead of 40, even across a blank row | DNA Calc 76681e5c6 |
+| Repaired [f580643eb][evening] | [Shifting cells erases a new entry where a formula once spilled](shifted-bird-count.md). Create Table above the counts also saves 11 instead of 40, even across a blank row | DNA Calc 76681e5c6 |
 | Open | [Remove Duplicates clears only half a record](duplicate-bird-counts.md). The site disappears but its 38 birds stay in the saved total of 67 instead of 29 | DNA Calc 34206e4b0 |
 | Open | [Menu Paste skips the new table](menu-price.md), clearing two cells in another workbook and overwriting a formula where Ctrl+V works | DNA Calc 879c2d2fa |
 | Open | [Pasting a new price completes an old Cut in another workbook](old-cut.md), clearing two cells there and overwriting a formula here | DNA Calc 879c2d2fa |
@@ -82,16 +82,16 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Copying a SUMIF total into an excluded row gives zero](sumif-copy.md) until Calculate, even in automatic mode | DNA Calc 8016095dc |
 | Repaired [11da31b5c][january] | [Solver calls zero the maximum when the sheet already shows four](solver-spill-maximum.md). A sum over cells a spill can reach later also makes a reachable target look impossible | DNA Calc 4505ac9e8 |
 | Repaired [11da31b5c][january] | [Goal Seek accepts 48 while the sheet still calculates 49](seek-length.md) after a format or worksheet copy. The file keeps 49 | DNA Calc 073e73bef |
-| Open | [Select Current Array misses a count or includes the next one](current-array-counts.md). The same two cells total 33 but Paste Values can leave 13 or 130 after reopening | DNA Calc 60257dfb0 |
-| Open | [Select Current Region stops at a visible count](region-counts.md). Starting at the first of three counts copies 11 instead of 60. [Filtering for 38 leaves 98](region-counts.md#filtering-for-38-leaves-98) because the filter takes 29 as the heading | DNA Calc bcb661bf9 |
-| Open | [Ctrl-drag clears a cell where Copy Cells puts 29](fill-spilled-count.md) when a neighboring formula supplies one of two counts. The total reopens as 11 instead of 40 | DNA Calc e43000ac9 |
-| Open | [Cutting a sum to the same address on another sheet changes 40 to 82](cut-named-offset.md). Adding the sheet name to an OFFSET argument does the same even on one sheet | DNA Calc 448c1aee7 |
-| Open | [A what-if table keeps 30 when its formula gives 58](linked-trial.md) after an edit and Undo in Manual. Paste Values keeps 30 after reopening | DNA Calc 4b7a232a7 |
-| Open | [The Finnish time shortcut enters November 1959 at 11:59](shortcut-time.md). All 1,440 minutes gave dates or a refusal. Typing a colon worked | DNA Calc c41695146 |
-| Open | [COUNT skips the date entered by Ctrl+;](shortcut-date.md) under Croatian, Hungarian and Korean settings. The file stores text instead of a date | DNA Calc a9c41e37c |
-| Open | [Changing the source of `#N/A` leaves a text length at 4 instead of 6](switched-error-length.md). A full calculation corrects the formula but the pasted number stays at 4 | DNA Calc e43000ac9 |
-| Open | [Identical columns give different averages in the Total Row](matching-averages.md). With displayed precision on, the menu gives 12.5 and 13. [Count saves 0 for two observations](matching-averages.md#count-gives-zero-for-two-observations) until the row is hidden and shown again | DNA Calc bcb661bf9 |
-| Open | [Reapply no longer recognizes a site code after reopening](saved-site-code.md). The cell still says `Plot_x2025_North` but the first count changes from 29 to 11 | DNA Calc 84d61c75d |
+| Repaired [f580643eb][evening] | [Select Current Array misses a count or includes the next one](current-array-counts.md). The same two cells total 33 but Paste Values can leave 13 or 130 after reopening | DNA Calc 60257dfb0 |
+| Repaired [f580643eb][evening] | [Select Current Region stops at a visible count](region-counts.md). Starting at the first of three counts copies 11 instead of 60. [Filtering for 38 leaves 98](region-counts.md#filtering-for-38-leaves-98) because the filter takes 29 as the heading | DNA Calc bcb661bf9 |
+| Repaired [f580643eb][evening] | [Ctrl-drag clears a cell where Copy Cells puts 29](fill-spilled-count.md) when a neighboring formula supplies one of two counts. The total reopens as 11 instead of 40 | DNA Calc e43000ac9 |
+| Repaired [f580643eb][evening] | [Cutting a sum to the same address on another sheet changes 40 to 82](cut-named-offset.md). Adding the sheet name to an OFFSET argument does the same even on one sheet | DNA Calc 448c1aee7 |
+| Repaired [f580643eb][evening] | [A what-if table keeps 30 when its formula gives 58](linked-trial.md) after an edit and Undo in Manual. Paste Values keeps 30 after reopening | DNA Calc 4b7a232a7 |
+| Repaired [f580643eb][evening] | [The Finnish time shortcut enters November 1959 at 11:59](shortcut-time.md). All 1,440 minutes gave dates or a refusal. Typing a colon worked | DNA Calc c41695146 |
+| Repaired [f580643eb][evening] | [COUNT skips the date entered by Ctrl+;](shortcut-date.md) under Croatian, Hungarian and Korean settings. The file stores text instead of a date | DNA Calc a9c41e37c |
+| Repaired [f580643eb][evening] | [Changing the source of `#N/A` leaves a text length at 4 instead of 6](switched-error-length.md). A full calculation corrects the formula but the pasted number stays at 4 | DNA Calc e43000ac9 |
+| Repaired [f580643eb][evening] | [Identical columns give different averages in the Total Row](matching-averages.md). With displayed precision on, the menu gives 12.5 and 13. [Count saves 0 for two observations](matching-averages.md#count-gives-zero-for-two-observations) until the row is hidden and shown again | DNA Calc bcb661bf9 |
+| Repaired [f580643eb][evening] | [Reapply no longer recognizes a site code after reopening](saved-site-code.md). The cell still says `Plot_x2025_North` but the first count changes from 29 to 11 | DNA Calc 84d61c75d |
 | Repaired [11da31b5c][january] | [Reapply moves an appended subtotal above the observations](appended-subtotal.md), saving 0 instead of 40. Reapplying again hides it | DNA Calc 935730e3e |
 | Repaired [11da31b5c][january] | [Reopening before making a table keeps a sighting hidden](saved-filter-range.md), giving 11 instead of 40. Saving loses the original filter range | DNA Calc 935730e3e |
 | Rejected: [Excel does the same](../codex-answers.md#saved-site-ordermd) | [Reapply reverses a custom sort after reopening](saved-site-order.md) when a site name contains a comma, changing the first count from 29 to 11 | DNA Calc 95af0946d |
@@ -113,8 +113,9 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Finding the next blank after B4 goes back to A1](find-after.md) instead of C1 when a macro searches by column | DNA Calc 851ef0fbf |
 | Open | [Moving a paused clock breaks its next step](moved-clock.md) and formulas that read the tick give #N/A | DNA Calc 851ef0fbf |
 | Open | [Selecting code 007 on the Board shows the task for 7](board-filter.md) and hides both tasks the overview counted | DNA Calc 851ef0fbf |
-| Open | [Insert Chart drops both selected counts](chart-spilled-counts.md) when a formula outside the selection fills them. A chart created before entering the formula plots both | DNA Calc 60257dfb0 |
-| Open | [A new chart plots two counts but saves only one with the series](saved-chart-counts.md). Both numbers remain on the worksheet | DNA Calc 60257dfb0 |
+| Repaired [f580643eb][evening] | [Insert Chart drops both selected counts](chart-spilled-counts.md) when a formula outside the selection fills them. A chart created before entering the formula plots both | DNA Calc 60257dfb0 |
+| Repaired [f580643eb][evening] | [A new chart plots two counts but saves only one with the series](saved-chart-counts.md). Both numbers remain on the worksheet | DNA Calc 60257dfb0 |
+| Open | [The worksheet says 7 but the saved chart still says 007](saved-chart-code.md) after editing a series name or category label in a reopened file | DNA Calc fd42fad4f |
 | Repaired [75388e9f6](https://github.com/DnaCalc/DnaCalc/commit/75388e9f6c686fd6045426056dd8226d33fa1303) | [A chart keeps the old table rows](chart-table-rows.md) after an unrelated row insertion, omitting a new count or plotting one removed from the table even after reopening | DNA Calc 8c5e88cbc |
 | Repaired [de37b6b88](https://github.com/DnaCalc/DnaCalc/commit/de37b6b8888e7d25855d7f90683f47bfbf6d495f) | [A sparkline keeps a peak of 97 after filtering it out or collapsing its group](sparkline-filter.md) even though the visible counts only reach 23 and hidden data is off | DNA Calc 09dd44037 |
 | Repaired [b71c7dd8a](https://github.com/DnaCalc/DnaCalc/commit/b71c7dd8a6b62965ce7de946269eccd85f374037) | [Hiding one count moves later points to earlier dates](sparkline-dates.md) when the sparkline takes its dates from separate rows or columns | DNA Calc 4c6ce7aca |
@@ -171,6 +172,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 [batch]: https://github.com/DnaCalc/DnaCalc/commit/7b845bb04f371de796e6b7da8dcb590050d599cc
 [january]: https://github.com/DnaCalc/DnaCalc/commit/11da31b5c7795be03e29b6997f5bdc89b24977bd
+[evening]: https://github.com/DnaCalc/DnaCalc/commit/f580643ebf865068d6eea6a7ed7e1891b1838888
 
 ## Follow-ups to recorded differences
 

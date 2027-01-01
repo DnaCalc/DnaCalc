@@ -3575,3 +3575,46 @@ fn duplicate_bird_counts() {
     }
     for sums in finished { assert_eq!(sums, [11., 29.]); }
 }
+
+// The series name is text. Compare the file's copy with the live name, independently of its numeric point.
+#[test]
+fn saved_chart_code() {
+    let results = [(false, "7"), (true, "009"), (true, "7")].map(|(opened, code)| {
+        let (start, sheet) = blank();
+        let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let put = |r, text: &str| Change::Model(ModelChange::Enter { at: at(r, 1), text: text.into(), over: false });
+        {
+            let port = connect(&start);
+            let mut edit = edits(&start, &port);
+            edit(vec![put(1, "'007"), put(2, "29")]).unwrap();
+            edit(vec![Change::Model(ModelChange::InsertChart {
+                selected: Area(at(1, 1), at(2, 1)), chart: ChartChoice::Column,
+                shown: Area(at(1, 1), at(26, 15)), by_rows: None,
+            })]).unwrap();
+        }
+        let saved = |h: &SkinHost, expected: &str| reopen_survey(h).with_session(SelectionCause::Open, |b| {
+            let id = b.host().sheets()[0].id();
+            let live = &b.host().charts(id).0[0].plots[0].series[0];
+            assert_eq!(live.name, expected);
+            assert_eq!(live.values, [Some(29.)]);
+            let name = b.host().model().definitions().charts(id)[0].plots[0].series[0].name.as_ref().unwrap();
+            assert!(!name.numeric);
+            assert_eq!(name.formula.as_deref(), Some("Sheet1!$A$1"));
+            name.cache.clone()
+        });
+        let host = if opened { reopen_survey(&start) } else { start };
+        let port = connect(&host);
+        edits(&host, &port)(vec![put(1, &format!("'{code}"))]).unwrap();
+        let after = saved(&host, code);
+        port.run(Operation::Undo).unwrap();
+        while host.advance() {}
+        assert_eq!(saved(&host, "007"), [Some("007".into())]);
+        port.run(Operation::Redo).unwrap();
+        while host.advance() {}
+        assert_eq!(saved(&host, code), after);
+        println!("Opened chart: {opened}, series name: {code}, saved text: {after:?}");
+        (after, code)
+    });
+    for (cache, code) in results { assert_eq!(cache, [Some(code.to_owned())]); }
+}
