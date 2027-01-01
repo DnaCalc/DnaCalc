@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-distedit-chain",
+  "shape": [
+    "distedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "AGGREGATE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/aggregate-function",
+    "statement": "AGGREGATE offers ranked selections and options that ignore errors. Test a selection that includes its own cell under iterative calculation."
+  },
+  "description": "Change a valid rank to an error, then follow IFERROR, ISNUMBER and a second dependent.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "A2": 5,
+          "A3": 2,
+          "B1": 2,
+          "A4": "=AGGREGATE(15,6,A1:A4,B1)",
+          "D1": "=IFERROR(A4,-1)",
+          "D2": "=ISNUMBER(A4)",
+          "D3": "=A4",
+          "D4": "=IFERROR(D3,-2)"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.001
+    ]
+  },
+  "steps": [
+    ["formula","Grid!B1","=NA()"],
+    ["calculate"],
+    ["set","Grid!B1",2],
+    ["calculate"],
+    ["formula","Grid!B1","=1/0"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

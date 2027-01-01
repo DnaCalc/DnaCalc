@@ -513,11 +513,18 @@ pub struct EngineState {
     /// The anchors of the bound formulas whose own text calls SUBTOTAL or AGGREGATE, which those functions
     /// leave out of the ranges they read.
     pub(crate) subtotal_cells: BTreeSet<CellKey>,
+    /// The sheet whose filter an edit has just switched off, and whether the calculation of that edit has begun: it
+    /// still takes the rows hidden by hand as filtered, and the next one does not ([`Self::filter_goes`]).
+    pub(crate) filter_left: Option<(SheetId, bool)>,
+    /// The last used column of a sheet that is about to be filtered, its formats included ([`Self::filter_reaches`]).
+    pub(crate) filter_reach: Option<(SheetId, u32)>,
     /// The published spills: each array formula's filled cells, by anchor.
     pub(crate) spills: SpillIndex,
     /// The spills of formulas an edit took away: their cells are empty at once, and the next
     /// calculation reports the change.
     pub(crate) released_spills: BTreeMap<CellKey, Spill>,
+    /// The spills that the last move of cells brought onto others and left without a place.
+    pub(crate) crowded_spills: Vec<Spill>,
     /// Complete imported array images, by the anchor of the original formula instance.
     /// They are never calculated spills or producing invocations.
     pub(crate) cached_arrays: SpillIndex,
@@ -558,6 +565,9 @@ pub struct EngineState {
     pub(crate) entry_log: Vec<CellKey>,
     /// The cell a host names as the circular reference ([`EngineState::circular_reported`]).
     pub(crate) circular_reported: Option<CellKey>,
+    /// The circular cells before the entries since the last command that calculated more than its own entry. Excel names
+    /// no circular reference for such an entry until then.
+    pub(crate) circular_before_entries: Option<Vec<CellKey>>,
     /// The formula nodes a cell edit added or replaced since their last published result
     /// (dc-10y): with iteration off, such a formula on a circular reference shows 0, where one
     /// that was not entered again keeps its value.
@@ -934,8 +944,11 @@ impl EngineState {
             format_edits: self.format_edits,
             volatile: self.volatile.clone(),
             subtotal_cells: self.subtotal_cells.clone(),
+            filter_left: self.filter_left,
+            filter_reach: self.filter_reach,
             spills: self.spills.clone(),
             released_spills: self.released_spills.clone(),
+            crowded_spills: self.crowded_spills.clone(),
             cached_arrays: self.cached_arrays.clone(),
             blocked_spills: self.blocked_spills.clone(),
             random_seed: self.random_seed,
@@ -951,6 +964,7 @@ impl EngineState {
             calc_chain: self.calc_chain.clone(),
             entry_log: self.entry_log.clone(),
             circular_reported: self.circular_reported,
+            circular_before_entries: self.circular_before_entries.clone(),
             entered: self.entered.clone(),
             tables_deferred: self.tables_deferred,
             table_waits: self.table_waits.clone(),
@@ -1150,8 +1164,11 @@ impl EngineState {
             entered: BTreeSet::new(),
             volatile: BTreeSet::new(),
             subtotal_cells: BTreeSet::new(),
+            filter_left: None,
+            filter_reach: None,
             spills: SpillIndex::default(),
             released_spills: BTreeMap::new(),
+            crowded_spills: Vec::new(),
             cached_arrays: SpillIndex::default(),
             blocked_spills: BTreeMap::new(),
             random_seed: 0,
@@ -1167,6 +1184,7 @@ impl EngineState {
             calc_chain: None,
             entry_log: Vec::new(),
             circular_reported: None,
+            circular_before_entries: None,
             tables_deferred: false,
             table_waits: Default::default(),
             spill_epoch: 0,
@@ -1652,6 +1670,11 @@ impl EngineState {
         self.cached_arrays.get(anchor)
     }
 
+    /// The spills that the last move of cells brought onto others and left without a place, where they would stand.
+    pub fn crowded_spills(&self) -> impl Iterator<Item = &Spill> {
+        self.crowded_spills.iter()
+    }
+
     /// Every array formula's values the file held, as [`Self::cached_array`].
     pub fn cached_arrays(&self) -> impl Iterator<Item = &Spill> {
         self.cached_arrays.iter()
@@ -1970,6 +1993,10 @@ impl EngineState {
             let Some(node) = state.node_at(to) else {
                 continue;
             };
+            if self.entered.contains(&old.id()) {
+                // What it shows is still an older formula's value.
+                state.entered.insert(node);
+            }
             if let Some(result) = self.results.of(old.id()) {
                 state
                     .results
@@ -1982,7 +2009,7 @@ impl EngineState {
                 state.cached_arrays.insert(spill);
             }
         }
-        state.spills.insert_apart(spills);
+        state.crowded_spills = state.spills.insert_apart(spills);
         state
     }
 
@@ -2244,6 +2271,7 @@ impl EngineState {
         // F1 B1 A1 ...) but the name stays J1 on dc_y2o (Q19 a3, a4). The rebuilt order is not derived; the
         // saved chain stands, which gives J1 there (dc-y2o.1).
         self.circular_reported = None;
+        self.circular_before_entries = None;
         // Every binding is discarded together. Removing its edges individually
         // would repeatedly search and mutate indexes that are about to be empty.
         self.index.clear();
@@ -2362,6 +2390,20 @@ impl EngineState {
                 .facility_roots
                 .extend(self.volatile.iter().copied());
         }
+    }
+
+    /// Says that the filter of `sheet` is switched off by an edit that calculates at once; `None` when that is over.
+    /// The calculation it starts still counts the rows hidden by hand as filtered, as if the filter were on (Excel
+    /// 16.0.20729, engine cases cw-filterband-*, cw-filtervolatile-* and filterhide-range-after).
+    pub fn filter_goes(&mut self, sheet: Option<SheetId>) {
+        self.filter_left = sheet.map(|sheet| (sheet, false));
+    }
+
+    /// Says how far to the right `sheet` is used, formatted cells included, which the engine does not know, before a
+    /// filter of it is set: the readers of cells further right are not calculated (Excel 16.0.20729, engine cases
+    /// ms-filterextent-*). `None` when that is over.
+    pub fn filter_reaches(&mut self, used: Option<(SheetId, u32)>) {
+        self.filter_reach = used;
     }
 
     /// Makes the formulas pending that have no value because a cell they read had none.
@@ -2776,7 +2818,7 @@ impl EngineState {
         self.retired.clear();
         self.released_spills.clear();
         self.spills = SpillIndex::default();
-        self.spills.insert_apart(held_spills);
+        self.crowded_spills = self.spills.insert_apart(held_spills);
         self.cached_arrays = cached_arrays;
         self.blocked_spills.clear();
         self.spill_epoch = self

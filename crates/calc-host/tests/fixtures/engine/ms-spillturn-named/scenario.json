@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-spillturn-named",
+  "shape": [
+    "spillturn"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Ordering readers in range calculation at 727c33869",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/recalc.rs#L6414-L6447",
+    "statement": "The ordering code checks references against the producer and the area of its result. Compare a range that touches the old spill with one that meets only the new spill."
+  },
+  "description": "Use a named range for the new column. Add a reference to the anchor multiplied by zero.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "D3": "=SEQUENCE(A1,5-A1,10)",
+          "H1": "=SUM(NewCol)",
+          "H2": "=SUM(NewCol)+0*D3"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "NewCol",
+        "refers_to": "=Grid!$F$3:$F$4"
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",2],
+    ["calculate-range","Grid!D1:H5"],
+    ["calculate-range","Grid!D1:H5"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

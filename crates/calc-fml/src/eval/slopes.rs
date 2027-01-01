@@ -46,6 +46,8 @@ pub struct LocalSlopes {
     pub value: f64,
     /// Each cell that it reads and that moves, with the slope.
     pub cells: Vec<(CellKey, f64)>,
+    /// Of `cells`, those that change the value when they move, also where the slope is zero just here.
+    pub reach: Vec<bool>,
     /// At a tie the slope isn't the same to both sides.
     pub doubtful: bool,
     /// A condition decides what counts.
@@ -63,18 +65,21 @@ struct Moving {
     slopes: [f64; CELLS],
     /// Whether it follows from a cell that moves.
     moves: bool,
+    /// The cells that change it when they move, also those whose slope is zero just here. What a comparison answers
+    /// stays as it is for a small move, and so does a product with such a zero.
+    reach: [bool; CELLS],
 }
 
 impl Moving {
     fn still(value: f64) -> Self {
-        Self { value, cell: None, slopes: [0.0; CELLS], moves: false }
+        Self { value, cell: None, slopes: [0.0; CELLS], moves: false, reach: [false; CELLS] }
     }
 }
 
 /// The slopes of one operation for its arguments, given these and its value; `None` where no rule holds.
 fn rule(name: &str, given: &[f64], moves: &[bool], value: f64) -> Option<[f64; 2]> {
     const ROOT_OF_TAU: f64 = 2.506_628_274_631_000_2;
-    let density = |x: f64| (-0.5 * x * x).exp() / ROOT_OF_TAU;
+    let density = |x: f64| libm::exp(-0.5 * x * x) / ROOT_OF_TAU;
     let slopes = match (name, given) {
         ("+", [_, _]) => [1.0, 1.0],
         ("-", [_, _]) => [1.0, -1.0],
@@ -83,14 +88,14 @@ fn rule(name: &str, given: &[f64], moves: &[bool], value: f64) -> Option<[f64; 2
         ("*", &[x, y]) => [y, x],
         ("/", &[_, y]) => [1.0 / y, -value / y],
         ("%", [_]) => [0.01, 0.0],
-        ("^" | "POWER", &[x, y]) if x > 0.0 || x < 0.0 && !moves[1] => [y * value / x, if moves[1] { value * x.ln() } else { 0.0 }],
+        ("^" | "POWER", &[x, y]) if x > 0.0 || x < 0.0 && !moves[1] => [y * value / x, if moves[1] { value * libm::log(x) } else { 0.0 }],
         ("EXP", [_]) => [value, 0.0],
         ("LN", &[x]) => [1.0 / x, 0.0],
         ("LOG10", &[x]) => [1.0 / (x * std::f64::consts::LN_10), 0.0],
         ("SQRT", [_]) => [0.5 / value, 0.0],
         ("ABS", &[x]) => [x.signum(), 0.0],
-        ("SIN", &[x]) => [x.cos(), 0.0],
-        ("COS", &[x]) => [-x.sin(), 0.0],
+        ("SIN", &[x]) => [libm::cos(x), 0.0],
+        ("COS", &[x]) => [-libm::sin(x), 0.0],
         ("NORM.S.DIST", &[x, whole]) if !moves[1] => [if whole != 0.0 { density(x) } else { -x * value }, 0.0],
         ("NORMSDIST", &[x]) => [density(x), 0.0],
         ("NORM.S.INV" | "NORMSINV", [_]) => [1.0 / density(value), 0.0],
@@ -121,7 +126,12 @@ impl CompiledPlan {
             }
             match name {
                 "ROUND" | "ROUNDUP" | "ROUNDDOWN" | "INT" | "TRUNC" | "CEILING" | "CEILING.MATH" | "CEILING.PRECISE" | "ISO.CEILING"
-                | "FLOOR" | "FLOOR.MATH" | "FLOOR.PRECISE" | "MROUND" | "EVEN" | "ODD" | "MOD" | "QUOTIENT" | "FIXED" | "DOLLAR" => {
+                | "FLOOR" | "FLOOR.MATH" | "FLOOR.PRECISE" | "MROUND" | "EVEN" | "ODD" | "MOD" | "QUOTIENT" | "FIXED" | "DOLLAR"
+                // These use whole numbers or whole days of what they are given.
+                | "YEAR" | "MONTH" | "DAY" | "HOUR" | "MINUTE" | "SECOND" | "WEEKDAY" | "WEEKNUM" | "ISOWEEKNUM" | "DATE" | "EDATE"
+                | "EOMONTH" | "DAYS" | "DAYS360" | "YEARFRAC" | "DATEDIF" | "NETWORKDAYS" | "NETWORKDAYS.INTL" | "WORKDAY"
+                | "WORKDAY.INTL" | "TIME" | "SEQUENCE" | "FACT" | "FACTDOUBLE" | "COMBIN" | "COMBINA" | "PERMUT" | "PERMUTATIONA"
+                | "GCD" | "LCM" => {
                     return Some(Warning::Rounding);
                 }
                 "IF" | "IFS" | "CHOOSE" | "SWITCH" | "IFERROR" | "IFNA" | "INDEX" | "MATCH" | "XMATCH" | "LOOKUP" | "VLOOKUP" | "HLOOKUP"
@@ -173,6 +183,7 @@ impl FormulaInstance {
         for (slot, cell) in found.cells.iter_mut().enumerate() {
             cell.1 = last.slopes[slot];
         }
+        found.reach = last.reach[..found.cells.len()].to_vec();
         Some(found)
     }
 
@@ -219,6 +230,8 @@ impl FormulaInstance {
                     if condition.moves {
                         found.warning = Some(Warning::Branch);
                         found.linear = false;
+                        // At zero the smallest move takes the other branch.
+                        found.doubtful |= condition.value == 0.0 && condition.reach.contains(&true);
                     }
                     let taken = if condition.value != 0.0 { 1 } else { 2 };
                     self.block_of_slopes(first_block + taken, mode, held, number, found)?;
@@ -264,6 +277,7 @@ fn read(held: &mut [Moving], count: usize, number: &mut impl FnMut(CellKey) -> O
                 found.cells.len() - 1
             });
             *one.slopes.get_mut(slot)? = 1.0;
+            one.reach[slot] = true;
         }
     }
     Some(())
@@ -282,6 +296,14 @@ fn after(name: &str, compares: bool, given: &[f64], held: &[Moving], value: f64,
         // Exactly at the border the smallest move decides.
         found.doubtful |= given[0] == given[1] && held[0].slopes != held[1].slopes;
         return Some(answer);
+    }
+    for (place, one) in held.iter().enumerate() {
+        let zero = |other: &Moving| other.value == 0.0 && !other.reach.contains(&true);
+        if name != "*" || !zero(&held[1 - place]) {
+            for (whole, own) in answer.reach.iter_mut().zip(&one.reach) {
+                *whole |= own;
+            }
+        }
     }
     if matches!(name, "MAX" | "MIN") {
         found.linear = false;

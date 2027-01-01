@@ -51,6 +51,8 @@ pub struct ReviewNote {
     pub shown: bool,
     /// Where the note's box stands and its color; `None` for the box Excel gives a new note.
     pub frame: Option<NoteFrame>,
+    /// Which note this is, wherever a sort or a cut takes it.
+    pub serial: crate::Serial,
 }
 
 /// The box of a note. Its corners count from the note's cell, so the box goes along when the note moves.

@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-digitkey-maskgroup",
+  "shape": [
+    "digitkey"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "Excel custom number formats",
+    "url": "https://exceljet.net/articles/custom-number-formats",
+    "statement": "A custom number format can use separate sections for positive numbers, negative numbers, zero and text. Test which filters select the resulting labels."
+  },
+  "description": "Compare grouped values with a literal space, a comma and no separator.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Key",
+          "B1": "Val",
+          "D1": "=SUBTOTAL(9,B2:B6)",
+          "E1": "=SUBTOTAL(103,A2:A6)",
+          "F1": "=SUBTOTAL(109,B2:B6)",
+          "A2": 1234,
+          "B2": 1,
+          "A3": 1234.4,
+          "B3": 2,
+          "A4": 1235,
+          "B4": 4,
+          "A5": 1.234,
+          "B5": 8,
+          "A6": "=\"1 234\"",
+          "B6": 16
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["number-format","Grid!A2:A6","#,##0"],
+    ["filter","Grid!A1:B6",1,"=1234"],
+    ["filter","Grid!A1:B6",1,"=1 234"],
+    ["filter","Grid!A1:B6",1,"=1,234"],
+    ["filter","Grid!A1:B6",1,"=1*"],
+    ["filter","Grid!A1:B6",1,"=1 2*"],
+    ["filter","Grid!A1:B6",1,"<>1234"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

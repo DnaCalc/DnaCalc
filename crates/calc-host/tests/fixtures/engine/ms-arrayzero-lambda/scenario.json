@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-arrayzero-lambda",
+  "shape": [
+    "arrayzero"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Near-zero check and one_number at 727c33869",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/run.rs#L4198-L4235",
+    "statement": "The final sum check looks for a number or a one-element array. Test whether a second element changes how the first is treated."
+  },
+  "description": "Pass the whole range to one LAMBDA and the individual values to MAP. Compare a bracketed body and LET.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 52,
+          "B1": "=2^A1",
+          "B2": "=B1+1",
+          "B3": "=B1+2",
+          "D1": "=LAMBDA(v,v-B1)(B2:B3)",
+          "E1": "=MAP(B2:B3,LAMBDA(v,v-B1))",
+          "F1": "=LAMBDA(v,(v-B1))(B2:B3)",
+          "G1": "=LET(v,B2:B3,v-B1)",
+          "I1": "=SUM(LAMBDA(v,v-B1)(B2:B3))",
+          "I2": "=SUM(MAP(B2:B3,LAMBDA(v,v-B1)))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",49],
+    ["set","Grid!A1",52],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

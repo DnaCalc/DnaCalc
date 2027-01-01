@@ -14,7 +14,9 @@
 //! its elements as values (`=MAP({1,2},LAMBDA(x,ISREF(x)))` is {FALSE,FALSE}). A LAMBDA result
 //! that is a one-cell reference is published as the cell's value (`=MAP(C1:C3,LAMBDA(x,x))`);
 //! REDUCE's accumulator and result keep a reference the LAMBDA gives
-//! (`=ISREF(REDUCE(0,B1:B3,LAMBDA(a,v,v)))` is TRUE); a larger reference is an array result.
+//! (`=ISREF(REDUCE(0,B1:B3,LAMBDA(a,v,v)))` is TRUE); a larger reference is an array result. SCAN's
+//! accumulator is the value it shows (`=SCAN(0,A1:A2,LAMBDA(p,v,IF(v=1,ISREF(p),v)))` over 7 and 1 is
+//! {7;FALSE}, Excel 16.0.20729, engine cases ms-rollgrid-*).
 //! REDUCE's and SCAN's initial value is passed as given (`=SCAN(B1,B1:B3,LAMBDA(a,v,ISREF(a)))`
 //! is {TRUE;FALSE;FALSE}); an omitted one starts the calls at the second item and the
 //! accumulator at the first: REDUCE passes that item as it is, a reference into a range
@@ -600,9 +602,12 @@ impl KernelTask for HelperTask {
                 let Some(shown) = cell(shown) else {
                     return Ok(Some(CalcValue::error(W::Calc)));
                 };
+                // SCAN goes on from the value it shows, not from a reference or an array that gave it.
+                if let HelperInput::Reduce { accumulator, .. } = &mut self.input {
+                    accumulator.clone_from(&shown);
+                }
                 self.cells.push(shown);
-            }
-            if let HelperInput::Reduce { accumulator, .. } = &mut self.input {
+            } else if let HelperInput::Reduce { accumulator, .. } = &mut self.input {
                 *accumulator = returned;
             }
             self.arguments = None;

@@ -43,6 +43,8 @@ pub struct Source {
     pub headers: u32,
     pub totals: u32,
     pub columns: Vec<String>,
+    /// For each column of a table, whether a new row calculates it.
+    pub calculated: Vec<bool>,
 }
 
 impl Source {
@@ -57,7 +59,7 @@ impl Source {
     }
 
     pub fn table(table: TableInfo) -> Self {
-        Self { name: table.name, kind: Kind::Table, sheet: String::new(), area: table.area, headers: table.headers, totals: table.totals, columns: table.columns }
+        Self { name: table.name, kind: Kind::Table, sheet: String::new(), area: table.area, headers: table.headers, totals: table.totals, columns: table.columns, calculated: table.calculated }
     }
 
     /// The rows between the headers and the totals.
@@ -161,7 +163,7 @@ pub fn headers(area: Area, cells: &[WorkbookCell]) -> Vec<String> {
     let Area(first, last) = area;
     (first.3..=last.3)
         .map(|column| {
-            cells.iter().find(|cell| (cell.at.2, cell.at.3) == (first.2, column))
+            cells.iter().find(|cell| cell.at == Key(first.0, first.1, first.2, column))
                 .map_or_else(|| column_letters(column), |cell| cell.text.clone())
         })
         .collect()
@@ -194,6 +196,11 @@ pub struct Fact {
 impl Fact {
     fn filled(&self) -> u32 {
         self.rows.saturating_sub(self.blanks)
+    }
+
+    /// Whether its sum says something: it is for numbers, also when one of them is missing or an error.
+    pub fn adds(&self) -> bool {
+        !self.date && self.numbers > 0 && self.numbers * 2 >= self.filled()
     }
 
     pub fn number(&self) -> bool {
@@ -311,7 +318,7 @@ pub fn rows_text(source: &Source, facts: &[Fact]) -> String {
 
 /// The columns a group can add up.
 pub fn numbers(facts: &[Fact]) -> Vec<usize> {
-    facts.iter().enumerate().filter(|(_, fact)| fact.number() && !fact.date).map(|(column, _)| column).collect()
+    facts.iter().enumerate().filter(|(_, fact)| fact.adds()).map(|(column, _)| column).collect()
 }
 
 /// The column a card is named by: the first text that tells the rows apart.
@@ -337,16 +344,34 @@ pub struct Axis {
     pub month: bool,
 }
 
+/// The lanes of an error, and of what is no date where the lanes are months. Neither is a value that a card can be given.
+const ERRORS: &str = "(Error)";
+const NO_DATE: &str = "(No date)";
+
+/// A text longer than this is compared by its two ends and its length: a formula holds no longer one.
+const LONG_TEXT: usize = 240;
+
 impl Axis {
-    /// The value of each row, with nothing in place of an empty cell or an error.
-    fn key(self, source: &Source) -> String {
+    /// The value of each row: nothing for an empty cell, and a word for an error.
+    fn value(self, source: &Source) -> String {
         let cells = source.reads(self.column);
         if self.month {
-            format!("IF(ISNUMBER({cells}),{cells}-DAY({cells})+1,\"\")")
+            format!("LET(v,{cells},IF(ISNUMBER(v),INT(v)-DAY(v)+1,IF(ISERROR(v),\"{ERRORS}\",IF(v=\"\",\"\",\"{NO_DATE}\"))))")
         } else {
-            format!("IFERROR(IF({cells}=\"\",\"\",{cells}),\"\")")
+            format!("LET(v,{cells},IFERROR(IF(v=\"\",\"\",v),\"{ERRORS}\"))")
         }
     }
+
+    /// The same as it is compared.
+    fn key(self, source: &Source) -> String {
+        compared(&self.value(source))
+    }
+}
+
+/// A value as it is compared with others. A number in a formula has 15 digits, and one that was worked out can have more:
+/// 8:00 is a third of a day.
+fn compared(value: &str) -> String {
+    format!("LET(v,{value},IF(ISNUMBER(v),IFERROR(ROUND(v,14-INT(LOG10(ABS(v)+(v=0)))),v),IF(LEN(v)>{LONG_TEXT},LEFT(v,120)&\"…\"&RIGHT(v,100)&LEN(v),v)))")
 }
 
 /// Which rows the board is about: those with a text in them, and those with one value.
@@ -374,7 +399,7 @@ impl Only {
             tests.push(format!("BYROW({},LAMBDA(r,OR(ISNUMBER(SEARCH({},r)))))", source.whole(), quoted(&text)));
         }
         if let Some((column, entry)) = &self.value {
-            tests.push(format!("({}={})", Axis { column: *column, month: false }.key(source), constant(entry)));
+            tests.push(format!("({}={})", Axis { column: *column, month: false }.key(source), compared(&constant(entry))));
         }
         if tests.is_empty() { format!("SEQUENCE(ROWS({}))>0", source.reads(0)) } else { format!("1*{}>0", tests.join("*")) }
     }
@@ -386,7 +411,13 @@ fn quoted(text: &str) -> String {
 
 /// A value as a formula writes it.
 fn constant(entry: &str) -> String {
-    if let Some(text) = entry.strip_prefix('\'') {
+    let text = entry.strip_prefix('\'').unwrap_or(entry);
+    let units: Vec<u16> = text.encode_utf16().collect();
+    if units.len() > LONG_TEXT {
+        let part = |units: &[u16]| String::from_utf16_lossy(units);
+        return quoted(&format!("{}…{}{}", part(&units[..120]), part(&units[units.len() - 100..]), units.len()));
+    }
+    if entry.starts_with('\'') {
         return quoted(text);
     }
     if entry.parse::<f64>().is_ok_and(f64::is_finite) || matches!(entry, "TRUE" | "FALSE") { entry.into() } else { quoted(entry) }
@@ -402,12 +433,40 @@ pub struct Group {
     pub count: u32,
 }
 
+impl Group {
+    /// Whether both are the same value. 11.6% and 12.4% can be shown as 12%, and the number 7 is another than the text 7.
+    pub fn is(&self, other: &Self) -> bool {
+        match (self.entry.parse::<f64>(), other.entry.parse::<f64>()) {
+            (Ok(one), Ok(other)) => format!("{one:.14e}") == format!("{other:.14e}"),
+            (Err(_), Err(_)) => same(&self.entry, &other.entry),
+            _ => false,
+        }
+    }
+
+    /// Whether a card can be given this value.
+    pub fn open(&self) -> bool {
+        ![ERRORS, NO_DATE].contains(&self.text.as_str())
+    }
+}
+
+/// Tells groups apart that are shown alike.
+fn told_apart(groups: &mut [Group]) {
+    let alike: Vec<bool> = groups.iter().map(|group| groups.iter().filter(|own| same(&own.text, &group.text)).count() > 1).collect();
+    for (group, _) in groups.iter_mut().zip(alike).filter(|(_, alike)| *alike) {
+        if group.entry.parse::<f64>().is_err() {
+            group.text += " (text)";
+        } else if group.text != group.entry {
+            group.text = format!("{} ({})", group.text, group.entry);
+        }
+    }
+}
+
 /// Asks for the values of a column with the text each is shown as and its number of rows, in the order of the list.
 pub fn counts(source: &Source, axis: Axis, only: &Only, format: &str) -> String {
     let format = if axis.month { "mmm yyyy" } else { format };
     format!(
-        "=LET(c,{},k,{},IF(SUM(--k)=0,\"\",LET(a,FILTER(c,k),u,UNIQUE(a),x,XMATCH(a,u),HSTACK(u,TEXT(u,{}),DROP(FREQUENCY(x,SEQUENCE(ROWS(u))),-1)))))",
-        axis.key(source), only.rows(source), quoted(format)
+        "=LET(c,{},k,{},IF(SUM(--k)=0,\"\",LET(a,FILTER(c,k),n,{},u,UNIQUE(n),x,XMATCH(n,u),w,INDEX(a,XMATCH(u,n)),HSTACK(w,IF(ISTEXT(w),w,TEXT(w,{})),DROP(FREQUENCY(x,SEQUENCE(ROWS(u))),-1)))))",
+        axis.value(source), only.rows(source), compared("a"), quoted(format)
     )
 }
 
@@ -433,11 +492,12 @@ pub fn counted(literal: &str) -> Vec<Group> {
 const DRAWN: u32 = VALUES;
 const LARGEST: usize = 4;
 
-/// Asks for the largest groups of every column that has few enough values, for the overview of the columns.
+/// Asks for the largest groups of every column that has few enough values, for the overview of the columns. An
+/// apostrophe stands before a text, and characters that no cell has part the values.
 pub fn largest_of(source: &Source, facts: &[Fact]) -> Option<String> {
     let columns: Vec<String> = facts.iter().enumerate()
         .map(|(column, fact)| if fact.few() { format!(
-            "LET(c,{},u,UNIQUE(c),n,DROP(FREQUENCY(XMATCH(c,u),SEQUENCE(ROWS(u))),-1),TEXTJOIN(CHAR(10),FALSE,TAKE(SORTBY(u&CHAR(9)&n,-n),{LARGEST})))",
+            "LET(c,{},u,UNIQUE(c),n,DROP(FREQUENCY(XMATCH(c,u),SEQUENCE(ROWS(u))),-1),TEXTJOIN(CHAR(30),FALSE,TAKE(SORTBY(IF(ISTEXT(u),\"'\",\"\")&u&CHAR(31)&n,-n),{LARGEST})))",
             Axis { column, month: false }.key(source)
         ) } else { "\"\"".into() })
         .collect();
@@ -446,9 +506,13 @@ pub fn largest_of(source: &Source, facts: &[Fact]) -> Option<String> {
 
 /// Reads the answer to [`largest_of`]: for each column its largest values.
 pub fn largest(literal: &str) -> Vec<Vec<Group>> {
-    values(literal).iter().map(|text| text.lines().filter_map(|line| {
-        let (value, count) = line.rsplit_once('\t')?;
-        Some(Group { text: value.into(), entry: value.into(), count: count.parse::<f64>().ok()? as u32 })
+    values(literal).iter().map(|text| text.split('\u{1e}').filter_map(|one| {
+        let (value, count) = one.rsplit_once('\u{1f}')?;
+        let (text, entry) = match value.strip_prefix('\'') {
+            Some(text) => (text, as_text(text)),
+            None => (value, value.into()),
+        };
+        Some(Group { text: text.into(), entry, count: count.parse::<f64>().ok()? as u32 })
     }).collect()).collect()
 }
 
@@ -474,6 +538,7 @@ pub fn arranged(counted: &[Group], known: &[String], most: usize, hide_empty: bo
         others.sort_by(|one, other| one.entry.parse::<f64>().unwrap_or(f64::MAX).total_cmp(&other.entry.parse::<f64>().unwrap_or(f64::MAX)));
     }
     groups.extend(others);
+    told_apart(&mut groups);
     if let Some(at) = groups.iter().position(|group| group.text.is_empty()) {
         let blank = groups.remove(at);
         groups.push(blank);
@@ -519,11 +584,15 @@ pub fn places_of(ask: &Ask) -> String {
     let list = |groups: &[Group]| format!("{{{}}}", groups.iter().map(|group| constant(&group.entry)).collect::<Vec<_>>().join(";"));
     let at = |(axis, groups): (Axis, &[Group])| {
         let other = groups.len() + 1;
-        if groups.is_empty() { format!("SEQUENCE(ROWS(k))^0*{other}") } else { format!("IFERROR(XMATCH({},{}),{other})", axis.key(ask.source), list(groups)) }
+        if groups.is_empty() { format!("SEQUENCE(ROWS(k))^0*{other}") } else { format!("IFERROR(XMATCH({},{}),{other})", axis.key(ask.source), compared(&list(groups))) }
     };
     let bands = ask.bands.map_or("1".into(), at);
     let (total, value) = match &ask.total {
-        Some((column, format)) => (format!("TEXT(SUM(IF(m,t)),{})", quoted(format)), format!("t,IFERROR(--({}),0),", ask.source.reads(*column))),
+        // A sum that leaves an error out says so.
+        Some((column, format)) => (
+            format!("TEXT(SUM(IF(m,t)),{})&IF(SUM(m*e)=0,\"\",\" without \"&SUM(m*e)&IF(SUM(m*e)=1,\" error\",\" errors\"))", quoted(format)),
+            format!("t,IFERROR(--({0}),0),e,--ISERROR({0}),", ask.source.reads(*column)),
+        ),
         None => ("\"\"".into(), String::new()),
     };
     let most = ask.most.iter().map(u32::to_string).collect::<Vec<_>>().join(";");
@@ -600,7 +669,7 @@ mod tests {
     fn jobs() -> Source {
         Source {
             name: "Jobs".into(), kind: Kind::Table, sheet: String::new(), area: Area(at(4, 1), at(7, 3)), headers: 1, totals: 0,
-            columns: vec!["Job".into(), "Status".into(), "Value [R]".into()],
+            columns: vec!["Job".into(), "Status".into(), "Value [R]".into()], calculated: vec![false; 3],
         }
     }
 
@@ -619,7 +688,8 @@ mod tests {
         assert_eq!((values("12"), values("\"\""), values("#VALUE!")), (vec!["12".into()], vec![String::new()], vec![]));
         let seen = counted(r#"{"Won","Won",7;46023,"Jan 2026",3}"#);
         assert_eq!(counted(r#"{"007","007",1}"#)[0].entry, "'007", "a text of digits stays a text");
-        assert_eq!(largest("{\"\",\"Won\t7\nLost\t1\"}"), [vec![], vec![group("Won", 7), group("Lost", 1)]]);
+        assert_eq!(largest("{\"\",\"'Won\u{1f}7\u{1e}'Lost\nand gone\u{1f}1\"}"), [vec![], vec![group("Won", 7), group("Lost\nand gone", 1)]]);
+        assert_eq!(largest("\"'007\u{1f}2\u{1e}7\u{1f}1\"")[0].iter().map(|one| one.entry.clone()).collect::<Vec<_>>(), ["'007", "7"]);
         assert_eq!(seen, [group("Won", 7), Group { text: "Jan 2026".into(), entry: "46023".into(), count: 3 }]);
     }
 
@@ -634,6 +704,11 @@ mod tests {
         assert_eq!(texts(&arranged(&counted, &known, 12, true).0), ["quoted", "Won", "Lost", ""]);
         let (some, rest) = arranged(&counted, &[], 2, false);
         assert_eq!((texts(&some), texts(&rest)), (vec!["Won".into(), "quoted".into()], vec!["Lost".into(), String::new()]));
+        // Two rates that are shown as 12%, and a number beside the same digits as text.
+        let valued = |text: &str, entry: &str| Group { text: text.into(), entry: entry.into(), count: 1 };
+        let alike = [valued("12%", "0.1156"), valued("12%", "0.1249"), valued("7", "7"), valued("7", "'7")];
+        assert_eq!(texts(&arranged(&alike, &[], 12, false).0), ["12% (0.1156)", "12% (0.1249)", "7", "7 (text)"]);
+        assert!(!alike[0].is(&alike[1]) && !alike[2].is(&alike[3]) && valued("8:00", "0.33333333333333331").is(&valued("8:00", "0.333333333333333")));
         // Months go up, however the list is sorted.
         let months = [Group { text: "Mar".into(), entry: "46082".into(), count: 1 }, group("", 1), Group { text: "Jan".into(), entry: "46023".into(), count: 1 }];
         assert_eq!(texts(&arranged(&months, &[], 12, false).0), ["Jan", "Mar", ""]);
@@ -664,7 +739,7 @@ mod tests {
         let plain = Source { kind: Kind::Plain, sheet: sheet_prefix("Jan's"), ..source.clone() };
         assert_eq!((plain.reads(1), plain.whole()), ("'Jan''s'!$B$5:$B$7".into(), "'Jan''s'!$A$5:$C$7".into()));
         let only = Only { written: false, search: "50%*".into(), value: Some((1, "Won".into())) };
-        assert!(only.rows(&source).contains("SEARCH(\"50%~*\",r)") && only.rows(&source).contains("=\"Won\""));
+        assert!(only.rows(&source).contains("SEARCH(\"50%~*\",r)") && only.rows(&source).contains("\"Won\""));
         assert_eq!(places(&source, r#"{"2|1,200 | R|1,3";"0||"}"#, 1), [
             [Place { count: 2, total: "1,200 | R".into(), rows: vec![5, 7] }], [Place::default()],
         ]);

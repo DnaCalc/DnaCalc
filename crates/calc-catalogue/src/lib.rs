@@ -158,6 +158,15 @@ pub struct FunctionFileForm {
     pub positions: &'static [bool],
 }
 
+impl FunctionFileForm {
+    /// Whether a call with `count` arguments is stored as a dynamic array whatever they are: past the counts that were
+    /// measured as with the longest, None with fewer arguments than the shortest.
+    pub fn base(&self, count: usize) -> Option<bool> {
+        let at = count.checked_sub(self.first_count)?;
+        self.bases.get(at).or(self.bases.last()).copied()
+    }
+}
+
 /// How a call's arguments decide its file form beside its measured positions
 /// ([`FunctionFileForm::positions`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

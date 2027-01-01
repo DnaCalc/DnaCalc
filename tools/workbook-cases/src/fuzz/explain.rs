@@ -386,18 +386,27 @@ fn shown(state: &State, sheet: usize, at: At) -> Option<Val> {
     }
 }
 
+/// A shown value, or `None` for one that is not judged here: also a rounding past the largest number, which Excel keeps on
+/// copying though it is no number otherwise.
 fn decoded(text: &str) -> Option<Val> {
     if text == "empty" {
         return Some(Empty);
     }
     let (class, rest) = text.split_once(':')?;
     Some(match class {
-        "n" => Number(f64::from_bits(u64::from_str_radix(rest, 16).ok()?)),
+        "n" => Number(Some(f64::from_bits(u64::from_str_radix(rest, 16).ok()?)).filter(|number| number.is_finite())?),
         "s" => Text(rest.to_owned()),
         "b" => Logical(rest == "1"),
         "e" => Error(rest.parse().ok()?),
         _ => return None,
     })
+}
+
+/// What a name stands for. `None` for one with a relative reference, which means another cell in each cell that reads it.
+fn read_name(formula: &str) -> Option<Node> {
+    let mut words = formula.split(|c: char| !c.is_ascii_alphanumeric() && !"$_.".contains(c));
+    let relative = |word: &str| crate::scenario::parse_cell(&word.replace('$', "")).is_some() && word.matches('$').count() < 2;
+    if words.any(relative) { None } else { read(formula) }
 }
 
 /// A text as a number: plain digits only. `None` for what Excel might read as a date, a percentage or an amount.
@@ -410,7 +419,8 @@ fn number_in(text: &str) -> Option<Option<f64>> {
     {
         return Some(Some(number));
     }
-    (!text.bytes().any(|b| b.is_ascii_digit())).then_some(None)
+    // Excel reads digits of other scripts too: `=UNICHAR(1635)+0` is 3.
+    (!text.chars().any(char::is_numeric)).then_some(None)
 }
 
 fn number(value: &Val) -> Option<Result<f64, Val>> {
@@ -437,11 +447,17 @@ fn text(value: &Val) -> Option<Result<String, Val>> {
     })
 }
 
+/// Whether a number is TRUE: not 0, and not one of the positive numbers below 2^-1026, whose top sixteen bits are 0 too
+/// (Excel 16.0.20625, NUM.SUBNORMAL.LOGICAL in docs/semantics/numbers-at-the-edges.md).
+fn is_true(number: f64) -> bool {
+    number != 0.0 && number.to_bits() >> 48 != 0
+}
+
 fn logical(value: &Val) -> Option<Result<bool, Val>> {
     Some(match value {
         Empty => Ok(false),
         Logical(logical) => Ok(*logical),
-        Number(number) => Ok(*number != 0.0),
+        Number(number) => Ok(is_true(*number)),
         Error(_) => Err(value.clone()),
         Text(text) if text.eq_ignore_ascii_case("true") => Ok(true),
         Text(text) if text.eq_ignore_ascii_case("false") => Ok(false),
@@ -720,7 +736,7 @@ impl Eval<'_> {
                     .iter()
                     .find(|(held, _)| held.eq_ignore_ascii_case(name))
                 {
-                    let node = read(formula)?;
+                    let node = read_name(formula)?;
                     self.get(&node)?
                 } else {
                     self.table(name, "")?
@@ -1176,7 +1192,7 @@ impl Eval<'_> {
                         got => {
                             for value in self.values(&got)?.1 {
                                 match value {
-                                    Number(number) => held.push(number != 0.0),
+                                    Number(number) => held.push(is_true(number)),
                                     Logical(logical) => held.push(logical),
                                     Error(_) => return Some(Got::One(value)),
                                     _ => {}
@@ -1639,7 +1655,7 @@ fn areas(
                 .find(|(held, _)| held.eq_ignore_ascii_case(name))
                 .cloned()
             {
-                Some((_, formula)) => areas(eval, &read(&formula)?, rigid, argument, out)?,
+                Some((_, formula)) => areas(eval, &read_name(&formula)?, rigid, argument, out)?,
                 None if rigid => return None,
                 None => match eval.table(name, "")? {
                     Got::Area(area) => out.push((area, argument)),
@@ -1803,6 +1819,29 @@ pub(crate) fn unkept(
 mod tests {
     use super::*;
 
+    /// A number is FALSE while its top sixteen bits are 0: 0 and the positive numbers below 2^-1026 (Excel 16.0.20625,
+    /// NUM.SUBNORMAL.LOGICAL in docs/semantics/numbers-at-the-edges.md).
+    #[test]
+    fn a_number_is_true_from_two_to_the_minus_1026() {
+        use super::super::{case::Case, properties::{Property, check}};
+        for (formula, truth) in [
+            ("=1.0625*2^-1022-2^-1022", true),
+            ("=(1.0625-2^-52)*2^-1022-2^-1022", false),
+            ("=2^-1022-(1.0625-2^-52)*2^-1022", true),
+            ("=0*1", false),
+        ] {
+            let cells = serde_json::json!({"B1": formula, "C1": "=IF(B1,1,0)", "C2": "=NOT(B1)", "C3": "=AND(B1)", "C4": "=OR(B1)",
+                "C5": "=AND(B1:B2)", "C6": "=OR(B1:B2)"});
+            let case = serde_json::json!({"workbook": {"sheets": [{"name": "Grid", "cells": cells}]}, "steps": []});
+            let checked = check(&Case::read(&case).expect("a case"), &[Property::Explained]);
+            let failures: Vec<_> = checked.failures.iter().map(|failure| &failure.detail).collect();
+            assert!(failures.is_empty(), "{formula}: {failures:?}");
+            assert!(checked.compared >= 6, "{formula}: {}", checked.compared);
+            let shown = checked.states[0].book.sheets[0].cells[&(1, 3)].value.as_deref().and_then(decoded);
+            assert_eq!(shown, Some(Number(f64::from(u8::from(truth)))), "{formula}");
+        }
+    }
+
     #[test]
     fn formulas_read_as_excel_reads_them() {
         let reads = |text: &str| read(text).is_some();
@@ -1827,6 +1866,43 @@ mod tests {
             "={1,2}",
         ] {
             assert!(!reads(text), "{text}");
+        }
+    }
+
+    /// ROUND can give a number past the largest one that Excel keeps on copying (16.0.20729, engine case
+    /// ms-dbedit-fullfirst). What reads it is not judged here.
+    /// A name with a relative reference reads another cell in each cell, and digits of other scripts are numbers.
+    #[test]
+    fn relative_names_and_digits_of_other_scripts_are_left_out() {
+        use super::super::{case::Case, properties::{Property, check}};
+        let failures = |steps: serde_json::Value, target: &str| {
+            let case = serde_json::json!({"steps": steps, "workbook": {
+                "names": [{"name": "Diagonal", "refers_to": target}],
+                "sheets": [{"name": "Grid", "cells": {"A1": "=Diagonal", "B2": 1, "D1": 1635, "E1": "=UNICHAR(D1)", "F1": "=E1+0"}}],
+            }});
+            let properties = [Property::Explained, Property::ThereAndBack];
+            let checked = check(&Case::read(&case).expect("a case"), &properties);
+            checked.failures.into_iter().map(|failure| failure.detail).collect::<Vec<_>>()
+        };
+        for target in ["=Grid!B2", "=Grid!$B2", "=Grid!$B$2"] {
+            assert!(failures(serde_json::json!([["copy", "Grid!A1", "Grid!B1"]]), target).is_empty(), "{target}");
+        }
+    }
+
+    #[test]
+    fn what_reads_a_rounding_past_the_largest_number_is_left_out() {
+        use super::super::{case::Case, properties::{Property, check}};
+        for reader in ["=IFERROR(C2,42)", "=C2", "=IF(TRUE,C2)", "=IFNA(C2,1)", "=C2=C2"] {
+            for (formula, judged) in [("=ROUND(7E+307*2,-308)", true), ("=10^309", true), ("=ROUND(8E+307*2,-308)", false)] {
+                let cells = serde_json::json!({"C2": formula, "D3": reader});
+                let case = serde_json::json!({"workbook": {"sheets": [{"name": "Grid", "cells": cells}]}, "steps": []});
+                let alone = serde_json::json!({"workbook": {"sheets": [{"name": "Grid", "cells": {"C2": formula}}]}, "steps": []});
+                let checked = |case| check(&Case::read(case).expect("a case"), &[Property::Explained]);
+                let (both, alone) = (checked(&case), checked(&alone));
+                let failures: Vec<_> = both.failures.iter().map(|failure| &failure.detail).collect();
+                assert!(failures.is_empty(), "{failures:?}");
+                assert_eq!(both.compared > alone.compared, judged, "{reader} of {formula}");
+            }
         }
     }
 }

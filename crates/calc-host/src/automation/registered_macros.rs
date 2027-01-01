@@ -205,7 +205,7 @@ impl HostRuntime {
     }
 
     fn project_knows(&self, workbook: u64, procedure: &str) -> bool {
-        let bare = procedure.rsplit_once('!').map_or(procedure, |(_, name)| name).trim().trim_matches('\'');
+        let bare = calc_doc_model::split_macro(procedure).1.trim().trim_matches('\'');
         self.registered_macro_runner(workbook).is_some_and(|runner| runner.knows(bare))
     }
 
@@ -255,7 +255,7 @@ impl HostRuntime {
     /// Run what the pressed object of `workbook` is assigned to as soon as the program has time, when that is an add-in's
     /// command. False when the workbook's own project has the macro, or nobody.
     pub fn ask_object_command(&self, workbook: u64, assignment: &str) -> bool {
-        let name = assignment.rsplit_once('!').map_or(assignment, |(_, name)| name);
+        let name = calc_doc_model::split_macro(assignment).1;
         let asked = !self.project_knows(workbook, assignment) && self.addin_command(name).is_some();
         if asked {
             self.registered_macros.pressed.borrow_mut().push_back(Pressed::Object(name.to_owned()));

@@ -1,0 +1,57 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lineedit-manual",
+  "shape": [
+    "lineedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Excel Recalculation",
+    "url": "https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation",
+    "statement": "Excel tracks dependencies through structural changes. Recalculate an intersection separately from its readers before removing a referenced row."
+  },
+  "description": "Calculate readers first, then the intersection, then its readers again. Delete the crossing row and recreate the address.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A4": 2,
+          "A5": 4,
+          "A6": 8,
+          "B5": 40,
+          "D1": "=SUM(Band Rate)",
+          "E1": "=ISFORMULA(D1)",
+          "F1": "=IFERROR(FORMULATEXT(D1),\"lost\")",
+          "G1": "=D1*10",
+          "H1": "=SUM(A4:A6 Band)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Rate",
+        "refers_to": "=Grid!$A$4:$A$6"
+      },
+      {
+        "name": "Band",
+        "refers_to": "=Grid!$A$5:$B$5"
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A5",9],
+    ["calculate-range","Grid!E1:H1"],
+    ["calculate-range","Grid!D1"],
+    ["calculate-range","Grid!E1:H1"],
+    ["delete-rows","Grid",5,1],
+    ["calculate-sheet","Grid"],
+    ["insert-rows","Grid",5,1],
+    ["set","Grid!A5",11],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

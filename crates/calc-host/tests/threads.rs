@@ -550,3 +550,43 @@ fn deep_recursions_and_criteria_with_user_calls_match_one_thread() {
     };
     std::thread::Builder::new().stack_size(256 << 20).spawn(deep).unwrap().join().unwrap();
 }
+
+/// A formula that waited for another is released when that one is calculated. What reads it before its own turn has come
+/// waits for it: the next in the order (dc-v3ikr.33), or the next of the same level on several threads (dc-v3ikr.29).
+///
+/// Native-only: runs the engine's native worker threads.
+#[test]
+fn a_formula_released_from_waiting_is_calculated_before_its_readers() {
+    use calc_host::{CellEdit, HostSession, SkinIntent, value::NameScope};
+    // The cells in the order they are entered, as one edit, and then what they show.
+    type Entries = [(u32, u32, &'static str)];
+    // B12 reads itself, so it shows 0.
+    let named: &Entries = &[
+        (1, 1, "1"), (3, 1, "1"), (2, 1, "=B3=$A1"), (3, 2, "=Rate"), (9, 2, "=SUM($2:$2)"), (12, 2, "=B1:C40&\"1\""), (14, 10, "=1"),
+    ];
+    let in_a_level: &Entries = &[(5, 1, "=SUM(C4:INDEX(D11:F11,3))"), (3, 2, "=1"), (10, 3, "=MATCH(1,B2:C7)"), (11, 3, "=A5")];
+    for threads in [1, 4] {
+        for (entries, expected) in [(named, "1 1 TRUE 1 0 0 1"), (in_a_level, "NA 1 NA NA")] {
+            let mut book = HostSession::new(open(&calc_host::blank_package(), threads).expect("a new workbook"));
+            let sheet = book.host().sheets()[0].id();
+            let name = CellEdit::SetName { scope: NameScope::Workbook, name: "Rate".into(), formula: Some("=OFFSET($J$13,1,0)".into()) };
+            assert!(book.dispatch(SkinIntent::Edit { edits: vec![name] }).accepted());
+            let at = |row, column| CellKey::new(sheet, row, column).unwrap();
+            let edits = entries.iter().flat_map(|(row, column, text)| book.prepare_cell_entry(at(*row, *column), text).unwrap()).collect();
+            let receipt = book.dispatch(SkinIntent::Edit { edits });
+            assert!(!matches!(receipt.recalc, Some(HostProgress::Failed(_))), "{threads} threads: {:?}", receipt.recalc);
+            let cells = entries.iter().map(|(row, column, _)| at(*row, *column)).collect();
+            let page = project(book.host(), &ProjectionRequest { cells }).unwrap();
+            let shown: Vec<_> = page.cells().iter().map(|cell| {
+                let value = cell.value().shown().expect("a value");
+                match value.core_ref() {
+                    calc_host::value::CoreRef::Number(number) => number.to_string(),
+                    calc_host::value::CoreRef::Logical(logical) => logical.to_string().to_uppercase(),
+                    calc_host::value::CoreRef::Error(error) => format!("{error:?}"),
+                    other => panic!("{other:?}"),
+                }
+            }).collect();
+            assert_eq!(shown.join(" "), expected, "{threads} threads");
+        }
+    }
+}

@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-arrayzero-entry",
+  "shape": [
+    "arrayzero"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.Formula and Formula2",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2",
+    "statement": "Classic Formula can apply implicit intersection where Formula2 evaluates an array. Enter the same subtraction both ways and compare the anchor and dependent values."
+  },
+  "description": "Enter the same subtraction in the first input row through Formula, then Formula2. Check whether it spills and read the stored expression.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 52,
+          "B1": "=2^A1",
+          "B2": "=B1+1",
+          "B3": "=B1+2",
+          "D2": "=B2:B3-B1",
+          "G1": "=FORMULATEXT(D2)",
+          "G2": "=IFERROR(ROWS(D2#),0)",
+          "G3": "=D2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!D2","=B2:B3-B1"],
+    ["formula","Grid!D2","=B2:B3-B1"],
+    ["set","Grid!A1",49],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

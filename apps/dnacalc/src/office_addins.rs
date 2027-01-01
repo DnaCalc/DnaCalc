@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 #[derive(Default)]
 pub(crate) struct OfficeAddins {
@@ -15,6 +16,54 @@ pub(crate) struct OfficeAddins {
     scripts: Vec<JsAddin>,
     functions: CallableTable,
     pub(crate) loaded: Vec<LoadedOfficeAddin>,
+    /// The folders of the add-ins that came as a .zip, for as long as the program uses them.
+    unpacked: Vec<Unpacked>,
+}
+
+/// The files of an add-in's .zip in a folder of their own, which goes with this value.
+struct Unpacked(PathBuf);
+
+impl Drop for Unpacked {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+impl Unpacked {
+    /// Unpacks the .zip, and gives the file in it to open as the add-in.
+    fn of(path: &Path) -> Result<(Self, PathBuf), String> {
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let files = calc_skin_host::OfficeAddins::archive(&read_asset(path)?)?;
+        let folder = std::env::temp_dir().join(format!("dnacalc-addin-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
+        // A folder that is there already is somebody else's.
+        fs::create_dir(&folder).map_err(|error| format!("cannot unpack into {}: {error}", folder.display()))?;
+        let unpacked = Self(folder);
+        for (name, content) in &files {
+            if !Path::new(name).components().all(|piece| matches!(piece, Component::Normal(_))) || name.contains('\\') {
+                return Err(format!("the .zip names a file outside itself: {name:?}"));
+            }
+            let place = unpacked.0.join(name);
+            fs::create_dir_all(place.parent().unwrap_or(&unpacked.0)).and_then(|()| fs::write(&place, content))
+                .map_err(|error| format!("cannot unpack {name}: {error}"))?;
+        }
+        let named = |wanted: &[&str]| files.keys().filter(|name| wanted.contains(&name.rsplit('/').next().unwrap_or(name))).cloned().collect::<Vec<_>>();
+        let mut chosen = named(&["manifest.xml", "manifest.json"]);
+        if chosen.is_empty() {
+            chosen = files.keys().filter(|name| {
+                name.rsplit_once('.').is_some_and(|(stem, kind)| kind.eq_ignore_ascii_case("xml")
+                    || matches!(kind, "js" | "mjs") && files.contains_key(&format!("{stem}.json")))
+            }).cloned().collect();
+        }
+        let [name] = chosen.as_slice() else {
+            return Err(if chosen.is_empty() {
+                "the .zip needs the add-in's manifest.xml or manifest.json, or one script with its .json file".into()
+            } else {
+                format!("the .zip holds more than one add-in: {}", chosen.join(", "))
+            });
+        };
+        let place = unpacked.0.join(name);
+        Ok((unpacked, place))
+    }
 }
 
 pub(crate) struct LoadedOfficeAddin {
@@ -32,7 +81,14 @@ impl OfficeAddins {
         JsBackend::QuickJs.admit(level)?;
         for path in paths {
             let mut load = || {
-                let source = OfficeSource::open(Path::new(path))?;
+                let zip = Path::new(path).extension().is_some_and(|kind| kind.eq_ignore_ascii_case("zip"));
+                let source = if zip {
+                    let (unpacked, place) = Unpacked::of(Path::new(path))?;
+                    addins.unpacked.push(unpacked);
+                    OfficeSource::open(&place)?
+                } else {
+                    OfficeSource::open(Path::new(path))?
+                };
                 if let Some(manifest) = &source.manifest
                     && !addins.manifests.insert(manifest.id.to_ascii_lowercase())
                 {
@@ -88,7 +144,7 @@ impl OfficeSource {
             .to_ascii_lowercase();
         if !matches!(extension.as_str(), "js" | "mjs" | "xml" | "json") {
             return Err(
-                "expected an Office manifest (.xml or .json) or script (.js or .mjs)".into(),
+                "expected an Office add-in's .zip, its manifest (.xml or .json) or a script (.js or .mjs)".into(),
             );
         }
         let selected = fs::canonicalize(path).map_err(|error| error.to_string())?;
@@ -159,7 +215,15 @@ impl OfficeSource {
     }
 }
 
+/// A file of the add-in. A manifest made for Excel names its files by web addresses: such a file is found by as much of
+/// the end of its address as the folder has, as the Add-ins window finds it in a .zip, and never fetched.
 pub(crate) fn asset(root: &Path, resource: &str) -> Result<PathBuf, String> {
+    let web = resource.strip_prefix("https://").or_else(|| resource.strip_prefix("http://"));
+    if let Some((_, path)) = web.and_then(|web| web.split(['?', '#']).next()).and_then(|web| web.split_once('/')) {
+        return std::iter::successors(Some(path), |path| path.split_once('/').map(|(_, rest)| rest))
+            .find_map(|end| asset(root, end).ok())
+            .ok_or_else(|| format!("{resource} is not beside the manifest: put its file there"));
+    }
     let path = Path::new(resource);
     if resource.is_empty()
         || resource.contains([':', '\\', '?', '#'])

@@ -9,14 +9,17 @@ use std::cell::RefCell;
 /// A step of the scheduler. A formula is known by its node's slot.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ScheduleStep {
-    /// A recalculation starts with its first order.
-    Begin,
+    /// A recalculation that runs at most so many waves starts with its first order.
+    Begin(u32),
     /// The formula to evaluate next.
     Take(u32),
     /// The budget ended within the formula, which goes on first.
     Yield(u32),
     /// The formula read one that is still to be evaluated, and waits for it.
     Wait { node: u32, on: u32 },
+    /// The running formula would close a circle by waiting for `on`, but `settled`, which is on it, waits only for room
+    /// and goes on with the cells as they stand.
+    Settle { node: u32, on: u32, settled: u32 },
     /// The formulas of a circle of waits, found by the wait that would close it; each is staged next.
     Cycle(Vec<u32>),
     /// Formulas left waiting with nothing to run; each is staged next.

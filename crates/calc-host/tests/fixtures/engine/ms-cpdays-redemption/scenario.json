@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-cpdays-redemption",
+  "shape": [
+    "cpdays"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "COUPNUM function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/coupnum-function",
+    "statement": "COUPNUM counts remaining coupons. Move a date through a payment boundary and compare the formulas using the same schedule."
+  },
+  "description": "Increase maturity by one coupon at a time. Compare with the price at a zero coupon rate.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=DATE(2024,2,29)",
+          "A2": "=DATE(2026,8,31)",
+          "B1": "=2^B5",
+          "B2": 0.06,
+          "B3": 2,
+          "B4": 0,
+          "B5": 1016,
+          "D1": "=PRICE(A1,A2,B1,B2,100,B3,B4)",
+          "E1": "=IFERROR(SIGN(D1),9)",
+          "F1": "=COUPNUM(A1,A2,B3,B4)",
+          "G1": "=COUPDAYBS(A1,A2,B3,B4)",
+          "E2": "=PRICE(A1,A2,0,B2,100,B3,B4)",
+          "E3": "=IFERROR(D1=E2,FALSE)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A2","=DATE(2024,8,31)"],
+    ["formula","Grid!A2","=DATE(2025,2,28)"],
+    ["formula","Grid!A2","=DATE(2025,8,31)"],
+    ["formula","Grid!A2","=DATE(2026,2,28)"],
+    ["formula","Grid!A2","=DATE(2026,8,31)"],
+    ["formula","Grid!A2","=DATE(2027,2,28)"],
+    ["formula","Grid!A2","=DATE(2026,8,31)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dotorder-independent",
+  "shape": [
+    "dotorder"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "INDEX function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/index-function",
+    "statement": "INDEX can return a value or a reference. Compare repeated calculations with a range and a computed array in the first argument."
+  },
+  "description": "Let INDEX use separate formulas that read each cell of the fixed pair.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "D1": "=B1",
+          "D2": "=B2"
+        },
+        "arrays": [
+          [
+            "B1:B2",
+            "=IF(A1,INDEX(D1:D2,{1;2})+{0;1},{1;2})"
+          ]
+        ]
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      1e-06
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["calculate"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

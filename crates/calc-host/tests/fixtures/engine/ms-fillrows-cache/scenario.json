@@ -1,0 +1,60 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fillrows-cache",
+  "shape": [
+    "fillrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.Calculate",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculate",
+    "statement": "A range can be calculated separately. Inspect outstanding cached results after filling, refreshing selected cells and recalculating all formulas."
+  },
+  "description": "Filter out a row whose formula already matches the fill. Compare cached values after two fills with a range calculation between them.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "B1": "units",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "C1": "items",
+          "D1": "cost",
+          "C2": "=B2*10",
+          "C3": "=B3*10",
+          "C4": "=B4*10",
+          "D2": "=C2+1",
+          "D3": "=C3+1",
+          "D4": "=C4+1",
+          "K1": "=SUM(C2:C4)",
+          "K2": "=SUM(D2:D4)",
+          "K3": "=C3*10",
+          "K4": "=SUBTOTAL(109,C2:C4)",
+          "K5": "=IFERROR(FORMULATEXT(C3),\"plain\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:D4",1,"x"],
+    ["calc-mode","manual"],
+    ["set","Grid!B2",7],
+    ["set","Grid!B3",9],
+    ["fill-down","Grid!C2:D4"],
+    ["calculate-range","Grid!K1:K5"],
+    ["calculate-range","Grid!C4:D4"],
+    ["calculate-range","Grid!K1:K5"],
+    ["fill-down","Grid!C2:D4"],
+    ["calculate"],
+    ["filter-off","Grid"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

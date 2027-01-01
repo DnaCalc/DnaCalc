@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-roundgrid-neighbor",
+  "shape": [
+    "roundgrid"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Threshold for a small remainder at 727c33869",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/rounding.rs#L836-L872",
+    "statement": "The code applies a separate rule below 2^-1026 and checks whether the low part of the split divisor is subnormal. Compare a small dividend with the same remainder after actual division."
+  },
+  "description": "Compare a power-of-two divisor with the next binary64 value. Compare the same tiny dividend and a residue obtained after one division.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 1,
+          "A1": "=2^(-1022)",
+          "A3": "=A1-A1*(1+A2)",
+          "B1": "=4*A1",
+          "B2": "=4*A1*(1+2^(-52))",
+          "D1": "=MOD(A3,B2)",
+          "D2": "=MOD(A3,B1)",
+          "D3": "=MOD(A3-B2,B2)",
+          "D4": "=A3*2^1022",
+          "D5": "=IFERROR(D1*2^1022,-1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",0.5],
+    ["set","Grid!A2",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

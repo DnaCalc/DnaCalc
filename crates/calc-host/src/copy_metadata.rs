@@ -349,8 +349,9 @@ fn placed_validation(rule: &Validation, (areas, texts): Part) -> Validation {
     rule
 }
 
-/// `edits`, a paste that skips the blank cells `skipped` of its source, with the rules of those cells as they are.
-pub(crate) fn keep_rules(host: &HostState, skipped: &[GridArea], edits: &mut Vec<CellEdit>) -> Result<(), CopyRefusal> {
+/// `edits`, a paste on `target` that skips the blank cells `skipped` of its source, with the rules, notes and links of
+/// those cells as they are.
+pub(crate) fn keep_attached(host: &HostState, target: GridArea, skipped: &[GridArea], edits: &mut Vec<CellEdit>) -> Result<(), CopyRefusal> {
     let Some(on) = skipped.first().map(|area| area.sheet()) else { return Ok(()) };
     let skipped = merge(skipped.to_vec());
     let within = |areas: &[GridArea]| -> Vec<GridArea> {
@@ -442,10 +443,29 @@ pub(crate) fn keep_rules(host: &HostState, skipped: &[GridArea], edits: &mut Vec
                 }
                 *rules = next;
             }
+            // Excel 16.0.20729, 1 January 2027.
+            CellEdit::ReviewNotes { sheet, notes } if *sheet == on => {
+                let pasted = |at: CellKey| target.contains(at) && !skipped.iter().any(|area| area.contains(at));
+                let mut next = model.definitions().review_notes(on).to_vec();
+                next.retain(|note| !pasted(note.at));
+                next.extend(notes.drain(..).filter(|note| pasted(note.at)));
+                *notes = next;
+            }
+            CellEdit::ReviewLinks { sheet, links } if *sheet == on => {
+                let pasted = |link: &calc_doc_model::ReviewLink| subtract_all(link.area.intersection(target).into_iter().collect(), &skipped);
+                let mut next = model.definitions().review_links(on).to_vec();
+                next.retain(|link| pasted(link).is_empty());
+                next.extend(links.drain(..).flat_map(|link| pasted(&link).into_iter().map(move |area| calc_doc_model::ReviewLink { area, ..link.clone() })));
+                *links = next;
+            }
             _ => {}
         }
     }
     edits.retain(|edit| match edit {
+        // The cell of a sparkline is most often a blank one.
+        CellEdit::Sparklines { .. } => false,
+        CellEdit::ReviewNotes { sheet, notes } if *sheet == on => notes != model.definitions().review_notes(on),
+        CellEdit::ReviewLinks { sheet, links } if *sheet == on => links != model.definitions().review_links(on),
         CellEdit::ConditionalRules { sheet, rules } if *sheet == on => rules != model.definitions().conditional_rules(on),
         CellEdit::Validations { sheet, rules } if *sheet == on => rules != model.definitions().validations(on),
         _ => true,
@@ -817,6 +837,15 @@ pub(crate) fn append(
     }
     if mode == PasteMode::All {
         append_links(host, source, shape, to, cut, transpose, edits)?;
+        if !cut {
+            let own = source.same_lineage(host.model()).then_some(shape.bounds.sheet());
+            let places = |at| copied_areas(&[GridArea::cell(at)], shape, to, transpose);
+            // One row copied to several leaves those that a filter hides.
+            let hidden = if !transpose && shape.bounds.row_count() == 1 { crate::paste::rows_left_out(host, to) } else { Default::default() };
+            if let Some(groups) = crate::sparklines::with_copies(host, own, to, &hidden, &places)? {
+                edits.push(CellEdit::Sparklines { sheet: to.sheet(), groups });
+            }
+        }
     }
     for (sheet, mut rules) in cf {
         if rules.len() > crate::command::MOST_RULES {
@@ -1077,6 +1106,9 @@ fn append_notes(
                 if !foreign && note.at == original.at && !cut {
                     all.entry(to.sheet()).or_default().push(note);
                     continue;
+                }
+                if !own {
+                    note.serial = Default::default();
                 }
                 match &original.source {
                     Some(ReviewSource::Thread {

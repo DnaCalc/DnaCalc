@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-directlookup",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "XLOOKUP function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/xlookup-function",
+    "statement": "Microsoft uses XLOOKUP results as the two endpoints of a sum. Test what happens after the last matching key disappears and the fallback cannot return any rows."
+  },
+  "description": "Move an XLOOKUP result from the first row to the second. Remove the final match so its FILTER fallback is empty.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 1,
+          "B1": 10,
+          "B2": 20,
+          "F1": "=SUM(B1:XLOOKUP(1,A1:A2,B1:B2,FILTER(B1,A1)))",
+          "F2": "=IFERROR(ERROR.TYPE(F1),0)",
+          "F3": "=SUM(XLOOKUP(1,A1:A2,B1:B2,FILTER(B1,A1)))",
+          "F4": "=ISREF(XLOOKUP(1,A1:A2,B1:B2,FILTER(B1,A1)))",
+          "F5": "=IFERROR(ERROR.TYPE(F3),0)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",0],
+    ["set","Grid!A2",0],
+    ["calculate"],
+    ["set","Grid!A1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

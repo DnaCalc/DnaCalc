@@ -18,14 +18,19 @@ pub(crate) fn source_layout(
     let model = host.model();
     // A source may be whole columns: only the cells that hold something are looked at.
     let first = area.first();
-    let cells: SourceCells = model
-        .cells(area)
+    let held: Vec<_> = model.cells(area).into_iter().flatten().collect();
+    // A formula is read as what it gives: a text is a label, as a typed one is.
+    let formulas = held.iter().filter(|(_, input)| matches!(input, crate::CellInput::Formula(_))).map(|(at, _)| *at).collect();
+    let given = crate::conditional::cell_values(host, formulas);
+    let cells: SourceCells = held
         .into_iter()
-        .flatten()
         .map(|(at, input)| {
-            let kind = match input {
-                crate::CellInput::Text(_) => SourceCell::Text,
-                crate::CellInput::Number(_) if host.number_format(at).is_some_and(crate::copy::date_format) => SourceCell::Date,
+            let date = || host.number_format(at).is_some_and(crate::copy::date_format);
+            let kind = match (input, given.get(&at)) {
+                (crate::CellInput::Text(_), _) => SourceCell::Text,
+                (_, Some(value)) if value.as_text().is_some() => SourceCell::Text,
+                (crate::CellInput::Number(_), _) if date() => SourceCell::Date,
+                (_, Some(value)) if value.as_number().is_some() && date() => SourceCell::Date,
                 _ => SourceCell::Other,
             };
             ((at.row() - first.row(), at.column() - first.column()), kind)
@@ -132,7 +137,7 @@ enum SourceCell {
     Text,
     /// A number with a date format.
     Date,
-    /// Any other number, a logical, an error or a formula.
+    /// Any other number, a logical or an error.
     Other,
 }
 

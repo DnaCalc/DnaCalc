@@ -34,10 +34,7 @@ fn related_areas(
     let held = state.session(); let host = held.host();
     let scope = SourceRef::Cells {
         sheet: Sheet::of(at.sheet()),
-        areas: match direction {
-            DependencyDirection::Precedents => selected.iter().copied().map(Area::of).collect(),
-            DependencyDirection::Dependents => vec![Area::of(GridArea::cell(at))],
-        },
+        areas: selected.iter().copied().map(Area::of).collect(),
     };
     let graph = crate::dependencies::deps(
         state,
@@ -65,6 +62,9 @@ fn related_areas(
             {
                 for area in areas {
                     let area = grid_area(*area)?;
+                    let filled = (direction == DependencyDirection::Dependents && area.cell_count() == 1)
+                        .then(|| host.spill_area(area.first())).flatten();
+                    let area = filled.unwrap_or(area);
                     if visible(area) {
                         related.push(area);
                     }
@@ -82,10 +82,16 @@ fn related_areas(
     let sheet = related.iter().find(|area| area.sheet() == at.sheet()).or_else(|| related.first())
         .ok_or_else(none)?.sheet();
     related.retain(|area| area.sheet() == sheet);
-    if related.iter().all(|area| area.cell_count() == 1) {
+    let cells: u64 = related.iter().map(|area| area.cell_count()).sum();
+    if cells == related.len() as u64 || direction == DependencyDirection::Dependents && cells <= 100_000 {
         let mut order = std::collections::BTreeMap::new();
         for (index, area) in related.iter().enumerate() {
-            order.entry((area.first().row(), area.first().column())).or_insert(index);
+            meter.work(0, 0, area.cell_count())?;
+            for row in area.first().row()..=area.last().row() {
+                for column in area.first().column()..=area.last().column() {
+                    order.entry((row, column)).or_insert(index);
+                }
+            }
         }
         let mut areas = rectangles(sheet, &order.keys().copied().collect());
         // Excel joins neighbours and keeps separate areas in the order the formula reads them, so the

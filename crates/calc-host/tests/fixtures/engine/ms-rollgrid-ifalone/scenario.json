@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rollgrid-ifalone",
+  "shape": [
+    "rollgrid"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "REDUCE function",
+    "url": "https://exceljet.net/functions/reduce-function",
+    "statement": "Bruns uses VSTACK to collect results and shows how IF can either extend the list or keep it. Compare cleared cells with zeros when stacking inside and outside that choice."
+  },
+  "description": "Clear the only cell of a stack under IF and compare four readers.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 7,
+          "A2": 1,
+          "D1": "=ISNUMBER(IF(TRUE,VSTACK(A1),0))",
+          "F1": "=ISBLANK(IF(TRUE,VSTACK(A1),0))",
+          "H1": "=COUNT(IF(TRUE,VSTACK(A1),0))",
+          "I1": "=ARRAYTOTEXT(IF(TRUE,VSTACK(A1),0),1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["clear","Grid!A1"],
+    ["set","Grid!A1",0],
+    ["formula","Grid!A1","=\"\""],
+    ["set","Grid!A1",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

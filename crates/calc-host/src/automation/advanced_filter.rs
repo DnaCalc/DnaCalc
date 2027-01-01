@@ -114,7 +114,7 @@ impl WorkbookAutomation {
             let Some(destination) = destination else {
                 return self.in_place_edits(session, list_area, &found.kept, &in_place_rows, &unchanged);
             };
-            let edits = copy_edits(session.host(), &found, destination, |area| self.guard_area(session, area))?;
+            let edits = copy_edits(session.host(), &found, list_area, destination, |area| self.guard_area(session, area))?;
             Ok(crate::SessionCommand::Edit { edits })
         });
         // An in-place filter that changes no row (every record meets the criteria, none was hidden) has no command to run.
@@ -379,11 +379,20 @@ fn records(
 fn copy_edits(
     host: &HostState,
     found: &Records,
+    list: GridArea,
     destination: GridArea,
     guard: impl Fn(GridArea) -> Result<(), AutoError>,
 ) -> Result<Vec<crate::CellEdit>, AutoError> {
     let Records { all, columns, selected, kept } = found;
     let header = &all[..*columns];
+    // What stands below the headings of the output is emptied before the list is read: of a list there, nothing is found
+    // (Excel 16.0.20729, 1 January 2027).
+    let (top, left) = (destination.first().row(), destination.first().column());
+    let emptied = list.sheet() == destination.sheet()
+        && list.first().row() > top
+        && list.first().column() >= left
+        && list.last().column() < left + selected.len() as u32;
+    let kept: &[usize] = if emptied { &[] } else { kept };
     let out_rows = kept.len() as u32 + 1;
     let out_columns = selected.len() as u32;
     let end_row = destination.first().row() + out_rows - 1;
@@ -460,10 +469,18 @@ fn copy_edits(
     let first_col = destination.first().column();
     let mut edits = Vec::with_capacity((out_rows * out_columns) as usize + 1);
     edits.extend(below_edit);
+    // The copies look like the cells they come from: over an old format of the output range too (Excel 16.0.20625, ww22
+    // AdvancedFilter.Stale.known.blank).
+    let look = |at: CellKey, record: usize, column: usize| -> Result<crate::CellEdit, AutoError> {
+        let from = CellKey::new(list.sheet(), list.first().row() + record as u32, list.first().column() + column as u32)
+            .map_err(|_| error_1004())?;
+        Ok(crate::CellEdit::SetFormat { at, format: Some(host.cell_style(from)) })
+    };
     for (c, source) in selected.iter().enumerate() {
         let at = CellKey::new(sheet, first_row, first_col + c as u32)
             .map_err(|_| error_1004())?;
         edits.push(cell_edit(at, &header[*source])?);
+        edits.push(look(at, 0, *source)?);
     }
     for (r, record) in kept.iter().enumerate() {
         for (c, source) in selected.iter().enumerate() {
@@ -471,6 +488,7 @@ fn copy_edits(
             let at = CellKey::new(sheet, first_row + 1 + r as u32, first_col + c as u32)
                 .map_err(|_| error_1004())?;
             edits.push(cell_edit(at, value)?);
+            edits.push(look(at, *record, *source)?);
         }
     }
     Ok(edits)
@@ -505,5 +523,5 @@ pub(crate) fn prepare(
         let rows = |records: Vec<usize>| records.into_iter().map(|record| first + record as u32);
         return Ok(WorkbookAutomation::row_visibility_edits(host, list.sheet(), rows(hide).collect(), &rows(keep).collect()));
     };
-    copy_edits(host, &found, to, |_| Ok(())).map_err(told)
+    copy_edits(host, &found, list, to, |_| Ok(())).map_err(told)
 }

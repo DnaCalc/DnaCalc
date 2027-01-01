@@ -72,6 +72,22 @@ lr.Range(1, 2).Value = 2: lr.Range(1, 3).Value = 3
 Set lr = lo.ListRows.Add
 lr.Range(1, 2).Value = 4: lr.Range(1, 3).Value = 3
 r = lo.ListRows.Count & "/" & Range("D2").Value & "/" & Range("D3").Value & "/" & lo.Range.Address
+# two tables with the same filter each count their hidden rows | 48/48/5/5/48/5/5
+Dim s As Worksheet, upper As ListObject, lower As ListObject
+Set s = Worksheets("Data"): s.Cells.Clear
+s.Range("A1").Value = "Amount": s.Range("A2").Value = 2
+s.Range("A4").Value = "Amount": s.Range("A5").Value = 5: s.Range("A7").Value = 43
+Set upper = s.ListObjects.Add(1, s.Range("A1:A2"), , 1)
+Set lower = s.ListObjects.Add(1, s.Range("A4:A5"), , 1)
+s.Range("C1").Formula = "=SUBTOTAL(9,A5:A7)": s.Rows(7).Hidden = True
+r = s.Range("C1").Value
+upper.Range.AutoFilter 1, ">0": r = r & "/" & s.Range("C1").Value
+lower.Range.AutoFilter 1, ">0": r = r & "/" & s.Range("C1").Value
+Application.Calculate: r = r & "/" & s.Range("C1").Value
+upper.Range.AutoFilter 1: lower.Range.AutoFilter 1: r = r & "/" & s.Range("C1").Value
+lower.Range.AutoFilter 1, ">0": r = r & "/" & s.Range("C1").Value
+upper.Range.AutoFilter 1, ">0": lower.Range.AutoFilter 1
+r = r & "/" & s.Range("C1").Value
 # table_keep_first_row | 1/Small bolt/$A$1:$E$2
 Call Seed: Dim lo As ListObject: Set lo = ActiveSheet.ListObjects.Add(xlSrcRange, Range("A1:E6"), , xlYes)
 With lo.DataBodyRange
@@ -120,12 +136,84 @@ Set lo = ActiveSheet.ListObjects.Add(1, Range("A1:E6"), , 1): r = lo.Range.Addre
 r = r & "/" & ActiveSheet.AutoFilterMode & "/" & ActiveSheet.ListObjects.Count
 For i = 1 To 8: If Rows(i).Hidden Then r = r & " " & i
 Next
+# table_over_the_filter_after_a_row_below_it_went_or_came | True True
+Dim lo, edit: For Each edit In Array("delete", "insert")
+Call Seed: Range("A1:E4").AutoFilter Field:=5, Criteria1:="North": If edit = "delete" Then Rows(6).Delete Else Rows(6).Insert
+Set lo = ActiveSheet.ListObjects.Add(1, Range("A1:E4"), , 1): r = Trim(r & " " & lo.AutoFilter.Filters(5).On): lo.Delete
+Next
 # table_without_headers_over_a_filter | $A$1:$E$7 False Column1 Part/False/1
 Dim i, lo: Call Seed: Range("A1:E6").AutoFilter Field:=5, Criteria1:="North"
 Set lo = ActiveSheet.ListObjects.Add(1, Range("A1:E6"), , 2): r = lo.Range.Address & " " & lo.AutoFilter.Filters(5).On & " " & Range("A1").Value & " " & Range("A2").Value
 r = r & "/" & ActiveSheet.AutoFilterMode & "/" & ActiveSheet.ListObjects.Count
 For i = 1 To 8: If Rows(i).Hidden Then r = r & " " & i
 Next
+# a table keeps its sort keys through a file | 2/2 2: $E$3:$E$7 1 0, $B$3:$B$7 2 0: Large nut, Lock washer, Long bolt, Flat washer, Small bolt: 0 1004 0
+Dim b As Workbook, w As Worksheet, t As ListObject, i, p: Call Seed: Set t = ActiveSheet.ListObjects.Add(1, Range("A1:E6"), , 1)
+t.Sort.SortFields.Add t.ListColumns(5).DataBodyRange, xlSortOnValues, xlAscending: t.Sort.SortFields.Add t.ListColumns(2).DataBodyRange, xlSortOnValues, xlDescending
+t.Sort.Apply: r = t.Sort.SortFields.Count & "/"
+p = Environ("TEMP") & "\kept-keys.xlsx": ActiveSheet.Copy: Set b = ActiveWorkbook: Application.DisplayAlerts = False: b.SaveAs p, 51: b.Close False: Set b = Workbooks.Open(p): Set w = b.Worksheets(1)
+w.Rows(1).Insert: Set t = w.ListObjects(1): r = r & t.AutoFilter.Sort.SortFields.Count & " " & t.Sort.SortFields.Count & ":"
+For i = 1 To 2: With t.Sort.SortFields(i): r = r & IIf(i = 2, ",", "") & " " & .Key.Address & " " & .Order & " " & .SortOn: End With
+Next
+w.Range("B7").Value = 9: t.Sort.Apply: r = r & ":"
+For i = 3 To 7: r = r & IIf(i > 3, ",", "") & " " & w.Cells(i, 1).Value
+Next
+t.Sort.SortFields.Clear: On Error Resume Next: t.Sort.Apply: r = r & ": " & t.Sort.SortFields.Count & " " & Err.Number: On Error GoTo 0
+b.Close False: Kill p: Set t = Workbooks(1).Worksheets("Data").ListObjects(1): t.Sort.SortFields.Clear: r = r & " " & t.Sort.SortFields.Count
+# a sort and a filter by color go with a sheet to another workbook and through a file | table 1 255 255 3 4 6 2 5, list 1 255 255 3 4 6 2 5
+Dim b As Workbook, w As Worksheet, i, p, way, f: Application.DisplayAlerts = False
+For Each way In Array("table", "list")
+Set w = Worksheets("Data"): w.Cells.Clear: w.Range("A1:B1").Value = Array("No", "Name"): For i = 2 To 6: w.Cells(i, 1).Value = i: w.Cells(i, 2).Value = "n" & i: Next
+w.Range("A4,A6").Interior.Color = 255: w.Range("H1").FormatConditions.Add(2, , "=TRUE").Interior.Color = 65280
+If way = "table" Then Set f = w.ListObjects.Add(1, w.Range("A1:B6"), , 1).AutoFilter Else w.Range("A1:B6").AutoFilter: Set f = w.AutoFilter
+f.Sort.SortFields.Add(w.Range("A2:A6"), xlSortOnCellColor, xlAscending).SortOnValue.Color = 255: f.Sort.Apply: w.Range("A1:B6").AutoFilter 1, 255, xlFilterCellColor
+p = Environ("TEMP") & "\color-key.xlsx": Workbooks.Add: Set b = ActiveWorkbook: b.Worksheets(1).Range("A1").FormatConditions.Add(2, , "=TRUE").Interior.Color = 16711680
+w.Copy b.Worksheets(1): b.SaveAs p, 51: b.Close False: Set b = Workbooks.Open(p): Set w = b.Worksheets(1)
+If way = "table" Then Set f = w.ListObjects(1).AutoFilter Else Set f = w.AutoFilter
+r = r & way & " " & f.Sort.SortFields(1).SortOn & " " & f.Sort.SortFields(1).SortOnValue.Color & " " & f.Filters(1).Criteria1.Color: f.ShowAllData
+w.Range("A2,A3").Interior.ColorIndex = xlNone: w.Range("A5").Interior.Color = 255: f.Sort.Apply
+For i = 2 To 6: r = r & " " & w.Cells(i, 1).Value: Next: r = r & ", "
+b.Close False: Kill p: If way = "table" Then Worksheets("Data").ListObjects(1).Delete
+Next
+r = Left(r, Len(r) - 2)
+# Range.Sort leaves the sort that a table from a file remembers, read before or not | True 1 $E 4321, False 1 $E 4321
+Dim b As Workbook, w As Worksheet, lo, i, p, early: Application.DisplayAlerts = False: p = Environ("TEMP") & "\sort-kept.xlsx"
+For Each early In Array(True, False)
+Set b = Workbooks.Add: Set w = b.Worksheets(1): w.Range("A1:E1").Value = Array("A", "B", "C", "D", "E")
+For i = 2 To 5: w.Cells(i, 1).Value = i - 1: w.Cells(i, 2).Value = 10 - i: w.Cells(i, 5).Value = i: Next
+Set lo = w.ListObjects.Add(1, w.Range("A1:E5"), , 1): lo.Sort.SortFields.Add lo.ListColumns("E").Range: lo.Sort.Apply: b.SaveAs p, 51: b.Close False
+Set b = Workbooks.Open(p): Set w = b.Worksheets(1): Set lo = w.ListObjects(1): If early Then i = lo.Sort.SortFields.Count
+lo.Range.Sort Key1:=lo.Range.Cells(1, 2), Order1:=xlAscending, Header:=xlYes
+r = r & IIf(early, "", ", ") & early & " " & lo.Sort.SortFields.Count & " " & Left(lo.Sort.SortFields(1).Key.Address, 2) & " "
+For i = 2 To 5: r = r & w.Cells(i, 1).Value: Next
+b.Close False: Kill p
+Next
+# ShowAllData keeps the sort that a list remembers and Clear takes it | table ShowAllData 1 20 30 99, table Clear 0 99 20 30, list ShowAllData 1 20 30 99, list Clear 0 99 20 30
+Dim w As Worksheet, kind, way, f, i: Set w = Worksheets("Data")
+For Each kind In Array("table", "list"): For Each way In Array("ShowAllData", "Clear")
+w.Cells.Clear: w.Range("A1:B1").Value = Array("Name", "Amount"): For i = 2 To 4: w.Cells(i, 1).Value = Mid("xyz", i - 1, 1): w.Cells(i, 2).Value = Array(30, 10, 20)(i - 2): Next
+If kind = "table" Then Set f = w.ListObjects.Add(1, w.Range("A1:B4"), , 1).AutoFilter Else w.Range("A1:B4").AutoFilter: Set f = w.AutoFilter
+f.Sort.SortFields.Add w.Range("B1:B4"): f.Sort.Header = xlYes: f.Sort.Apply: w.Range("A2").Select
+If way = "Clear" Then Application.CommandBars.ExecuteMso "SortClear" Else f.ShowAllData
+r = r & ", " & kind & " " & way & " " & f.Sort.SortFields.Count: w.Range("B2").Value = 99: f.ApplyFilter
+For i = 2 To 4: r = r & " " & w.Cells(i, 2).Value: Next
+If kind = "table" Then w.ListObjects(1).Delete Else w.AutoFilterMode = False
+Next: Next
+r = Mid(r, 3)
+# the line of totals of a filtered list stays last in its sort | y 20, x 10, Total 30
+Dim w As Worksheet, i: Set w = Worksheets("Data"): w.Cells.Clear: w.Range("A1:B1").Value = Array("Name", "Amount")
+w.Range("A2:B2").Value = Array("x", 10): w.Range("A3:B3").Value = Array("y", 20): w.Range("A4").Value = "Total": w.Range("B4").Formula = "=SUBTOTAL(9,B2:B3)"
+w.Range("A1:B4").AutoFilter
+With w.AutoFilter.Sort: .SortFields.Clear: .SortFields.Add Key:=w.Range("B1"), Order:=xlDescending: .Header = xlYes: .Apply: End With
+For i = 2 To 4: r = r & IIf(i > 2, ", ", "") & w.Cells(i, 1).Value & " " & w.Cells(i, 2).Value: Next
+# a filtered list keeps its sort key through a file | 1/1 $B$2:$B$6 2: Long bolt, Large nut, Flat washer, Small bolt, Lock washer
+Dim b As Workbook, w As Worksheet, i, p: Call Seed: Range("A1:E6").AutoFilter
+With ActiveSheet.AutoFilter.Sort: .SortFields.Add Range("B2:B6"), xlSortOnValues, xlDescending: .Apply: r = .SortFields.Count & "/": End With
+p = Environ("TEMP") & "\kept-key.xlsx": ActiveSheet.Copy: Set b = ActiveWorkbook: Application.DisplayAlerts = False: b.SaveAs p, 51: b.Close False: Set b = Workbooks.Open(p): Set w = b.Worksheets(1)
+With w.AutoFilter.Sort: r = r & .SortFields.Count & " " & .SortFields(1).Key.Address & " " & .SortFields(1).Order: w.Range("B6").Value = 9: .Apply: End With
+For i = 2 To 6: r = r & IIf(i > 2, ", ", ": ") & w.Cells(i, 1).Value
+Next
+b.Close False: Kill p
 # table_beside_a_filter | $A$1:$E$6 False/True/1 3
 Dim i, lo: Call Seed: Range("H1").Value = "Other": Range("H2").Value = "x": Range("H3").Value = "y": Range("H1:H3").AutoFilter Field:=1, Criteria1:="x"
 Set lo = ActiveSheet.ListObjects.Add(1, Range("A1:E6"), , 1): r = lo.Range.Address & " " & lo.AutoFilter.Filters(5).On

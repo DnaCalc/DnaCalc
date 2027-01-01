@@ -168,6 +168,9 @@ fn snapshot_stage(session: Session, document: Arc<Page>) -> AnyView {
                         request.report == PageReport::FullSchedule
                     ))}
                 </div>
+                {(costs.full.is_none() && costs.too_many).then(|| view! {
+                    <p role="status" data-dnacalc="app-print-too-many">"This page has more rows than one report can hold, so the full schedule can't be printed here. Print the table from its worksheet in Grid."</p>
+                })}
                 <div class="dna-page-tools">
                     {button(session, CONFIRM, "Print")}
                     {button(session, CLOSE, "Close")}

@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-matchgrid-argument",
+  "shape": [
+    "matchgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "VALUETOTEXT, strict format",
+    "url": "https://support.microsoft.com/en-us/excel/functions/valuetotext-function",
+    "statement": "The description of strict format excludes errors from quotation. Test whether two errors with the same worksheet error code produce the same text."
+  },
+  "description": "Compare a bad mode, a missing replacement group and an invalid sensitivity with a bad search.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a",
+          "A2": 7,
+          "D1": "=VALUETOTEXT(REGEXEXTRACT(A1,\"(a)\",A2),1)",
+          "D2": "=VALUETOTEXT(REGEXREPLACE(A1,\"(a)\",\"$\"&A2),1)",
+          "D3": "=VALUETOTEXT(REGEXREPLACE(A1,\"(a)\",\"X\",1,A2),1)",
+          "D4": "=VALUETOTEXT(FIND(\"z\",A1),1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",1],
+    ["set","Grid!A2",7],
+    ["set","Grid!A1","b"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

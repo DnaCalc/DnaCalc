@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-roundgrid-fixed",
+  "shape": [
+    "roundgrid"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Padding a lifted call at 727c33869",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/run.rs#L4480-L4493",
+    "statement": "The evaluator checks earlier arguments for existing errors when an array is too short. Compare an existing error with an input that would need conversion to a number."
+  },
+  "description": "Compare the last row under FormulaArray and a dynamic formula. Clear and restore an amount whose value cannot be converted.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1.25,
+          "A2": 2.75,
+          "B1": 0,
+          "B2": 1,
+          "A3": "=\"bad\"",
+          "D1": "=ROUNDDOWN(A1:A3,B1:B2)",
+          "F1": "=ERROR.TYPE(D3)",
+          "F2": "=ERROR.TYPE(E3)",
+          "F3": "=SUM(IFNA(E1:E3,1))",
+          "F4": "=SUM(IFNA(D1#,1))"
+        },
+        "arrays": [
+          [
+            "E1:E3",
+            "=ROUNDDOWN(A1:A3,B1:B2)"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["clear","Grid!A3"],
+    ["formula","Grid!A3","=\"\""],
+    ["formula","Grid!A3","=NA()"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

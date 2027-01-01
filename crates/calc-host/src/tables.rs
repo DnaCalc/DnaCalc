@@ -606,11 +606,10 @@ fn reach_in_definitions(host: &HostState, on: crate::value::SheetId, reach: &dyn
         let mut charts = own.unwrap_or(held).to_vec();
         let mut any = false;
         for chart in &mut charts {
-            let mut next = chart.clone();
-            // The stored text of a chart from the file still means the cells before rows or columns of the sheet moved,
-            // and one that can't be written again stays as it is.
-            if (chart.made || host.axis_edits.is_empty())
-                && follow(origin(sheet), &mut next.formulas_mut())
+            // The stored text of a chart from the file still means the cells before rows or columns of the sheet moved. One
+            // that can't be written again stays as it is.
+            let mut next = host.current_chart(sheet, chart).into_owned();
+            if follow(origin(sheet), &mut next.formulas_mut())
                 && host.loaded().check_chart_properties(sheet, &next).is_ok()
             {
                 *chart = next;
@@ -622,6 +621,101 @@ fn reach_in_definitions(host: &HostState, on: crate::value::SheetId, reach: &dyn
         }
     }
     edits.append(&mut made);
+}
+
+/// Whether something stands in the row right under `table`.
+fn row_below_filled(host: &HostState, table: &Table) -> bool {
+    let (first, last) = (table.area.first(), table.area.last());
+    let cell = |column| CellKey::new(table.sheet, last.row() + 1, column).ok();
+    cell(first.column()).zip(cell(last.column())).and_then(|(from, to)| GridArea::new(from, to).ok())
+        .is_some_and(|row| host.model().cells(row).into_iter().flatten().next().is_some())
+}
+
+/// Takes the tables under `old` along with its rows: `cells` are put in or taken out across its columns.
+fn tables_below_follow(tables: &mut [Table], old: &Table, cells: GridArea, insert: bool) -> Result<(), String> {
+    let width = old.area.first().column()..=old.area.last().column();
+    for other in tables.iter_mut().filter(|other| other.part != old.part && other.sheet == old.sheet) {
+        let (from, to) = (other.area.first(), other.area.last());
+        if from.row() <= old.area.last().row() || !(from.column()..=to.column()).any(|column| width.contains(&column)) {
+            continue;
+        }
+        if !width.contains(&from.column()) || !width.contains(&to.column()) {
+            return Err(says::MOVES_A_TABLE.into());
+        }
+        if other.axis_opaque || other.filter.as_ref().is_some_and(|filter| filter.unsupported || !filter.columns.is_empty()) {
+            return Err(refusal("Clear the filters of the table below before shifting rows"));
+        }
+        other.area = crate::shift::moved_rows(other.area, cells, insert)?;
+        if let Some(filter) = &mut other.filter {
+            filter.area = crate::shift::moved_rows(filter.area, cells, insert)?;
+        }
+    }
+    Ok(())
+}
+
+/// The row of the totals of `tables[own]` is put in below its data, or taken out: what stands below within the table's
+/// columns gives way or moves up (Excel 16.0.20729, 1 January 2027). The formulas that the tables keep follow, in
+/// `tables`, and the edits move the cells. Nothing has changed when the cells can't move.
+fn total_row_shifts(host: &HostState, tables: &mut Vec<Table>, own: usize, old: &Table, insert: bool) -> Result<Vec<CellEdit>, String> {
+    let (first, last) = (old.area.first(), old.area.last());
+    let row = last.row() + u32::from(insert);
+    let cell = |column| CellKey::new(old.sheet, row, column).map_err(|_| refusal("There is no row available for totals"));
+    let cells = GridArea::new(cell(first.column())?, cell(last.column())?).map_err(|_| refusal("There is no row available for totals"))?;
+    bounds(host, old.area, Some(&old.part))?;
+    let mut next = tables.clone();
+    // The formulas of the totals are the table's own while no row shows them.
+    next[own].totals_rows = 0;
+    column_formulas_follow(host, &mut next, own, cells, true, insert)?;
+    next[own].totals_rows = old.totals_rows;
+    tables_below_follow(&mut next, old, cells, insert)?;
+    let mut edits = crate::shift::shift_table_cells(host, cells, old, true, insert)?;
+    if insert {
+        // The cells of the totals show numbers as their column does. They have no rule of the data above and nothing else
+        // of its looks.
+        let mut styles = edits.iter().find_map(|edit| match edit {
+            CellEdit::Styles(styles) => Some(calc_doc_model::StyleTable::clone(styles)),
+            _ => None,
+        }).unwrap_or_else(|| calc_doc_model::StyleTable::clone(host.styles()));
+        let mut formats = BTreeMap::new();
+        for at in (first.column()..=last.column()).filter_map(|column| CellKey::new(old.sheet, row, column).ok()) {
+            let above = CellKey::new(old.sheet, last.row(), at.column()).ok().and_then(|above| host.number_format(above));
+            let format = match above.filter(|code| !matches!(*code, "General" | "@")) {
+                Some(code) => {
+                    let patch = crate::FormatPatch { number_format: Some(code.to_owned()), ..Default::default() };
+                    crate::format::patched_style(&mut styles, 0, &patch)?
+                }
+                None => 0,
+            };
+            formats.insert(at, format);
+        }
+        let data_alone = |areas: Vec<GridArea>| -> Vec<GridArea> {
+            areas.into_iter().flat_map(|area| {
+                let ends = area.last().row() == row && area.intersection(cells).is_some();
+                if ends { area.subtract(cells) } else { vec![area] }
+            }).collect()
+        };
+        for edit in &mut edits {
+            match edit {
+                CellEdit::Styles(held) => *held = std::sync::Arc::new(styles.clone()),
+                CellEdit::SetFormat { at, format } if cells.contains(*at) => *format = formats.get(at).copied(),
+                CellEdit::Validations { sheet, rules } if *sheet == old.sheet => {
+                    for rule in rules.iter_mut() {
+                        rule.areas = crate::copy_metadata::tuples(&data_alone(crate::copy_metadata::areas(rule, old.sheet)));
+                    }
+                    rules.retain(|rule| !rule.areas.is_empty());
+                }
+                CellEdit::ConditionalRules { sheet, rules } if *sheet == old.sheet => {
+                    for rule in rules.iter_mut() {
+                        rule.areas = data_alone(std::mem::take(&mut rule.areas));
+                    }
+                    rules.retain(|rule| !rule.areas.is_empty());
+                }
+                _ => {}
+            }
+        }
+    }
+    *tables = next;
+    Ok(edits)
 }
 
 /// Takes the shift into the calculated columns' formulas, which are written for the first data row: the first row that
@@ -655,6 +749,44 @@ fn column_formulas_follow(host: &HostState, tables: &mut [Table], own: usize, ce
             if let Some(next) = calc_engine::shift_formula(host.model(), source, under, cells, down, insert, false).map_err(str::to_owned)? {
                 *source = next.trim_start_matches('=').to_owned();
             }
+        }
+    }
+    Ok(())
+}
+/// Lets what the tables keep of their own follow cells that move elsewhere on the worksheets: the formulas of their
+/// calculated columns, which new rows get, and those of a total row that is switched off (Excel 16.0.20729, 1 January
+/// 2027). `follow` gives the new text of a formula in a cell, or nothing where it stays; the tables in `moved` went
+/// along with the cells and are right already.
+pub(crate) fn kept_formulas_follow(
+    host: &HostState,
+    moved: &[GridArea],
+    edits: &mut Vec<CellEdit>,
+    mut follow: impl FnMut(CellKey, &FormulaText) -> Result<Option<String>, String>,
+) -> Result<(), String> {
+    let held = edits.iter().rposition(|edit| matches!(edit, CellEdit::Tables(_)));
+    let mut tables = match held.map(|at| &edits[at]) {
+        Some(CellEdit::Tables(tables)) => tables.clone(),
+        _ => host.model().definitions().tables().to_vec(),
+    };
+    let mut any = false;
+    for table in tables.iter_mut().filter(|table| !moved.iter().any(|area| area.contains(table.area.first()))) {
+        let (first, sheet) = (table.area.first(), table.sheet);
+        let (top, bottom, hidden) = (first.row() + table.header_rows, table.area.last().row(), table.totals_rows == 0);
+        let columns = table.column_formulas.iter_mut().enumerate().map(|(index, slot)| (top, index, slot));
+        let totals = table.totals_formulas.iter_mut().enumerate().filter(|_| hidden).map(|(index, slot)| (bottom, index, slot));
+        for (row, index, slot) in columns.chain(totals) {
+            let Some(source) = slot else { continue };
+            let Ok(at) = CellKey::new(sheet, row, first.column() + index as u32) else { continue };
+            if let Some(next) = follow(at, &formula_text(source.trim_start_matches('='))?)? {
+                *source = next.trim_start_matches('=').to_owned();
+                any = true;
+            }
+        }
+    }
+    if any {
+        match held {
+            Some(at) => edits[at] = CellEdit::Tables(tables),
+            None => edits.push(CellEdit::Tables(tables)),
         }
     }
     Ok(())
@@ -973,13 +1105,16 @@ pub(crate) fn sheet_filter(host: &HostState, area: GridArea, new_header: bool) -
     let Some(filter) = host.model().definitions().auto_filter(area.sheet()).filter(|filter| filter.area.intersection(area).is_some()) else {
         return Ok(SheetFilter::Stays);
     };
-    if !(area.contains(filter.area.first()) && area.contains(filter.area.last())) {
+    // The rows that came in from below the range it was given do not count (calc-host-vba's fixture
+    // ordinary-macros/tables.txt, table_over_more_than_the_filter).
+    let given = filter.given_area();
+    if !(area.contains(given.first()) && area.contains(given.last())) {
         return Err("This will change a filtered range on your worksheet. To complete this task, please remove AutoFilters.".into());
     }
     if filter.unsupported {
         return Err(refusal("The filter of this list has criteria that DNA Calc cannot read. Remove the filter first"));
     }
-    Ok(if filter.area == area && !new_header { SheetFilter::TakenOver } else { SheetFilter::Goes })
+    Ok(if given == area && !new_header { SheetFilter::TakenOver } else { SheetFilter::Goes })
 }
 
 fn bounds(host: &HostState, area: GridArea, part: Option<&str>) -> Result<(), String> {
@@ -1332,7 +1467,11 @@ pub(crate) fn prepare(
             let mut table = created(host, &tables, area, name, columns);
             table.insert_row = header_alone;
             if sheet_filter == SheetFilter::TakenOver {
-                table.filter = host.model().definitions().auto_filter(area.sheet()).cloned();
+                table.filter = host.model().definitions().auto_filter(area.sheet()).cloned().map(|mut filter| {
+                    filter.filtered_rows.retain(|row| *row <= area.last().row());
+                    (filter.area, filter.taken_in) = (area, 0);
+                    filter
+                });
             }
             if sheet_filter != SheetFilter::Stays {
                 edits.push(CellEdit::AutoFilter { sheet: area.sheet(), filter: None });
@@ -1411,6 +1550,7 @@ pub(crate) fn prepare(
             let old = tables[index].clone();
             let mut table = old.clone();
             let mut rewrite_totals = false;
+            let mut total_row_given = false;
             let mut total_column = None;
             let inserting_column = matches!(&change, TableChange::InsertColumn { .. });
             let shifting_rows = matches!(&change, TableChange::ShiftRow { .. });
@@ -1487,23 +1627,7 @@ pub(crate) fn prepare(
                     }
                     // What stands below gives way, so only the table's own cells are asked.
                     bounds(host, if insert { old.area } else { table.area }, Some(&old.part))?;
-                    let width = first.column()..=last.column();
-                    for other in tables.iter_mut().filter(|other| other.part != old.part && other.sheet == old.sheet) {
-                        let (from, to) = (other.area.first(), other.area.last());
-                        if from.row() <= last.row() || !(from.column()..=to.column()).any(|column| width.contains(&column)) {
-                            continue;
-                        }
-                        if !width.contains(&from.column()) || !width.contains(&to.column()) {
-                            return Err(says::MOVES_A_TABLE.into());
-                        }
-                        if other.axis_opaque || other.filter.as_ref().is_some_and(|filter| filter.unsupported || !filter.columns.is_empty()) {
-                            return Err(refusal("Clear the filters of the table below before shifting rows"));
-                        }
-                        other.area = crate::shift::moved_rows(other.area, cells, insert)?;
-                        if let Some(filter) = &mut other.filter {
-                            filter.area = crate::shift::moved_rows(filter.area, cells, insert)?;
-                        }
-                    }
+                    tables_below_follow(&mut tables, &old, cells, insert)?;
                     edits.extend(crate::shift::shift_table_cells(host, cells, &old, true, insert)?);
                     if all {
                         // After the shift, whose formulas would fill the row again.
@@ -1583,13 +1707,13 @@ pub(crate) fn prepare(
                             table.totals_functions.insert(index, None);
                             table.totals_labels.insert(index, None);
                         }
-                        for (column, _) in table.sorted.iter_mut().filter(|(column, _)| *column >= start as u32) {
-                            *column += count;
+                        for key in table.sorted.iter_mut().filter(|key| key.column >= start as u32) {
+                            key.column += count;
                         }
                     } else {
-                        table.sorted.retain(|(column, _)| !gone.contains(&(*column as usize)));
-                        for (column, _) in table.sorted.iter_mut().filter(|(column, _)| *column as usize >= gone.end) {
-                            *column -= count;
+                        table.sorted.retain(|key| !gone.contains(&(key.column as usize)));
+                        for key in table.sorted.iter_mut().filter(|key| key.column as usize >= gone.end) {
+                            key.column -= count;
                         }
                         table.columns.drain(gone.clone());
                         table.column_formulas.drain(gone.clone());
@@ -1675,8 +1799,9 @@ pub(crate) fn prepare(
                     }).map(Option::transpose).collect::<Result<_, _>>()?;
                     table.totals_functions = replaced(&places, &old.totals_functions, Clone::clone);
                     table.totals_labels = replaced(&places, &old.totals_labels, Clone::clone);
-                    table.sorted = old.sorted.iter().filter_map(|(column, down)| {
-                        Some((places.iter().position(|place| *place == Some(*column as usize))? as u32, *down))
+                    table.sorted = old.sorted.iter().filter_map(|key| {
+                        let column = places.iter().position(|place| *place == Some(key.column as usize))? as u32;
+                        Some(calc_doc_model::SortedKey { column, ..key.clone() })
                     }).collect();
                     table.opaque = table.column_formulas.iter().any(Option::is_some);
                     // What stands beside the total row is the total of a new column.
@@ -1804,6 +1929,22 @@ pub(crate) fn prepare(
                     }
                     if totals != (old.totals_rows > 0) {
                         rewrite_totals = totals;
+                        if !totals {
+                            for (place, kept) in tables[index].totals_formulas.iter_mut().enumerate() {
+                                *kept = host.model().totals_formula(&old, place);
+                            }
+                        }
+                        // Where the cells below can't move, the row is used when it is empty, and left empty after it.
+                        match total_row_shifts(host, &mut tables, index, &old, totals) {
+                            Ok(moved) => {
+                                edits.extend(moved);
+                                total_row_given = true;
+                            }
+                            Err(reason) if totals && row_below_filled(host, &old) => return Err(reason),
+                            Err(_) => {}
+                        }
+                        table.totals_formulas.clone_from(&tables[index].totals_formulas);
+                        table.column_formulas.clone_from(&tables[index].column_formulas);
                         if totals {
                             bottom = bottom
                                 .checked_add(1)
@@ -1820,10 +1961,7 @@ pub(crate) fn prepare(
                                 }
                             }
                         } else {
-                            for index in 0..table.columns.len() {
-                                table.totals_formulas[index] = host.model().totals_formula(&old, index);
-                            }
-                            for col in old.area.first().column()..=old.area.last().column() {
+                            for col in (old.area.first().column()..=old.area.last().column()).filter(|_| !total_row_given) {
                                 edits.push(CellEdit::Clear {
                                     area: GridArea::cell(
                                         CellKey::new(old.sheet, bottom, col).unwrap(),
@@ -1979,15 +2117,8 @@ pub(crate) fn prepare(
                     table.column_formulas[i] = formula.map(|source| {
                         let Ok(formula) = formula_text(&source) else { return source };
                         let stored = crate::shown::stored_references(host.model(), first, &formula).unwrap_or(formula);
-                        let names = host.model().definitions().name_table();
-                        let named = |sheet: Option<&str>, name: &str| {
-                            if sheet.is_some() {
-                                return None;
-                            }
-                            let node = names
-                                .lookup(calc_doc_model::NameScope::Sheet(table.sheet), name)
-                                .or_else(|| names.lookup(calc_doc_model::NameScope::Workbook, name))?;
-                            Some(node.definition().formula.as_str())
+                        let named = |qualifier: Option<&str>, name: &str| {
+                            calc_doc::name_meant(host.model(), Some(table.sheet), qualifier, name, |_, _| None)
                         };
                         match calc_doc::file_form_with_lookup(&stored, &named, &[]) {
                             Ok(form) => {
@@ -2022,13 +2153,16 @@ pub(crate) fn prepare(
                 _ => unreachable!(),
             }
             if !shifting_rows {
-                bounds(host, table.area, Some(&old.part))?;
+                // What stood in the place of a total row has given way.
+                let end = if total_row_given { old.area.last().min(table.area.last()) } else { table.area.last() };
+                bounds(host, GridArea::new(table.area.first(), end).unwrap(), Some(&old.part))?;
             }
             if table.totals_rows > 0 {
                 let moved =
                     old.totals_rows == 0 || old.area.last().row() != table.area.last().row();
                 if moved
                     && !shifting_rows
+                    && !total_row_given
                     && (table.area.first().column()..=table.area.last().column()).any(|c| {
                         host.model()
                             .cell(CellKey::new(table.sheet, table.area.last().row(), c).unwrap())
@@ -2080,10 +2214,12 @@ pub(crate) fn prepare(
                 filter
                     .filtered_rows
                     .retain(|r| *r > area.first().row() && *r <= area.last().row());
-                // A table shift settles filters before the values move from their old coordinates.
+                // A table shift settles filters before the values move from their old coordinates. Another size applies no
+                // filter again: the rows it hides stay hidden, and new ones show (Excel 16.0.20729, engine cases
+                // ms-filterresize-*).
                 if !shifting_cells
                     && !filter.unsupported
-                    && old.filter.as_ref().is_none_or(|f| f.area != filter.area)
+                    && old.filter.as_ref().is_none_or(|f| f.area != filter.area && f.columns != filter.columns)
                 {
                     filter.filtered_rows = crate::filter::apply(
                         host,
@@ -2162,6 +2298,73 @@ fn column_rules(host: &HostState, old: &Table, bottom: u32) -> Result<Vec<CellEd
         edits.push(CellEdit::ConditionalRules { sheet: old.sheet, rules });
     }
     Ok(edits)
+}
+
+/// Whether a row that an entry form or a card adds to `table` calculates the column `index`: the column has a formula of its
+/// own, or none is recorded and its last rows (five at most) all hold the same one.
+pub fn new_row_calculates(host: &HostState, table: &Table, index: usize) -> bool {
+    table.column_formulas.get(index).is_some_and(Option::is_some) || repeated_formula(host, table, index).is_some()
+}
+
+/// The formula that the last rows of a column without a formula of its own have in common, as the last row holds it.
+fn repeated_formula(host: &HostState, table: &Table, index: usize) -> Option<(CellKey, FormulaText)> {
+    let (first, last) = (table.area.first().row() + table.header_rows, table.area.last().row().checked_sub(table.totals_rows)?);
+    let at = |row| CellKey::new(table.sheet, row, table.area.first().column() + index as u32).ok();
+    let formula = |at: CellKey| match host.model().cell(at) {
+        Some(CellInput::Formula(formula)) if host.model().definitions().array(at).is_none() => Some(formula),
+        _ => None,
+    };
+    if first > last {
+        return None;
+    }
+    let end = at(last)?;
+    let model = formula(end)?;
+    let same = |row| Some(calc_engine::relocate_formula(host.model(), model, end, at(row)?)?.text() == formula(at(row)?)?.text());
+    (first.max(last.saturating_sub(4))..last).all(|row| same(row) == Some(true)).then(|| (end, model.clone()))
+}
+
+/// What the new last row of `table`, which `edits` add and fill, takes from the row above it where the table itself says
+/// nothing: a formula that the column repeats, the number format, and the data validation of a rule that covers only a part
+/// of the column. With `joined` the row was there already and only joined the table; one that was inserted has its format.
+/// A row that a person types under a table is Excel's own case, not this one.
+pub fn new_row_follows(host: &HostState, table: &Table, joined: bool, edits: &mut Vec<CellEdit>) {
+    let last = table.area.last().row() - table.totals_rows;
+    let mut rules = edits.iter().rev().find_map(|edit| match edit {
+        CellEdit::Validations { sheet, rules } if *sheet == table.sheet => Some(rules.clone()),
+        _ => None,
+    }).unwrap_or_else(|| host.model().definitions().validations(table.sheet).to_vec());
+    let held = rules.clone();
+    for index in 0..table.columns.len() {
+        let column = table.area.first().column() + index as u32;
+        let (Ok(like), Ok(at)) = (CellKey::new(table.sheet, last, column), CellKey::new(table.sheet, last + 1, column)) else { continue };
+        if table.column_formulas[index].is_none()
+            && put(edits, at).flatten().is_none()
+            && let Some((from, formula)) = repeated_formula(host, table, index)
+            && let Some(formula) = calc_engine::relocate_formula(host.model(), &formula, from, at)
+        {
+            edits.push(CellEdit::Set { at, input: CellInput::Formula(formula) });
+        }
+        let general = |code: Option<&str>| code.is_none_or(|code| code.eq_ignore_ascii_case("General"));
+        let own = table.column_formats.get(index).copied().flatten()
+            .and_then(|id| host.styles().differential_formats.get(id as usize)).is_some_and(|format| format.number_format.is_some());
+        if joined && !own && general(host.number_format(at)) && !general(host.number_format(like)) {
+            edits.push(CellEdit::SetFormat { at, format: Some(host.cell_style(like)) });
+        }
+        let covers = |rule: &calc_doc_model::Validation, at: CellKey| rule.areas.iter()
+            .any(|&(top, left, bottom, right)| (top..=bottom).contains(&at.row()) && (left..=right).contains(&at.column()));
+        if !rules.iter().any(|rule| covers(rule, at))
+            && let Some(rule) = rules.iter_mut().find(|rule| covers(rule, like))
+        {
+            let longer = rule.areas.iter_mut().find(|area| (area.1, area.2, area.3) == (column, like.row(), column));
+            match longer {
+                Some(area) => area.2 = at.row(),
+                None => rule.areas.push((at.row(), column, at.row(), column)),
+            }
+        }
+    }
+    if rules != held {
+        edits.push(CellEdit::Validations { sheet: table.sheet, rules });
+    }
 }
 
 /// The table that `entered` stands under or beside, and the rows or the columns that would join it: `entered` starts
@@ -2831,9 +3034,37 @@ pub fn total_choices(host: &HostState, at: CellKey) -> Option<(Vec<(&'static str
     Some((functions.into(), chosen))
 }
 
+/// `formula` in small letters without the spaces that mean nothing: those inside a column's name stay, `Net Pay` is
+/// another column than `NetPay`.
+fn plain(formula: &str) -> String {
+    let (mut out, mut depth, mut escaped) = (String::new(), 0, false);
+    let mut space = String::new();
+    for c in formula.chars() {
+        if c.is_whitespace() && !escaped {
+            if depth > 0 {
+                space.push(c);
+            }
+            continue;
+        }
+        // Next to a bracket they mean nothing either.
+        if !out.ends_with('[') && !(c == ']' && !escaped) {
+            out.push_str(&space);
+        }
+        space.clear();
+        match c {
+            _ if escaped => escaped = false,
+            '\'' if depth > 0 => escaped = true,
+            '[' => depth += 1,
+            ']' => depth -= 1,
+            _ => {}
+        }
+        out.extend(c.to_lowercase());
+    }
+    out
+}
+
 /// The function of the total row that `formula` is in the column `index`, with or without the table's name.
 fn total_function(table: &Table, index: usize, formula: &str) -> Option<&'static str> {
-    let plain = |formula: &str| formula.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase();
     let typed = plain(formula);
     ["average", "countNums", "count", "max", "min", "stdDev", "sum", "var"].into_iter().find(|function| {
         let mut one = table.clone();

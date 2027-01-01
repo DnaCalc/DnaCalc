@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-spillturn-chain",
+  "shape": [
+    "spillturn"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Dynamic array formulas and spilled array behavior",
+    "url": "https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior",
+    "statement": "An array formula places its results in neighbouring cells. Follow separate readers when an edit changes which cells it fills."
+  },
+  "description": "Size a second spill from the new column. Recalculate the sum of the second spill before and after refreshing its anchor.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "D3": "=SEQUENCE(A1,5-A1,10)",
+          "H1": "=SEQUENCE(1+COUNT(F3:F4))",
+          "I1": "=SUM(H1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",2],
+    ["calculate-range","Grid!B1:I5"],
+    ["calculate-range","Grid!I1"],
+    ["calculate-range","Grid!H1"],
+    ["calculate-range","Grid!I1"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

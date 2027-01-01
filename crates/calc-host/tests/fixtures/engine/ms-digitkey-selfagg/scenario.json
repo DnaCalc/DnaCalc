@@ -1,0 +1,52 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-digitkey-selfagg",
+  "shape": [
+    "digitkey"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "Count visible rows with criteria",
+    "url": "https://exceljet.net/formulas/count-visible-rows-with-criteria",
+    "statement": "Bruns uses SUBTOTAL 103 to count visible nonempty cells and combines those results with another condition. Try feeding the visibility result back to the filter."
+  },
+  "description": "Use single-row AGGREGATE counts for the same visibility test.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "index",
+          "B1": "amt",
+          "C1": "kind",
+          "E1": "=SUBTOTAL(9,B2:B5)",
+          "F1": "=SUBTOTAL(109,B2:B5)",
+          "G1": "=SUM(A2:A5)",
+          "H1": "=E1+1",
+          "B2": 1,
+          "A2": "=AGGREGATE(3,5,B2)",
+          "C2": "N",
+          "B3": 2,
+          "A3": "=AGGREGATE(3,5,B3)",
+          "C3": "Y",
+          "B4": 4,
+          "A4": "=AGGREGATE(3,5,B4)",
+          "C4": "N",
+          "B5": 8,
+          "A5": "=AGGREGATE(3,5,B5)",
+          "C5": "Y"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:C5",1,"=0"],
+    ["filter-again","Grid"],
+    ["filter-again","Grid"],
+    ["calculate"],
+    ["filter-again","Grid"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

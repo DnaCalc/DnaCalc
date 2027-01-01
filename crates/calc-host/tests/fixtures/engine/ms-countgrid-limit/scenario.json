@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-countgrid-limit",
+  "shape": [
+    "countgrid"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Empty cells in GCD and LCM at 727c33869",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/math.rs#L522-L563",
+    "statement": "The reader counts an empty cell as zero when the input contains multiple cells. Test a single blank returned as a value or array against a reference."
+  },
+  "description": "Let a blank determine whether a large LCM produces zero, a number at the binary64 integer boundary or an error.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 3,
+          "B1": "=(2^53-2)/3+1",
+          "D1": "=LCM(B1,A2,VSTACK(A1))",
+          "D2": "=LCM(B1,A2,A1)",
+          "D3": "=LCM(B1,A2,0)",
+          "D4": "=IFERROR(D1,42)",
+          "D5": "=GCD(B1,A2,VSTACK(A1))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",null],
+    ["formula","Grid!B1","=2^53-1"],
+    ["set","Grid!A1",0],
+    ["formula","Grid!B1","=2^53+2"],
+    ["set","Grid!A1",null],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

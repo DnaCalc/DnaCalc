@@ -1,0 +1,33 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rollgrid-seedcell",
+  "shape": [
+    "rollgrid"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Starting REDUCE and SCAN",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/lambda_helpers.rs#L266-L313",
+    "statement": "For a missing initial argument the code distinguishes the first displayed SCAN value from the first item in REDUCE. Test a reference, a blank and a calculated array."
+  },
+  "description": "Supply A1 directly as the initial reference and visit only A2.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 7,
+          "A2": 1,
+          "D1": "=SCAN(A1,A2,LAMBDA(p,v,IF(v=1,ISREF(p),v)))",
+          "F1": "=REDUCE(A1,A2,LAMBDA(p,v,IF(v=1,ISREF(p),v)))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",0],
+    ["set","Grid!A2",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

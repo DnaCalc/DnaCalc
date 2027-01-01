@@ -2,7 +2,7 @@
 //!
 //! A window that shows one of several open workbooks opens the next beside them, and nothing is lost. Where the host
 //! holds one workbook, the next takes its place.
-use crate::{Live, Seam, Session, ViewCommand};
+use crate::{Live, Seam, Session, ViewCommand, unsent};
 use calc_skin::{Budget, CloseSummary, Coverage, Operation, Refusal, WorkbookId, query};
 use leptos::prelude::*;
 
@@ -137,9 +137,14 @@ pub fn mount(session: Session) -> impl IntoView {
         millis: 1000,
     });
     let reading = Memo::new(move |_| facts.at(active.get().then_some(query::CloseSummaryOf)));
+    let waiting = Memo::new(move |_| unsent::sentence(&unsent::waiting(session)));
     let summary = Memo::new(move |_| match reading.get() {
         Live::Ready(answer) if answer.coverage == Coverage::Complete => {
-            answer.body.has_changes.then(|| close_text(answer.body))
+            let changes = answer.body.has_changes.then(|| close_text(answer.body));
+            match (changes, waiting.get()) {
+                (Some(changes), Some(typed)) => Some(format!("{changes}. {typed}")),
+                (changes, typed) => changes.or(typed),
+            }
         }
         Live::Refused(_) | Live::Ready(_) => Some("This workbook may have changes".into()),
         _ => None,
@@ -151,6 +156,7 @@ pub fn mount(session: Session) -> impl IntoView {
         if active.get()
             && matches!(reading.get(), Live::Ready(answer)
                 if answer.coverage == Coverage::Complete && !answer.body.has_changes)
+            && waiting.with(Option::is_none)
             && let Some(then) = review.clear()
         {
             then.go(session);

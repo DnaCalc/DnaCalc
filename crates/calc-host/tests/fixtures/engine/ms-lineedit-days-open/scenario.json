@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lineedit-days-open",
+  "shape": [
+    "lineedit"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Catalogue lookup on load",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/eval/entry.rs#L693-L711",
+    "statement": "Implementation hypothesis. Recognition of a function spelling can depend on whether a formula was loaded. Compare Days on open and on entry."
+  },
+  "description": "Open the saved intersection with a range named Days. Edit the shared input.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A4": 2,
+          "A5": 4,
+          "A6": 8,
+          "B4": 20,
+          "B5": 40,
+          "B6": 80,
+          "D1": "=SUM(Band Days)",
+          "E1": "=ISFORMULA(D1)",
+          "F1": "=IFERROR(FORMULATEXT(D1),\"lost\")",
+          "G1": "=D1*10"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Days",
+        "refers_to": "=Grid!$A$4:$A$6"
+      },
+      {
+        "name": "Band",
+        "refers_to": "=Grid!$A$5:$B$5"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A5",9],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

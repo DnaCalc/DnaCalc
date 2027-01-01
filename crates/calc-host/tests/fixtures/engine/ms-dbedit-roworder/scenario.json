@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dbedit-roworder",
+  "shape": [
+    "dbedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "DCOUNT function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/dcount-function",
+    "statement": "DCOUNT counts matching records if the field is omitted and numeric entries when a field is specified."
+  },
+  "description": "Calculate the rectangle in row-major order.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Key",
+          "B1": "Value",
+          "A2": 1,
+          "A3": 2,
+          "E1": "Key",
+          "H2": "=SEQUENCE(J1)",
+          "J1": 2,
+          "K1": "=DCOUNT(A1:B20,,E1:E2)+SUM(H2#)*0"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!J1",7],
+    ["calculate-row-major","Grid!H1:K3"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

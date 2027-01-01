@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-numtxt-consumers",
+  "shape": [
+    "numtxt"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "ROWS function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/rows-function",
+    "statement": "ROWS counts rows in an array or reference. Compare a stacked sequence with and without an error handler."
+  },
+  "description": "Count rows and sum the same stack with SUMPRODUCT and SUM. Remove the error handler as a control.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "C1": "=ROWS(VSTACK(IFERROR(SEQUENCE(A1),0)))",
+          "C2": "=SUMPRODUCT(VSTACK(IFERROR(SEQUENCE(A1),0)))",
+          "C3": "=SUM(VSTACK(IFERROR(SEQUENCE(A1),0)))",
+          "C4": "=ROWS(VSTACK(SEQUENCE(A1)))",
+          "C5": "=ROWS(IFERROR(SEQUENCE(A1),0))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",0],
+    ["set","Grid!A1",3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

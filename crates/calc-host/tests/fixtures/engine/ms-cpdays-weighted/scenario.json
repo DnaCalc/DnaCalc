@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-cpdays-weighted",
+  "shape": [
+    "cpdays"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "DURATION function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/duration-function",
+    "statement": "DURATION is a weighted average of cash flow times. Test both duration measures near the limits of the weighted sum."
+  },
+  "description": "Test adjacent rates near the largest double divided by 750 with five payments.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=DATE(2024,2,29)",
+          "A2": "=DATE(2026,8,31)",
+          "B1": 0.05,
+          "B2": 0,
+          "B3": 2,
+          "B4": 0,
+          "D1": "=DURATION(A1,A2,B1,B2,B3,B4)",
+          "D2": "=MDURATION(A1,A2,B1,B2,B3,B4)",
+          "D3": "=IFERROR(D1<1E-300,FALSE)",
+          "D4": "=COUPNUM(A1,A2,B3,B4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",{"bits":"7f55d867c3ece2a4"}],
+    ["set","Grid!B1",{"bits":"7f55d867c3ece2a5"}],
+    ["set","Grid!B1",{"bits":"7f55d867c3ece2a6"}],
+    ["set","Grid!B1",0.05],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

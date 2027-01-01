@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-delimgrid-column",
+  "shape": [
+    "delimgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2",
+    "section": "Range.Formula and Formula2",
+    "statement": "Formula uses implicit intersection. Formula2 supports array evaluation. Compare the selected delimiter and where the @ appears."
+  },
+  "description": "Enter a split with a conditional column delimiter through Formula. Compare it with a Formula2 entry and obstruct the third column.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "x:y-z",
+          "A2": 1,
+          "D2": "=FORMULATEXT(D1)",
+          "D3": "=IFERROR(COLUMNS(D1#),-1)",
+          "D4": "=IFERROR(TEXTJOIN(\"|\",0,D1#),\"err\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!D1","=TEXTSPLIT(A1,IF(A2,{\"-\",\":\"},\":\"))"],
+    ["set","Grid!A2",0],
+    ["set","Grid!A2",1],
+    ["set","Grid!F1","block"],
+    ["formula","Grid!D1","=TEXTSPLIT(A1,IF(A2,{\"-\",\":\"},\":\"))"],
+    ["clear","Grid!F1"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-pastegrid-anchor",
+  "shape": [
+    "pastegrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.Copy",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.copy",
+    "statement": "A destination argument sends the copy directly to a range, while omitting it uses the clipboard. Inspect the destination after direct copy with a filter active."
+  },
+  "description": "Copy the anchor alone with one child filtered out.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "B1": "Qty",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "C1": "result",
+          "C2": "=SEQUENCE(3,1,10)",
+          "L1": "=SUM(F7:H9)",
+          "L2": "=ISFORMULA(F7)",
+          "L3": "=IFERROR(ROWS(F7#),-1)",
+          "L4": "=IFERROR(COLUMNS(F7#),-1)",
+          "L5": "=IFERROR(FORMULATEXT(F7),\"plain\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:C4",1,"x"],
+    ["copy","Grid!C2","Grid!F7"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

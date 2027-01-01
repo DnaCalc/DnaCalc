@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-emptybranch-blankerror",
+  "shape": [
+    "emptybranch"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "IFNA function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/ifna-function",
+    "statement": "Microsoft describes an empty input or fallback cell as empty text. Compare the selected value inside a formula and after it reaches a worksheet cell."
+  },
+  "description": "Change the unused fallback from blank to an error, select it, then repair it.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B3": 8,
+          "B2": 4,
+          "F1": "=COUNT(IFNA(A1,B1:B3))",
+          "F2": "=AVERAGE(IFNA(A1,B1:B3))",
+          "F3": "=MIN(IFNA(A1,B1:B3))",
+          "F4": "=SUM(--ISBLANK(IFNA(A1,B1:B3)))",
+          "F5": "=COUNT(IFERROR(A1,B1:B3))",
+          "F6": "=AVERAGE(IFERROR(A1,B1:B3))",
+          "F7": "=MIN(IFERROR(A1,B1:B3))",
+          "F8": "=SUM(--ISBLANK(IFERROR(A1,B1:B3)))",
+          "F9": "=COUNT(IF(ISNA(A1),B1:B3,A1))",
+          "F10": "=AVERAGE(IF(ISNA(A1),B1:B3,A1))",
+          "F11": "=MIN(IF(ISNA(A1),B1:B3,A1))",
+          "F12": "=SUM(--ISBLANK(IF(ISNA(A1),B1:B3,A1)))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!B1","=1/0"],
+    ["formula","Grid!A1","=NA()"],
+    ["clear","Grid!B1"],
+    ["formula","Grid!B1","=FALSE"],
+    ["formula","Grid!B1","=\"6\""],
+    ["type","Grid!B1","6"],
+    ["type","Grid!A1","2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

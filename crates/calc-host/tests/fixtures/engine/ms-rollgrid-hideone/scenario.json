@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rollgrid-hideone",
+  "shape": [
+    "rollgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Remove or allow a circular reference in Excel",
+    "url": "https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel",
+    "statement": "Microsoft gives the usual iteration limits as 100 passes or a change below 0.001. Compare small edits in a formula whose only reference to its reader is unused."
+  },
+  "description": "Use a single pass with the unscaled subtotal.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "tag",
+          "A2": "x",
+          "A3": "y",
+          "B2": 1,
+          "B3": 1,
+          "D1": "=E1",
+          "E1": "=IF(TRUE,SUBTOTAL(109,B2),D1)"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.001
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",2,1],
+    ["hide-rows","Grid",2,1],
+    ["show-rows","Grid",2,1],
+    ["show-rows","Grid",2,1],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -2216,6 +2216,79 @@ fn dc_hnxds__a_page_pastes_what_a_macro_copied_in_another_workbook() {
     assert_ne!(shown(&other, 8, 2), "");
     second.run(Operation::Undo).unwrap();
     assert_eq!(shown(&other, 8, 2), "");
+    // What a macro changes in the marked cells comes along (Excel 16.0.20729, 1 January 2027).
+    let first = calc_host::value::CellKey::new(from.id(), 2, 2).unwrap();
+    let change = calc_host::SkinIntent::EnterCell { at: first, text: "31".into() };
+    assert!(session.borrow_mut().dispatch_from(calc_host::CommandIngress::Automation, change).accepted());
+    commit(&second, "3", ModelChange::PasteCopied { copy: 7, to: target, contents }).unwrap();
+    assert_eq!(shown(&other, 8, 2), "31");
+}
+
+/// Every window of the application hears what one of them put on the system clipboard, also after the cut was pasted and
+/// when it connects later. A new copy takes its place, and a late word about an older one doesn't.
+#[test]
+fn every_window_hears_what_one_put_on_the_system_clipboard() {
+    use calc_skin::WrittenCopy;
+    let runtime = HostRuntime::new();
+    let [first, second] = ["one.xlsx", "two.xlsx"].map(|name| {
+        let bytes = Arc::new(MemorySource::new(calc_host::blank_package()));
+        let session = HostSession::open_named(bytes, &OpenPolicy::default(), HostOptions::default(), name).unwrap();
+        Rc::new(RefCell::new(session))
+    });
+    let [one_host, two_host] = [&first, &second].map(|session| {
+        let issued = runtime.adopt(session.clone());
+        SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap()
+    });
+    let connect = |host: &SkinHost| {
+        let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        page.welcome().unwrap();
+        page
+    };
+    let (one, two) = (connect(&one_host), connect(&two_host));
+    // What a page was told since the last look: `None` for nothing.
+    let heard = |page: &calc_skin_host::Connection| {
+        let mut last = None;
+        loop {
+            let packets = page.next_packets().unwrap();
+            if packets.is_empty() {
+                return last;
+            }
+            for packet in packets {
+                let Message::Frame(frame) = packet.envelope.message else { continue };
+                last = frame.events.into_iter().rev().find_map(|event| match event {
+                    Event::ClipboardWritten { written } => Some(written),
+                    _ => None,
+                }).or(last);
+            }
+        }
+    };
+    assert_eq!((heard(&one), heard(&two)), (None, None));
+    let workbook = |page: &calc_skin_host::Connection| page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+    let (here, there) = (workbook(&one), workbook(&two));
+    let cell = |session: &Rc<RefCell<HostSession>>, row| {
+        let sheet = calc_skin::grid::Sheet::of(session.borrow().host().sheets()[0].id());
+        let at = Key(sheet.0, sheet.1, row, 1);
+        calc_skin::grid::Area(at, at)
+    };
+    let written = |copy, text: &str, cut| WrittenCopy { copy, text: calc_skin::clipboard::text_name(text), cut };
+
+    let cut = written(5, "17\r\n", true);
+    one.run(Operation::CutCells { workbook: here, copy: 5, from: cell(&first, 1) }).unwrap();
+    one.run(Operation::WroteCopy { workbook: here, written: cut.clone() }).unwrap();
+    assert_eq!((heard(&one), heard(&two)), (Some(Some(cut.clone())), Some(Some(cut.clone()))));
+    two.run(Operation::PasteCut { workbook: there, to: cell(&second, 1) }).unwrap();
+    assert_eq!((heard(&one), heard(&two)), (None, None), "it is still on the clipboard");
+    let late = connect(&two_host);
+    assert_eq!(heard(&late), Some(Some(cut)));
+
+    two.run(Operation::CopyCells { workbook: there, copy: 2, from: cell(&second, 2) }).unwrap();
+    assert_eq!((heard(&one), heard(&two)), (Some(None), Some(None)), "the new copy is not written yet");
+    one.run(Operation::WroteCopy { workbook: here, written: written(6, "29", false) }).unwrap();
+    assert_eq!(heard(&two), None, "an older copy that the clipboard took late");
+    let copy = written(2, "7\r\n", false);
+    two.run(Operation::WroteCopy { workbook: there, written: copy.clone() }).unwrap();
+    assert_eq!((heard(&one), heard(&late)), (Some(Some(copy.clone())), Some(Some(copy))));
+    one.run(Operation::WroteCopy { workbook: there, written: written(9, "", false) }).unwrap_err();
 }
 
 /// dc-20efh: a page's copy and cut are the application's. Each connection knows its own by number, Esc ends the mark
@@ -2482,6 +2555,155 @@ fn a_link_follows_on_after_the_workbook_was_kept_for_a_recovery() {
             shown("=[source.xlsx]Other!A3", "30");
         }
     }
+}
+
+/// A name brings what it reads of another workbook along, however it is made or changed: the first copy has the price.
+#[test]
+fn a_name_that_reads_another_workbook_saves_its_price() {
+    use calc_host::SkinIntent::{self, EnterCell, Rebuild, Redo, Undo};
+    use calc_host::value::CellKey;
+    use calc_host::{SheetChange, WorkbookCommand};
+    let first = "=[source.xlsx]Sheet1!$A$1";
+    let second = "=[source.xlsx]West!$B$1";
+    for (case, comment, other_first, change, expected) in [
+        ("plain", None, false, "", 129.),
+        ("comment", Some("Per unit"), false, "", 129.),
+        ("other link first", None, true, "", 129.),
+        ("comment, other link first", Some("Per unit"), true, "", 129.),
+        ("changed", None, false, "change", 213.),
+        ("changed back", None, false, "change undo", 129.),
+        ("changed again", None, false, "change undo redo", 213.),
+    ] {
+        let runtime = HostRuntime::new();
+        let [source, link] = ["source.xlsx", "link.xlsx"].map(|name| {
+            let bytes = Arc::new(MemorySource::new(calc_host::blank_package()));
+            let session = HostSession::open_named(bytes, &OpenPolicy::default(), HostOptions::default(), name).unwrap();
+            let id = runtime.adopt(Rc::new(RefCell::new(session)));
+            SkinHost::attach(runtime.clone(), id, false, HostProfile::new(HostKind::local())).unwrap()
+        });
+        let run = |host: &SkinHost, intent: SkinIntent| {
+            assert!(host.with_session(calc_skin::SelectionCause::Open, |session| session.dispatch(intent).accepted()), "{case}");
+            while host.advance() {}
+        };
+        let at = |host: &SkinHost, sheet: usize, row, column| {
+            let sheet = host.with_session(calc_skin::SelectionCause::Open, |session| session.host().sheets()[sheet].id());
+            CellKey::new(sheet, row, column).unwrap()
+        };
+        run(&source, EnterCell { at: at(&source, 0, 1, 1), text: "43".into() });
+        run(&source, SkinIntent::Command(WorkbookCommand::Sheet { sheet: None, change: SheetChange::Add { name: "West".into() } }));
+        run(&source, EnterCell { at: at(&source, 1, 1, 1), text: "53".into() });
+        run(&source, EnterCell { at: at(&source, 1, 1, 2), text: "71".into() });
+        let page = link.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut seq = 0;
+        let mut name = |change| {
+            seq += 1;
+            let stamp = page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+            let changes = vec![Change::Model(ModelChange::Name { scope: NameScope::Workbook, change })];
+            let (workbook, base) = (Some(stamp.workbook), Some(stamp.model));
+            page.commit(Batch { id: seq.to_string(), workbook, base, expects: vec![], selection_seq: None, label: None, changes }).unwrap();
+            while link.advance() {}
+        };
+        let other = || run(&link, EnterCell { at: at(&link, 0, 1, 2), text: "=[source.xlsx]West!A1+1".into() });
+        if other_first { other() }
+        name(NameChange::Define { name: "Price".into(), formula: first.into(), comment: comment.map(str::to_owned) });
+        run(&link, EnterCell { at: at(&link, 0, 1, 1), text: "=Price*3".into() });
+        if !other_first && change.is_empty() { other() }
+        for step in change.split_whitespace() {
+            match step {
+                "change" => name(NameChange::SetFormula { name: "Price".into(), formula: second.into(), comment: None }),
+                "undo" => run(&link, Undo),
+                _ => run(&link, Redo),
+            }
+        }
+        run(&link, Rebuild);
+        let mut file = Vec::new();
+        link.with_session(calc_skin::SelectionCause::Open, |session| session.save(&Default::default(), &mut file).unwrap());
+        let file = Arc::new(MemorySource::new(file));
+        let mut saved = HostSession::open_named(file, &OpenPolicy::default(), HostOptions::default(), "link.xlsx").unwrap();
+        assert!(saved.dispatch(Rebuild).accepted());
+        while saved.has_pending_calculation() {
+            saved.advance_calculation();
+        }
+        let cells = vec![CellKey::new(saved.host().sheets()[0].id(), 1, 1).unwrap()];
+        let shown = calc_host::project(saved.host(), &calc_host::ProjectionRequest { cells }).unwrap();
+        assert_eq!(shown.cells()[0].value().shown().and_then(|value| value.as_number()), Some(expected), "{case}");
+    }
+}
+
+/// A price is cut to a sheet that was added after the link was made. Undo and Redo on both sides give the formula that reads it.
+#[test]
+fn a_link_follows_a_cell_to_a_sheet_that_was_added_later() {
+    use calc_host::SkinIntent::{self, Redo, Undo};
+    use calc_host::value::{CellKey, GridArea};
+    use calc_host::{SheetChange, WorkbookCommand};
+    let runtime = HostRuntime::new();
+    let [source, link] = ["source.xlsx", "link.xlsx"].map(|name| {
+        let bytes = Arc::new(MemorySource::new(calc_host::blank_package()));
+        let session = HostSession::open_named(bytes, &OpenPolicy::default(), HostOptions::default(), name).unwrap();
+        let id = runtime.adopt(Rc::new(RefCell::new(session)));
+        let host = SkinHost::attach(runtime.clone(), id, false, HostProfile::new(HostKind::local())).unwrap();
+        let window = calc_skin_host::WireSession::from_host(host);
+        window.welcome().unwrap();
+        window
+    });
+    let rest = |window: &calc_skin_host::WireSession| {
+        for turn in 0.. {
+            if window.tick(std::time::Duration::ZERO, 64).is_empty() && !window.host().has_pending_calculation() && !window.has_pending_frame() {
+                return;
+            }
+            assert!(turn < 100, "the window comes to rest");
+        }
+    };
+    let run = |window: &calc_skin_host::WireSession, intent: SkinIntent| {
+        assert!(window.host().with_session(calc_skin::SelectionCause::Open, |session| session.dispatch(intent).accepted()));
+        rest(window);
+        rest(&link);
+    };
+    let at = |window: &calc_skin_host::WireSession, sheet: usize, row, column| {
+        let sheet = window.host().with_session(calc_skin::SelectionCause::Open, |session| session.host().sheets()[sheet].id());
+        CellKey::new(sheet, row, column).unwrap()
+    };
+    let enter = |window, column, text: &str| run(window, SkinIntent::EnterCell { at: at(window, 0, 1, column), text: text.into() });
+    let shows = |column, formula: Option<&str>, value: Option<f64>, after: &str| {
+        let at = at(&link, 0, 1, column);
+        link.host().with_session(calc_skin::SelectionCause::Open, |session| {
+            assert_eq!(session.host().shown_formula(at).as_deref(), formula, "{after}");
+            let page = calc_host::project(session.host(), &calc_host::ProjectionRequest { cells: vec![at] }).unwrap();
+            // A value that is only there after the next change is saved-link-price.md's.
+            if value.is_some() {
+                assert_eq!(page.cells()[0].value().shown().and_then(|value| value.as_number()), value, "{after}");
+            }
+        });
+    };
+    let (old, new) = (Some("=[source.xlsx]Sheet1!A1*2"), Some("=[source.xlsx]Rates!D3*2"));
+    enter(&source, 1, "17");
+    enter(&link, 1, "=[source.xlsx]Sheet1!A1*2");
+    enter(&link, 2, "=[source.xlsx]Sheet1!A1*2");
+    run(&link, Undo);
+    shows(1, old, Some(34.), "the link is made");
+    run(&source, SkinIntent::Command(WorkbookCommand::Sheet { sheet: None, change: SheetChange::Add { name: "Rates".into() } }));
+    let (from, to) = (GridArea::cell(at(&source, 0, 1, 1)), GridArea::cell(at(&source, 1, 3, 4)));
+    run(&source, SkinIntent::Copy { from, to, cut: true });
+    shows(1, new, None, "the price is cut");
+    // What Undo had taken back comes with the cell as it is called now.
+    run(&link, Redo);
+    shows(2, new, None, "Redo in the workbook with the link");
+    enter(&source, 1, "29");
+    shows(1, new, Some(34.), "another price in the old cell");
+    run(&source, Undo);
+    run(&source, Undo);
+    shows(1, old, None, "Undo of the cut");
+    shows(2, old, None, "Undo of the cut");
+    run(&source, Redo);
+    shows(1, new, None, "Redo of the cut");
+    // A revision from before the sheet was added.
+    run(&link, Undo);
+    run(&link, Undo);
+    shows(1, None, None, "Undo of the link");
+    run(&link, Redo);
+    shows(1, new, None, "Redo of the link");
+    run(&source, SkinIntent::EnterCell { at: at(&source, 1, 3, 4), text: "20".into() });
+    shows(1, new, Some(40.), "a new price");
 }
 
 /// A window whose workbook links to another one hears of each change there, also where nothing calculates while it looks: Undo
@@ -2927,4 +3149,78 @@ fn dc_3zb90__a_page_shows_and_reads_numbers_with_a_macros_separators() {
     for book in [&one, &two, &three] {
         assert_eq!((shown(book, 1), shown(book, 2)), ("1,234.50".to_owned(), "308.625".to_owned()));
     }
+}
+
+/// A chart of a file that draws the cells of another open workbook follows them as a cell does, also when Undo brings back
+/// a deleted row there or an earlier chart here.
+#[test]
+fn a_chart_follows_the_other_workbook_and_its_undo() {
+    use calc_doc_model::{Axis, AxisChange, AxisEdit, SheetEdit, SheetName};
+    use calc_host::SkinIntent::{self, Redo, Undo};
+    use calc_host::value::{CellKey, ExcelText, GridArea};
+    use calc_host::{CellEdit, WorkbookCommand};
+    let session = |bytes: Vec<u8>, name: &str| {
+        HostSession::open_named(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default(), name).unwrap()
+    };
+    let mut drawn = session(calc_host::blank_package(), "link.xlsx");
+    let sheet = drawn.host().sheets()[0].id();
+    let at = |row, column| CellKey::new(sheet, row, column).unwrap();
+    for (row, text) in [(1, "4"), (2, "9")] {
+        assert!(drawn.dispatch(SkinIntent::EnterCell { at: at(row, 1), text: text.into() }).accepted());
+    }
+    let create = WorkbookCommand::ChartCreate {
+        revision: drawn.host().revision().get(), area: GridArea::new(at(1, 1), at(2, 1)).unwrap(), kind: "column".into(), rows: false, headers: false, categories: false,
+    };
+    assert!(drawn.dispatch(SkinIntent::Command(create)).accepted());
+    let mut file = Vec::new();
+    drawn.save(&Default::default(), &mut file).unwrap();
+
+    let runtime = HostRuntime::new();
+    let [source, link] = [("source.xlsx", calc_host::blank_package()), ("link.xlsx", file)].map(|(name, bytes)| {
+        let id = runtime.adopt(Rc::new(RefCell::new(session(bytes, name))));
+        SkinHost::attach(runtime.clone(), id, false, HostProfile::new(HostKind::local())).unwrap()
+    });
+    let page = link.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
+    let run = |host: &SkinHost, intent: SkinIntent| {
+        assert!(host.with_session(calc_skin::SelectionCause::Open, |session| session.dispatch(intent).accepted()));
+        while host.advance() {}
+        told(&page);
+        while link.advance() {}
+    };
+    let first = |host: &SkinHost| host.with_session(calc_skin::SelectionCause::Open, |session| session.host().sheets()[0].id());
+    let charts = || link.with_session(calc_skin::SelectionCause::Open, |session| session.host().model().definitions().charts(first_sheet(session)).to_vec());
+    let values = || charts()[0].plots[0].series[0].values.as_ref().and_then(|data| data.formula.clone()).unwrap();
+    let (theirs, ours) = (first(&source), first(&link));
+    // The cell brings the link, and shows what a chart must do.
+    run(&link, SkinIntent::EnterCell { at: CellKey::new(ours, 5, 5).unwrap(), text: "=[source.xlsx]Sheet1!$A$2".into() });
+    let mut linked = charts();
+    linked[0].plots[0].series[0].values.as_mut().unwrap().formula = Some("[source.xlsx]Sheet1!$A$2:$A$4".into());
+    run(&link, SkinIntent::Edit { edits: vec![CellEdit::Charts { sheet: ours, charts: linked }] });
+    let rows = |change, first, count| SkinIntent::Edit { edits: vec![CellEdit::Axis(AxisEdit::new(theirs, Axis::Rows, change, first, count).unwrap())] };
+    let shows = |expected: &str| assert_eq!(values(), expected);
+    shows("[source.xlsx]Sheet1!$A$2:$A$4");
+    run(&source, rows(AxisChange::Insert, 1, 1));
+    shows("[source.xlsx]Sheet1!$A$3:$A$5");
+    // The chart as it was before reads its own cells, and Redo brings the link back where the cells are now.
+    run(&link, Undo);
+    shows("Sheet1!$A$1:$A$2");
+    let name = SheetName::new(ExcelText::from_interop_assignment("Prices")).unwrap();
+    run(&source, SkinIntent::Edit { edits: vec![CellEdit::Sheet(SheetEdit::Rename { sheet: theirs, name })] });
+    run(&link, Redo);
+    shows("[source.xlsx]Prices!$A$3:$A$5");
+    run(&source, rows(AxisChange::Delete, 3, 1));
+    shows("[source.xlsx]Prices!$A$3:$A$4");
+    run(&source, Undo);
+    shows("[source.xlsx]Prices!$A$3:$A$5");
+
+    let mut file = Vec::new();
+    link.with_session(calc_skin::SelectionCause::Open, |session| session.save(&Default::default(), &mut file).unwrap());
+    let saved = session(file, "link.xlsx");
+    let held = saved.host().model().definitions().charts(first_sheet(&saved))[0].plots[0].series[0].values.as_ref().unwrap().formula.clone();
+    assert_eq!(held.as_deref(), Some("[source.xlsx]Prices!$A$3:$A$5"));
+}
+
+fn first_sheet(session: &HostSession) -> calc_host::value::SheetId {
+    session.host().sheets()[0].id()
 }

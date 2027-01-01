@@ -11,6 +11,8 @@ fn build(tag: &str) -> (PathBuf, PathBuf) {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let include = manifest.join("../calc-xll-abi/include");
     let dir = std::env::temp_dir().join(format!("lifecycle-{tag}-{}", std::process::id()));
+    // An earlier run may have had the same process id and left its log.
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let library = dir.join("lifecycle_addin.so");
     let build = Command::new(std::env::var("CC").unwrap_or_else(|_| "cc".into()))

@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-arrayzero-parentheses",
+  "shape": [
+    "arrayzero"
+  ],
+  "source": {
+    "author": "Microsoft Q&A",
+    "section": "MS Excel 2013, A=B, true or false?",
+    "url": "https://learn.microsoft.com/en-us/answers/questions/5039407/ms-excel-2013-a-b-true-or-false",
+    "statement": "A reply compares a final subtraction with one enclosed in parentheses or followed by another subtraction. Test these variants as arrays."
+  },
+  "description": "Compare a final subtraction, the same subtraction in parentheses and an extra subtraction of zero. Sum the spill and the inline expression.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 52,
+          "B1": "=2^A1",
+          "B2": "=B1+1",
+          "B3": "=B1+2",
+          "D1": "=B2:B3-B1",
+          "E1": "=(B2:B3-B1)",
+          "F1": "=B2:B3-B1-0",
+          "H1": "=SUM(D1#)",
+          "H2": "=SUM(B2:B3-B1)",
+          "H3": "=SUM(E1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",49],
+    ["set","Grid!A1",52],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

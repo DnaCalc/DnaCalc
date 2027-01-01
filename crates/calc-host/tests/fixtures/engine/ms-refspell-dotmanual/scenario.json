@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-refspell-dotmanual",
+  "shape": [
+    "refspell"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Parsing the endpoints in INDIRECT",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/reference/text.rs#L585-L642",
+    "statement": "The parser splits a pair of endpoints on a colon. Compare how Excel interprets other punctuation and spacing between the same endpoints."
+  },
+  "description": "Change a target in manual mode and calculate just the formula.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "D1": "=SUM(INDIRECT(\"A1.A2\"))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A2",5],
+    ["calculate-range","Grid!D1"],
+    ["calculate-sheet","Grid"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-shiftends-onto",
+  "shape": [
+    "shiftends"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range operator",
+    "url": "https://support.microsoft.com/en-us/excel/using-calculation-operators-in-excel-formulas",
+    "statement": "The colon joins two references into an inclusive range. Test whether the two endpoints move separately when each has a sheet name."
+  },
+  "description": "Cut an interior cell onto the final endpoint. Change each location after the cut.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUM('Data Set'!A2:'Data Set'!A4)",
+          "B1": "=SUM('Data Set'!A2:A4)"
+        }
+      },
+      {
+        "name": "Data Set",
+        "cells": {
+          "A2": 2,
+          "A3": 3,
+          "A4": 5
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["cut","Data Set!A3","Data Set!A4"],
+    ["set","Data Set!A4",11],
+    ["set","Data Set!A3",13],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

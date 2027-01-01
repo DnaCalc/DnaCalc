@@ -391,7 +391,8 @@ ported_shared_family! {
                 let [area] = reference.areas() else {
                     return fail(WorksheetErrorCode::Value);
                 };
-                let at = if area.cell_count() == 1 {
+                // An array formula reads the first cell (Excel 16.0.20729, engine cases ms-rankcut-*).
+                let at = if area.cell_count() == 1 || sv.whole_arrays() {
                     area.first()
                 } else {
                     let caller = sv.host().and_then(|host| host.caller()).ok_or_else(|| s.not_modelled(Some(3)))?;

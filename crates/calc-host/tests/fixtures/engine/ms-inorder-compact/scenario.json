@@ -1,0 +1,59 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-inorder-compact",
+  "shape": [
+    "inorder"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "TOCOL function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/tocol-function",
+    "statement": "TOCOL can ignore blanks and errors. Test this on several sheets directly and through LET."
+  },
+  "description": "Flatten a rectangle through a LET variable. Ignore blank and error cells on interior sheets.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=LET(t,North:South!A1:B1,TOCOL(t,3))",
+          "C1": "=TOCOL(North:South!A1:B1,3)",
+          "E1": "=ROWS(A1#)",
+          "E2": "=TEXTJOIN(\"/\",FALSE,A1#)"
+        }
+      },
+      {
+        "name": "North",
+        "cells": {
+          "A1": 1,
+          "B1": 2
+        }
+      },
+      {
+        "name": "East",
+        "cells": {}
+      },
+      {
+        "name": "West",
+        "cells": {
+          "B1": "=NA()"
+        }
+      },
+      {
+        "name": "South",
+        "cells": {
+          "A1": 7
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","East!B1",3],
+    ["set","West!B1",4],
+    ["move-sheet","East",4],
+    ["formula","Grid!A1","=TOCOL(North:South!A1:B1,3)"],
+    ["move-sheet","East",3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

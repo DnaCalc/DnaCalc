@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-again",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "section": "Volatile actions",
+    "url": "https://decisionmodels.com/calcsecretsi.htm",
+    "statement": "Williams describes filtering, structural edits and changes to row visibility as calculation triggers. Test whether the action refreshes a stale last-match result."
+  },
+  "description": "Reapply a filter that admits every record after each edit.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "x",
+          "A2": "x",
+          "A3": "x",
+          "B1": 10,
+          "B2": 20,
+          "B3": 30,
+          "D1": "id",
+          "D2": 1,
+          "D3": 2,
+          "D4": 3,
+          "F1": "=LOOKUP(2,1/(A1:A3=\"x\"),B1:B2)",
+          "F2": "=F1+1",
+          "J1": "=B3"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!D1:D4",1,">0"],
+    ["set","Grid!B3",33],
+    ["filter-again","Grid"],
+    ["calculate"],
+    ["set","Grid!B3",37],
+    ["filter-again","Grid"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

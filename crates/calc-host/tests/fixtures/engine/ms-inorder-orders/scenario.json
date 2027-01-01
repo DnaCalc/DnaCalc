@@ -1,0 +1,62 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-inorder-orders",
+  "shape": [
+    "inorder"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "NPV function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/npv-function",
+    "statement": "NPV uses the sequence of the supplied cash flows. Test whether moving an interior tab changes that order inside IF."
+  },
+  "description": "Swap two interior tabs. Read the order and discounted value with and without IF.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=CONCAT(IF(North!B1,North:South!A1,0))",
+          "A2": "=NPV(0.1,IF(North!B1,North:South!A1,0))",
+          "B1": "=CONCAT(North:South!A1)",
+          "B2": "=NPV(0.1,North:South!A1)",
+          "C1": "=SHEETS(North:South!A1)"
+        }
+      },
+      {
+        "name": "North",
+        "cells": {
+          "A1": 1,
+          "B1": 0
+        }
+      },
+      {
+        "name": "East",
+        "cells": {
+          "A1": 2
+        }
+      },
+      {
+        "name": "West",
+        "cells": {
+          "A1": 4
+        }
+      },
+      {
+        "name": "South",
+        "cells": {
+          "A1": 8
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","North!B1",1],
+    ["move-sheet","East",4],
+    ["set","West!A1",7],
+    ["move-sheet","East",3],
+    ["set","North!B1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

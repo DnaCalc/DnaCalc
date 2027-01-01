@@ -328,9 +328,26 @@ fn prepare_shift(
             }
         }
     }
+    // The looks of parts of a text go with it.
+    let texts: BTreeMap<_, _> = model
+        .definitions()
+        .text_sources()
+        .iter()
+        .filter(|(at, _)| tail.contains(**at) && matches!(model.cell(**at), Some(CellInput::Text(_))))
+        .filter_map(|(at, look)| Some((edit.cell(*at)?, look.clone())))
+        .collect();
+    if !texts.is_empty() {
+        edits.push(CellEdit::TextSources(texts));
+    }
     // A what-if table outside the shifted cells follows its input cell, or loses it.
     for held in model.definitions().data_tables().iter().filter(|held| held.area().sheet() == area.sheet()) {
         edits.extend(held.moved(Some, |at| edit.cell(at)).filter(|moved| moved != held).map(CellEdit::SetDataTable));
+    }
+    // A table's own command keeps its formulas itself.
+    if !of_table {
+        crate::tables::kept_formulas_follow(host, &[], &mut edits, |at, formula| {
+            calc_engine::shift_formula(model, &formula.text().to_string_lossy(), at, area, down, insert, false).map_err(str::to_owned)
+        })?;
     }
     for name in model.definitions().name_table().definitions() {
         let sheet = match name.scope {
@@ -472,11 +489,17 @@ fn shifted_objects(
         for shape in &mut held {
             // The stored text of a shape from the file still means the cells before the rows or columns moved.
             let stored = !shape.made && !host.axis_edits.is_empty();
-            for text in shape.text_links_mut() {
-                if let Some(moved) = shifted(text)? {
-                    if stored {
+            if stored {
+                let mut others = shape.clone();
+                others.current_text_links_mut().into_iter().for_each(String::clear);
+                for text in others.text_links_mut().into_iter().filter(|text| !text.is_empty()) {
+                    if shifted(text)?.is_some() {
                         return refuse("a shape shows them after rows or columns were inserted or deleted; save and reopen first");
                     }
+                }
+            }
+            for text in if stored { shape.current_text_links_mut() } else { shape.text_links_mut() } {
+                if let Some(moved) = shifted(text)? {
                     *text = moved;
                     changed = true;
                 }
@@ -583,7 +606,15 @@ pub(crate) fn sorted_objects(
 ) -> Result<Vec<CellEdit>, String> {
     let sheet = data.sheet();
     let carry = |anchor: &calc_doc_model::ChartAnchor, edit_as: Option<&str>| {
-        let under = anchor_area(sheet, anchor).filter(|under| edit_as != Some("absolute") && on_one_line(*under, data, across))?;
+        // One that is stored by its corner and size covers the same cells as one with two corners.
+        let corners = match anchor {
+            calc_doc_model::ChartAnchor::OneCell { .. } => {
+                let (left, top, width, height) = host.anchor_rectangle(sheet, anchor);
+                &host.rectangle_anchor(sheet, [left, top, width, height])
+            }
+            _ => anchor,
+        };
+        let under = anchor_area(sheet, corners).filter(|under| edit_as != Some("absolute") && on_one_line(*under, data, across))?;
         let was = if across { under.first().column() } else { under.first().row() };
         let now = *lines.get(&was).filter(|now| **now != was)?;
         let put = |point: &mut calc_doc_model::DrawingPoint| if across { point.column = now - 1 } else { point.row = now - 1 };
@@ -621,6 +652,20 @@ pub(crate) fn sorted_objects(
     }
     if charts != definitions.charts(sheet) {
         edits.push(CellEdit::Charts { sheet, charts });
+    }
+    // What a scenario changes goes with its row (Excel 16.0.20729, 1 January 2027).
+    if let Some(held) = definitions.scenarios(sheet) {
+        let mut records = held.clone();
+        for input in records.entries.iter_mut().flat_map(|entry| &mut entry.inputs).filter(|input| data.contains(input.at)) {
+            let (row, column) = (input.at.row(), input.at.column());
+            if let Some(now) = lines.get(if across { &column } else { &row }) {
+                let (row, column) = if across { (row, *now) } else { (*now, column) };
+                input.at = CellKey::new(sheet, row, column).map_err(|error| format!("{error:?}"))?;
+            }
+        }
+        if records != *held {
+            edits.push(CellEdit::Scenarios { sheet, records: Some(records) });
+        }
     }
     Ok(edits)
 }
@@ -665,15 +710,6 @@ fn shifted_charts(host: &HostState, area: GridArea, tail: GridArea, down: bool, 
         let mut changed = false;
         for chart in &mut charts {
             let made = chart.made;
-            // The stored text of a chart from the file still means the cells before the rows or columns moved.
-            let stored = !made && !host.axis_edits.is_empty();
-            if stored {
-                for formula in host.current_chart(on, chart).into_owned().formulas_mut() {
-                    if shifted(formula)?.is_some() {
-                        return refuse("a chart shows them after rows or columns were inserted or deleted; save and reopen first");
-                    }
-                }
-            }
             if on == sheet {
                 let edit_as = chart.edit_as.clone();
                 let anchor = if made {
@@ -687,11 +723,17 @@ fn shifted_charts(host: &HostState, area: GridArea, tail: GridArea, down: bool, 
                     changed = true;
                 }
             }
-            for formula in chart.formulas_mut() {
-                if let Some(text) = if stored { None } else { shifted(formula)? } {
+            let mut now = host.current_chart(on, chart).into_owned();
+            let mut follows = false;
+            for formula in now.formulas_mut() {
+                if let Some(text) = shifted(formula)? {
                     *formula = text;
-                    changed = true;
+                    follows = true;
                 }
+            }
+            if follows {
+                *chart = now;
+                changed = true;
             }
         }
         if changed {

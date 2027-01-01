@@ -50,7 +50,7 @@ pub(super) fn rewrite(
             .and_then(Option::as_deref)
             .ok_or_else(|| invalid(workbook, "External book is missing its link part"))?;
         if (&old.target, &old.absolute_target) == (&new.target, &new.absolute_target) {
-            let xml = read_part(package, part)?;
+            let xml = with_names(read_part(package, part)?, part, new)?;
             parts.insert(part.into(), with_values(&xml, part, new)?);
             continue;
         }
@@ -90,7 +90,7 @@ pub(super) fn rewrite(
             }
         }
         parts.insert(relationships.part().into(), splice.finish());
-        let xml = read_part(package, part)?;
+        let xml = with_names(read_part(package, part)?, part, new)?;
         if new.sheets.iter().any(|sheet| sheet.cached) {
             parts.insert(part.into(), with_values(&xml, part, new)?);
         } else if old.sheets.iter().any(|sheet| sheet.cached) {
@@ -104,9 +104,54 @@ pub(super) fn rewrite(
                 }
             }
             parts.insert(part.into(), splice.finish());
+        } else if old.sheets != new.sheets {
+            parts.insert(part.into(), xml.bytes().to_vec());
         }
     }
     Ok(())
+}
+
+/// The names of the sheets that a link knows. The values are listed by the places of these names.
+fn sheet_names(book: &ExternalBook) -> String {
+    let mut names = String::from("<sheetNames>");
+    for sheet in &book.sheets {
+        names.push_str("<sheetName val=");
+        let mut value = Vec::new();
+        text::attribute_value(&sheet.name, &mut value);
+        names.push_str(&String::from_utf8(value).expect("escaped text"));
+        names.push_str("/>");
+    }
+    names.push_str("</sheetNames>");
+    names
+}
+
+/// The link's part with the names that the sheets of `book` have now, and with those that came since; as it was where
+/// these are the ones it has.
+fn with_names(xml: XmlPart, part: &str, book: &ExternalBook) -> Result<XmlPart, SaveRefusal> {
+    let mut reader = Reader::new(&xml);
+    let mut held = Vec::new();
+    let mut place = None;
+    while let Some((event, span)) = reader.next()? {
+        let XmlEvent::Start(element) = event else { continue };
+        if element.name.is(load::MAIN_NAMESPACE, "sheetName") {
+            held.push(element.attribute("val").unwrap_or_default().to_owned());
+        } else if element.name.is(load::MAIN_NAMESPACE, "sheetNames") {
+            place = Some(span.0);
+        } else if place.is_some() {
+            break;
+        }
+    }
+    let Some(start) = place.filter(|_| !held.iter().eq(book.sheets.iter().map(|sheet| &sheet.name))) else { return Ok(xml) };
+    let mut reader = Reader::new(&xml);
+    let mut splice = Splice::new(xml.bytes());
+    while let Some((_, span)) = reader.next()? {
+        if span.0 == start {
+            splice.replace((start, reader.element_end()?), sheet_names(book).as_bytes());
+            break;
+        }
+    }
+    let bytes = splice.finish();
+    Ok(XmlPart::new(part.into(), bytes, crate::xml::XmlLimits::default()))
 }
 
 /// Writes the links that the package does not have yet: a part for each, named by the workbook in the order of their
@@ -128,15 +173,7 @@ pub(super) fn add(
         let taken = |name: &String| package.part(name).is_some() || out.added.iter().any(|(added, _)| added == name);
         let file = (1..).map(|n| format!("externalLinks/externalLink{n}.xml")).find(|file| !taken(&format!("{folder}{file}"))).expect("a free name");
         let part = format!("{folder}{file}");
-        let mut names = String::from("<sheetNames>");
-        for sheet in &book.sheets {
-            names.push_str("<sheetName val=");
-            let mut value = Vec::new();
-            text::attribute_value(&sheet.name, &mut value);
-            names.push_str(&String::from_utf8(value).expect("escaped text"));
-            names.push_str("/>");
-        }
-        names.push_str("</sheetNames>");
+        let names = sheet_names(book);
         let target = book.target.as_deref().unwrap_or_default();
         out.added.push((part.clone(), Vec::new()));
         let id = super::parts::ensure_external_relationship(package, out, &part, LINK_PATH, target)?;
@@ -188,13 +225,15 @@ fn with_values(xml: &XmlPart, part: &str, book: &ExternalBook) -> Result<Vec<u8>
     for (index, sheet) in book.sheets.iter().enumerate().filter(|(_, sheet)| sheet.cached) {
         let failed = if sheet.refresh_error { r#" refreshError="1""# } else { "" };
         data.push_str(&format!(r#"<sheetData sheetId="{index}"{failed}>"#));
-        let mut places: Vec<_> = sheet.cells.keys().chain(&sheet.blanks).copied().collect();
+        let mut places: Vec<_> = sheet.cells.keys().chain(&sheet.blanks).chain(&sheet.unsupported).copied().collect();
         places.sort_unstable();
         for row in places.chunk_by(|one, other| one.0 == other.0) {
             data.push_str(&format!(r#"<row r="{}">"#, row[0].0));
             for at in row {
                 let place = text::a1(at.0, at.1);
                 let (kind, text) = match sheet.cells.get(at) {
+                    // A file can say no more than that there is no value.
+                    None if sheet.unsupported.contains(at) => (r#" t="e""#, "#N/A".to_owned()),
                     None => {
                         data.push_str(&format!(r#"<cell r="{place}"/>"#));
                         continue;

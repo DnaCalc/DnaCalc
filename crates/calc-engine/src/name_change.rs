@@ -139,6 +139,54 @@ enum Source {
     Rule(calc_value::SheetId, usize, usize),
     /// A data validation of a sheet; the second formula with `true`.
     Validation(calc_value::SheetId, usize, bool),
+    /// What an object on a sheet shows or is linked to, by its place in [`Drawn::texts`].
+    Drawn(calc_value::SheetId, DrawnKind, usize),
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum DrawnKind {
+    Controls,
+    Sparklines,
+    Shapes,
+}
+/// The objects of one kind on a sheet.
+enum Drawn {
+    Controls(Vec<calc_doc_model::FormControl>),
+    Sparklines(Vec<calc_doc_model::SparklineGroup>),
+    Shapes(Vec<calc_doc_model::Shape>),
+}
+impl Drawn {
+    const KINDS: [DrawnKind; 3] = [DrawnKind::Controls, DrawnKind::Sparklines, DrawnKind::Shapes];
+
+    fn of(model: &ModelRoot, sheet: calc_value::SheetId, kind: DrawnKind) -> Self {
+        let definitions = model.definitions();
+        match kind {
+            DrawnKind::Controls => Self::Controls(definitions.controls(sheet).to_vec()),
+            DrawnKind::Sparklines => Self::Sparklines(definitions.sparklines(sheet).to_vec()),
+            DrawnKind::Shapes => Self::Shapes(definitions.shapes(sheet).to_vec()),
+        }
+    }
+
+    /// The links and lists of the controls, the data and dates of the sparklines, or the links of the text boxes.
+    fn texts(&mut self) -> Vec<&mut String> {
+        match self {
+            Self::Controls(controls) => {
+                controls.iter_mut().flat_map(|control| [&mut control.link, &mut control.range]).flatten().collect()
+            }
+            Self::Sparklines(groups) => groups
+                .iter_mut()
+                .flat_map(|group| group.sparklines.iter_mut().map(|line| &mut line.data).chain(&mut group.dates))
+                .collect(),
+            Self::Shapes(shapes) => shapes.iter_mut().flat_map(calc_doc_model::Shape::text_links_mut).collect(),
+        }
+    }
+
+    fn operation(self, sheet: calc_value::SheetId) -> WorkbookOp {
+        match self {
+            Self::Controls(controls) => WorkbookOp::SetControls { sheet, controls },
+            Self::Sparklines(groups) => WorkbookOp::SetSparklines { sheet, groups },
+            Self::Shapes(shapes) => WorkbookOp::SetShapes { sheet, shapes },
+        }
+    }
 }
 struct Checked {
     source: Source,
@@ -170,7 +218,13 @@ fn rule_text(rule: &mut calc_doc_model::ConditionalRuleSource, formula: usize) -
         Some(threshold) => rule.threshold_formulas.get_mut(threshold),
     }
 }
-fn text_at(model: &ModelRoot, source: Source) -> Option<String> {
+/// The texts of the objects on each sheet of one model, copied once for all their sources.
+type DrawnTexts = BTreeMap<(calc_value::SheetId, DrawnKind), Vec<String>>;
+fn drawn_texts(model: &ModelRoot) -> DrawnTexts {
+    let kinds = model.sheets().iter().flat_map(|sheet| Drawn::KINDS.map(|kind| (sheet.id(), kind)));
+    kinds.map(|(sheet, kind)| ((sheet, kind), Drawn::of(model, sheet, kind).texts().into_iter().map(|text| text.clone()).collect())).collect()
+}
+fn text_at(model: &ModelRoot, drawn: &DrawnTexts, source: Source) -> Option<String> {
     match source {
         Source::Cell(at) => match model.cell(at)? {
             CellInput::Formula(text) => String::from_utf16(text.rendered().utf16_code_units()).ok(),
@@ -193,6 +247,7 @@ fn text_at(model: &ModelRoot, source: Source) -> Option<String> {
             let rule = model.definitions().validations(sheet).get(rule)?;
             if second { rule.formula2.clone() } else { rule.formula1.clone() }
         }
+        Source::Drawn(sheet, kind, text) => drawn.get(&(sheet, kind))?.get(text).cloned(),
     }
 }
 impl EngineState {
@@ -295,6 +350,13 @@ impl EngineState {
                 }
             }
         }
+        let own_texts = drawn_texts(model);
+        for (&(sheet, kind), texts) in &own_texts {
+            for (index, _) in texts.iter().enumerate().filter(|(_, text)| relevant(text)) {
+                let anchor = CellKey::new(sheet, 1, 1).expect("A1 is in the grid");
+                push_source(&mut sources, (Source::Drawn(sheet, kind, index), anchor))?;
+            }
+        }
         for node in table.nodes() {
             if node.id() != request.id && !relevant(&node.definition().formula) {
                 continue;
@@ -315,6 +377,7 @@ impl EngineState {
         }
         let mut cache = PlanCache::new();
         let analyze = |model: &ModelRoot,
+                       texts: &DrawnTexts,
                        source: Source,
                        anchor: CellKey,
                        cache: &mut PlanCache|
@@ -325,7 +388,7 @@ impl EngineState {
                         Error::NotModelled("A name body cannot be checked in every nested scope")
                     });
             }
-            let text = text_at(model, source)
+            let text = text_at(model, texts, source)
                 .ok_or(Error::NotModelled("A formula source is unavailable"))?;
             let form = match source {
                 Source::Cell(at) => match model.cell(at) {
@@ -351,7 +414,7 @@ impl EngineState {
         let mut occurrences: BTreeMap<Source, BTreeMap<(usize, usize), BTreeSet<Option<NameId>>>> =
             BTreeMap::new();
         for (source, anchor) in sources {
-            let before = analyze(model, source, anchor, &mut cache)?;
+            let before = analyze(model, &own_texts, source, anchor, &mut cache)?;
             for usage in &before.uses {
                 if usage.context.definition == owner(source) {
                     occurrences
@@ -386,7 +449,7 @@ impl EngineState {
         for (source, sites) in occurrences {
             let mut text: Vec<u16> = format!(
                 "={}",
-                text_at(model, source)
+                text_at(model, &own_texts, source)
                     .ok_or(Error::NotModelled("A formula source is unavailable"))?
                     .trim_start_matches('=')
             )
@@ -463,6 +526,7 @@ impl EngineState {
         let mut operations = vec![WorkbookOp::RestoreNames(names)];
         let mut rules = BTreeMap::new();
         let mut validations = BTreeMap::new();
+        let mut drawn = BTreeMap::new();
         for (source, text) in rewrites {
             match source {
                 Source::Cell(at) => {
@@ -499,6 +563,13 @@ impl EngineState {
                     let slot = if second { &mut rules[r].formula2 } else { &mut rules[r].formula1 };
                     *slot = Some(text);
                 }
+                Source::Drawn(sheet, kind, index) => {
+                    let objects = drawn.entry((sheet, kind)).or_insert_with(|| Drawn::of(model, sheet, kind));
+                    let mut texts = objects.texts();
+                    let slot = texts.get_mut(index).ok_or(Error::NotModelled("An object on a sheet lost its link"))?;
+                    let sign = if slot.starts_with('=') { "=" } else { "" };
+                    **slot = format!("{sign}{text}");
+                }
                 Source::Name(_) => {}
             }
         }
@@ -512,14 +583,16 @@ impl EngineState {
                 .into_iter()
                 .map(|(sheet, rules)| WorkbookOp::SetValidations { sheet, rules }),
         );
+        operations.extend(drawn.into_iter().map(|((sheet, _), objects)| objects.operation(sheet)));
         let candidate = model
             .apply(&OpBatch {
                 base: model.revision(),
                 operations: operations.clone(),
             })
             .map_err(|_| Error::NotModelled("The name change is not one valid authored batch"))?;
+        let texts = drawn_texts(&candidate);
         for check in checked {
-            let after = analyze(&candidate, check.source, check.anchor, &mut cache)?;
+            let after = analyze(&candidate, &texts, check.source, check.anchor, &mut cache)?;
             let ids = |analysis: &NameAnalysis| {
                 analysis
                     .plan

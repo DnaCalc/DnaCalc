@@ -29,7 +29,7 @@ pub(crate) mod arithmetic;
 mod arrays;
 mod bonds;
 pub(crate) mod comparison;
-pub(crate) use comparison::{text_bucket, text_order};
+pub(crate) use comparison::{number_order, text_bucket, text_order};
 pub(crate) mod conditional;
 pub use conditional::{ConditionalObserver, CriterionVerdict};
 mod cube_functions;
@@ -68,6 +68,7 @@ mod text_format;
 mod text_functions;
 mod unheld;
 pub(crate) mod wildcard;
+mod xpath;
 
 /// The family fragments that make up the catalogue. A new family adds its module above and one
 /// line here; its entries stay in its own file.

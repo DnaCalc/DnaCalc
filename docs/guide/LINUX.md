@@ -57,12 +57,39 @@ dnacalc get    book.xlsx Sheet1!A1 B2                  # formula, stored value a
 dnacalc set    book.xlsx A1 "=1+2" --out new.xlsx      # type into cells, calculate, save
 dnacalc recalc book.xlsx --out new.xlsx
 dnacalc diff   book.xlsx                               # our values against those Excel stored in the file
+dnacalc text   book.xlsx                               # what the file holds, as lines of text: for git diff
+dnacalc tui    book.xlsx                               # the worksheet in this terminal
 dnacalc print  book.xlsx --out book.pdf
 dnacalc serve                                          # the workbook in your own browser, on this computer only
 ```
 
-`--json` prints one JSON document. The exit code is 0 when all is done, 1 when cells differ or are refused, and 2 for a wrong
+When you type these at a prompt yourself, put an address that names a sheet in single quotes, `'Sheet1!A1'`: otherwise the shell takes the
+exclamation mark for a command of its own and answers "event not found". In a script it does no harm.
+
+`--json` prints one JSON document; `serve` and `tui`, which stay open, do not take it. The exit code is 0 when all is done, 1 when cells differ or are refused, and 2 for a wrong
 command line or a refusal. A formula that DNA Calc cannot calculate is refused with a reason, never guessed.
+`NOW` and `TODAY` give this computer's local time. A saved workbook keeps its own calculation mode, manual or automatic.
+
+A workbook that calculates in circles on purpose (**Enable iterative calculation**) goes on with each calculation, as in Excel. Every entry of
+`set` is one, and so are opening the file to read it and `recalc`. So a running total can be steps further in `get` than in the saved file;
+`dnacalc text` shows what is saved.
+
+`get`, `set`, `recalc`, `diff` and `print` read and show numbers and dates as in US English, so that a script gives the same result on
+every computer. The app and `dnacalc tui` follow your region. If that is not US English, give the commands your region too, for example
+`--locale de-DE`: otherwise `1,5` typed in the terminal and `1,5` given to `set` are different numbers. Formulas are written
+in English with commas either way.
+
+### Copying between terminals
+
+Inside one workbook, `dnacalc tui` copies cells whole, with formulas, formats and full precision. To another program, or to a second
+terminal, it sends **the text that the cells show**, and what comes in with the terminal's own paste is read as if you had typed it. Excel
+does the same with plain text. So check these before you copy numbers that way:
+
+- A sign, a century or an hour that the format does not show is lost: a loss shown only in red, `31-Jan-30`, `30:00.0` for 8:30.
+- Dates that show the day first come back wrong in a region that types the year first, and `22.45` for a time can be read as a number.
+  Give the cells `yyyy-mm-dd` or `hh:mm:ss` with colons first.
+- Text in the clipboard that is the same as what you last copied is taken to be those cells, formulas included. Press Esc first, which
+  ends the copying, when the text comes from another program.
 
 ## 3. Macros and forms
 
@@ -104,10 +131,13 @@ An add-in brings a workbook more functions, buttons and panels. Whether yours lo
 |---|---|---|
 | VBA add-in: `.xlam`, `.xla` | loads as it is | Guarded, or Unguarded if you choose it for this add-in |
 | Office Add-in, in JavaScript: a `.zip`, or `manifest.xml` beside its files | loads as it is | Guarded |
-| `.xll` made for Windows, in C, C++, C# with Excel-DNA, or Python with xlOil | does not load. Build it again for Linux from its source, and it does: [LINUX_ADDINS.md](../architecture/LINUX_ADDINS.md) | Unguarded: it is a program with all your rights, so the app asks you before it loads it |
+| `.xll` made for Windows in C# with Excel-DNA | can be tried as it is with [Windows compatibility](../user/add-ins.md#windows-compatibility) and .NET 10. Built again for Linux, it needs neither: [LINUX_ADDINS.md](../architecture/LINUX_ADDINS.md) | Unguarded, as below |
+| `.xll` made for Windows in C or C++, or Python with xlOil | does not load. Build it again for Linux from its source, and it does: [LINUX_ADDINS.md](../architecture/LINUX_ADDINS.md) | Unguarded: it is a program with all your rights, so the app asks you before it loads it |
 | COM add-in | one made with .NET can be tried with [Windows compatibility](../user/add-ins.md#windows-compatibility). The others need Windows | Unguarded |
 
 [Add-ins in DNA Calc](../user/add-ins.md) helps you find out which kind you have. `dnacalc` takes the same files with `--addin`.
+Keep the name of an add-in made with Excel-DNA as it was built, capitals included: it finds its own parts by that name. Two versions go in
+two folders.
 
 In the app: press Alt+Q, type `add-ins`, press Enter, then **Browse...**. An add-in stays on the list and loads again at the next start.
 For one run, or from a script: `dna-calc --addin Tools.xlam --macros guarded`.

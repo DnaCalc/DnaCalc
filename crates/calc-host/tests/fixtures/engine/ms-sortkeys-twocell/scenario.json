@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-sortkeys-twocell",
+  "shape": [
+    "sortkeys"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Circular references and maximum iterations",
+    "url": "https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel",
+    "statement": "Maximum Iterations limits recalculation of circular formulas. With a fixed limit, test whether an accumulated value follows its formula to a different row."
+  },
+  "description": "Move both members of a two-cell loop together with the sort key.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 1,
+          "B1": "=C1+1",
+          "B2": 0,
+          "C1": "=B1",
+          "C2": 0
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      1e-06
+    ]
+  },
+  "steps": [
+    ["sort","Grid!A1:C2",1,"asc",false],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

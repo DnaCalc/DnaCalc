@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rollgrid-watcharg",
+  "shape": [
+    "rollgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Remove or allow a circular reference in Excel",
+    "url": "https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel",
+    "statement": "Microsoft gives the usual iteration limits as 100 passes or a change below 0.001. Compare small edits in a formula whose only reference to its reader is unused."
+  },
+  "description": "Copy only the changing input to D1 in the one-bit example.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B1": "=C1",
+          "C1": "=IF(TRUE,1+A1*2^-52,B1)",
+          "D1": "=A1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      100,
+      0.001
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["calculate"],
+    ["set","Grid!A1",0],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

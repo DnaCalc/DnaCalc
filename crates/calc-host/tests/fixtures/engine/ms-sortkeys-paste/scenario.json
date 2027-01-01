@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-sortkeys-paste",
+  "shape": [
+    "sortkeys"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Circular references and maximum iterations",
+    "url": "https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel",
+    "statement": "Maximum Iterations limits recalculation of circular formulas. With a fixed limit, test whether an accumulated value follows its formula to a different row."
+  },
+  "description": "Paste a single counter transposed and look at both values.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": "=B1+1",
+          "B2": 0,
+          "D1": "=SUM(B1:B3)"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      1e-06
+    ]
+  },
+  "steps": [
+    ["paste-transposed","Grid!B1","Grid!B2"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

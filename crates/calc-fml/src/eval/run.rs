@@ -391,6 +391,8 @@ struct PendingLazy {
     values: Vec<Option<CalcValue>>,
     wanted: Option<usize>,
     cursor: BlockCursor,
+    /// The fallback of IFERROR or IFNA is a range of cells.
+    range_fallback: bool,
 }
 
 enum ClosureCall {
@@ -661,7 +663,11 @@ fn spill_blocked_over_itself(
                 return Ok(true);
             }
             let value = reader.value_of(&ReferenceLike::cell(cell))?;
-            if !matches!(value.core_ref(), CoreRef::Empty | CoreRef::Missing) {
+            // While a circle is iterated the formula reads what it filled itself, which blocks nothing (Excel 16.0.20729,
+            // engine cases ms-dotorder-self and -hash).
+            if !matches!(value.core_ref(), CoreRef::Empty | CoreRef::Missing)
+                && !matches!(reader.spill_extent(at), SpillExtent::Area(own) if own.contains(cell))
+            {
                 return Ok(true);
             }
         }
@@ -744,6 +750,12 @@ fn evaluate_slice(
         )
     });
     let mut run = Run {
+        fixed: fills.and_then(|(rows, columns)| {
+            let at = instance.anchor.cell();
+            let last = CellKey::new(at.sheet(), at.row() + rows - 1, at.column() + columns - 1).ok()?;
+            GridArea::new(at, last).ok()
+        }),
+        keeps_references: false,
         held: None,
         criterion: false,
         float_status: Some(&scratch.float_status),
@@ -888,6 +900,12 @@ fn evaluate_slice(
 }
 
 struct Run<'a, 'r> {
+    /// The cells of a formula entered with Ctrl+Shift+Enter. Excel works such a formula out for each
+    /// cell, so a call over an array of references runs once for each of them: `=SUM(INDEX(A1:A3,{1;2;3}))` over three
+    /// cells shows A1, A2 and A3, where a formula that spills adds them (Excel 16.0.20729, engine cases ms-csefit-*).
+    fixed: Option<GridArea>,
+    /// The call at hand gives such a function its references ([`Instruction::KeepReferences`]).
+    keeps_references: bool,
     current_name: Option<Arc<ActiveName>>,
     /// The blocks of the defined names whose evaluation is under way, outermost first: the frames
     /// [`Run::child_slice`] holds open, rebuilt as a suspended evaluation resumes.
@@ -966,18 +984,7 @@ fn lifted_size(rows: usize, cols: usize) -> Result<usize, EvalFault> {
         .ok_or_else(|| not_modelled_by("an array too large for memory", "dc-v3ikr.1"))
 }
 
-// Run after lazy argument evaluation. Keep array-conversion temporaries out of the
-// recursive scalar IF frame, including in unoptimised one-megabyte-stack builds.
-#[inline(never)]
-fn zero_if_array_blanks(target: Target, value: CalcValue) -> CalcValue {
-    if target.0.traits().zero_array_blanks {
-        zero_array_blanks(value)
-    } else {
-        value
-    }
-}
-
-/// Blank positions in an array used as a displayed reference result or IF's computed array.
+/// Blank positions in an array or a reference that is a formula's result.
 /// This does not materialize references supplied to expression consumers.
 fn zero_array_blanks(value: CalcValue) -> CalcValue {
     if value.callable_value().is_none()
@@ -1495,6 +1502,7 @@ impl Run<'_, '_> {
                 argc,
                 admission,
                 lifted_admission,
+                fallback_reference,
             } = instruction
             {
                 match self.lazy_call_slice(
@@ -1503,6 +1511,7 @@ impl Run<'_, '_> {
                     *argc,
                     *admission,
                     *lifted_admission,
+                    *fallback_reference,
                     &mut cursor.lazy,
                     remaining,
                 ) {
@@ -1572,9 +1581,34 @@ impl Run<'_, '_> {
                         synthetic,
                         admission,
                     } => {
+                        // Without an argument ROW and COLUMN give the row and column of each cell of the array.
+                        let own = self.fixed.filter(|_| {
+                            *argc == 0 && matches!(target.0.id(), calc_catalogue::lookup::ROW | calc_catalogue::lookup::COLUMN)
+                        });
+                        if let (Some(area), None) = (own, &cursor.pending) {
+                            self.stack.push(CalcValue::reference(ReferenceLike::area(area)));
+                        }
+                        // A list that fills from a cell of its own later key waits for itself, whether a comparison
+                        // comes to that cell or not (Excel 16.0.20729, engine case ms-rankties-spread).
+                        if cursor.pending.is_none()
+                            && cursor.placed_result
+                            && at == block.len()
+                            && self.fixed.is_none()
+                            && target.0.id() == calc_catalogue::ported::arrays::SORTBY
+                        {
+                            let own = ReferenceLike::cell(instance.anchor.cell());
+                            let keys = &self.stack[self.stack.len() - argc..];
+                            if keys.iter().skip(3).step_by(2).any(|key| {
+                                key.as_reference().is_some_and(|key| matches!(key.areas(), [area] if area.contains(instance.anchor.cell())))
+                            }) {
+                                self.reader.value_of(&own)?;
+                            }
+                        }
+                        self.keeps_references = (self.fixed.is_some() || !self.name_blocks.is_empty())
+                            && at.checked_sub(2).is_some_and(|before| matches!(block[before], Instruction::KeepReferences));
                         match self.call_slice(
                             *target,
-                            *argc,
+                            *argc + usize::from(own.is_some()),
                             *retain,
                             *synthetic,
                             *admission,
@@ -1606,7 +1640,10 @@ impl Run<'_, '_> {
                     Instruction::NearZeroGuard { skip } => {
                         // Stack: left, right, result.
                         let top = self.stack.len() - 1;
-                        let nonzero = |value: &CalcValue| matches!(one_number(value), Some(n) if n != 0.0);
+                        let nonzero = |value: &CalcValue| match several(value) {
+                            Some(array) => array.iter_row_major().filter_map(CalcValue::as_number).any(may_be_left_over),
+                            None => matches!(one_number(value), Some(n) if n != 0.0),
+                        };
                         let result = &self.stack[top];
                         if !nonzero(result) {
                             let result = self.stack.pop().expect("the operation's result");
@@ -1673,6 +1710,18 @@ impl Run<'_, '_> {
                             _ => value,
                         };
                         self.stack.push(value);
+                        Ok(())
+                    }
+                    Instruction::KeepReferences => Ok(()),
+                    Instruction::WholeReference => {
+                        let cells = match self.stack.last().expect("an operand").core_ref() {
+                            CoreRef::Reference(reference) => Some(self.reader.values_of_lazily(reference)?),
+                            _ => None,
+                        };
+                        if let Some(cells) = cells {
+                            self.stack.pop();
+                            self.stack.push(cells);
+                        }
                         Ok(())
                     }
                     Instruction::ImplicitName => {
@@ -1973,6 +2022,18 @@ impl Run<'_, '_> {
         // The arguments are read where they lie and admitted into the call's own argument list;
         // the stack loses them only when the call completes (see [`ResumePoint`]).
         let start = self.stack.len() - argc;
+        if let Some(blank) = self.stack[start..].iter().position(|value| matches!(value.core_ref(), CoreRef::Empty))
+            && !self.stack[start..start + blank].iter().any(|value| value.as_error().is_some())
+            && (blank..argc).any(|index| {
+                matches!(self.stack[start + index].core_ref(), CoreRef::Empty)
+                    && calc_catalogue::arguments::refuses_a_blank_value(target.0.spelling(), index, argc)
+            })
+        {
+            self.show_call(target, synthetic);
+            let arguments = if retain { self.stack[start..].to_vec() } else { Vec::new() };
+            self.complete_call(start, retain, &arguments, CalcValue::error(WorksheetErrorCode::Value));
+            return Ok(true);
+        }
         let mut arguments = std::mem::take(&mut *self.arguments);
         arguments.clear();
         let admitted = self.admit_arguments(target, start, argc, admission, &mut arguments);
@@ -2028,11 +2089,36 @@ impl Run<'_, '_> {
                 }
                 plain = false;
                 let value = value_box_admitted(target, form, index, value);
-                lifted |= is_lifted(target, form, index, &value);
+                lifted |= self.is_lifted(target, index, &value);
                 arguments.push(value);
                 continue;
             }
             let value = self.operand(target, start + index);
+            // A 3-D reference that a branch, a LET name or a LAMBDA gives is here what it is when written here
+            // (Excel 16.0.20729, engine cases ms-inorder-*: `=SUM(IF(North!B1,North:East!A1,0))` sums both sheets,
+            // `=IF(North!B1,North:East!A1,0)+0` is #VALUE!).
+            if let CoreRef::Reference(reference) = value.core_ref()
+                && reference.area_count() > 1
+                && reference.spans_sheets()
+            {
+                use calc_func::ThreeDPlace::{ReferenceError, Spread, Take};
+                match target.0.three_d_place(index, argc) {
+                    Take => {}
+                    Spread => {
+                        plain = false;
+                        arguments.extend(reference.areas().iter().map(|area| CalcValue::reference(ReferenceLike::area(*area))));
+                        continue;
+                    }
+                    ReferenceError => {
+                        arguments.push(CalcValue::error(WorksheetErrorCode::Ref));
+                        continue;
+                    }
+                    _ => {
+                        arguments.push(CalcValue::error(WorksheetErrorCode::Value));
+                        continue;
+                    }
+                }
+            }
             // Dynamic fn2 q212/q213 and Legacy eng13 q05/q06 distinguish a
             // computed Empty in a paired result from a raw blank reference.
             // Preserve that origin before value admission reads a reference. Only
@@ -2060,7 +2146,7 @@ impl Run<'_, '_> {
             }
             plain = false;
             let admitted = value_box_admitted(target, form, index, admitted);
-            lifted |= is_lifted(target, form, index, &admitted);
+            lifted |= self.is_lifted(target, index, &admitted);
             arguments.push(admitted);
         }
         // What is left concerns arrays and references.
@@ -2086,6 +2172,7 @@ impl Run<'_, '_> {
         for index in 0..arguments.len() {
             if reference_array(&arguments[index])
                 && target.0.parameter_class(index) != Some(ParameterClass::Value)
+                && !(self.fixed.is_some() && super::runs_for_each_reference(target, index))
                 && !(lifts_over_references(target, form)
                     && index >= usize::from(target.0.traits().lift_references_from))
                 && !target.0.traits().take_reference_array
@@ -2095,6 +2182,12 @@ impl Run<'_, '_> {
             }
         }
         Ok((lifted, computed_blank_results))
+    }
+
+    /// [`is_lifted`], and in an array formula over several cells every array of references where a reference is taken.
+    fn is_lifted(&self, target: Target, index: usize, value: &CalcValue) -> bool {
+        is_lifted(target, self.instance.plan.form, index, value)
+            || self.fixed.is_some() && super::runs_for_each_reference(target, index) && reference_array(value)
     }
 
     /// The operand of `target` at `position` on the stack. A legacy formula gives a function that
@@ -2428,13 +2521,48 @@ impl Run<'_, '_> {
         scratch.abandon();
         self.calls.push(scratch);
         match result? {
-            Some(value) => Ok(value),
+            Some(value) => self.toolpak_error(target, arguments, value),
             None => {
                 self.stack.truncate(stack);
                 self.locals.truncate(locals);
                 Err(abandoned(callback.child.as_deref()))
             }
         }
+    }
+
+    /// What a function of the Analysis ToolPak shows for `value`, its result. They know only the older errors: #SPILL!
+    /// and #CALC! in a range or an array are #VALUE!, and so are they as the holidays of WORKDAY and NETWORKDAYS and as
+    /// any number of IMSUM and IMPRODUCT. Given as one value to another argument they stay. XIRR has it the other way
+    /// round: they stay in its ranges only (Excel 16.0.20729, engine cases ms-phasor-*).
+    fn toolpak_error(&self, target: Target, arguments: &[CalcValue], value: CalcValue) -> Result<CalcValue, EvalFault> {
+        let newer = |value: &CalcValue| match value.core_ref() {
+            CoreRef::Error(code @ (WorksheetErrorCode::Spill | WorksheetErrorCode::Calc)) => Some(code),
+            _ => None,
+        };
+        let name = target.0.spelling();
+        let Some(code) = newer(&value).filter(|_| calc_catalogue::arguments::toolpak(name)) else {
+            return Ok(value);
+        };
+        let holidays = match name {
+            "WORKDAY" | "NETWORKDAYS" => 2,
+            "WORKDAY.INTL" | "NETWORKDAYS.INTL" => 3,
+            _ => usize::MAX,
+        };
+        let mut single = false;
+        for argument in arguments.iter().take(holidays) {
+            single |= match argument.as_reference() {
+                Some(reference) if matches!(reference.areas(), [area] if area.cell_count() == 1) => {
+                    newer(&self.reader.value_of(reference)?) == Some(code)
+                }
+                _ => newer(argument) == Some(code),
+            };
+        }
+        let stays = match name {
+            "IMSUM" | "IMPRODUCT" => false,
+            "XIRR" => !single,
+            _ => single,
+        };
+        Ok(if stays { value } else { CalcValue::error(WorksheetErrorCode::Value) })
     }
 
     fn eager_chunk(
@@ -2863,7 +2991,7 @@ impl Run<'_, '_> {
         let refused = refused(target, arguments);
         let lifted: Vec<usize> = (0..arguments.len())
             .filter(|&index| {
-                is_lifted(target, form, index, &arguments[index])
+                self.is_lifted(target, index, &arguments[index])
                     || refused && is_lifted_when_refused(target, form, index, &arguments[index])
             })
             .collect();
@@ -3034,6 +3162,23 @@ impl Run<'_, '_> {
                     continue;
                 }
                 if let Some(index) = short {
+                    // ROUNDUP and ROUNDDOWN read a text number before they miss its digits (Excel 16.0.20729, engine
+                    // cases ms-roundgrid-*: beyond B1:B2, `=ROUNDUP(A1:A3,B1:B2)` is #VALUE! where A3 is "bad" and
+                    // #N/A where it is 3).
+                    if index == 1
+                        && matches!(target.0.spelling(), "ROUNDUP" | "ROUNDDOWN")
+                        && matches!(element[0].core_ref(), CoreRef::Text(_))
+                    {
+                        element[1] = CalcValue::number(0.0);
+                        match self.eager(target, &element, synthetic) {
+                            Ok(read) if read.as_error().is_some() => {
+                                cells.push(read);
+                                continue;
+                            }
+                            Ok(_) | Err(EvalFault::Function(FunctionFault::NotImplemented { .. })) => {}
+                            Err(fault) => return Err(fault),
+                        }
+                    }
                     cells.push(padded(target, &element, index));
                     continue;
                 }
@@ -3106,8 +3251,9 @@ impl Run<'_, '_> {
             // 2026-12-17: `=INDEX(OFFSET(A1,{0;1},0,2),{1;2},1)` shows two
             // #VALUE!, and SUMIF, ROW and AREAS of it read each reference).
             CoreRef::Reference(reference)
-                if target.0.id() == calc_catalogue::lookup::XLOOKUP
-                    || target.0.id() == calc_catalogue::lookup::INDEX && !reference_array(first) =>
+                if !self.keeps_references
+                    && (target.0.id() == calc_catalogue::lookup::XLOOKUP
+                        || target.0.id() == calc_catalogue::lookup::INDEX && !reference_array(first)) =>
             {
                 self.reader.value_of(&ReferenceLike::cell(reference.areas()[0].first()))?
             }
@@ -3356,6 +3502,7 @@ impl Run<'_, '_> {
         argc: usize,
         admission: Admission,
         lifted_admission: Admission,
+        fallback_reference: bool,
         pending: &mut Option<Box<PendingLazy>>,
         remaining: &mut usize,
     ) -> Result<bool, EvalFault> {
@@ -3365,15 +3512,32 @@ impl Run<'_, '_> {
                 values: vec![None; argc],
                 wanted: Some(0),
                 cursor: BlockCursor::default(),
+                range_fallback: false,
             })
         });
+        let fallback = target.0.argument_demand() == ArgumentDemand::FallbackOnError;
         loop {
             if let Some(index) = call.wanted {
                 let evaluated = self
                     .block_slice(first_block + index, &mut call.cursor, remaining)
                     .and_then(|value| {
                         value
-                            .map(|value| self.admit(target, index, value, admission))
+                            .map(|value| {
+                                if !(fallback && index == 1) {
+                                    return self.admit(target, index, value, admission);
+                                }
+                                let reference = value.as_reference();
+                                call.range_fallback = reference.is_some();
+                                // A 3-D reference stays one for the function that is given the result (engine case
+                                // ms-inorder-recover).
+                                if reference.is_some_and(|reference| fallback_reference || reference.spans_sheets()) {
+                                    return Ok(value);
+                                }
+                                // The fallback keeps its rows where the call's place takes several values, also
+                                // in an ordinary formula: `=ROWS(IFNA(A1,B1:B3))` is 3 (Excel 16.0.20729, engine
+                                // cases ms-emptybranch-positions and -size).
+                                self.admit(target, index, value, lifted_admission)
+                            })
                             .transpose()
                     });
                 let value = match evaluated {
@@ -3438,6 +3602,23 @@ impl Run<'_, '_> {
         let first = call.values[0].as_ref().expect("first argument");
         let fallback = target.0.argument_demand() == ArgumentDemand::FallbackOnError;
         let form = self.instance.plan.form;
+        // A range that takes the place of one error keeps its blank cells: with B1 blank and 4 in B2,
+        // `=COUNT(IFNA(A1,B1:B2))` is 1 and its COUNTA 2 (Excel 16.0.20729, engine cases
+        // ms-emptybranch-count, -stats, -shapes and -matrix). Beside an array of values each is a 0
+        // (-array: two input rows). A reference that a LAMBDA gives stays one.
+        // An array that takes its place keeps them too: `=ARRAYTOTEXT(IFERROR(NA(),VSTACK(A1:A2)),1)` is {;7} with A1
+        // blank (engine case ms-numtxt-arrayblank).
+        let array_fallback = fallback
+            && call.values.get(1).and_then(Option::as_ref).is_some_and(|value| {
+                value.callable_value().is_none()
+                    && value.as_array().is_some_and(|array| !array.is_boxed() && !array.is_over_box() && !array.is_value_boxed())
+            });
+        if (call.range_fallback || array_fallback) && !is_lifted(target, form, 0, first) {
+            let value = call.values[1].take().expect("evaluated argument");
+            self.show_call(target, false);
+            self.stack.push(value.worked_out());
+            return Ok(LazyNext::Pushed);
+        }
         let lifted = is_lifted(target, form, 0, first)
             || (fallback
                 && call.values.get(1).and_then(Option::as_ref).is_some_and(|value| is_lifted(target, form, 1, value)));
@@ -3508,10 +3689,9 @@ impl Run<'_, '_> {
         }
         self.show_call(target, false);
         let value = result.map_err(|fault| self.function_fault(fault))?;
-        // w111typed-00016: a scalar IF selector can return a whole computed array.
-        // Its blank cells become zero, just as the lifted IF positions do below.
-        // Scalar blanks and reference results retain their existing policies.
-        let value = zero_if_array_blanks(target, value);
+        // A whole array that IF gives keeps its blank cells, which a cell shows as 0 (w111typed-00016):
+        // `=ISBLANK(IF(TRUE,VSTACK(A1),0))` is TRUE and `=COUNT(..)` of it 0 (Excel 16.0.20729, engine cases
+        // ms-rollgrid-ifalone, -iflarge and -reduceif).
         let value = if fallback { fallback_handed_on(value) } else { handed_on(value) };
         // IF's, CHOOSE's and IFERROR's answer is worked out ([`CalcValue::worked_out`]; sweep280
         // lookup r14 H-one: OFFSET's height `IF(TRUE,1)`, `CHOOSE(1,1)`, `IFERROR(1,0)` is no 1 written).
@@ -3929,21 +4109,16 @@ impl Run<'_, '_> {
             .references
             .iter()
             .zip(plan.wrapped.iter())
-            .map(|(operand, wrapped)| {
-                operand.instantiate_for_record(*wrapped, anchor, record, records).ok_or_else(|| {
-                    not_modelled_by(
-                        "a criterion's relative reference to another sheet than the list's",
-                        "dc-bto1m",
-                    )
-                })
-            })
-            .collect::<Result<_, _>>()?;
+            .map(|(operand, wrapped)| operand.instantiate_for_record(*wrapped, anchor, record, records))
+            .collect();
         let instance = FormulaInstance { plan: Arc::clone(plan), anchor, areas };
         self.check_depth()?;
         let reader = self.reader;
         let caller = reader.run_for(Some(cell));
         let (mut stack, mut locals, mut arguments) = (Vec::new(), Vec::new(), Vec::new());
         let mut run = Run {
+            fixed: None,
+            keeps_references: false,
             held: None,
             criterion: true,
             float_status: Some(status),
@@ -4181,6 +4356,12 @@ impl Run<'_, '_> {
     fn near_zero_check(&mut self) -> Result<(), EvalFault> {
         let base = self.stack.len() - 5;
         let value = self.stack[base + 2].clone();
+        if let Some(array) = several(&value) {
+            let adjusted = adjusted_array(array, &self.stack[base + 3]).map_or(value.clone(), CalcValue::array);
+            self.stack.truncate(base);
+            self.stack.push(adjusted);
+            return Ok(());
+        }
         let value = match one_number(&value).filter(|result| *result != 0.0) {
             None => value,
             Some(result) => {
@@ -4206,6 +4387,46 @@ impl Run<'_, '_> {
         self.stack.push(value);
         Ok(())
     }
+}
+
+/// The array of more than one element that `value` is.
+fn several(value: &CalcValue) -> Option<&calc_func::value::CalcArray> {
+    let array = value.as_array().filter(|_| value.callable_value().is_none())?;
+    (!array.is_boxed() && array.cell_count() > 1).then_some(array)
+}
+
+/// Whether `number` can be what near-zero adjustment takes away: at least 2^50 below an operand it was subtracted
+/// from, it is a small multiple of that operand's last bit, so it has no more than four significant bits.
+fn may_be_left_over(number: f64) -> bool {
+    number != 0.0 && number.to_bits() & ((1 << 49) - 1) == 0
+}
+
+/// The array a final `+` or `-` gives, each element adjusted near zero beside its own left operand as a number would
+/// be (Excel 16.0.20729, engine cases ms-arrayzero-*: with 2^52 in B1 and 1 and 2 more in B2:B3, `=B2:B3-B1` is
+/// 0, 0 and `=(B2:B3-B1)` is 1, 2). `left` is the left operand's negation. `None` when no element changes.
+fn adjusted_array(array: &calc_func::value::CalcArray, left: &CalcValue) -> Option<calc_func::value::CalcArray> {
+    let columns = array.shape().cols;
+    let operand = |at: usize| match left.as_array().filter(|_| left.callable_value().is_none()) {
+        Some(left) => {
+            let one = |size: usize, place: usize| if size == 1 { 0 } else { place };
+            left.get(one(left.shape().rows, at / columns), one(left.shape().cols, at % columns))?.as_number()
+        }
+        None => left.as_number(),
+    };
+    let mut changed = false;
+    let cells = array
+        .iter_row_major()
+        .enumerate()
+        .map(|(at, value)| {
+            let adjusted = value.as_number().filter(|number| may_be_left_over(*number)).and_then(|result| {
+                let adjusted = calc_func::adjust_final_sum(operand(at)?, result);
+                (adjusted != result).then_some(adjusted)
+            });
+            changed |= adjusted.is_some();
+            adjusted.map_or_else(|| value.clone(), CalcValue::number)
+        })
+        .collect();
+    if changed { array.with_cells(cells) } else { None }
 }
 
 /// The number `value` is, or the one an array of one element holds: a final sum of two of those is adjusted near
@@ -5656,6 +5877,8 @@ mod tests {
                 SharedReader::new(&mut cells, None, at, None, crate::ReadRequest::DEPENDENCY);
             let mut scratch = EvalScratch::new();
             let run = Run {
+                fixed: None,
+                keeps_references: false,
                 held: None,
                 criterion: false,
                 float_status: None,
@@ -8512,6 +8735,8 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
         let instance = super::instantiate(&plan, anchor);
         let mut scratch = super::EvalScratch::new();
         let mut child = Run {
+            fixed: self.run.fixed,
+            keeps_references: false,
             criterion: self.run.criterion,
             float_status: self.run.float_status,
             whole: false,

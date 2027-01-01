@@ -59,6 +59,48 @@ const LARGER: [(&str, [f32; 3]); 10] = [
     ("Consolas", [23.25, 26.25, 30.75]),
 ];
 
+/// The widths of the characters from space to `~` in Carlito, in thousandths of its size. Calibri has the same, and
+/// Aptos Narrow, the font of new charts, is 3% narrower (Excel's label boxes, dc-zjsg.6).
+pub const CALIBRI_WIDTHS: [u16; 95] = [
+    226, 326, 401, 498, 507, 715, 682, 221, 303, 303, 498, 498, 250, 306, 252, 386, 507, 507, 507, 507,
+    507, 507, 507, 507, 507, 507, 268, 268, 498, 498, 498, 463, 894, 579, 544, 533, 615, 488, 459, 631,
+    623, 252, 319, 520, 420, 855, 646, 662, 517, 673, 543, 459, 487, 642, 567, 890, 519, 487, 468, 307,
+    386, 307, 498, 498, 291, 479, 525, 423, 525, 498, 305, 471, 525, 229, 239, 455, 229, 799, 525, 527,
+    525, 525, 349, 391, 335, 525, 452, 715, 433, 453, 395, 314, 460, 314, 498,
+];
+
+/// How wide a text is in a font beside Calibri, and in its bold letters: the sum of the widths of a sample of English
+/// words in the fonts themselves. Aptos Narrow is 4% narrower, but Calibri or Carlito stands in for it.
+#[rustfmt::skip]
+const SHARES: [(&str, f64, f64); 28] = [
+    ("Aptos", 1.045, 1.1), ("Aptos Display", 1.045, 1.1), ("Arial", 1.093, 1.174), ("Helvetica", 1.093, 1.174),
+    ("Arial Narrow", 0.896, 0.963), ("Arial Black", 1.35, 1.35), ("Times New Roman", 1.004, 1.064), ("Verdana", 1.258, 1.398),
+    ("Tahoma", 1.099, 1.244), ("Trebuchet MS", 1.112, 1.163), ("Georgia", 1.092, 1.267), ("Cambria", 1.051, 1.126),
+    ("Candara", 1.036, 1.051), ("Constantia", 1.073, 1.161), ("Corbel", 1.009, 1.055), ("Garamond", 0.971, 1.052),
+    ("Century", 1.144, 1.144), ("Century Schoolbook", 1.144, 1.279), ("Century Gothic", 1.184, 1.187), ("Gill Sans MT", 1.016, 1.161),
+    ("Palatino Linotype", 1.099, 1.129), ("Meiryo", 1.22, 1.323), ("Yu Gothic", 1.137, 1.199), ("Yu Gothic Medium", 1.135, 1.199),
+    ("Yu Gothic Light", 1.056, 1.199), ("Aptos Light", 1.018, 1.073), ("Aptos SemiBold", 1.073, 1.122), ("Aptos ExtraBold", 1.122, 1.149),
+];
+
+/// About how wide a character is in a font, in shares of its size.
+pub(crate) fn advance(name: &str, bold: bool, c: char) -> f64 {
+    let own = match (c as u32).checked_sub(32).and_then(|at| CALIBRI_WIDTHS.get(at as usize)) {
+        Some(width) => f64::from(*width) / 1000.,
+        None if c.is_control() => 0.,
+        None if (c as u32) < 0x1100 => 0.53,
+        None => return 1.,
+    };
+    let is = |known: &str| name.eq_ignore_ascii_case(known);
+    if own > 0. && (is("Courier New") || is("Courier")) {
+        return 0.6;
+    }
+    if own > 0. && is("Consolas") {
+        return 0.55;
+    }
+    let share = SHARES.iter().find(|(known, ..)| is(known)).map_or((1., 1.022), |&(_, plain, bold)| (plain, bold));
+    own * if bold { share.1 } else { share.0 }
+}
+
 /// The height in points of a row with one line in the font, where Excel was asked for it.
 pub fn row_points(name: &str, size: f64) -> Option<f64> {
     // Beside a smaller Normal font, letters of 12 points take 21 pixels in every font, also where that font as the Normal

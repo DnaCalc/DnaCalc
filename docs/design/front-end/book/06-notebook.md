@@ -62,7 +62,9 @@ Not taken:
 - **A press on another result** writes its name into the open formula where a reference can stand.
 - **A short glow** on each result that a change reached.
 - **Parts** shows each part of a formula with its value, and `F9` works out the marked part.
-- Arrays with rows and sorting, sliders, dropdowns and charts of the workbook, and text with live values (`{=Total}`).
+- Arrays with rows and sorting, sliders, dropdowns and charts of the workbook, and text with live values (`{=Total}`). A value in a
+  text stays with its cell: it follows when the cell moves or its name or worksheet is renamed in the Notebook, and it says so when
+  the cell is gone. A name renamed in the Name Manager is not followed yet.
 
 ### 6.1.4 Unrun text
 

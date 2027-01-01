@@ -524,6 +524,7 @@ fn compile_analyzed_as(
         notation,
         in_name: false,
         name_ranges: Vec::new(),
+        gives_references: Vec::new(),
         scope: Vec::new(),
         floor: 0,
         names: HashMap::new(),
@@ -637,6 +638,8 @@ struct Lowering<'c> {
     in_name: bool,
     /// The blocks `[first, end)` each defined name's body was lowered into, nested ones inside.
     name_ranges: Vec<(usize, usize)>,
+    /// The calls in a dynamic form that stand where a function takes a reference ([`Instruction::KeepReferences`]).
+    gives_references: Vec<TextSpan>,
     /// The LET names and LAMBDA parameters in scope, innermost last, each with its local slot.
     scope: Vec<(String, u32)>,
     /// The first entry of `scope` the tree being lowered sees: a defined name's formula sees none
@@ -727,8 +730,9 @@ impl<'c> Lowering<'c> {
                 _ => false,
             })
         };
-        // INDEX boxes a single value it gives as a whole row or column.
-        if !names(|spelling| matches!(spelling, "GROUPBY" | "PIVOTBY" | "INDEX")) {
+        // INDEX boxes a single value it gives as a whole row or column. A rank of AGGREGATE and a match type given as a
+        // range are its first cell in an array formula and the one of the formula's row in any other (ms-rankcut-*).
+        if !names(|spelling| matches!(spelling, "GROUPBY" | "PIVOTBY" | "INDEX" | "AGGREGATE" | "MATCH")) {
             return Ok(Box::default());
         }
         let definition = |_: Option<&str>, name: &str| {
@@ -837,8 +841,12 @@ impl<'c> Lowering<'c> {
     /// `=SUM(Years*Hour)` reads back as `=SUM(@Years*@Hour)`, `=SUM(+Owed)` as `=SUM(+@Owed)`,
     /// `=SUM(ABS(Owed))` as `=SUM(ABS(@Owed))`, `=SUM(IFERROR(Owed,0))` as `=SUM(IFERROR(@Owed,0))` and `=SUM(IF(TRUE,Owed*1))` as `=SUM(IF(TRUE,@Owed*1))`,
     /// each taking the first value; `=SUMPRODUCT(Owed*2)` stays and takes all).
-    fn intersect_name(&self, place: Place, block: usize, tasks: &mut Vec<Task<'_>>) {
+    fn take_operand(&self, operand: &SyntaxNode, place: Place, block: usize, tasks: &mut Vec<Task<'_>>) {
         if self.form == FormulaForm::Legacy && place == Place::Aggregate {
+            // `=SUM(TAKE(B2:B4,3)+1)` adds three cells (Excel 16.0.20729, engine cases ms-typehash-take and -drop).
+            if gives_a_value(operand) {
+                tasks.push(Task::Emit { block, instruction: Instruction::WholeReference });
+            }
             tasks.push(Task::NamedOperand { block });
         }
     }
@@ -1254,7 +1262,7 @@ impl<'c> Lowering<'c> {
                     },
                 });
                 for operand in [right, left] {
-                    self.intersect_name(place, block, tasks);
+                    self.take_operand(operand, place, block, tasks);
                     tasks.push(Task::Lower {
                         node: operand,
                         tail: false,
@@ -1294,7 +1302,7 @@ impl<'c> Lowering<'c> {
                         admission: self.admission(place),
                     },
                 });
-                self.intersect_name(place, block, tasks);
+                self.take_operand(operand, place, block, tasks);
                 // Excel does not adjust a sum under a prefix sign: `=-((1+7*POWER(2,-52))-1)` is
                 // -7*2^-52 (dc-b1l).
                 tasks.push(Task::Lower {
@@ -1546,7 +1554,7 @@ impl<'c> Lowering<'c> {
         let mut three_d: Vec<Option<Vec<Instruction>>> = Vec::with_capacity(argc);
         for (index, argument) in arguments.iter().enumerate() {
             match self
-                .three_d_argument(argument, target, index, argc, !lazy)
+                .three_d_argument(argument, target, index, argc, !lazy, self.form == FormulaForm::Legacy && place == Place::Value)
                 .transpose()?
             {
                 Some(ThreeD::CallIs(code)) => {
@@ -1621,6 +1629,18 @@ impl<'c> Lowering<'c> {
                     admission,
                 },
             });
+            if matches!(target.0.id(), calc_catalogue::lookup::INDEX | calc_catalogue::lookup::XLOOKUP)
+                && (self.gives_references.contains(&span)
+                    // What a name gives stays a reference, also where a list of one place chooses it: ISREF of the name
+                    // `=INDEX(B1:B2,FILTER(A1,C1))` is TRUE and `B1:Name` a range (Excel 16.0.20729, engine cases
+                    // ms-lastrows-arrayrow and -filtertwo).
+                    || self.in_name && tail && target.0.id() == calc_catalogue::lookup::INDEX)
+                // N over a call makes one array of the positions: `=SUM(INDEX(A1:A3,N(IF(1,{1;2;3}))))` adds all three
+                // (Excel 16.0.20729, engine case ms-csefit-coerce).
+                && !arguments.iter().skip(1).any(|argument| over_a_call(argument, "N"))
+            {
+                tasks.push(Task::Emit { block, instruction: Instruction::KeepReferences });
+            }
             for (index, argument) in arguments.into_iter().enumerate().rev() {
                 if let Some(instructions) = three_d[index].take() {
                     for instruction in instructions.into_iter().rev() {
@@ -1640,15 +1660,23 @@ impl<'c> Lowering<'c> {
                         .legacy_place(index)
                         .is_some_and(|legacy| legacy.intersects_reference(place == Place::Array))
                 {
+                    let one = self.form == FormulaForm::Legacy
+                        && calc_catalogue::arguments::takes_one_choice(spelled, index)
+                        && super::legacy::gives_a_choice(argument);
                     tasks.push(Task::Emit {
                         block,
-                        instruction: Instruction::ImplicitReference,
+                        instruction: if one { Instruction::Implicit } else { Instruction::ImplicitReference },
                     });
                 }
                 let class = target.0.parameter_class(index);
                 let under = place.argument(spelled, index, class, false);
                 if class == Some(ParameterClass::Value) {
-                    self.intersect_name(under, block, tasks);
+                    self.take_operand(argument, under, block, tasks);
+                } else if self.form == FormulaForm::Dynamic
+                    && argument.kind() == SyntaxKind::CallExpr
+                    && super::runs_for_each_reference(target, index)
+                {
+                    self.gives_references.push(argument.span());
                 }
                 tasks.push(Task::Lower {
                     node: argument,
@@ -1669,6 +1697,9 @@ impl<'c> Lowering<'c> {
                 argc,
                 admission,
                 lifted_admission: self.admission(place),
+                fallback_reference: tail
+                    && (place == Place::Lambda || self.in_name)
+                    && demand == calc_func::ArgumentDemand::FallbackOnError,
             },
         });
         for (index, argument) in arguments.into_iter().enumerate().rev() {
@@ -1684,7 +1715,7 @@ impl<'c> Lowering<'c> {
             let class = target.0.parameter_class(index);
             let under = place.argument(spelled, index, class, true);
             if class == Some(ParameterClass::Value) {
-                self.intersect_name(under, first_block + index, tasks);
+                self.take_operand(argument, under, first_block + index, tasks);
             }
             tasks.push(Task::Lower {
                 node: argument,
@@ -1843,10 +1874,13 @@ impl<'c> Lowering<'c> {
         Ok(())
     }
 
-    /// Pushes the task that lowers `node`, a value a LAMBDA is given or LET's calculation, into
-    /// block `block`. A 3-D reference there is #VALUE! (dc-b1l, Excel 16.0.20527 through
-    /// Touchstone, 2026-11-16, cell-context family three-d: `=LAMBDA(x,x)(Ja:Ma!A1)` and
-    /// `=LET(x,1,Ja:Ma!A1)` are #VALUE!), where elsewhere it is #REF!.
+    /// Pushes the task that lowers `node`, a value a LAMBDA is given, a LET name's value or LET's
+    /// calculation, into block `block`. A 3-D reference goes through there to the function that is
+    /// given it at last (Excel 16.0.20729, engine cases ms-inorder-let and -lambda:
+    /// `=SUM(LET(t,1,North:East!A1))` and `=LAMBDA(t,SUM(t))(North:East!A1)` sum both sheets), and as
+    /// the formula's own value it is #VALUE! (dc-b1l, Excel 16.0.20527 through Touchstone,
+    /// 2026-11-16, cell-context family three-d: `=LAMBDA(x,x)(Ja:Ma!A1)`, `=LET(x,1,Ja:Ma!A1)`),
+    /// where elsewhere it is #REF!.
     fn lower_given_value<'t>(
         &mut self,
         node: &'t SyntaxNode,
@@ -1854,15 +1888,12 @@ impl<'c> Lowering<'c> {
         place: Place,
         tasks: &mut Vec<Task<'t>>,
     ) {
-        let span = node.span();
-        if let Some((Ok(bound), _)) = self.sites.get(&span)
-            && matches!(bound.sheet, SheetTarget::Span { .. })
-        {
-            self.sites.remove(&span);
-            tasks.push(Task::Emit {
-                block,
-                instruction: Instruction::Literal(Literal::Error(WorksheetErrorCode::Value)),
-            });
+        if let Some((operand, wrapped)) = self.span_operand(node) {
+            let instruction = match self.push_span(operand, wrapped) {
+                Some((first, count)) => Instruction::Reference3D { first, count },
+                None => Instruction::Literal(Literal::Error(WorksheetErrorCode::Ref)),
+            };
+            tasks.push(Task::Emit { block, instruction });
             return;
         }
         tasks.push(Task::Lower {
@@ -2106,12 +2137,7 @@ impl<'c> Lowering<'c> {
             // A value left out is an omitted argument, as a LAMBDA's left-out argument is
             // (sweep280 money r17 NM1, Excel 16.0.20625: `=LET(x,,ISOMITTED(x))` is TRUE, and
             // `x` reads as blank: `=LET(x,,x+1)` 1, `=LET(x,,ISBLANK(x))` TRUE).
-            tasks.push(Task::Lower {
-                node: arguments[2 * pair + 1],
-                tail: false,
-                block,
-                place: Place::Unknown,
-            });
+            self.lower_given_value(arguments[2 * pair + 1], block, Place::Unknown, tasks);
         }
         Ok(())
     }
@@ -2538,27 +2564,57 @@ impl<'c> Lowering<'c> {
     /// The 3-D reference that the defined name `node` stands for, bound as [`Self::name_block`] binds a
     /// name's formula. As an argument it is what the reference itself is: with RegionData
     /// `=North:South!$B$2`, `=SUM(RegionData)`, `=SHEETS(RegionData)` and `=COUNT(RegionData)` read every
-    /// sheet of it (Excel 16.0.20729, engine cases creator-span-named, -retarget and -contract).
+    /// sheet of it, also in parentheses and through a name that stands for that name, where the reference
+    /// itself in parentheses is none (Excel 16.0.20729, engine cases creator-span-named, -retarget, -contract
+    /// and spanwrap-functions).
     fn named_span(&mut self, node: &SyntaxNode) -> Option<ReferenceOperand> {
+        self.span_of_name(node, self.name_context.lookup_sheet(), 0)
+    }
+
+    fn span_of_name(
+        &mut self,
+        node: &SyntaxNode,
+        lookup: calc_func::value::SheetId,
+        depth: usize,
+    ) -> Option<ReferenceOperand> {
+        if node.kind() == SyntaxKind::GroupingExpr {
+            return self.span_of_name(node.child_nodes().next()?, lookup, depth);
+        }
         let name = match node.kind() {
             SyntaxKind::IdentifierExpr => only_token(node)?.text(),
             SyntaxKind::QualifiedReferenceExpr => own_workbook_name(node)?.text(),
             _ => return None,
         };
-        if node.kind() == SyntaxKind::IdentifierExpr && self.local(&parameter_key(name)).is_some() {
+        if depth == 0 && node.kind() == SyntaxKind::IdentifierExpr && self.local(&parameter_key(name)).is_some() {
             return None;
         }
-        let scope = NameScope::Formula(self.name_context.lookup_sheet());
+        let scope = NameScope::Formula(lookup);
         // Few names hold one, so the rest are told apart before anything is parsed or noted as used.
         let NameDefinition::Formula(definition) = self.catalog.defined_name(name, scope) else {
             return None;
         };
-        if !(definition.contains('!') && definition.contains(':')) {
+        let direct = definition.contains('!') && definition.contains(':');
+        let another = depth < MAX_NAME_NESTING && !definition.contains(['!', '$', '(', '"', '{', '+', '-', '*', '/']);
+        if !direct && !another {
             return None;
         }
         let tree = parse_formula(&format!("={}", definition.strip_prefix('=').unwrap_or(&definition)));
         let expression = tree.expression().filter(|_| tree.diagnostics().is_empty())?;
-        if expression.kind() != SyntaxKind::SheetSpan3DReferenceExpr {
+        if !direct {
+            // The name of another name, whose own use is not in this formula's text.
+            let uses = self.name_uses.take();
+            let found = self.span_of_name(expression, lookup, depth + 1);
+            self.name_uses = uses;
+            if found.is_some() {
+                self.lookup_name(name, scope, node.span());
+            }
+            return found;
+        }
+        // `North:South!$B$2`, in quotes `'North:East End'!$B$2`, or with a second end `North:South!$B$2:$B$3`.
+        if !matches!(
+            expression.kind(),
+            SyntaxKind::SheetSpan3DReferenceExpr | SyntaxKind::QualifiedReferenceExpr | SyntaxKind::RangeExpr
+        ) {
             return None;
         }
         self.lookup_name(name, scope, node.span());
@@ -2582,31 +2638,23 @@ impl<'c> Lowering<'c> {
         index: usize,
         argc: usize,
         may_spread: bool,
+        one_value: bool,
     ) -> Option<Result<ThreeD, CompileError>> {
         let span = node.span();
-        let (operand, wrapped) = match self.sites.get(&span) {
-            Some((Ok(operand), _)) if matches!(operand.sheet, SheetTarget::Span { .. }) => {
-                let operand = operand.clone();
-                self.sites.remove(&span);
-                (operand, self.in_name)
-            }
-            Some(_) => return None,
-            None => (self.named_span(node)?, true),
-        };
-        let SheetTarget::Span { first, last } = operand.sheet else {
-            return None;
-        };
-        let shape = operand.shape;
+        let (operand, wrapped) = self.span_operand(node)?;
         let place = target.0.three_d_place(index, argc);
         if place == calc_func::ThreeDPlace::ValueError {
             return Some(Ok(ThreeD::CallIs(WorksheetErrorCode::Value)));
         }
-        if place == calc_func::ThreeDPlace::ReferenceError {
+        let handed_on = !one_value && target.0.id() == calc_catalogue::lookup::CHOOSE && index == 1;
+        if place == calc_func::ThreeDPlace::ReferenceError && !handed_on {
             return Some(Ok(ThreeD::Arguments(vec![Instruction::Literal(
                 Literal::Error(WorksheetErrorCode::Ref),
             )])));
         }
-        if place == calc_func::ThreeDPlace::ArgumentValueError {
+        // IF, CHOOSE, IFERROR and IFNA give the reference itself; IFS and SWITCH, and XLOOKUP for what it does not
+        // find, give #VALUE! for it (engine case ms-inorder-tests: `=SUM(IFS(North!B1,North:East!A1,TRUE,0))`).
+        if place == calc_func::ThreeDPlace::ArgumentValueError && !target.0.argument_demand().is_lazy() {
             return Some(Ok(ThreeD::Arguments(vec![Instruction::Literal(
                 Literal::Error(WorksheetErrorCode::Value),
             )])));
@@ -2618,34 +2666,57 @@ impl<'c> Lowering<'c> {
                 L3,
             )));
         }
-        let Some(sheets) = self.catalog.sheet_span(first, last) else {
+        let Some((start, count)) = self.push_span(operand, wrapped) else {
             return Some(Err(CompileError::Reference {
                 span,
                 error: BindError::SheetSpan,
             }));
         };
-        let start = self.references.len();
-        for sheet in &sheets {
-            self.references.push(ReferenceOperand {
-                sheet: SheetTarget::Sheet(*sheet),
-                shape,
-            });
-            self.wrapped.push(wrapped);
-        }
         // A function that reads every argument alike (SUM's numbers, CONCAT's texts, NPV's values
         // after its rate) reads a 3-D reference there as one argument per sheet, in sheet order;
-        // any other is given the reference across its sheets.
+        // any other is given the reference across its sheets. A branch, a fallback or a selected
+        // value goes on to what reads the call's result (`ThreeDPlace::ArgumentValueError`).
         let spreads = may_spread && place == calc_func::ThreeDPlace::Spread;
         Some(Ok(ThreeD::Arguments(if spreads {
-            (start..start + sheets.len())
+            (start..start + count)
                 .map(Instruction::Reference)
                 .collect()
         } else {
             vec![Instruction::Reference3D {
                 first: start,
-                count: sheets.len(),
+                count,
             }]
         })))
+    }
+
+    /// The 3-D reference that `node` is, or that the defined name `node` stands for, and whether its offsets wrap
+    /// around the grid's edge.
+    fn span_operand(&mut self, node: &SyntaxNode) -> Option<(ReferenceOperand, bool)> {
+        let span = node.span();
+        match self.sites.get(&span) {
+            Some((Ok(operand), _)) if matches!(operand.sheet, SheetTarget::Span { .. }) => {
+                let operand = operand.clone();
+                self.sites.remove(&span);
+                Some((operand, self.in_name))
+            }
+            Some(_) => None,
+            None => Some((self.named_span(node)?, true)),
+        }
+    }
+
+    /// Adds the operand of each sheet of the 3-D reference `operand`: the first one's index and how many they are;
+    /// `None` when its sheets are gone.
+    fn push_span(&mut self, operand: ReferenceOperand, wrapped: bool) -> Option<(usize, usize)> {
+        let SheetTarget::Span { first, last } = operand.sheet else {
+            return None;
+        };
+        let sheets = self.catalog.sheet_span(first, last)?;
+        let start = self.references.len();
+        for sheet in &sheets {
+            self.references.push(ReferenceOperand { sheet: SheetTarget::Sheet(*sheet), shape: operand.shape });
+            self.wrapped.push(wrapped);
+        }
+        Some((start, sheets.len()))
     }
 }
 
@@ -2814,9 +2885,6 @@ fn target(notation: Notation, token: &Token) -> Result<Target, CompileError> {
         .map_err(|_| unknown(token.span(), token.text().to_owned()))
 }
 
-/// The catalogue entry a named call written `name` calls: the entry of its spelling after the
-/// prefixes a file stores before a function's name ([`file_unprefixed`]). A refusal keeps the
-/// spelling as written.
 /// Whether `node` is a call whose answer Excel reads as a value that may hold a reference, not as a reference
 /// operand ([`calc_catalogue::ResultForm::is_reference_operand`]).
 fn gives_a_value(node: &SyntaxNode) -> bool {
@@ -2826,9 +2894,15 @@ fn gives_a_value(node: &SyntaxNode) -> bool {
     {
         node = inner;
     }
+    // What fills from a cell is taken whole in an ordinary formula too: `=SUM(B2#*D2#)`, `=TYPE(B2#)` is 64 (Excel
+    // 16.0.20729, engine cases ms-typehash-*).
+    if node.kind() == SyntaxKind::PostfixExpr {
+        return node.text().ends_with('#');
+    }
     node.kind() == SyntaxKind::CallExpr
         && node.tokens().iter().find(|token| !token.kind().is_trivia()).is_some_and(|name| {
-            calc_catalogue::named(&file_function(name.text()).to_ascii_uppercase()).is_some_and(|d| {
+            let name = file_function(name.text()).to_ascii_uppercase();
+            name == "ANCHORARRAY" || calc_catalogue::named(&name).is_some_and(|d| {
                 d.result().may_be_reference_or_callable()
                     && d.result() != calc_catalogue::ResultForm::Unknown
                     && !d.result().is_reference_operand()
@@ -2836,6 +2910,17 @@ fn gives_a_value(node: &SyntaxNode) -> bool {
         })
 }
 
+/// Whether `node` is a call of `name` over another call.
+fn over_a_call(node: &SyntaxNode, name: &str) -> bool {
+    matches!(node.children(), [SyntaxChild::Token(called), SyntaxChild::Node(list)]
+        if node.kind() == SyntaxKind::CallExpr
+            && called.text().eq_ignore_ascii_case(name)
+            && list.child_nodes().any(|argument| argument.kind() == SyntaxKind::CallExpr))
+}
+
+/// The catalogue entry a named call written `name` calls: the entry of its spelling after the
+/// prefixes a file stores before a function's name ([`file_unprefixed`]). A refusal keeps the
+/// spelling as written.
 fn call_target(name: &Token) -> Result<Target, CompileError> {
     let target = catalogue()
         .resolve_surface(Notation::Call, file_function(name.text()))

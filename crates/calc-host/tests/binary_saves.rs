@@ -401,6 +401,108 @@ fn a_binary_save_writes_names() {
     }
 }
 
+/// Two names with one spelling: a formula means its own sheet's before the workbook's, whichever was defined first and
+/// whatever stood in the cell (saved-rate of the reviewer's findings). The sheets' own names are ranges of three cells here and
+/// the others single values, so a formula saved for the wrong one gives another total or takes one cell of the range.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_saved_formula_means_its_own_sheets_name_before_another_of_the_same_spelling() {
+    let settle = |book: &mut HostSession| while book.has_pending_calculation() {
+        book.advance_calculation();
+    };
+    // Where the other names of this spelling are: of the workbook, or of the first sheet. The formula is on the second.
+    for (other_of_workbook, other_first) in [(true, true), (true, false), (false, true), (false, false)] {
+        for old in [None, Some("=3+4"), Some("=SUM(D4:D6+2)")] {
+            for format in [SaveFormat::Xml, SaveFormat::Xlsb] {
+                let case = format!("workbook {other_of_workbook}, first {other_first}, over {old:?}, {format:?}");
+                let mut book = open(FEATURES);
+                let [one, two] = [0, 1].map(|tab| book.host().sheets()[tab].id());
+                let tab = book.host().sheets()[1].name().text().to_string_lossy();
+                let own = |book: &mut HostSession| name(book, None, NameScope::Sheet(two), "Price", Some(&format!("='{tab}'!$D$4:$D$6")));
+                if !other_first {
+                    own(&mut book);
+                }
+                name(&mut book, None, if other_of_workbook { NameScope::Workbook } else { NameScope::Sheet(one) }, "Price", Some("=0.05"));
+                if other_first {
+                    own(&mut book);
+                }
+                let enter = |book: &mut HostSession, row, column, text: &str| {
+                    let sheet = book.host().sheets()[1].id();
+                    act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, row, column).unwrap(), text: text.into() });
+                    settle(book);
+                };
+                for (row, text) in [(4, "7"), (5, "19"), (6, "29")] {
+                    enter(&mut book, row, 4, text);
+                }
+                if let Some(old) = old {
+                    enter(&mut book, 5, 8, old);
+                }
+                // The cell is edited in a workbook that was saved with what stood there before.
+                let mut book = open(&save(&mut book, format).unwrap());
+                enter(&mut book, 5, 8, "=SUM(Price+1)");
+                // A name written with its sheet can't be saved in an .xlsb file yet (dc-snz.14). There H5 is the only edit:
+                // a second array formula has the whole workbook written anew.
+                let rows = if format == SaveFormat::Xml { vec![5, 6] } else { vec![5] };
+                if format == SaveFormat::Xml {
+                    enter(&mut book, 6, 8, "=SUM('Other Sheet'!Price+1)");
+                }
+                let read = |book: &HostSession| rows.iter().map(|&row| {
+                    let at = CellKey::new(book.host().sheets()[1].id(), row, 8).unwrap();
+                    let page = calc_host::project(book.host(), &calc_host::ProjectionRequest { cells: vec![at] }).unwrap();
+                    (book.host().shown_formula(at).unwrap(), page.cells()[0].value().shown().and_then(|value| value.as_number()))
+                }).collect::<Vec<_>>();
+                let live = read(&book);
+                assert!(live.iter().all(|(_, value)| *value == Some(58.0)), "{case}: {live:?}");
+                let mut saved = open(&save(&mut book, format).unwrap());
+                act(&mut saved, SkinIntent::Rebuild);
+                settle(&mut saved);
+                assert_eq!(read(&saved), live, "{case}");
+            }
+        }
+    }
+}
+
+/// An array formula copied over another one stays one in the file, also while the name it reads is a single value: with the
+/// name a range again it reads all of it (saved-rate of the reviewer's findings).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_array_formula_copied_over_another_is_saved_as_one() {
+    let settle = |book: &mut HostSession| while book.has_pending_calculation() {
+        book.advance_calculation();
+    };
+    for format in [SaveFormat::Xml, SaveFormat::Xlsb] {
+        let mut book = open(FEATURES);
+        let sheet = book.host().sheets()[1].id();
+        let range = format!("='{}'!$D$4:$D$6", book.host().sheets()[1].name().text().to_string_lossy());
+        let at = |row, column| CellKey::new(sheet, row, column).unwrap();
+        name(&mut book, None, NameScope::Workbook, "Stock", Some(&range));
+        for (row, column, text) in [(4, 4, "7"), (5, 4, "19"), (6, 4, "29"), (5, 7, "=SUM(Stock+1)"), (5, 8, "=SUM(D4:D6+2)")] {
+            act(&mut book, SkinIntent::EnterCell { at: at(row, column), text: text.into() });
+            settle(&mut book);
+        }
+        name(&mut book, Some("Stock"), NameScope::Workbook, "Stock", Some("=19"));
+        let mut book = open(&save(&mut book, format).unwrap());
+        let sheet = book.host().sheets()[1].id();
+        let at = |row, column| CellKey::new(sheet, row, column).unwrap();
+        let snapshot = calc_host::CopySnapshot::capture(book.host(), GridArea::cell(at(5, 7))).unwrap();
+        let source = calc_host::PasteSource::Snapshot { snapshot: &snapshot, cut: false };
+        let plan = calc_host::prepare_paste(book.host(), source, GridArea::cell(at(5, 8)), calc_host::PasteMode::All).unwrap();
+        command(&mut book, WorkbookCommand::Paste(plan));
+        settle(&mut book);
+        let widen = |book: &mut HostSession| {
+            name(book, Some("Stock"), NameScope::Workbook, "Stock", Some(&range));
+            act(book, SkinIntent::Rebuild);
+            settle(book);
+            let page = calc_host::project(book.host(), &calc_host::ProjectionRequest { cells: vec![at(5, 8)] }).unwrap();
+            (book.host().shown_formula(at(5, 8)).unwrap(), page.cells()[0].value().shown().and_then(|value| value.as_number()))
+        };
+        let mut saved = open(&save(&mut book, format).unwrap());
+        let live = widen(&mut book);
+        assert_eq!(live, ("=SUM(Stock+1)".into(), Some(58.0)), "{format:?}");
+        assert_eq!(widen(&mut saved), live, "{format:?}");
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn a_binary_save_writes_added_renamed_moved_and_removed_sheets() {

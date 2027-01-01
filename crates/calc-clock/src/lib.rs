@@ -1,7 +1,8 @@
 //! The RTD clock `DnaCalc.Clock`, without the parts that belong to one program.
 //!
 //! `=RTD("DnaCalc.Clock",,model,"tick",rate,running,steps,resets)` counts from 0. It moves on by itself `rate` times a
-//! second while `running` is `TRUE`. When `steps` changes, a clock that stands moves on once. When `resets` changes, it
+//! second while `running` is `TRUE`. When `steps` goes
+//! higher than it has been, a clock that stands moves on once: Undo and Redo of a step are no steps. When `resets` changes, it
 //! starts again at 0.
 //! Excel makes a new topic when an argument changes, so a model is known by its name and keeps its tick.
 //!
@@ -60,13 +61,20 @@ impl Controls {
 #[derive(Clone, Debug)]
 pub struct Ticker {
     controls: Controls,
+    /// The highest count of steps so far.
+    stepped: u64,
     tick: u64,
     owed: Duration,
 }
 
 impl Ticker {
     pub fn new(controls: Controls) -> Self {
-        Self { controls, tick: 0, owed: Duration::ZERO }
+        Self::resume(controls, 0)
+    }
+
+    /// Goes on from a tick that the workbook was saved at. What the model remembers was saved with it.
+    pub fn resume(controls: Controls, tick: u64) -> Self {
+        Self { stepped: controls.steps, controls, tick: tick.min(LAST_TICK), owed: Duration::ZERO }
     }
 
     pub fn tick(&self) -> u64 {
@@ -86,13 +94,14 @@ impl Ticker {
         } else {
             // The tick of a running clock may not be calculated yet, and a second one would replace it unseen. A step
             // then only stops the clock.
-            if self.controls.steps != controls.steps && !self.controls.running {
+            if controls.steps > self.stepped && !self.controls.running {
                 self.tick = (self.tick + 1).min(LAST_TICK);
             }
             if self.controls.running != controls.running || self.controls.period != controls.period {
                 self.owed = Duration::ZERO;
             }
         }
+        self.stepped = self.stepped.max(controls.steps);
         self.controls = controls;
     }
 
@@ -152,9 +161,12 @@ mod tests {
         ticker.change(controls(&["m", "tick", "4", "FALSE", "7"]));
         assert_eq!(ticker.tick(), 6);
         assert!(!ticker.advance(Duration::from_secs(1), true));
-        ticker.change(controls(&["m", "tick", "4", "FALSE", "1"]));
-        assert_eq!(ticker.tick(), 7);
-        ticker.change(controls(&["m", "tick", "4", "FALSE", "2", "1"]));
+        for (steps, tick) in [("8", 7), ("7", 7), ("8", 7), ("9", 8)] {
+            ticker.change(controls(&["m", "tick", "4", "FALSE", steps]));
+            assert_eq!(ticker.tick(), tick, "Undo and Redo of step 8 are no steps");
+        }
+        ticker.change(controls(&["m", "tick", "4", "FALSE", "10", "1"]));
         assert_eq!((ticker.tick(), ticker.resets()), (0, 1));
+        assert_eq!(Ticker::resume(controls(&["m", "tick"]), 6).tick(), 6);
     }
 }

@@ -296,6 +296,46 @@ impl DetachedFormula {
             .collect()
     }
 
+    /// The areas of other workbooks' sheets that an authored formula writes, itself or in the
+    /// defined names it uses. None of a formula that does not compile.
+    pub fn written_link_areas(inputs: &ModelRoot, at: CellKey) -> Vec<GridArea> {
+        let Some(calc_doc_model::CellInput::Formula(formula)) = inputs.cell(at) else {
+            return Vec::new();
+        };
+        let Ok(text) = String::from_utf16(formula.rendered().utf16_code_units()) else {
+            return Vec::new();
+        };
+        Self::link_areas_of(inputs, &text, at, None)
+    }
+
+    /// The same for the formula `text` as the cell `at` would hold it.
+    pub fn link_areas_of(inputs: &ModelRoot, text: &str, at: CellKey, functions: Option<&calc_fml::CallableBindings>) -> Vec<GridArea> {
+        let text = text.trim_start_matches('=');
+        let compiled = match functions {
+            Some(functions) => Self::compile_dynamic_with_bindings(inputs, text, at, functions),
+            None => Self::compile_dynamic(inputs, text, at),
+        };
+        let Ok(formula) = compiled else { return Vec::new() };
+        let anchor = FormulaAnchor::new(at);
+        let catalog = SnapshotCatalog::new(inputs);
+        formula
+            .plan
+            .external_references()
+            .iter()
+            .filter_map(|written| {
+                let placed = calc_fml::reference::ReferenceOperand {
+                    sheet: SheetTarget::Sheet(catalog.external_sheet(&written.book, &written.sheet)?),
+                    shape: written.shape,
+                };
+                if written.wrapped {
+                    placed.instantiate_wrapped(anchor).ok()
+                } else {
+                    placed.instantiate(anchor).ok()
+                }
+            })
+            .collect()
+    }
+
     /// The literal range, or spill anchor, named by a stable workbook definition.
     /// The second field identifies a spill. Relative or calculated targets have no stable area.
     pub fn stable_name_source(inputs: &ModelRoot, id: NameId) -> Option<(GridArea, bool)> {

@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-roundgrid-cached",
+  "shape": [
+    "roundgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Floating-point arithmetic, denormalized numbers",
+    "url": "https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/floating-point-arithmetic-inaccurate-result",
+    "statement": "Microsoft describes a lower magnitude limit for normal numbers in Excel. Trace a smaller result from formula entry to the arithmetic that consumes it."
+  },
+  "description": "Read a cached directed rounding and the same expression inline. Recalculate the dependent cells before refreshing the rounded value.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 1,
+          "A1": "=2^(-1022)",
+          "B1": "=ROUNDDOWN(-A1,A2)",
+          "C1": "=1E-307",
+          "D1": "=MOD(B1,C1)",
+          "D2": "=MOD(ROUNDDOWN(-A1,A2),C1)",
+          "D3": "=B1*2^1022",
+          "D4": "=IFERROR(D1,0)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["calculate-range","Grid!D1:D4"],
+    ["calculate-range","Grid!B1"],
+    ["calculate-range","Grid!D1:D4"],
+    ["calc-mode","automatic"],
+    ["formula","Grid!C1","=A1*4"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

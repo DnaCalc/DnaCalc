@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-typehash-indirect",
+  "shape": [
+    "typehash"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Formula vs Formula2",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2",
+    "statement": "Formula and Formula2 use different evaluation rules. Compare the displayed formula and its value after entry through each property."
+  },
+  "description": "Read the same spill through INDIRECT. Check both the result and the placement of @.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B2": "=SEQUENCE(A1)",
+          "H3": "=TYPE(INDIRECT(\"B2#\"))",
+          "J1": "=FORMULATEXT(H3)",
+          "J2": "=LEN(J1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!H3","=TYPE(INDIRECT(\"B2#\"))"],
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",3],
+    ["formula","Grid!H3","=TYPE(INDIRECT(\"B2#\"))"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

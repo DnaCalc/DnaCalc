@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-distedit-rowmajor",
+  "shape": [
+    "distedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "AGGREGATE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/aggregate-function",
+    "statement": "AGGREGATE offers ranked selections and options that ignore errors. Test a selection that includes its own cell under iterative calculation."
+  },
+  "description": "Calculate the formula alone in row-major order and then the dependents.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A3": 7,
+          "B1": 2,
+          "A4": "=AGGREGATE(15,6,A3:A4,B1)",
+          "D1": "=A4",
+          "D4": "=A4",
+          "D5": "=A4"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.001
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!B1","bad"],
+    ["calculate-row-major","Grid!A4"],
+    ["calculate-range","Grid!D1:D5"],
+    ["calculate"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

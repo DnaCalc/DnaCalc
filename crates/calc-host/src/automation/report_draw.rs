@@ -944,9 +944,9 @@ impl WorkbookAutomation {
         let chart = self.real_chart(target, |c| c.clone())?;
         // An automatic title is a series' name, or "Chart Title".
         let text = match chart.title.clone() {
-            // The cell it shows may say something else by now.
-            Some(title) if chart.title_formula.is_some() => {
-                Some(self.read_host(target, |s, _, _| Ok(s.host().shown_chart_title(sheet, &chart)))?.unwrap_or(title))
+            // The cell it shows may say something else than the file saved, which may have saved no text.
+            saved if chart.title_formula.is_some() => {
+                Some(self.read_host(target, |s, _, _| Ok(s.host().shown_chart_title(sheet, &chart)))?.or(saved).unwrap_or_default())
             }
             Some(title) => Some(title),
             None if Self::shows_title(&chart) => {
@@ -1281,6 +1281,11 @@ impl WorkbookAutomation {
             let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
             let layouts = host.chart_source_layouts(chart.plot_visible_only);
             let read = |data: &Option<ChartData>| data.as_ref().map(|data| host.chart_data_values(data, origin, layouts.as_ref()).0);
+            // As Range.Value2 does: a program must not take a result that is missing for an empty cell.
+            let own = if values { &series.values } else { &series.categories };
+            if let Some(formula) = own.as_ref().and_then(|data| data.formula.as_deref()) && host.chart_reads_refused(formula, origin) {
+                return Err(AutoError::not_modelled("a chart series over a cell whose formula DNA Calc could not calculate", "dc-oxh8w.3"));
+            }
             if values {
                 return Ok(read(&series.values));
             }
@@ -1298,7 +1303,11 @@ impl WorkbookAutomation {
                 let data = series.categories.as_ref().filter(|data| data.formula.is_none() && data.numeric)?;
                 Some(data.cache.iter().map(|point| point.as_ref().map(|point| CalcValue::text(calc_value::ExcelText::from_interop_assignment(point)))).collect())
             };
-            Ok(Some(written().or_else(|| read(&series.categories)).or_else(shared).unwrap_or_else(counted)))
+            let joined = || {
+                let texts = host.joined_names(series, origin, layouts.as_ref()).filter(|_| !along)?;
+                Some(texts.into_iter().map(|text| text.map(|text| CalcValue::text(calc_value::ExcelText::from_interop_assignment(&text)))).collect())
+            };
+            Ok(Some(written().or_else(joined).or_else(|| read(&series.categories)).or_else(shared).unwrap_or_else(counted)))
         })??;
         let points = result.unwrap_or_default();
         let values = points
@@ -2179,6 +2188,16 @@ impl WorkbookAutomation {
         Ok([left, top, width, height])
     }
 
+    /// Where a running control is that code moved or sized: its drawing object is still where it was.
+    pub(super) fn moved_control(&self, target: &ObjectRef) -> Result<Option<[f64; 4]>, AutoError> {
+        let Ok(id) = Self::shape_id_of(target) else { return Ok(None) };
+        let (_, sheet, _) = Self::report_key(target)?;
+        let name = self.read_host(target, |session, sheet, _| {
+            Ok(Self::shape_of(session, sheet, id).ok().filter(|shape| shape.kept.is_some()).map(|shape| shape.name))
+        })?;
+        Ok(name.and_then(|name| self.host.moved_control(sheet, &name)))
+    }
+
     /// A shape in a chart lies on no cells.
     pub(super) fn not_in_chart(target: &ObjectRef, call: &Call<'_>) -> Result<(), AutoError> {
         match Self::shape_id_of(target).ok().and_then(crate::chart_shapes::place_of) {
@@ -2192,12 +2211,13 @@ impl WorkbookAutomation {
     pub(super) fn shape_top_left_cell(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let (_, sheet, _) = Self::report_key(target)?;
+        let moved = self.moved_control(target)?;
         self.with_target(target, |access, _| {
             let Access::Session(session, _) = access else {
                 return Err(AutoError::not_modelled("Shape.TopLeftCell inside a worksheet invocation", SHAPES));
             };
             Self::not_in_chart(target, call)?;
-            let [left, top, _, _] = Self::shape_rectangle(session, sheet, target)?;
+            let [left, top, _, _] = moved.map_or_else(|| Self::shape_rectangle(session, sheet, target), Ok)?;
             if left < 0.0 || top < 0.0 {
                 return Err(AutoError::not_modelled("Shape.TopLeftCell outside the worksheet", SHAPES));
             }

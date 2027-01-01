@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-groupedit-numericcol0",
+  "shape": [
+    "groupedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "PIVOTBY function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/pivotby-function",
+    "statement": "PIVOTBY groups and aggregates records. A negative sort index requests descending order. Test which group comes first after a key edit."
+  },
+  "description": "Sort the column groups with the column subtotals hidden.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": "a",
+          "A3": "a",
+          "A4": "a",
+          "A5": "b",
+          "B2": "X",
+          "B3": "X",
+          "B4": "Y",
+          "B5": "X",
+          "C2": 10000000000000000,
+          "C3": 1,
+          "C4": -10000000000000000,
+          "C5": 0.5,
+          "D2": 1,
+          "D3": 1,
+          "D4": 1,
+          "D5": 1,
+          "G2": "=PIVOTBY(D2:D5,A2:B5,C2:C5,SUM,0,1,,0,-3)",
+          "P2": "=H2",
+          "P3": "=EXACT(P2,\"a\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B3","Z"],
+    ["set","Grid!C5",2],
+    ["set","Grid!C5",0.5],
+    ["set","Grid!B3","X"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

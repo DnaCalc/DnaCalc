@@ -1,0 +1,18 @@
+# series_of_another_type | 2/51/4
+Dim c As Chart, s As Series: Set c = Plot(xlColumnClustered): Set c = Again(): c.SeriesCollection(2).ChartType = xlLine: r = c.SeriesCollection.Count & "/" & c.SeriesCollection(1).ChartType & "/" & c.SeriesCollection(2).ChartType
+# held_series_of_another_type | 4/2
+Dim c As Chart, s As Series: Set c = Plot(xlColumnClustered): Set c = Again(): Set s = c.SeriesCollection(2): s.ChartType = xlLine: s.AxisGroup = xlSecondary: r = s.ChartType & "/" & s.AxisGroup
+# series_on_second_axis | 2/2
+Dim c As Chart, s As Series: Set c = Plot(xlColumnClustered): Set c = Again(): c.SeriesCollection(2).AxisGroup = xlSecondary: r = c.SeriesCollection(2).AxisGroup & "/" & c.SeriesCollection.Count
+# points_with_lines | 74/75/72
+Dim c As Chart, s As Series: Set c = Plot(xlColumnClustered): Set c = Again(): c.ChartType = xlXYScatterLines: r = c.ChartType: c.ChartType = xlXYScatterLinesNoMarkers: r = r & "/" & c.ChartType: c.ChartType = xlXYScatterSmooth: r = r & "/" & c.ChartType
+# points_with_lines_first | 75
+Dim c As Chart, s As Series: Set c = Plot(xlColumnClustered): Set c = Again(): c.ChartType = xlXYScatterLinesNoMarkers: r = c.ChartType
+# cylinders | 92
+Dim c As Chart, s As Series: Set c = Plot(xlColumnClustered): Set c = Again(): c.ChartType = 92: r = c.ChartType
+# slices_apart | 69
+Dim c As Chart, s As Series: Set c = Plot(xlColumnClustered): Set c = Again(): c.ChartType = xlPieExploded: r = c.ChartType
+# doughnut_apart | 80
+Dim c As Chart, s As Series: Set c = Plot(xlColumnClustered): Set c = Again(): c.ChartType = xlDoughnutExploded: r = c.ChartType
+# combined_and_saved | 51/4/2/2
+Dim c As Chart: Set c = Plot(xlColumnClustered): Set c = Again(): c.SeriesCollection(2).ChartType = xlLine: c.SeriesCollection(2).AxisGroup = xlSecondary: ActiveWorkbook.SaveCopyAs ThisWorkbook.Path & "\more.xlsm": Set c = Workbooks.Open(ThisWorkbook.Path & "\more.xlsm").Worksheets("Data").ChartObjects(1).Chart: r = c.SeriesCollection(1).ChartType & "/" & c.SeriesCollection(2).ChartType & "/" & c.SeriesCollection(2).AxisGroup & "/" & c.SeriesCollection.Count

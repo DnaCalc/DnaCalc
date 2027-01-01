@@ -1,6 +1,6 @@
 //! Read a rectangular source at the current workbook stamp, in view order.
 
-use crate::query::{QueryWork, show_cell, shown_value, source_areas};
+use crate::query::{QueryWork, Shower, shown_value, source_areas};
 use crate::{State, invalid};
 use calc_doc_model::Table;
 use calc_func::{EvalServices, FunctionCallScratch, PreparedArguments, catalogue, invoke};
@@ -45,7 +45,7 @@ pub(crate) fn table_area(state: &State, source: &SourceRef) -> Result<Option<Gri
 
 fn resolve(state: &State, source: &SourceRef) -> Result<Source, Refusal> {
     let bounds = match source {
-        SourceRef::Cells { .. } | SourceRef::Spill { .. } => {
+        SourceRef::Cells { .. } | SourceRef::Spill { .. } | SourceRef::Name { .. } => {
             let areas = source_areas(state, source)?;
             let [area] = areas.as_slice() else {
                 return Err(invalid("Rows requires one rectangular worksheet range"));
@@ -67,7 +67,7 @@ fn resolve(state: &State, source: &SourceRef) -> Result<Source, Refusal> {
         }
         _ => {
             return Err(invalid(
-                "Choose a worksheet range, spill, or table as the row source",
+                "Choose a worksheet range, a name for one, a spill, or a table as the row source",
             ));
         }
     };
@@ -243,11 +243,15 @@ pub(crate) fn read(
     )
     .map_err(|error| invalid(error.to_string()))?;
     let mut cells = page.cells().iter();
+    let hidden: BTreeSet<u32> = host.model().definitions()
+        .hidden_rows(bounds.sheet(), source.first_row, (source.first_row + source.length).saturating_sub(1))
+        .map(|(row, _)| row).collect();
     let rows = rows
         .into_iter()
         .map(|row| {
             Ok(WorksheetRow {
                 row,
+                hidden: hidden.contains(&row),
                 cells: show(state, cells.by_ref().take(columns as usize), &mut work)?,
             })
         })
@@ -275,6 +279,7 @@ pub(crate) fn read(
             matched_rows: matched,
             offset: window.offset.min(matched),
             rows,
+            hidden_rows: hidden.len() as u32,
         },
         coverage,
     ))
@@ -285,9 +290,11 @@ fn show<'a>(
     cells: impl Iterator<Item = &'a ProjectedCell>,
     work: &mut QueryWork,
 ) -> Result<Vec<WorkbookCell>, Refusal> {
+    let held = state.session();
+    let mut shower = Shower::new(held.host());
     cells
         .map(|projected| {
-            let cell = show_cell(state, projected);
+            let cell = shower.show(projected);
             work.charge_bytes(&cell)?;
             Ok(cell)
         })

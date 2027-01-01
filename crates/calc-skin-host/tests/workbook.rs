@@ -5549,6 +5549,13 @@ fn a_whole_validation_rule_round_trips_enforces_its_limits_and_clears() {
     operator.commit(revised(6, stamp(&operator), ModelChange::SetValidationRule { selected, rule: Box::new(list.clone()) })).unwrap();
     assert_eq!(ask(&operator, request.clone()), list);
     assert_eq!(ask(&operator, query::ValidationFor { selected }), ValidationSettings::List { source: "Red,Green".into() });
+    // A rule that warns says so before the entry, which it then lets in.
+    let warned = |text: &str| operator.preview(&batch(60, vec![enter(key(2, 2), text)]), PreviewDepth::WritesOnly).unwrap();
+    assert!(warned("Blue").refusal.is_none() && warned("Blue").warnings.len() == 1, "{:?}", warned("Blue").warnings);
+    assert!(warned("Red").warnings.is_empty());
+    // Also beside another entry, with which it is judged.
+    let both = operator.preview(&batch(61, vec![enter(key(2, 2), "Blue"), enter(key(9, 9), "1")]), PreviewDepth::WritesOnly).unwrap();
+    assert!(both.refusal.is_none() && both.warnings.len() == 1, "{:?}", both.warnings);
     let mut bytes = Vec::new();
     host.with_session(SelectionCause::History, |session| {
         session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
@@ -5558,24 +5565,38 @@ fn a_whole_validation_rule_round_trips_enforces_its_limits_and_clears() {
     let custom = ValidationRule { allow: ValidationAllow::Custom, first: "=LEN(B2)<5".into(), ..ValidationRule::default() };
     operator.commit(revised(7, stamp(&operator), ModelChange::SetValidationRule { selected, rule: Box::new(custom.clone()) })).unwrap();
     assert_eq!(ask(&operator, request.clone()), custom);
+    // A function newer than Excel 2007 and `A1#` are kept as a file spells them, and shown as they were written.
+    for (id, allow, first, filed) in [
+        (8, ValidationAllow::Custom, "=LET(q,B2,q<5)", "_xlfn.LET(_xlpm.q,B2,_xlpm.q<5)"),
+        (9, ValidationAllow::List, "=F1#", "_xlfn.ANCHORARRAY(F1)"),
+        (10, ValidationAllow::Custom, "=LEN(B2)<5", "LEN(B2)<5"),
+    ] {
+        let rule = ValidationRule { allow, first: first.into(), ..ValidationRule::default() };
+        operator.commit(revised(id, stamp(&operator), ModelChange::SetValidationRule { selected, rule: Box::new(rule.clone()) })).unwrap();
+        assert_eq!(ask(&operator, request.clone()), rule);
+        let held = host.with_session(SelectionCause::History, |session| {
+            session.host().model().definitions().all_validations().flat_map(|(_, rules)| rules).next().unwrap().formula1.clone()
+        });
+        assert_eq!(held.as_deref(), Some(filed));
+    }
     // What a rule lacks is refused with Excel's text; a partly selected rule is not edited.
     for (id, lacking, text) in [
-        (8, ValidationRule { allow: ValidationAllow::List, ..ValidationRule::default() }, "You must enter a Source."),
-        (9, ValidationRule { allow: ValidationAllow::Decimal, first: "1".into(), ..ValidationRule::default() }, "You must enter both a Maximum and Minimum."),
-        (10, ValidationRule { allow: ValidationAllow::TextLength, operator: ValidationOperator::LessThan, ..ValidationRule::default() }, "You must enter a Value."),
+        (11, ValidationRule { allow: ValidationAllow::List, ..ValidationRule::default() }, "You must enter a Source."),
+        (12, ValidationRule { allow: ValidationAllow::Decimal, first: "1".into(), ..ValidationRule::default() }, "You must enter both a Maximum and Minimum."),
+        (13, ValidationRule { allow: ValidationAllow::TextLength, operator: ValidationOperator::LessThan, ..ValidationRule::default() }, "You must enter a Value."),
     ] {
         let refused = operator.commit(revised(id, stamp(&operator), ModelChange::SetValidationRule { selected, rule: Box::new(lacking) }));
         assert_eq!(refused, Err(Refusal::Invalid { reason: text.into() }));
     }
     let part = Area(key(2, 2), key(2, 2));
     assert!(matches!(
-        operator.commit(revised(11, stamp(&operator), ModelChange::SetValidationRule { selected: part, rule: Box::new(list) })),
+        operator.commit(revised(14, stamp(&operator), ModelChange::SetValidationRule { selected: part, rule: Box::new(list) })),
         Err(Refusal::NotModelled { .. })
     ));
     // Any value with no messages removes the rule; Undo brings it back.
-    operator.commit(revised(12, stamp(&operator), ModelChange::SetValidationRule { selected, rule: Box::default() })).unwrap();
+    operator.commit(revised(15, stamp(&operator), ModelChange::SetValidationRule { selected, rule: Box::default() })).unwrap();
     assert_eq!(ask(&operator, request.clone()), ValidationRule::default());
-    operator.commit(batch(13, vec![enter(key(3, 2), "anything")])).unwrap();
+    operator.commit(batch(16, vec![enter(key(3, 2), "anything")])).unwrap();
     operator.run(Operation::Undo).unwrap();
     operator.run(Operation::Undo).unwrap();
     assert_eq!(ask(&operator, request), custom);
@@ -7188,7 +7209,7 @@ fn dc_sei2d__insert_chart_plots_the_selection_in_the_middle_of_the_window() {
     // Twenty rows and ten columns are in view, from row 11.
     let shown = Area(at(11, 1), at(30, 10));
     let insert = |number, selected, chart| {
-        let done = operator.commit(revised(number, stamp(), ModelChange::InsertChart { selected, chart, shown }));
+        let done = operator.commit(revised(number, stamp(), ModelChange::InsertChart { selected, chart, shown, by_rows: None }));
         while host.advance() {}
         done
     };
@@ -7281,7 +7302,7 @@ fn dc_sei2d__chart_design_changes_a_new_chart_and_one_the_file_holds() {
         done
     };
     let selected = Area(at(sheet, 1, 1), at(sheet, 4, 3));
-    run(&host, sheet, ModelChange::InsertChart { selected, chart: ChartChoice::Column, shown: Area(at(sheet, 6, 1), at(sheet, 30, 12)) }).unwrap();
+    run(&host, sheet, ModelChange::InsertChart { selected, chart: ChartChoice::Column, shown: Area(at(sheet, 6, 1), at(sheet, 30, 12)), by_rows: None }).unwrap();
     let chart = |host: &SkinHost, sheet: Sheet| read_objects(&port(host), sheet).charts.remove(0);
     let facts = |host: &SkinHost, sheet: Sheet| *chart(host, sheet).design.unwrap();
     let SourceRef::Object { name, .. } = chart(&host, sheet).source else { panic!("a chart is an object") };
@@ -7415,7 +7436,7 @@ fn dc_zjsg_6__one_part_of_a_chart_is_taken_away_or_written_in() {
         while host.advance() {}
         done
     };
-    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Line, shown: Area(at(6, 1), at(30, 12)) }).unwrap();
+    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Line, shown: Area(at(6, 1), at(30, 12)), by_rows: None }).unwrap();
     let chart = || read_objects(&connection, sheet).charts.remove(0);
     let facts = || *chart().design.unwrap();
     let picture = || {
@@ -7503,7 +7524,7 @@ fn dc_zjsg_6__select_data_changes_all_the_series_of_a_chart_at_once() {
     };
     let text = |name: &str, categories: &str, values: &str| Texts { name: name.into(), categories: categories.into(), values: values.into(), sizes: String::new() };
     for kind in [ChartChoice::Line, ChartChoice::Column, ChartChoice::BarStacked, ChartChoice::Area, ChartChoice::Doughnut, ChartChoice::Scatter, ChartChoice::Bubble, ChartChoice::Radar, ChartChoice::Combo] {
-        run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Line, shown: Area(at(6, 1), at(30, 12)) }).unwrap();
+        run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Line, shown: Area(at(6, 1), at(30, 12)), by_rows: None }).unwrap();
         let chart = || read_objects(&connection, sheet).charts.pop().unwrap();
         let facts = || *chart().design.unwrap();
         let SourceRef::Object { name, .. } = chart().source else { panic!("a chart is an object") };
@@ -7615,6 +7636,70 @@ fn dc_zjsg_16__a_new_shape_looks_the_same_after_saving_and_opening() {
     assert_eq!(looks(&port(&second), there), held);
 }
 
+/// After a row is inserted, a title of a chart that the file holds shows the cell it is given, and still does in the saved file.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_title_of_the_file_is_linked_after_a_row_is_inserted() {
+    use calc_skin::ChartPart as Part;
+    let open = |bytes| {
+        let session = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let session = std::rc::Rc::new(std::cell::RefCell::new(session));
+        let runtime = calc_host::automation::HostRuntime::new();
+        let issued = runtime.adopt(session.clone());
+        let host = SkinHost::attach(runtime.clone(), issued, false, calc_host::portability::HostProfile::new(calc_host::portability::HostKind::local())).unwrap();
+        let sheet = Sheet::of(session.borrow().host().sheets()[0].id());
+        (runtime, session, host, sheet)
+    };
+    let run = |host: &SkinHost, sheet: Sheet, number: u64, change: ModelChange| {
+        let connection = port(host);
+        let stamp = connection.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        let done = connection.commit(revised(number, stamp, change));
+        while host.advance() {}
+        done
+    };
+    let titles = |host: &SkinHost, sheet: Sheet| {
+        let facts = *read_objects(&port(host), sheet).charts.pop().unwrap().design.unwrap();
+        let axis = &facts.axes[0];
+        [(facts.title.clone(), facts.title_formula.clone()), (axis.title.clone(), axis.title_formula.clone())]
+    };
+    let saved = |session: &std::rc::Rc<std::cell::RefCell<HostSession>>| {
+        let mut bytes = Vec::new();
+        session.borrow_mut().save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    };
+    let (_runtime, session, host, sheet) = open(blank_package());
+    let at = |sheet: Sheet, row, column| Key(sheet.0, sheet.1, row, column);
+    let texts = [(1, 1, "Item"), (1, 2, "Amount"), (2, 1, "East"), (2, 2, "12"), (1, 6, "Sales"), (2, 6, "Costs")];
+    for (number, (row, column, text)) in (1..).zip(texts) {
+        run(&host, sheet, number, ModelChange::Enter { at: at(sheet, row, column), text: text.into(), over: false }).unwrap();
+    }
+    let source = Area(at(sheet, 1, 1), at(sheet, 2, 2));
+    let insert = ModelChange::InsertChart { selected: source, chart: ChartChoice::Column, shown: Area(at(sheet, 6, 1), at(sheet, 30, 12)), by_rows: None };
+    run(&host, sheet, 9, insert).unwrap();
+
+    let (_runtime, session, host, sheet) = open(saved(&session));
+    let chart = read_objects(&port(&host), sheet).charts.pop().unwrap();
+    let axis = chart.design.unwrap().axes[0].id;
+    let SourceRef::Object { name, .. } = chart.source else { panic!("a chart is an object") };
+    let give = |number, part, formula: &str| {
+        let change = ChartEdit::Formula { part, formula: formula.into() };
+        run(&host, sheet, number, ModelChange::ChangeChart { sheet, name: name.clone(), change })
+    };
+    let row = ModelChange::InsertCells { selected: Area(at(sheet, 1, 1), at(sheet, 1, 1)), shift: InsertShift::EntireRow };
+    run(&host, sheet, 1, row).unwrap();
+    give(2, Part::Title, "=Sheet1!F2").unwrap();
+    give(3, Part::AxisTitle(axis), "=Sheet1!F3").unwrap();
+    let linked = [(Some("Sales".into()), Some("=Sheet1!$F$2".into())), (Some("Costs".into()), Some("=Sheet1!$F$3".into()))];
+    assert_eq!(titles(&host, sheet), linked);
+    // The inserted row has cells to show as well.
+    run(&host, sheet, 4, ModelChange::Enter { at: at(sheet, 1, 6), text: "All".into(), over: false }).unwrap();
+    give(5, Part::Title, "=Sheet1!F1").unwrap();
+    let linked = [(Some("All".into()), Some("=Sheet1!$F$1".into())), linked[1].clone()];
+    assert_eq!(titles(&host, sheet), linked);
+    let (_runtime, _session, again, there) = open(saved(&session));
+    assert_eq!(titles(&again, there), linked);
+}
+
 /// The formula bar gives a series other cells or another place, and lets a title show a cell that it then follows.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -7638,7 +7723,7 @@ fn dc_zjsg_6__the_formula_bar_changes_a_series_and_lets_a_title_show_a_cell() {
         }
     }
     write(1, 6, "Sales of 2026");
-    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Column, shown: Area(at(6, 1), at(30, 12)) }).unwrap();
+    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Column, shown: Area(at(6, 1), at(30, 12)), by_rows: None }).unwrap();
     let chart = || read_objects(&connection, sheet).charts.pop().unwrap();
     let facts = || *chart().design.unwrap();
     let SourceRef::Object { name, .. } = chart().source else { panic!("a chart is an object") };
@@ -7729,7 +7814,7 @@ fn dc_zjsg_6__shapes_charts_and_their_parts_get_a_shadow() {
         }
     }
     for (kind, top) in [(ChartChoice::Column, 7), (ChartChoice::Line, 40)] {
-        run(&host, sheet, ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: kind, shown: Area(at(top, 1), at(top + 23, 12)) }).unwrap();
+        run(&host, sheet, ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: kind, shown: Area(at(top, 1), at(top + 23, 12)), by_rows: None }).unwrap();
     }
     let names: Vec<String> = read_objects(&port(&host), sheet).charts.iter().map(|chart| {
         let SourceRef::Object { name, .. } = chart.source.clone() else { panic!("a chart is an object") };
@@ -7822,7 +7907,7 @@ fn dc_zjsg_6__the_texts_of_charts_and_shapes_get_another_look() {
             run(ModelChange::Enter { at: at(row as u32 + 1, column as u32 + 1), text: (*text).into(), over: false }).unwrap();
         }
     }
-    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Column, shown: Area(at(7, 1), at(30, 12)) }).unwrap();
+    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Column, shown: Area(at(7, 1), at(30, 12)), by_rows: None }).unwrap();
     let SourceRef::Object { name, .. } = read_objects(&connection, sheet).charts[0].source.clone() else { panic!("a chart is an object") };
     let edit = |change| run(ModelChange::ChangeChart { sheet, name: name.clone(), change });
     edit(ChartEdit::Titles { title: Some("Sales".into()), horizontal: Some("Month".into()), vertical: Some("Tons".into()) }).unwrap();
@@ -7933,7 +8018,7 @@ fn dc_zjsg_6__trendlines_and_error_bars_are_changed_after_they_are_made() {
                 run(ModelChange::Enter { at: at(row as u32 + 1, column as u32 + 1), text: (*text).into(), over: false }).unwrap();
             }
         }
-        run(ModelChange::InsertChart { selected: Area(at(1, if points { 1 } else { 2 }), at(5, 2)), chart: kind, shown: Area(at(7, 1), at(30, 12)) }).unwrap();
+        run(ModelChange::InsertChart { selected: Area(at(1, if points { 1 } else { 2 }), at(5, 2)), chart: kind, shown: Area(at(7, 1), at(30, 12)), by_rows: None }).unwrap();
         let facts = || facts_of(&connection, sheet);
         let SourceRef::Object { name, .. } = read_objects(&connection, sheet).charts[0].source.clone() else { panic!("a chart is an object") };
         let edit = |change| run(ModelChange::ChangeChart { sheet, name: name.clone(), change });
@@ -8047,7 +8132,7 @@ fn dc_zjsg_6__a_chart_and_its_parts_take_colors_lines_and_styles() {
         connection.run(Operation::Undo).unwrap();
         while host.advance() {}
     };
-    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Line, shown: Area(at(6, 1), at(30, 12)) }).unwrap();
+    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Line, shown: Area(at(6, 1), at(30, 12)), by_rows: None }).unwrap();
     let chart = || read_objects(&connection, sheet).charts.remove(0);
     let picture = || {
         let url = chart().image.data_url;
@@ -8280,7 +8365,7 @@ fn dc_zjsg_6__a_chart_and_its_parts_take_colors_lines_and_styles() {
         Kind::Bubble, Kind::Treemap, Kind::Waterfall, Kind::Funnel,
     ] {
         undo();
-        run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: kind, shown: Area(at(6, 1), at(30, 12)) }).unwrap_or_else(|refused| panic!("{kind:?}: {refused:?}"));
+        run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: kind, shown: Area(at(6, 1), at(30, 12)), by_rows: None }).unwrap_or_else(|refused| panic!("{kind:?}: {refused:?}"));
         let made = picture();
         let SourceRef::Object { name, .. } = chart().source else { panic!("a chart is an object") };
         let edit = |change| run(ModelChange::ChangeChart { sheet, name: name.clone(), change });
@@ -8719,7 +8804,8 @@ fn dc_sei2d__remove_duplicates_keeps_the_first_row_and_moves_the_rest_up_inside_
     });
     operator.commit(revised(9, stamp(), ModelChange::Enter { at: at(4, 1), text: "Bob".into(), over: false })).unwrap();
     assert!(matches!(remove(10, one, &[0]), Err(Refusal::Excel { reason }) if reason.contains("total row")));
-    operator.commit(revised(11, stamp(), ModelChange::Enter { at: at(8, 1), text: String::new(), over: false })).unwrap();
+    // The total row pushed it down.
+    operator.commit(revised(11, stamp(), ModelChange::Enter { at: at(9, 1), text: String::new(), over: false })).unwrap();
     remove(12, one, &[0]).unwrap();
     let area = host.with_session(SelectionCause::Open, |session| session.host().model().definitions().tables()[0].area);
     assert_eq!((area.first().row(), area.last().row()), (1, 4));
@@ -9255,6 +9341,63 @@ fn dc_s9mzo__tables_and_pivot_tables_are_drawn_in_their_style() {
     }
 }
 
+/// A sort whose rows stand in order already is remembered too: Reapply repeats the last sort, and the file keeps it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_sort_that_moves_no_row_is_remembered() {
+    for table in [false, true] {
+        let (host, sheet) = workbook();
+        let operator = port(&host);
+        let at = |row, column| Key(sheet.0, sheet.1, row, column);
+        let sequence = std::cell::Cell::new(0);
+        let commit = |changes: Vec<Change>| {
+            sequence.set(sequence.get() + 1);
+            let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+            operator.commit(Batch { workbook: Some(stamp.workbook), base: Some(stamp.model), ..batch(sequence.get(), changes) }).unwrap();
+            while host.advance() {}
+        };
+        let list = Area(at(1, 1), at(3, 2));
+        // Axle has the smaller number as well.
+        commit([(1, "Part", "Sold"), (2, "Bolt", "20"), (3, "Axle", "10")].into_iter()
+            .flat_map(|(row, part, sold)| [enter(at(row, 1), part), enter(at(row, 2), sold)]).collect());
+        commit(vec![Change::Model(if table {
+            ModelChange::CreateTable { selected: list, headers: true, style: None, name: None }
+        } else {
+            ModelChange::ToggleAutoFilter { selected: list }
+        })]);
+        let sort = |keys: &[(u32, bool)]| commit(vec![Change::Model(ModelChange::SortRows {
+            selected: Area(at(2, 1), at(3, 2)),
+            keys: keys.iter().map(|(column, descending)| calc_skin::RowSort { column: *column, descending: *descending }).collect(),
+            header: false, case_sensitive: false, orders: Vec::new(),
+        })]);
+        let remembered = || host.read_session(|book| {
+            let model = book.host().model();
+            let definitions = model.definitions();
+            if table {
+                definitions.tables()[0].sorted.iter().map(|key| (key.column, key.descending, key.look.clone())).collect::<Vec<_>>()
+            } else {
+                // The sheet's filter counts its columns from A as 1.
+                let filter = definitions.auto_filter(book.host().sheets()[0].id()).unwrap();
+                filter.sorted.iter().map(|key| (key.column - 1, key.descending, key.look.clone())).collect()
+            }
+        }).unwrap();
+        sort(&[(0, false)]);
+        assert_eq!(remembered(), [(0, false, None)], "table: {table}");
+        for keys in [&[(1, false)][..], &[(1, false), (0, true)], &[(0, false)]] {
+            sort(keys);
+            assert_eq!(remembered(), keys.iter().map(|&(column, descending)| (column, descending, None)).collect::<Vec<_>>(), "table: {table}");
+        }
+        operator.run(Operation::Undo).unwrap();
+        assert_eq!(remembered(), [(1, false, None), (0, true, None)], "table: {table}");
+        operator.run(Operation::Redo).unwrap();
+        assert_eq!(remembered(), [(0, false, None)], "table: {table}");
+        // A sort by color is remembered with the color: here none.
+        commit(vec![Change::Model(ModelChange::SortOnTop { selected: Area(at(2, 1), at(3, 2)), at: at(2, 1), by: CellFilter::Fill })]);
+        let [(0, false, Some(look))] = &remembered()[..] else { panic!("{:?}, table: {table}", remembered()) };
+        assert!(format!("{look:?}").ends_with("cell_color: true }"), "{look:?}, table: {table}");
+    }
+}
+
 /// A-081: Ctrl+Alt+L reapplies the sheet's filter to the current values, as one edit; a sheet with no filter refuses.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -9297,6 +9440,67 @@ fn reapply_filter_hides_and_shows_rows_by_the_current_values_in_one_edit() {
         .commit(revised(8, stamp(), ModelChange::SetColumnFilter { at: at(1, 1), values: vec!["b".into()], blank: false, clear: false }))
         .unwrap();
     assert_eq!(hidden(), vec![3, 4]);
+}
+
+/// Reapply repeats the sort of a table and of a sheet's filter, also when the filter has nothing to do.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn reapply_sorts_a_table_again() {
+    reapplied(true);
+    reapplied(false);
+}
+
+fn reapplied(table: bool) {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let sequence = std::cell::Cell::new(0);
+    let send = |changes: Vec<Change>| {
+        sequence.set(sequence.get() + 1);
+        let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        Batch { workbook: Some(stamp.workbook), base: Some(stamp.model), ..batch(sequence.get(), changes) }
+    };
+    let commit = |changes: Vec<Change>| {
+        operator.commit(send(changes)).unwrap();
+        while host.advance() {}
+    };
+    let parts = || {
+        let area = Area(at(2, 1), at(5, 1));
+        ask(&operator, query::Cells { interest: Interest::Area(area) }).cells.iter().map(|cell| cell.text.chars().next().unwrap_or('-')).collect::<String>()
+    };
+    let revision = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model;
+    let reapply = || ModelChange::ReapplyFilter { at: at(1, 2) };
+    commit([(1, "Part", "Sold"), (2, "Bolt", "20"), (3, "Axle", "10"), (4, "Cap", "40"), (5, "Dowel", "20")].into_iter()
+        .flat_map(|(row, part, sold)| [enter(at(row, 1), part), enter(at(row, 2), sold)]).collect());
+    let selected = Area(at(1, 1), at(5, 2));
+    commit(vec![Change::Model(match table {
+        true => ModelChange::CreateTable { selected, headers: true, style: None, name: None },
+        false => ModelChange::ToggleAutoFilter { selected },
+    })]);
+    let key = |column, descending| calc_skin::RowSort { column, descending };
+    commit(vec![Change::Model(ModelChange::SortRows {
+        selected: Area(at(2, 1), at(5, 2)), keys: vec![key(1, false), key(0, true)], header: false, case_sensitive: false, orders: Vec::new(),
+    })]);
+    assert_eq!(parts(), "ADBC");
+    // Nothing to do is no step.
+    let before = revision();
+    commit(vec![Change::Model(reapply())]);
+    assert_eq!(revision(), before);
+    commit(vec![enter(at(2, 2), "30")]);
+    assert_eq!(parts(), "ADBC", "an entry sorts nothing");
+    let preview = operator.preview(&send(vec![Change::Model(reapply())]), PreviewDepth::WritesOnly).unwrap();
+    assert_eq!(preview.writes.len(), 5, "three rows of two cells, of which one 20 comes where a 20 was: {:?}", preview.writes);
+    commit(vec![Change::Model(reapply())]);
+    assert_eq!(parts(), "DBAC");
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(parts(), "ADBC");
+    operator.run(Operation::Redo).unwrap();
+    assert_eq!(parts(), "DBAC");
+    // Of a filtered table the rows that show are sorted.
+    commit(vec![Change::Model(ModelChange::SetColumnFilter { at: at(1, 1), values: vec!["Axle".into(), "Dowel".into(), "Cap".into()], blank: false, clear: false })]);
+    commit(vec![enter(at(2, 2), "50")]);
+    commit(vec![Change::Model(reapply())]);
+    assert_eq!(parts(), "ABCD");
 }
 
 /// A-068: Ctrl+8 hides and shows the outline symbols of one worksheet view; the grouping itself is untouched.
@@ -10908,6 +11112,55 @@ fn dc_971p_57__form_controls_print() {
     assert!(ask(&operator, query::PrintPreviewOf { sheet }).controls.is_empty());
 }
 
+/// A sparkline leaves out what a filter or a collapsed group hides, as what is hidden by hand, unless it shows hidden
+/// data ([MS-XLSX] `displayHidden`; docs/reviews/codex/sparkline-filter.md).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_sparkline_leaves_out_filtered_and_collapsed_cells() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let one = |row, column| Area(at(row, column), at(row, column));
+    let commit = |id, change| {
+        let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        operator.commit(revised(id, stamp, change)).unwrap();
+    };
+    // The same counts down column A and across row 7.
+    let counts = ["8", "97", "19", "23"];
+    let mut entries = vec![enter(at(1, 1), "Count")];
+    entries.extend((2..).zip(counts).flat_map(|(place, count)| [enter(at(place, 1), count), enter(at(7, place), count)]));
+    operator.commit(batch(1, entries)).unwrap();
+    let kind = calc_skin::SparklineKind::Line;
+    commit(2, ModelChange::InsertSparklines { data: Area(at(2, 1), at(5, 1)), cells: one(1, 8), kind });
+    commit(3, ModelChange::InsertSparklines { data: Area(at(7, 2), at(7, 5)), cells: one(7, 8), kind });
+    let line = |row| {
+        let shown = ask(&operator, query::Cells { interest: Interest::Area(one(row, 8)) }).cells;
+        let line = shown[0].mark.as_ref().unwrap().sparkline.as_deref().unwrap();
+        (line.values.iter().map(|value| value.unwrap()).collect::<Vec<_>>(), line.max)
+    };
+    let (all, visible) = ((vec![8., 97., 19., 23.], 97.), (vec![8., 19., 23.], 23.));
+    assert_eq!((line(1), line(7)), (all.clone(), all.clone()));
+
+    commit(4, ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(5, 1)) });
+    let values = ["8", "19", "23"].map(String::from).to_vec();
+    commit(5, ModelChange::SetColumnFilter { at: at(1, 1), values, blank: false, clear: false });
+    assert_eq!(line(1), visible, "filtered");
+    commit(6, ModelChange::EditSparklines { active: at(1, 8), selected: vec![one(1, 8)], change: SparklineEdit::HiddenData(true) });
+    assert_eq!(line(1), all, "filtered, with hidden data");
+    commit(7, ModelChange::EditSparklines { active: at(1, 8), selected: vec![one(1, 8)], change: SparklineEdit::HiddenData(false) });
+    commit(8, ModelChange::SetColumnFilter { at: at(1, 1), values: Vec::new(), blank: false, clear: true });
+    assert_eq!(line(1), all, "every row again");
+
+    for (id, rows, row) in [(9, true, 1), (12, false, 7)] {
+        commit(id, ModelChange::GroupBands { sheet, rows, first: 3, last: 3, group: true });
+        assert_eq!(line(row), all, "a group that is open");
+        commit(id + 1, ModelChange::OutlineDetail { sheet, rows, first: 3, last: 3, show: false });
+        assert_eq!(line(row), visible, "collapsed, rows {rows}");
+        commit(id + 2, ModelChange::OutlineDetail { sheet, rows, first: 3, last: 3, show: true });
+        assert_eq!(line(row), all, "open again");
+    }
+}
+
 /// Each sparkline comes with its cell, on the sheet and in print, with the ends of its axis and its group's colors, and
 /// it follows a number that changes elsewhere.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -11204,6 +11457,54 @@ fn dc_971p_57__threads_print_with_the_notes_at_the_end_of_the_sheet() {
         marks(vec![label(0, "Comment:")], vec![2]),
         marks(vec![label(0, "Note:")], vec![]),
     ]);
+}
+
+/// On a date axis each count keeps its own date when another count is hidden, wherever the dates stand
+/// (docs/reviews/codex/sparkline-dates.md).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_hidden_count_leaves_the_other_dates_of_a_sparkline() {
+    // The dates beside the counts, below them, and across a row.
+    for dates in ["B2:B5", "B8:B11", "D12:G12"] {
+        let (host, sheet) = workbook();
+        let operator = port(&host);
+        let at = |row, column| Key(sheet.0, sheet.1, row, column);
+        let one = |row, column| Area(at(row, column), at(row, column));
+        let commit = |id, change| {
+            let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+            operator.commit(revised(id, stamp, change)).unwrap();
+        };
+        let mut entries = Vec::new();
+        for (place, (count, date)) in (0..).zip([("8", "45658"), ("97", "45660"), ("19", "45664"), ("23", "45666")]) {
+            entries.push(enter(at(2 + place, 1), count));
+            let cell = match dates {
+                "B2:B5" => at(2 + place, 2),
+                "B8:B11" => at(8 + place, 2),
+                _ => at(12, 4 + place),
+            };
+            entries.push(enter(cell, date));
+        }
+        operator.commit(batch(1, entries)).unwrap();
+        let kind = calc_skin::SparklineKind::Line;
+        commit(2, ModelChange::InsertSparklines { data: Area(at(2, 1), at(5, 1)), cells: one(1, 9), kind });
+        commit(3, ModelChange::EditSparklines { active: at(1, 9), selected: vec![one(1, 9)], change: SparklineEdit::Dates(dates.into()) });
+        let line = || {
+            let shown = ask(&operator, query::Cells { interest: Interest::Area(one(1, 9)) }).cells;
+            let line = shown[0].mark.as_ref().unwrap().sparkline.as_deref().unwrap();
+            line.values.iter().zip(&line.positions).map(|(value, place)| (value.unwrap(), place.unwrap())).collect::<Vec<_>>()
+        };
+        let hide = |id, row, hidden| commit(id, ModelChange::SetRowsHidden { sheet, bands: vec![(row, row)], hidden });
+        let all = [(8., 0.), (97., 0.25), (19., 0.75), (23., 1.)];
+        assert_eq!(line(), all, "{dates}");
+        hide(4, 3, true);
+        assert_eq!(line(), [(8., 0.), (19., 0.75), (23., 1.)], "{dates}");
+        hide(5, 3, false);
+        // Without the first count the axis begins at the second date.
+        hide(6, 2, true);
+        assert_eq!(line(), [(97., 0.), (19., 4. / 6.), (23., 1.)], "{dates}");
+        hide(7, 2, false);
+        assert_eq!(line(), all, "{dates}");
+    }
 }
 
 /// Excel, 23 December 2026: draft quality prints the values alone, and hidden objects leave the sparklines.
@@ -11634,11 +11935,64 @@ fn dc_t8a64__direct_precedents_follow_the_formula() {
         areas: vec![one(5, 3), one(1, 1), one(3, 2)],
         active: key(5, 3),
     });
-    assert_eq!(find(first.areas.clone(), key(2, 1), SpecialCells::Dependents { all_levels: false }).areas, vec![one(3, 1)]);
+    assert_eq!(find(first.areas.clone(), key(2, 1), SpecialCells::Dependents { all_levels: false }).areas, vec![one(3, 1), one(6, 1)]);
     // Twice from A4.
     let back = find(vec![one(4, 1)], key(4, 1), reads);
     assert_eq!(back, SpecialCellsFound { areas: vec![one(3, 1)], active: key(3, 1) });
     assert_eq!(find(back.areas, back.active, reads), first);
+}
+
+/// Excel 16.0.20729: Ctrl+] takes what reads any cell of the selection, and through a formula that fills several cells
+/// all of them.
+#[test]
+fn dependents_are_those_of_the_whole_selection_and_pass_through_filled_cells() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let key = |row, column| Key(sheet.0, sheet.1, row, column);
+    let area = |first: (u32, u32), last: (u32, u32)| Area(key(first.0, first.1), key(last.0, last.1));
+    let mut entries: Vec<_> = (2..=4).map(|row| enter(key(row, 1), "2")).collect();
+    entries.push(enter(key(2, 3), "=A2:A4*2"));
+    entries.extend((2..=4).map(|row| enter(key(row, 5), &format!("=C{row}+1"))));
+    entries.push(enter(key(6, 7), "=A3+A4"));
+    operator.commit(batch(1, entries)).unwrap();
+    while host.advance() {}
+    let find = |from: Area, kind| {
+        let request = query::SpecialCellsOf { areas: vec![from], active: from.0, kind };
+        operator.ask(request.request(), BUDGET).map(|answer| query::SpecialCellsOf::decode(answer).unwrap().body.areas).unwrap()
+    };
+    let (direct, all) = (SpecialCells::Dependents { all_levels: false }, SpecialCells::Dependents { all_levels: true });
+    assert_eq!(find(area((2, 1), (4, 1)), direct), [area((2, 3), (4, 3)), area((6, 7), (6, 7))]);
+    assert_eq!(find(area((2, 1), (2, 1)), all), [area((2, 3), (4, 3)), area((2, 5), (4, 5))]);
+    assert_eq!(find(area((3, 5), (3, 5)), SpecialCells::Precedents { all_levels: true }), [area((3, 3), (3, 3)), area((2, 1), (4, 1))]);
+}
+
+/// Excel 16.0.20729: Find passes a row that a filter hides, and among values a row hidden by hand. Replace All leaves the
+/// rows of a filter alone.
+#[test]
+fn find_and_replace_pass_hidden_rows() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    operator.commit(batch(1, vec![enter(at(1), "item"), enter(at(2), "milk"), enter(at(3), "tea")])).unwrap();
+    while host.advance() {}
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let scope = FindScope { sheet, areas: vec![Area(at(1), at(1))] };
+    let options = |look_in| FindOptions {
+        text: "tea".into(), order: FindOrder::ByRows, within: FindWithin::Sheet, look_in, match_case: false, entire_cell: false,
+    };
+    let found = || [FindLookIn::Values, FindLookIn::Formulas].map(|look_in| {
+        ask(&operator, query::FindIn { scope: scope.clone(), options: options(look_in), offset: 0 }).total
+    });
+    assert_eq!(found(), [1, 1]);
+    operator.commit(revised(2, stamp(), ModelChange::SetRowsHidden { sheet, bands: vec![(3, 3)], hidden: true })).unwrap();
+    assert_eq!(found(), [0, 1]);
+    operator.commit(revised(3, stamp(), ModelChange::SetRowsHidden { sheet, bands: vec![(3, 3)], hidden: false })).unwrap();
+    operator.commit(revised(4, stamp(), ModelChange::ToggleAutoFilter { selected: Area(at(1), at(3)) })).unwrap();
+    operator.commit(revised(5, stamp(), ModelChange::FilterByCell { at: at(2), by: calc_skin::CellFilter::Value })).unwrap();
+    assert_eq!(found(), [0, 0]);
+    let replace = ModelChange::Replace { scope: scope.clone(), options: options(FindLookIn::Formulas), replacement: "rice".into(), only: None };
+    let _ = operator.commit(revised(6, stamp(), replace));
+    assert_eq!(ask(&operator, query::Formula { at: at(3) }).input, "tea");
 }
 
 /// Excel 16.0.20625 (dc-g0n31, docs/research/entry-formats-2026-12-22): a typed or pasted sign makes a formula, a pasted
@@ -12075,6 +12429,36 @@ fn dc_2y7n7__a_filter_matches_the_shown_text_and_plain_numbers_are_no_dates() {
     assert_eq!(menu(2).values.iter().filter(|value| value.1).map(|value| value.0.as_str()).collect::<Vec<_>>(), ["2026-01-05 00:00:00"]);
 }
 
+/// A filter keeps the texts that are let through, so what it can't tell apart is one entry of the list: a number and a
+/// text that read alike, TRUE and the text TRUE (docs/reviews/codex/filter-code-ticks.md).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_filter_lists_what_it_cannot_tell_apart_once() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let hidden = || ask(&operator, query::Geometry { sheet }).rows.into_iter().filter(|row| row.2).map(|row| row.0).collect::<Vec<_>>();
+    let cells = ["Code", "7", "=\"7\"", "=\"07\"", "=TRUE", "'TRUE", "=\"K07\"", "=\"k07\"", "=NA()", "'#N/A"];
+    operator.commit(batch(1, (1..).zip(cells).map(|(row, text)| enter(at(row, 1), text)).collect())).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(10, 1)) })).unwrap();
+    let list = || {
+        let entries = query::ColumnEntries { at: at(1, 1), use_validation: true };
+        ask(&operator, entries).filter.unwrap().values
+    };
+    let texts: Vec<_> = list().into_iter().map(|(text, _)| text).collect();
+    assert_eq!(texts, ["7", "#N/A", "07", "K07", "TRUE"]);
+    let rows = [vec![2, 3], vec![9, 10], vec![4], vec![7, 8], vec![5, 6]];
+    for ((id, text), rows) in (3..).zip(&texts).zip(rows) {
+        let choose = ModelChange::SetColumnFilter { at: at(1, 1), values: vec![text.clone()], blank: false, clear: false };
+        operator.commit(revised(id, stamp(), choose)).unwrap();
+        let gone = hidden();
+        assert_eq!((2..=10).filter(|row| !gone.contains(row)).collect::<Vec<_>>(), rows, "{text}");
+        let ticked: Vec<_> = list().into_iter().filter_map(|(text, ticked)| ticked.then_some(text)).collect();
+        assert_eq!(ticked, [text.clone()]);
+    }
+}
+
 /// Excel on a computer that parts thousands with a space: the text of a filter is what the cell shows there.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -12115,6 +12499,124 @@ fn dc_2y7n7__a_filter_keeps_the_text_of_the_region_without_padding() {
         operator.commit(revised(3, stamp(), ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(2, 2)) })).unwrap();
         assert_eq!([1, 2].map(|column| list(&host, sheet, column).remove(0).0), shown);
     }
+}
+
+/// A condition takes in the rows right below the list, so the list of values names what they hold: a choice from it hid a
+/// row that it had not shown (review of 1 January 2027).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_filter_lists_the_rows_below_that_it_takes_in() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let hidden = || ask(&operator, query::Geometry { sheet }).rows.into_iter().filter(|row| row.2).map(|row| row.0).collect::<Vec<_>>();
+    let list = || ask(&operator, query::ColumnEntries { at: at(1), use_validation: true }).filter.unwrap().values;
+    let named = |values: &[(&str, bool)]| values.iter().map(|(text, on)| ((*text).to_owned(), *on)).collect::<Vec<_>>();
+    operator.commit(batch(1, (1..).zip(["Part", "Axle", "Bolt", "Cap"]).map(|(row, text)| enter(at(row), text)).collect())).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::ToggleAutoFilter { selected: Area(at(1), at(4)) })).unwrap();
+    operator.commit(batch(3, vec![enter(at(5), "Dowel"), enter(at(7), "Elbow")])).unwrap();
+    assert_eq!(list(), named(&[("Axle", true), ("Bolt", true), ("Cap", true), ("Dowel", true)]));
+    let values = ["Axle", "Cap", "Dowel"].map(String::from).to_vec();
+    operator.commit(revised(4, stamp(), ModelChange::SetColumnFilter { at: at(1), values, blank: false, clear: false })).unwrap();
+    assert_eq!(hidden(), [3]);
+    operator.commit(batch(5, vec![enter(at(6), "Flange")])).unwrap();
+    // Now the next row reaches the last one, and none of the two is chosen.
+    assert_eq!(list(), named(&[("Axle", true), ("Bolt", false), ("Cap", true), ("Dowel", true), ("Elbow", false), ("Flange", false)]));
+}
+
+/// OK in a filter's list with the boxes as they were leaves the filter as it was. A date that the filter let through by
+/// its text did not become a whole year (docs/reviews/codex/filter-code-ticks.md).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_unchanged_filter_list_keeps_its_filter() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let hidden = || ask(&operator, query::Geometry { sheet }).rows.into_iter().filter(|row| row.2).map(|row| row.0).collect::<Vec<_>>();
+    let commit = |id, change| { operator.commit(revised(id, stamp(), change)).unwrap(); };
+    // 31 December 2025, a Wednesday, and 1 January 2026.
+    let cells = [["Seen", "46022", "=\"Wed\"", "46023"], ["Day", "46022", "46023", "46024"]];
+    let entries = (1..).zip(cells).flat_map(|(column, texts)| (1..).zip(texts).map(move |(row, text)| enter(at(row, column), text))).collect();
+    operator.commit(batch(1, entries)).unwrap();
+    let days = |id, column, format: &str| {
+        let format = CellFormatting { number_format: Some(format.into()), ..Default::default() };
+        operator.commit(format_cells(id, stamp(), vec![Area(at(2, column), at(4, column))], format)).unwrap();
+    };
+    days(2, 1, "ddd");
+    days(3, 2, "yyyy-mm-dd");
+    commit(4, ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(4, 2)) });
+    let criteria = |column| host.with_session(SelectionCause::Open, |session| {
+        let id = calc_host::value::CellKey::new(sheet.id(), 1, column).unwrap();
+        calc_host::filter_menu(session.host(), id).unwrap().criteria
+    });
+    let confirm = |id, column| {
+        let list = ask(&operator, query::ColumnEntries { at: at(1, column), use_validation: true }).filter.unwrap().values;
+        let values = list.into_iter().filter_map(|(text, ticked)| ticked.then_some(text)).collect();
+        commit(id, ModelChange::SetColumnFilter { at: at(1, column), values, blank: false, clear: false });
+    };
+    // The search found only the text.
+    commit(5, ModelChange::SetColumnFilter { at: at(1, 1), values: vec!["Wed".into()], blank: false, clear: false });
+    let chosen = criteria(1);
+    assert_eq!(chosen, Some(calc_host::FilterCriteria::Values { values: vec!["Wed".into()], blank: false }));
+    assert_eq!(hidden(), [4]);
+    confirm(6, 1);
+    assert_eq!(criteria(1), chosen);
+    // On Monday 29 December only the text is left.
+    commit(7, ModelChange::Enter { at: at(2, 1), text: "46020".into(), over: false });
+    commit(8, ModelChange::ReapplyFilter { at: at(1, 1) });
+    assert_eq!(hidden(), [2, 4]);
+    commit(9, ModelChange::SetColumnFilter { at: at(1, 1), values: Vec::new(), blank: false, clear: true });
+
+    // The same after Filter by Selected Cell's Value, which keeps the date's text.
+    commit(10, ModelChange::FilterByCell { at: at(2, 2), by: CellFilter::Value });
+    let chosen = criteria(2);
+    assert_eq!(chosen, Some(calc_host::FilterCriteria::Values { values: vec!["2025-12-31".into()], blank: false }));
+    confirm(11, 2);
+    assert_eq!(criteria(2), chosen);
+    // Another choice is a new filter: 2026 is ticked whole.
+    let values = ["2026-01-01 00:00:00", "2026-01-02 00:00:00"].map(String::from).to_vec();
+    commit(12, ModelChange::SetColumnFilter { at: at(1, 2), values, blank: false, clear: false });
+    assert_eq!(criteria(2), Some(calc_host::FilterCriteria::Dates { groups: vec![vec![2026]], values: Vec::new(), blank: false }));
+    confirm(13, 2);
+    assert_eq!(hidden(), [2]);
+}
+
+/// OK in an unchanged filter list drops a value that has left the column (Excel 16.0.20729, 1 January 2027).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_unchanged_filter_list_drops_a_value_that_left_the_column() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let hidden = || ask(&operator, query::Geometry { sheet }).rows.into_iter().filter(|row| row.2).map(|row| row.0).collect::<Vec<_>>();
+    let commit = |id, change| { operator.commit(revised(id, stamp(), change)).unwrap(); };
+    let criteria = || host.with_session(SelectionCause::Open, |session| {
+        let id = calc_host::value::CellKey::new(sheet.id(), 1, 1).unwrap();
+        calc_host::filter_menu(session.host(), id).unwrap().criteria
+    });
+    let confirm = |id| {
+        let list = ask(&operator, query::ColumnEntries { at: at(1, 1), use_validation: true }).filter.unwrap().values;
+        let values = list.into_iter().filter_map(|(text, ticked)| ticked.then_some(text)).collect();
+        commit(id, ModelChange::SetColumnFilter { at: at(1, 1), values, blank: false, clear: false });
+    };
+    let texts = (1..).zip(["Fruit", "apple", "gone", "kiwi", "pear"]);
+    operator.commit(batch(1, texts.map(|(row, text)| enter(at(row, 1), text)).collect())).unwrap();
+    commit(2, ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(5, 1)) });
+    let values = ["gone", "kiwi", "pear"].map(String::from).to_vec();
+    commit(3, ModelChange::SetColumnFilter { at: at(1, 1), values: values.clone(), blank: false, clear: false });
+    confirm(4);
+    assert_eq!((criteria(), hidden()), (Some(calc_host::FilterCriteria::Values { values, blank: false }), vec![2]));
+    commit(5, ModelChange::Enter { at: at(3, 1), text: "plum".into(), over: false });
+    commit(6, ModelChange::SetColumnFilter { at: at(1, 1), values: vec!["kiwi".into(), "pear".into()], blank: false, clear: false });
+    assert_eq!(hidden(), [2, 3]);
+    let values = ["kiwi", "pear"].map(String::from).to_vec();
+    assert_eq!(criteria(), Some(calc_host::FilterCriteria::Values { values, blank: false }));
+    commit(7, ModelChange::Enter { at: at(3, 1), text: "gone".into(), over: false });
+    commit(8, ModelChange::ReapplyFilter { at: at(1, 1) });
+    assert_eq!(hidden(), [2, 3]);
 }
 
 /// The colors a filter arrow offers are those of the cells: a white fill counts, a table's style does not.
@@ -12294,7 +12796,7 @@ fn dc_sei2d__charts_shapes_pictures_and_sparklines_go_on_a_sheet_just_added() {
     while host.advance() {}
 
     let range = Area(at(sheet, 1, 1), at(sheet, 3, 3));
-    let chart = ModelChange::InsertChart { selected: range, chart: ChartChoice::Column, shown: Area(at(sheet, 6, 1), at(sheet, 30, 12)) };
+    let chart = ModelChange::InsertChart { selected: range, chart: ChartChoice::Column, shown: Area(at(sheet, 6, 1), at(sheet, 30, 12)), by_rows: None };
     run(&host, sheet, chart).unwrap();
     let frame = |x: f64| ObjectFrame::Absolute { x, y: 40.0, width: 96.0, height: 48.0 };
     let dot = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -12357,7 +12859,7 @@ fn dc_nje6x__a_new_chart_and_a_new_shape_go_into_rows_just_inserted_and_move_wit
     run(&host, sheet, model(above(5, 5)));
     run(&host, sheet, vec![enter(at(sheet, 5, 1), "91"), enter(at(sheet, 5, 2), "92")]);
     let selected = Area(at(sheet, 3, 1), at(sheet, 6, 2));
-    run(&host, sheet, model(ModelChange::InsertChart { selected, chart: ChartChoice::Column, shown: Area(at(sheet, 1, 1), at(sheet, 30, 12)) }));
+    run(&host, sheet, model(ModelChange::InsertChart { selected, chart: ChartChoice::Column, shown: Area(at(sheet, 1, 1), at(sheet, 30, 12)), by_rows: None }));
     let name = |host: &SkinHost, sheet: Sheet| match read_objects(&port(host), sheet).charts.remove(0).source {
         SourceRef::Object { name, .. } => name,
         other => panic!("a chart is an object: {other:?}"),
@@ -12547,7 +13049,7 @@ fn dc_sei2d__charts_shapes_and_pictures_are_copied_pasted_duplicated_and_moved_t
     let other = host.with_session(SelectionCause::Open, |session| Sheet::of(session.host().sheets().last().unwrap().id()));
     let spot = |row, column| calc_skin::ObjectCorner { cell: at(sheet, row, column), dx: 0.0, dy: 0.0 };
     let frame = |top, left| ObjectFrame::Cells { from: spot(top, left), to: spot(top + 4, left + 2) };
-    run(ModelChange::InsertChart { selected: Area(at(sheet, 1, 1), at(sheet, 3, 2)), chart: ChartChoice::Column, shown: Area(at(sheet, 1, 1), at(sheet, 30, 12)) }).unwrap();
+    run(ModelChange::InsertChart { selected: Area(at(sheet, 1, 1), at(sheet, 3, 2)), chart: ChartChoice::Column, shown: Area(at(sheet, 1, 1), at(sheet, 30, 12)), by_rows: None }).unwrap();
     let chart = facts(&host, sheet).0[0].0.clone();
     run(ModelChange::PlaceObjects { sheet, places: vec![(chart.clone(), frame(5, 4))] }).unwrap();
     let dot = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -13359,11 +13861,13 @@ fn dc_p1ef1__a_paste_past_the_end_of_a_table_loses_no_cell() {
     for (special, to, expected) in [
         ("", 3, Some((5, "x 100 200 300 mine"))),
         ("edge", 3, None),
-        // Excel lets the total row cover the last value.
-        ("filtered", 3, Some((5, "x 100 200 300 mine"))),
+        // The filter hides row 2, so Copy leaves E2 out, though it isn't in the list (Excel 16.0.20729, engine cases
+        // ms-pastegrid-*).
+        ("filtered", 3, Some((4, "x 100 300 mine "))),
         ("empty", 2, Some((4, "100 200 300 mine "))),
         ("formats", 3, Some((3, "x y mine  "))),
         ("formats", 4, Some((3, "x y mine  "))),
+        // Excel lets the total row cover the last value.
         ("total", 4, Some((7, "x y 100 200 300"))),
     ] {
         let (host, sheet) = workbook();
@@ -13457,7 +13961,7 @@ fn dc_p1ef1_5__pastes_and_fills_beside_a_table_do_what_excel_does() {
         over-filled|A1:C2|A5|a5 over-filled-second-row|A1:C2|A5|a6 beside-filled|A1:B2|A5|c5 \
         right-beside-filled-alone|A1:A2|D2|d4 right-over-filled|A1:A3|D2|d3 overlap-over-filled|A1:C3|A4|b5 overlap-beside-filled|A1:A3|B4|c5 \
         overlap-total-one-row|A1:C1|A5|total overlap-data-and-total|A1:C3|A4|total \
-        overlap-total-filled-below|A1:C2|A5|total,a7 overlap-total-narrow|A1:A3|B4|total \
+        overlap-total-filled-below|A1:C2|A5|total,a6 overlap-total-narrow|A1:A3|B4|total \
         fill-down-total|fill|A4:C6|down,total right-noheader|A1:A3|D2|noheader right-total|A20:A24|D1|total \
         right-total-rows|A20:A23|D1|total from-header-past-end|A1:C6|A1| cut-overlap|A1:C3|A4|cut \
         cut-corner|A1:C3|C4|cut calculated-over|A1:C2|A5|calculated filtered-overlap|A1:C3|A4|filtered \
@@ -13480,7 +13984,7 @@ fn dc_p1ef1_5__pastes_and_fills_beside_a_table_do_what_excel_does() {
         // The source stands far below the cells that are compared.
         let source = |name: &str| {
             let Area(first, last) = range(name);
-            Area(at(first.2 + 100, first.3), at(last.2 + 100, last.3))
+            Area(at(first.2 + 100, first.3 + 20), at(last.2 + 100, last.3 + 20))
         };
         let sequence = std::cell::Cell::new(0);
         let commit = |changes: Vec<ModelChange>| {
@@ -13510,9 +14014,9 @@ fn dc_p1ef1_5__pastes_and_fills_beside_a_table_do_what_excel_does() {
             format!("{}\t{}", tables.join(" "), cells.join(";"))
         };
 
-        let mut entries: Vec<_> = (1..=8).flat_map(|row| (1..=5).map(move |column| (row + 100, column, (100 * row + column).to_string()))).collect();
-        entries.extend((1..=2).map(|column| (120, column, format!("New{column}"))));
-        entries.extend((21..=25).flat_map(|row| (1..=2).map(move |column| (row + 100, column, (100 * row + column).to_string()))));
+        let mut entries: Vec<_> = (1..=8).flat_map(|row| (1..=5).map(move |column| (row + 100, column + 20, (100 * row + column).to_string()))).collect();
+        entries.extend((1..=2).map(|column| (120, column + 20, format!("New{column}"))));
+        entries.extend((21..=25).flat_map(|row| (1..=2).map(move |column| (row + 100, column + 20, (100 * row + column).to_string()))));
         entries.extend((1..).zip(["A", "B", "C"]).map(|(column, text)| (1, column, text.to_owned())));
         entries.extend((2..=4).flat_map(|row| (1..=3).map(move |column| (row, column, (10 * row + column).to_string()))));
         commit(entries.into_iter().map(|(row, column, text)| put(row, column, text)).collect());
@@ -13995,6 +14499,23 @@ fn dc_1eqyi_a_page_binds_to_a_name_without_a_cell_and_changes_its_constant() {
     while host.advance() {}
     assert_eq!(input(4, "Hours"), facts("10", true));
     assert_eq!(named(3, "Tax"), [number(20.)]);
+
+    // A name for cells is a list too, and both show what a conditional format does to the cell.
+    let stamp = connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    connection.commit(revised(20, stamp, ModelChange::AddConditionalRule {
+        sheet,
+        rule: Box::new(NewConditionalRule {
+            areas: vec![Area(cell, cell)], test: ConditionalTest::Formula("=A1>5".into()), fill_rgb: Some("FFC7CE".into()),
+            look: Default::default(), stop_if_true: false,
+        }),
+    })).unwrap();
+    assert!(matches!(read(4, "Hours"), Ok(BindingValue::Cell(cell)) if cell.conditional_fill.is_some()));
+    let listed = vec![BindingRead { bound: bound(4, "Hours"), kind: BindingKind::Rows { limit: Some(5) } }];
+    let listed = query::ConsistentBindings::decode(connection.ask(query::ConsistentBindings { reads: listed }.request(), BUDGET).unwrap())
+        .unwrap().body.items.remove(0).value;
+    let Ok(BindingValue::Rows(listed)) = listed else { panic!("expected rows, got {listed:?}") };
+    assert_eq!(listed.rows.len(), 1);
+    assert!(listed.rows[0].cells[0].shown.value == number(10.) && listed.rows[0].cells[0].conditional_fill.is_some());
 }
 
 /// Excel 16.0.20625: 12 points for a header at the left, 24 for a centred one, none for one at the right or without
@@ -14277,7 +14798,7 @@ fn dc_zjsg_6__two_colors_run_into_each_other_in_cells_shapes_and_charts() {
     for (row, column, text) in [(1, 1, "North"), (1, 2, "South"), (2, 1, "3"), (2, 2, "4"), (3, 1, "5"), (3, 2, "2")] {
         run(ModelChange::Enter { at: at(row, column), text: text.into(), over: false }).unwrap();
     }
-    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(3, 2)), chart: ChartChoice::Column, shown: Area(at(6, 1), at(30, 12)) }).unwrap();
+    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(3, 2)), chart: ChartChoice::Column, shown: Area(at(6, 1), at(30, 12)), by_rows: None }).unwrap();
     let frame = ObjectFrame::Absolute { x: 700., y: 40., width: 96., height: 48. };
     run(ModelChange::InsertDrawing { sheet, drawing: NewDrawing::Shape { geometry: "rect".into(), caption: "Box".into() }, frame }).unwrap();
     let shape = read_objects(&connection, sheet).drawings[0].name.clone();
@@ -14557,6 +15078,75 @@ fn what_if_finds_inputs_and_results_tries_values_and_keeps_cases() {
     assert!(commit(6, ModelChange::SaveScenarioValues { scenario: formula, values: vec![(at(5, 2), number(1.))] }).is_err());
 }
 
+/// A scenario keeps what it recorded also when a later validation rule would refuse it. Only a changed value is judged, and
+/// What-if hears that a cell takes whole numbers.
+#[test]
+fn a_scenario_keeps_a_value_that_a_later_rule_refuses() {
+    let (host, sheet) = workbook();
+    let connection = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let number = |value: f64| RawValue::Number { bits: value.to_bits() };
+    let seq = std::cell::Cell::new(0);
+    let commit = |change| {
+        seq.set(seq.get() + 1);
+        let stamp = connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        connection.commit(Batch { workbook: Some(stamp.workbook), base: Some(stamp.model), ..batch(seq.get(), vec![Change::Model(change)]) })
+    };
+    for (row, column, text) in [(1, 1, "Beds"), (1, 2, "7"), (2, 1, "Price"), (2, 2, "30"), (3, 1, "Income"), (3, 2, "=B1*B2")] {
+        commit(ModelChange::Enter { at: at(row, column), text: text.into(), over: false }).unwrap();
+    }
+    let scenario = ScenarioRef { sheet, name: "Wet".into() };
+    commit(ModelChange::SaveScenarioValues { scenario: scenario.clone(), values: vec![(at(1, 2), number(7.5)), (at(2, 2), number(30.))] }).unwrap();
+    commit(ModelChange::SetValidationRule {
+        selected: Area(at(1, 2), at(1, 2)),
+        rule: Box::new(calc_skin::ValidationRule {
+            allow: calc_skin::ValidationAllow::WholeNumber, first: "1".into(), second: "9".into(), ..Default::default()
+        }),
+    }).unwrap();
+    let whole: Vec<_> = ask(&connection, query::DriversOf { scope: SourceRef::Workbook }).inputs.iter().map(|input| (input.at, input.whole)).collect();
+    assert_eq!(whole, [(at(1, 2), true), (at(2, 2), false)]);
+    let cases = || ask(&connection, query::ScenarioCasesOf { sheet })[0].values.clone();
+    let values = |beds, price| vec![(at(1, 2), number(beds)), (at(2, 2), number(price))];
+    assert_eq!(cases(), values(7.5, 30.));
+    let edit = |values| commit(ModelChange::EditScenario { scenario: scenario.clone(), change: ScenarioChange::Values { values } });
+    edit(values(7.5, 35.)).unwrap();
+    assert_eq!(cases(), values(7.5, 35.));
+    assert!(edit(values(6.5, 35.)).is_err());
+    assert_eq!(cases(), values(7.5, 35.));
+}
+
+/// What-if shows the scenarios of one name as one case, whatever their capitals. The case is changed and deleted under one
+/// spelling on every worksheet.
+#[test]
+fn a_scenario_is_found_whatever_its_capitals() {
+    let (host, sheet) = workbook();
+    let connection = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let number = |value: f64| RawValue::Number { bits: value.to_bits() };
+    let seq = std::cell::Cell::new(0);
+    let commit = |change| {
+        seq.set(seq.get() + 1);
+        let stamp = connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        connection.commit(Batch { workbook: Some(stamp.workbook), base: Some(stamp.model), ..batch(seq.get(), vec![Change::Model(change)]) })
+    };
+    let named = |name: &str| ScenarioRef { sheet, name: name.into() };
+    let edit = |name: &str, change| commit(ModelChange::EditScenario { scenario: named(name), change });
+    let cases = || ask(&connection, query::ScenarioCasesOf { sheet }).into_iter().map(|case| (case.scenario.name, case.values)).collect::<Vec<_>>();
+    let values = |value| vec![(at(2, 2), number(value))];
+    for (held, asked) in [("best", "Best"), ("Été", "ÉTÉ")] {
+        commit(ModelChange::SaveScenarioValues { scenario: named(held), values: values(1.) }).unwrap();
+        edit(asked, ScenarioChange::Values { values: values(2.) }).unwrap();
+        assert_eq!(cases(), [(held.to_owned(), values(2.))], "it keeps its own spelling");
+        commit(ModelChange::ShowScenario { scenario: named(asked) }).unwrap();
+        // A new spelling is a new name, also when it is the one that was asked for.
+        edit(asked, ScenarioChange::Rename { to: asked.into() }).unwrap();
+        assert_eq!(cases(), [(asked.to_owned(), values(2.))]);
+        edit(held, ScenarioChange::Remove).unwrap();
+        assert_eq!(cases(), []);
+    }
+    assert!(edit("Best", ScenarioChange::Remove).is_err());
+}
+
 /// Native-only: a page's field shows the same cell whatever happens to the rows, columns and names around it.
 #[test]
 fn the_address_that_a_document_keeps_beside_an_anchor_goes_where_the_anchor_goes() {
@@ -14718,4 +15308,408 @@ fn a_new_table_row_with_its_entries_is_one_change_that_a_view_of_the_table_follo
     operator.run(Operation::Undo).unwrap();
     while host.advance() {}
     assert_eq!((texts(6), under("Sheet1!A6"), kept()), (vec!["Note".to_owned()], true, page("Sheet1!A6")));
+}
+
+/// Find looks in a formula as the formula bar shows it, with the `@` of an ordinary one, and Replace leaves what stands
+/// around the text it changes (find-total and replace-price of the reviewer's findings).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn find_and_replace_work_on_the_formula_that_is_shown() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let (one, all) = (at(3, 6), at(3, 7));
+    let scope = FindScope { sheet, areas: vec![Area(at(1, 6), at(20, 8))] };
+    let options = |text: &str, whole| FindOptions {
+        text: text.into(), order: FindOrder::ByRows, within: FindWithin::Sheet,
+        look_in: FindLookIn::Formulas, match_case: true, entire_cell: whole,
+    };
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let found = |text: &str, whole| {
+        let list = ask(&operator, query::FindIn { offset: 0, scope: scope.clone(), options: options(text, whole) });
+        list.cells.into_iter().map(|cell| (cell.at, cell.formula, cell.value)).collect::<Vec<_>>()
+    };
+    let entries = [(2, "7"), (3, "19"), (4, "29")].map(|(row, text)| enter(at(row, 1), text)).to_vec();
+    operator.commit(batch(1, entries)).unwrap();
+    let mut id = 1;
+    let mut commit = |changes: Vec<ModelChange>| {
+        id += 1;
+        let mut next = revised(id, stamp(), changes[0].clone());
+        next.changes = changes.into_iter().map(Change::Model).collect();
+        operator.commit(next).unwrap();
+        while host.advance() {}
+    };
+    let typed = |at, text: &str| ModelChange::Enter { at, text: text.into(), over: false };
+    for (own, own_shown, every, every_shown) in [
+        ("=SUM(@A2:A4*2)+N(\"Old\")", "38", "=SUM(A2:A4*2)+N(\"Old\")", "110"),
+        ("=SUM(@$A$2:$A$4*2)+N(\"Old\")", "38", "=SUM($A$2:$A$4*2)+N(\"Old\")", "110"),
+        ("=@A2:A4*2+N(\"Old\")", "38", "=SUM(A2:A4)+N(\"Old\")", "55"),
+    ] {
+        commit(vec![typed(one, own), typed(all, every)]);
+        let list = [(one, own.to_owned(), own_shown.to_owned()), (all, every.to_owned(), every_shown.to_owned())];
+        assert_eq!(found("Old", false), list);
+        assert_eq!(found(own, true), list[..1], "{own}");
+        assert_eq!(found(every, true), list[1..], "{every}");
+        // The list, one cell after another, then both at once.
+        for only in [Some(one), Some(all), None] {
+            commit(vec![typed(one, own), typed(all, every)]);
+            commit(vec![ModelChange::Replace { scope: scope.clone(), options: options("Old", false), replacement: "New".into(), only }]);
+            let expected = list.clone().map(|(at, formula, value)| {
+                let changed = only.is_none_or(|only| only == at);
+                (at, if changed { formula.replace("Old", "New") } else { formula }, value)
+            });
+            assert_eq!(found("N(", false), expected, "{only:?}");
+        }
+    }
+    // A spill is found by its `#` and an `@` by itself.
+    commit(vec![typed(one, "=SEQUENCE(3)"), typed(at(9, 6), "=SUM(F3#)"), typed(all, "=SUM(@A2:A4*2)")]);
+    assert_eq!(found("=SUM(F3#)", true), [(at(9, 6), "=SUM(F3#)".to_owned(), "6".to_owned())]);
+    assert_eq!(found("@", false), [(all, "=SUM(@A2:A4*2)".to_owned(), "38".to_owned())]);
+}
+
+/// Under Manual calculation a copied, filled or sorted formula shows the value of the cell it comes from until it is
+/// calculated, as with the workbook's own commands (Excel 16.0.20625.20108, engine case manual-range-ops; manual-sort and
+/// manual-fill of the reviewer's findings).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn what_a_person_fills_pastes_or_sorts_keeps_its_shown_value_in_manual() {
+    use calc_skin::{FillDirection, FillHandleChoice, PasteContents, PastePart, RowSort};
+    type Commit<'a> = &'a dyn Fn(ModelChange);
+    type Copy<'a> = &'a dyn Fn(Area);
+    type Seen = ((u32, u32), (u32, u32));
+    // What the cells `seen` show after `act` in Manual, after Undo and Redo, and once calculated. A1 becomes 10 before it.
+    let check = |name: &str, before: &[(u32, u32, &str)], act: &dyn Fn(Sheet, Commit, Copy), seen: Seen, pending: &[&str], calculated: &[&str]| {
+        let (host, sheet) = localized_workbook();
+        let operator = port(&host);
+        let at = |(row, column)| Key(sheet.0, sheet.1, row, column);
+        let sequence = std::cell::Cell::new(0);
+        let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let commit = |changes: Vec<Change>| {
+            sequence.set(sequence.get() + 1);
+            let stamp = stamp();
+            operator.commit(Batch { workbook: Some(stamp.workbook), base: Some(stamp.model), ..batch(sequence.get(), changes) })
+                .unwrap_or_else(|refusal| panic!("{name}: {refusal:?}"));
+            while host.advance() {}
+        };
+        let run = |operation| {
+            operator.run(operation).unwrap();
+            while host.advance() {}
+        };
+        let shown = || ask(&operator, query::Cells { interest: Interest::Area(Area(at(seen.0), at(seen.1))) })
+            .cells.iter().map(|cell| cell.text.clone()).collect::<Vec<_>>();
+        commit(before.iter().map(|&(row, column, text)| enter(at((row, column)), text)).collect());
+        run(Operation::SetCalculation(calc_skin::CalculationMode::Manual));
+        commit(vec![enter(at((1, 1)), "10")]);
+        let first = std::cell::RefCell::new(Vec::new());
+        act(sheet, &|change| {
+            first.replace(shown());
+            commit(vec![Change::Model(change)]);
+        }, &|from| run(Operation::CopyCells { workbook: stamp().workbook, copy: 1, from }));
+        assert_eq!(shown(), pending, "{name}");
+        run(Operation::Undo);
+        assert_eq!(shown(), *first.borrow(), "{name}, undone");
+        run(Operation::Redo);
+        assert_eq!(shown(), pending, "{name}, redone");
+        run(Operation::Calculate { scope: SourceRef::Workbook });
+        assert_eq!(shown(), calculated, "{name}, calculated");
+    };
+    let area = |sheet: Sheet, from: (u32, u32), to: (u32, u32)| Area(Key(sheet.0, sheet.1, from.0, from.1), Key(sheet.0, sheet.1, to.0, to.1));
+
+    let amounts = [(1, 1, "1"), (2, 1, "2"), (3, 1, "3"), (1, 2, "=A1*2")];
+    let fills: [(&str, &dyn Fn(Sheet) -> ModelChange); 3] = [
+        ("Fill Down", &|s| ModelChange::FillRange { selected: area(s, (1, 2), (3, 2)), direction: FillDirection::Down }),
+        ("fill handle", &|s| ModelChange::ExtendFill { from: area(s, (1, 2), (1, 2)), to: area(s, (2, 2), (3, 2)), invert_series: false, lists: vec![] }),
+        ("Copy Cells", &|s| ModelChange::ExtendFillWithChoice { from: area(s, (1, 2), (1, 2)), to: area(s, (2, 2), (3, 2)), choice: FillHandleChoice::Copy, lists: vec![] }),
+    ];
+    for (name, change) in fills {
+        check(name, &amounts, &|s, commit, _| commit(change(s)), ((1, 2), (3, 2)), &["2", "2", "2"], &["20", "4", "6"]);
+    }
+
+    let special = |transpose, arithmetic| PasteContents::Special { part: PastePart::All, transpose, skip_blanks: false, arithmetic };
+    for (name, contents) in [("Paste Formulas", PasteContents::Formulas), ("Paste Special", special(false, None))] {
+        check(name, &amounts, &|s, commit, copy| {
+            copy(area(s, (1, 2), (1, 2)));
+            commit(ModelChange::PasteCopied { copy: 1, to: area(s, (2, 2), (3, 2)), contents: contents.clone() });
+        }, ((1, 2), (3, 2)), &["2", "2", "2"], &["20", "4", "6"]);
+    }
+    let totals = [(1, 1, "1"), (1, 2, "=$A$1*2"), (2, 2, "=$A$1*3"), (1, 4, "5")];
+    for (name, contents) in [("Transpose", PasteContents::AllTransposed), ("Paste Special, Transpose", special(true, None))] {
+        check(name, &totals, &|s, commit, copy| {
+            copy(area(s, (1, 2), (2, 2)));
+            commit(ModelChange::PasteCopied { copy: 1, to: area(s, (3, 4), (3, 4)), contents: contents.clone() });
+        }, ((3, 4), (3, 5)), &["2", "3"], &["20", "30"]);
+    }
+    // A sum is another formula than the copied one, and marked cells changed since give what they hold now (Excel 16.0.20729).
+    check("Paste Special, Add", &totals, &|s, commit, copy| {
+        copy(area(s, (1, 2), (1, 2)));
+        commit(ModelChange::PasteCopied { copy: 1, to: area(s, (1, 4), (1, 4)), contents: special(false, Some(calc_skin::PasteArithmetic::Add)) });
+    }, ((1, 4), (1, 4)), &["25"], &["25"]);
+    check("changed source", &totals, &|s, commit, copy| {
+        copy(area(s, (1, 2), (1, 2)));
+        commit(ModelChange::Enter { at: Key(s.0, s.1, 1, 2), text: "7".into(), over: false });
+        commit(ModelChange::PasteCopied { copy: 1, to: area(s, (1, 4), (1, 4)), contents: PasteContents::Formulas });
+    }, ((1, 4), (1, 4)), &["7"], &["7"]);
+
+    let rows = [(1, 1, "3"), (2, 1, "1"), (3, 1, "2"), (1, 2, "=A1*2"), (2, 2, "=A2*2"), (3, 2, "=A3*2")];
+    check("Sort", &rows, &|s, commit, _| commit(ModelChange::SortRows {
+        selected: area(s, (1, 1), (3, 2)), keys: vec![RowSort { column: 0, descending: false }], header: false, case_sensitive: false, orders: vec![],
+    }), ((1, 2), (3, 2)), &["2", "4", "6"], &["2", "4", "20"]);
+    check("Put on top", &rows, &|s, commit, _| {
+        let fill = CellFormatting { fill_color: Some(FormatColor::Rgb([255, 255, 0])), ..Default::default() };
+        commit(ModelChange::FormatCells { areas: vec![area(s, (3, 1), (3, 1))], format: Box::new(fill) });
+        commit(ModelChange::SortOnTop { selected: area(s, (1, 1), (3, 2)), at: Key(s.0, s.1, 3, 1), by: CellFilter::Fill });
+    }, ((1, 2), (3, 2)), &["4", "6", "2"], &["4", "20", "2"]);
+    let table = [(1, 1, "1"), (2, 1, "Key"), (2, 2, "Total"), (3, 1, "3"), (4, 1, "1"), (5, 1, "2"), (3, 2, "=A3*$A$1"), (4, 2, "=A4*$A$1"), (5, 2, "=A5*$A$1")];
+    check("Reapply", &table, &|s, commit, _| {
+        commit(ModelChange::CreateTable { selected: area(s, (2, 1), (5, 2)), headers: true, style: None, name: None });
+        commit(ModelChange::SortRows {
+            selected: area(s, (3, 1), (5, 2)), keys: vec![RowSort { column: 0, descending: false }], header: false, case_sensitive: false, orders: vec![],
+        });
+        commit(ModelChange::SetColumnFilter { at: Key(s.0, s.1, 2, 1), values: vec!["2".into(), "3".into(), "9".into()], blank: false, clear: false });
+        commit(ModelChange::Enter { at: Key(s.0, s.1, 3, 1), text: "9".into(), over: false });
+        commit(ModelChange::ReapplyFilter { at: Key(s.0, s.1, 2, 1) });
+    }, ((3, 2), (5, 2)), &["2", "3", "1"], &["20", "30", "90"]);
+}
+
+/// The same on every worksheet of a group.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_fill_on_grouped_sheets_keeps_each_sheets_shown_value_in_manual() {
+    let (host, first) = localized_workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    operator.commit(revised(1, stamp(), ModelChange::InsertWorksheetAfter { after: first })).unwrap();
+    let sheets = [first, ask(&operator, query::Summary).sheets[1].sheet];
+    let at = |sheet: Sheet, row, column| Key(sheet.0, sheet.1, row, column);
+    let commit = |id, changes| {
+        let stamp = stamp();
+        operator.commit(Batch { workbook: Some(stamp.workbook), base: Some(stamp.model), ..batch(id, changes) }).unwrap();
+        while host.advance() {}
+    };
+    let run = |operation| {
+        operator.run(operation).unwrap();
+        while host.advance() {}
+    };
+    commit(2, sheets.iter().zip(["1", "2"]).flat_map(|(&sheet, amount)| [enter(at(sheet, 1, 1), amount), enter(at(sheet, 1, 2), "=$A$1*2")]).collect());
+    run(Operation::SetCalculation(calc_skin::CalculationMode::Manual));
+    commit(3, sheets.iter().map(|&sheet| enter(at(sheet, 1, 1), "10")).collect());
+    commit(4, sheets.iter().map(|&sheet| Change::Model(ModelChange::FillRange {
+        selected: Area(at(sheet, 1, 2), at(sheet, 2, 2)), direction: calc_skin::FillDirection::Down,
+    })).collect());
+    let shown = || sheets.map(|sheet| shown_text(&operator, at(sheet, 2, 2)));
+    assert_eq!(shown(), ["2", "4"]);
+    run(Operation::Calculate { scope: SourceRef::Workbook });
+    assert_eq!(shown(), ["20", "20"]);
+}
+
+/// The Model map: a workbook that was saved while its model ran opens with the same figures, and its clock goes on
+/// from there. Starting at tick 0 would give the model other results just by opening it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_model_goes_on_from_the_tick_it_was_saved_at() {
+    use std::time::Duration;
+
+    let (host, sheet) = workbook();
+    host.enable_model_clock();
+    let operator = port(&host);
+    let at = |sheet: Sheet, row: u32| Key(sheet.0, sheet.1, row, 2);
+    let choice = IterationChoice { enabled: true, max_iterations: 100, max_change_bits: 1e-300f64.to_bits() };
+    let mut put = |number: u64, changes: Vec<Change>| {
+        let mut batch = batch(number, changes);
+        batch.base = Some(operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model);
+        operator.commit(batch).unwrap();
+        while host.advance() {}
+    };
+    put(1, vec![
+        Change::Model(ModelChange::Iteration(choice)),
+        enter(at(sheet, 1), "1"), enter(at(sheet, 2), "FALSE"), enter(at(sheet, 3), "0"), enter(at(sheet, 4), "0"),
+    ]);
+    put(2, vec![enter(at(sheet, 5), r#"=RTD("DnaCalc.Clock",,"m","tick",B1,B2,B3,B4)"#)]);
+    put(3, vec![enter(at(sheet, 6), "=100+B5")]);
+    for step in 1..=3 {
+        put(3 + step, vec![enter(at(sheet, 3), &step.to_string())]);
+    }
+    fn read(port: &impl WorkbookPort, key: Key) -> RawValue {
+        ask(port, query::Cells { interest: Interest::Area(Area(key, key)) }).cells[0].shown.value.clone()
+    }
+    let number = |value: f64| RawValue::Number { bits: value.to_bits() };
+    assert_eq!((read(&operator, at(sheet, 5)), read(&operator, at(sheet, 6))), (number(3.0), number(103.0)));
+
+    let mut saved = Vec::new();
+    host.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
+    let again = HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let sheet = Sheet::of(again.host().sheets()[0].id());
+    let host = SkinHost::new(again);
+    host.enable_model_clock();
+    while host.advance() {}
+    let operator = port(&host);
+    assert_eq!((read(&operator, at(sheet, 5)), read(&operator, at(sheet, 6))), (number(3.0), number(103.0)));
+    let mut step = batch(1, vec![enter(at(sheet, 3), "4")]);
+    step.base = Some(operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model);
+    operator.commit(step).unwrap();
+    while host.advance() {}
+    assert!(!host.advance_model_clock(Duration::from_secs(5)), "the clock is still paused");
+    assert_eq!((read(&operator, at(sheet, 5)), read(&operator, at(sheet, 6))), (number(4.0), number(104.0)));
+}
+
+/// A chart's labels may be the results of formulas: they are labels, as typed ones are, and no series of their own.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_chart_takes_texts_that_formulas_give_as_its_labels() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    operator.commit(batch(1, vec![
+        enter(at(1, 1), "=\"B\"&\"ay\""), enter(at(1, 2), "=\"Ta\"&\"ken\""),
+        enter(at(2, 1), "=\"Bay \"&1"), enter(at(2, 2), "4"), enter(at(3, 1), "=\"Bay \"&2"), enter(at(3, 2), "6"),
+    ])).unwrap();
+    while host.advance() {}
+    let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    operator.commit(revised(2, stamp, ModelChange::InsertChart {
+        selected: Area(at(1, 1), at(3, 2)), chart: ChartChoice::Column, shown: Area(at(5, 1), at(25, 10)), by_rows: None,
+    })).unwrap();
+    while host.advance() {}
+    let chart = host.with_session(SelectionCause::Open, |session| {
+        session.host().model().definitions().charts(sheet.id()).to_vec()
+    }).remove(0);
+    let formula = |data: &Option<calc_doc_model::ChartData>| data.as_ref().and_then(|data| data.formula.clone());
+    let series: Vec<_> = chart.plots[0].series.iter()
+        .map(|one| (formula(&one.name), formula(&one.categories), formula(&one.values))).collect();
+    assert_eq!(series, [(Some("Sheet1!$B$1".into()), Some("Sheet1!$A$2:$A$3".into()), Some("Sheet1!$B$2:$B$3".into()))]);
+}
+
+/// Under Manual calculation a page hears at once that every result further on is old, and not only those of the formulas
+/// that read the changed cell themselves.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_watched_result_further_on_is_told_old_under_manual_calculation() {
+    let (host, sheet) = workbook();
+    let port = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    port.commit(batch(1, vec![enter(at(1), "4"), enter(at(2), "=A1+1"), enter(at(3), "=A2+1"), enter(at(4), "=A3+1")])).unwrap();
+    while host.advance() {}
+    host.with_session(SelectionCause::Open, |session| {
+        assert!(session.dispatch(calc_host::SkinIntent::SetCalcMode(calc_host::CalcMode::Manual)).accepted());
+    });
+    let watch = port.watch(WorkbookQuery::Cells { interest: Interest::Area(Area(at(4), at(4))) }, BUDGET).unwrap();
+    while port.next_frame().unwrap().is_some() {}
+    port.commit(batch(2, vec![enter(at(1), "11")])).unwrap();
+    let mut told = false;
+    while let Some(frame) = port.next_frame().unwrap() {
+        told |= frame.updates.iter().any(|update| matches!(update, Update::Ready { watch: of, .. } if *of == watch));
+    }
+    assert!(told);
+    let cell = ask(&port, query::Cells { interest: Interest::Area(Area(at(4), at(4))) }).cells.remove(0);
+    assert!(matches!(cell.shown.provenance, Provenance::Stale { .. }), "{:?}", cell.shown.provenance);
+}
+
+/// What a person deletes does not go out with the next copy of the workbook: no cell, no deleted worksheet and no
+/// leftover of the file it came from keeps the text.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_deleted_text_is_not_in_the_saved_file() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |sheet: Sheet, row, column| Key(sheet.0, sheet.1, row, column);
+    let saved = |host: &SkinHost| {
+        let mut saved = Vec::new();
+        host.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
+        saved
+    };
+    let opened = |bytes: Vec<u8>| {
+        SkinHost::new(HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap())
+    };
+    let sheets = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| {
+        session.host().sheets().iter().map(|sheet| Sheet::of(sheet.id())).collect::<Vec<_>>()
+    });
+    let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    operator.commit(revised(1, stamp, ModelChange::CopySheet { sheet, before: None })).unwrap();
+    let all = sheets(&host);
+    operator.commit(batch(2, vec![
+        enter(at(all[0], 1, 1), "Book"), enter(at(all[0], 1, 2), "Fee waiver"), enter(at(all[0], 2, 1), "Atlas"),
+        enter(at(all[1], 1, 1), "Hardship"), enter(at(all[1], 2, 1), "Atlas"),
+    ])).unwrap();
+    while host.advance() {}
+
+    let host = opened(saved(&host));
+    let (operator, all) = (port(&host), sheets(&host));
+    operator.commit(batch(1, vec![enter(at(all[0], 1, 2), "")])).unwrap();
+    let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    operator.commit(revised(2, stamp, ModelChange::DeleteSheet { sheet: all[1], confirmed: true })).unwrap();
+    let file = saved(&host);
+    let document = calc_doc::open(Arc::new(MemorySource::new(file.clone())), &OpenPolicy::default()).unwrap();
+    for part in document.package().parts() {
+        let bytes = document.package().read_part(part.name()).unwrap();
+        for text in ["Fee waiver", "Hardship"] {
+            assert!(!bytes.windows(text.len()).any(|held| held == text.as_bytes()), "{text} is in {}", part.name());
+        }
+    }
+    let host = opened(file);
+    let (operator, all) = (port(&host), sheets(&host));
+    let cells = ask(&operator, query::Cells { interest: Interest::Area(Area(at(all[0], 1, 1), at(all[0], 2, 1))) }).cells;
+    assert_eq!(cells.iter().map(|cell| cell.text.as_str()).collect::<Vec<_>>(), ["Book", "Atlas"]);
+}
+
+/// Undo of a change on a hidden worksheet, as the Notebook's own, leaves the person on the worksheet they look at.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn undo_of_a_change_on_a_hidden_worksheet_stays_on_the_one_in_view() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    operator.commit(revised(1, stamp(), ModelChange::CopySheet { sheet, before: None })).unwrap();
+    let hidden = host.with_session(SelectionCause::Open, |session| Sheet::of(session.host().sheets()[1].id()));
+    operator.commit(revised(2, stamp(), ModelChange::SetSheetHidden { sheet: hidden, hidden: true })).unwrap();
+    let select = |sheet: Sheet, number| {
+        let at = Key(sheet.0, sheet.1, 2, 2);
+        operator.select(Selection { seq: 100, target: target(at), active: Some(at), grouped: vec![], item: None }, number).unwrap();
+    };
+    select(hidden, 1);
+    operator.commit(batch(3, vec![enter(Key(hidden.0, hidden.1, 1, 1), "40")])).unwrap();
+    select(sheet, 2);
+    operator.run(Operation::Undo).unwrap();
+    let active = host.with_session(SelectionCause::Open, |session| session.selection().active.map(|at| Sheet::of(at.sheet())));
+    assert_eq!(active, Some(sheet));
+}
+
+/// A Notebook or App that shows a chart loses it when the chart is deleted, and the next chart doesn't
+/// come in its place. Undo of the deletion gives it back.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn what_stands_on_a_deleted_chart_never_takes_the_next_one() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let revise = |number, change| {
+        let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        operator.commit(revised(number, stamp, change)).unwrap();
+        while host.advance() {}
+    };
+    let chart = || ModelChange::InsertChart {
+        selected: Area(at(1, 1), at(3, 1)), chart: ChartChoice::Column, shown: Area(at(5, 1), at(25, 10)), by_rows: None,
+    };
+    operator.commit(batch(1, vec![enter(at(1, 1), "4"), enter(at(2, 1), "6"), enter(at(3, 1), "9")])).unwrap();
+    while host.advance() {}
+    revise(2, chart());
+    let id = calc_doc_model::AnchorId(std::num::NonZeroU128::new(12).unwrap());
+    let name = || host.with_session(SelectionCause::Open, |session| {
+        session.host().model().definitions().charts(sheet.id())[0].name.clone()
+    });
+    let stands = || host.with_session(SelectionCause::Open, |session| {
+        session.host().model().view_part().anchor(id).unwrap().object_target().map(|(_, name)| name.to_owned())
+    });
+    let first = name();
+    host.with_session(SelectionCause::Open, |session| {
+        let anchor = calc_doc_model::ViewAnchor::object(id, session.host().model().sheets()[0].key(), first.clone());
+        let part = calc_doc_model::ViewPart::default().with_anchor(anchor);
+        assert!(session.dispatch(calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::View(part.into())] }).accepted());
+    });
+    assert_eq!(stands(), Some(first.clone()));
+    revise(3, ModelChange::DeleteObjects { sheet, names: vec![first.clone()] });
+    assert_eq!(stands(), None);
+    host.with_session(SelectionCause::Open, |session| assert!(session.dispatch(calc_host::SkinIntent::Undo).accepted()));
+    assert_eq!(stands(), Some(first.clone()));
+    revise(4, ModelChange::DeleteObjects { sheet, names: vec![first.clone()] });
+    revise(5, chart());
+    assert_eq!(stands(), None);
 }

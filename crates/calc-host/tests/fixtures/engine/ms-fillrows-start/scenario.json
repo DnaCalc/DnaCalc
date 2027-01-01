@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fillrows-start",
+  "shape": [
+    "fillrows"
+  ],
+  "source": {
+    "author": "J Clark",
+    "section": "FillDown with a hidden source row",
+    "url": "https://stackoverflow.com/questions/36893933/excel-vba-filldown-not-working-when-sheet-has-an-autofilter-applied-row-cont",
+    "statement": "The question reports a different fill source when AutoFilter hides the row holding the intended formula. Identify the source using distinct values."
+  },
+  "description": "Reject the first row and check which cell supplies the next visible row.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": "units",
+          "C1": "price",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "C3": 33,
+          "C4": 44,
+          "A1": "key",
+          "A2": "y",
+          "A3": "x",
+          "A4": "x",
+          "C2": "=B2*10",
+          "F1": "=SUM(C2:C4)",
+          "F2": "=SUBTOTAL(109,C2:C4)",
+          "F3": "=ISFORMULA(C3)",
+          "F4": "=IFERROR(FORMULATEXT(C4),\"plain\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:C4",1,"x"],
+    ["fill-down","Grid!C2:C4"],
+    ["set","Grid!B3",7],
+    ["filter-off","Grid"],
+    ["fill-down","Grid!C2:C4"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

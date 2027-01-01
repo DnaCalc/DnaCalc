@@ -300,8 +300,9 @@ pub fn cells_of([top, left, bottom, right]: [u32; 4]) -> String {
     if (top, left) == (bottom, right) { a1(top, left) } else { format!("{}:{}", a1(top, left), a1(bottom, right)) }
 }
 
+/// `'My sheet'!B2:C5`, with each apostrophe of the name twice.
 fn full(sheet: &str, area: [u32; 4]) -> Vec<u16> {
-    wide(&format!("'{sheet}'!{}", cells_of(area)))
+    wide(&format!("'{}'!{}", sheet.replace('\'', "''"), cells_of(area)))
 }
 
 impl Program for Through {
@@ -403,5 +404,19 @@ impl Drop for Through {
     fn drop(&mut self) {
         // SAFETY: the engine is freed once, with its workbook.
         unsafe { (self.library.dna_engine_free)(self.engine) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A name between quotes has each of its apostrophes twice, as in a formula.
+    #[test]
+    fn a_full_address_names_the_sheet_of_the_case() {
+        let named = |sheet, area| String::from_utf16_lossy(&full(sheet, area)).trim_end_matches('\0').to_owned();
+        assert_eq!(named("My sheet", [2, 2, 2, 2]), "'My sheet'!B2");
+        assert_eq!(named("O'Brien", [2, 2, 5, 3]), "'O''Brien'!B2:C5");
+        assert_eq!(named("Jan ''26", [1, 1, 1, 1]), "'Jan ''''26'!A1");
     }
 }

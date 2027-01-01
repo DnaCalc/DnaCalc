@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fitpaths-dtrialtrend",
+  "shape": [
+    "fitpaths"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "TREND function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/trend-function",
+    "statement": "TREND fits a line and returns predicted values. Compare predictions when the size of the input or the intercept changes."
+  },
+  "description": "Grow TREND predictions beside the database during each trial.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "K",
+          "A2": 1,
+          "E1": "K",
+          "D1": "=DCOUNT(A1:A12,,E1:E2)+0*B1",
+          "C2": 5,
+          "C3": 8,
+          "B1": 3,
+          "H1": "=TREND({1;2},{1;2},SEQUENCE(B1))"
+        },
+        "data_tables": [
+          [
+            "C1:D3",
+            null,
+            "B1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C3",4],
+    ["calculate-full"],
+    ["set","Grid!B1",6],
+    ["calculate-full"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

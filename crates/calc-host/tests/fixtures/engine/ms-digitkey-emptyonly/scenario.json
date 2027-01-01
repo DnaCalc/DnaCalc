@@ -1,0 +1,58 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-digitkey-emptyonly",
+  "shape": [
+    "digitkey"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "Excel custom number formats",
+    "url": "https://exceljet.net/articles/custom-number-formats",
+    "statement": "A custom number format can use separate sections for positive numbers, negative numbers, zero and text. Test which filters select the resulting labels."
+  },
+  "description": "Add a literal prefix to text, including a formula returning empty text.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "value",
+          "B1": "cost",
+          "A2": 3,
+          "A3": -3,
+          "A4": 0,
+          "A5": "=\"3\"",
+          "A6": "=\"x\"",
+          "A7": "=\"\"",
+          "A8": null,
+          "D1": "=SUBTOTAL(9,B2:B8)",
+          "E1": "=SUBTOTAL(103,A2:A8)",
+          "F1": "=COUNTBLANK(A2:A8)",
+          "G1": "=SUBTOTAL(109,B2:B8)",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "B5": 8,
+          "B6": 16,
+          "B7": 32,
+          "B8": 64
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["number-format","Grid!A2:A8","0;-0;0;\"p\"@"],
+    ["filter","Grid!A1:B8",1,"="],
+    ["filter","Grid!A1:B8",1,"<>"],
+    ["filter","Grid!A1:B8",1,"=3"],
+    ["filter","Grid!A1:B8",1,"=0"],
+    ["filter","Grid!A1:B8",1,"=same"],
+    ["filter","Grid!A1:B8",1,"=p3"],
+    ["filter","Grid!A1:B8",1,"=*"],
+    ["filter","Grid!A1:B8",1,"<>3"],
+    ["filter","Grid!A1:B8",1,">0"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

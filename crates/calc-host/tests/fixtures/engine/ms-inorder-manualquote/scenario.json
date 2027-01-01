@@ -1,0 +1,57 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-inorder-manualquote",
+  "shape": [
+    "inorder"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "SHEETS function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/sheets-function",
+    "statement": "SHEETS counts sheets in a reference, including a named 3-D reference. Compare how workbook names and literal references respond to edits."
+  },
+  "description": "Rename the first endpoint in manual mode. Calculate one cell, then the entire sheet.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUM(Parts)",
+          "A2": "=SUM(North:East!A1)",
+          "A3": "=SHEETS(Parts)",
+          "B1": "=VSTACK(Parts)",
+          "C1": "=FORMULATEXT(A2)",
+          "D1": "=TEXTJOIN(\"/\",FALSE,B1#)"
+        }
+      },
+      {
+        "name": "North",
+        "cells": {
+          "A1": 1
+        }
+      },
+      {
+        "name": "East",
+        "cells": {
+          "A1": 2
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Parts",
+        "refers_to": "=North:East!$A$1"
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["rename-sheet","North","One End"],
+    ["calculate-range","Grid!A1"],
+    ["calculate-sheet","Grid"],
+    ["calc-mode","automatic"],
+    ["rename-sheet","One End","North"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

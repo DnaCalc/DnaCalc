@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankties-order",
+  "shape": [
+    "rankties"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "SORTBY function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/sortby-function",
+    "statement": "SORTBY orders its first argument using one or more arrays. Change ties, sort direction and the types of individual keys."
+  },
+  "description": "Reverse the primary order and edit the new winner before creating a tie.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "B1": 10,
+          "B2": 20,
+          "D2": 15,
+          "D1": "=INDEX(SORTBY(B1:B2,A1:A2,C1,D1:D2,1),1)",
+          "C1": 1
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",12],
+    ["set","Grid!C1",-1],
+    ["set","Grid!B2",23],
+    ["set","Grid!C1",1],
+    ["set","Grid!A2",1],
+    ["set","Grid!D2",5],
+    ["set","Grid!A2",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-spillturn-roworder",
+  "shape": [
+    "spillturn"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.CalculateRowMajorOrder",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculaterowmajororder",
+    "statement": "This method calculates cells in row order from the top left. Compare the result with ordinary range calculation when a spill changes size."
+  },
+  "description": "Calculate three readers and the anchor in one rectangle. Compare ordinary range calculation and row-major calculation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "D3": "=SEQUENCE(A1,1,10)",
+          "H1": "=SUM(D4:D5)",
+          "H2": "=SUM(D4,D5)",
+          "H3": "=SUM(D4:D5)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",3],
+    ["calculate-range","Grid!D1:H5"],
+    ["calculate"],
+    ["set","Grid!A1",1],
+    ["calculate"],
+    ["set","Grid!A1",3],
+    ["calculate-row-major","Grid!D1:H5"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

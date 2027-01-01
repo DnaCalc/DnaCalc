@@ -1,0 +1,58 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-digitkey-exactnum",
+  "shape": [
+    "digitkey"
+  ],
+  "source": {
+    "author": "Stack Overflow",
+    "section": "Excel Filter Numbers ending in zero",
+    "url": "https://stackoverflow.com/questions/40422486/excel-filter-numbers-ending-in-zero",
+    "statement": "A user asks how to find values ending in zero after applying a one-decimal format. Compare exact, wildcard and numeric filters when different values display alike."
+  },
+  "description": "Compare 0.3, two formulas for it and two nearby inputs under General.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "B1": "val",
+          "D1": "=SUBTOTAL(9,B2:B6)",
+          "E1": "=SUBTOTAL(103,A2:A6)",
+          "F1": "=A3-A2",
+          "G1": "=A4-A2",
+          "H1": "=SUM(A2:A6)",
+          "I1": "=SUMIF(A2:A6,A2,B2:B6)",
+          "J1": "=A2=A3",
+          "K1": "=A2=A4",
+          "L1": "=FORMULATEXT(A3)",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "B5": 8,
+          "B6": 16,
+          "A2": 0.3,
+          "A3": "=0.1+0.2",
+          "A4": "=3/10",
+          "A5": 0.299,
+          "A6": 0.301
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["number-format","Grid!A2:A6","General"],
+    ["filter","Grid!A1:B6",1,"=0.3"],
+    ["filter","Grid!A1:B6",1,"=0.30"],
+    ["filter","Grid!A1:B6",1,"=30%"],
+    ["filter","Grid!A1:B6",1,"<>0.3"],
+    ["filter","Grid!A1:B6",1,">0.3"],
+    ["filter","Grid!A1:B6",1,"<0.3"],
+    ["filter","Grid!A1:B6",1,">=0.3"],
+    ["filter","Grid!A1:B6",1,"<=0.3"],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

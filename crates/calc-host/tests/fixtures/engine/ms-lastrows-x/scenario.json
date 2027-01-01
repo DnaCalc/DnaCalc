@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-x",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Iterative calculation",
+    "url": "https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel",
+    "statement": "Excel can calculate circular references by iteration. Check when a dependent sees the current value as a lookup starts and stops selecting its own cell."
+  },
+  "description": "Switch XLOOKUP away from its own cell, edit the result and return to the cycle.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "B1": 10,
+          "B2": 20,
+          "C1": 2,
+          "D1": 0,
+          "F1": "=B3*10",
+          "B3": "=XLOOKUP(C1,A1:A3,B1:B3)+1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      1e-06
+    ]
+  },
+  "steps": [
+    ["set","Grid!C1",3],
+    ["calculate"],
+    ["calculate"],
+    ["set","Grid!B1",11],
+    ["calculate"],
+    ["set","Grid!C1",2],
+    ["set","Grid!B2",25],
+    ["set","Grid!C1",3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

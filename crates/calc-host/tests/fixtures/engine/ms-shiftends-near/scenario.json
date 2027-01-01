@@ -1,0 +1,29 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-shiftends-near",
+  "shape": [
+    "shiftends"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Excel specifications and limits",
+    "url": "https://support.microsoft.com/en-us/excel/excel-specifications-and-limits",
+    "statement": "Excel has 1,048,576 rows and 16,384 columns. Test whether a surviving area retains the worksheet boundary when rows or columns are removed."
+  },
+  "description": "Move the same one-cell range one row away from the edge.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": "=ROWS(A1048575:A1048575)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["delete-rows","Grid",2,1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

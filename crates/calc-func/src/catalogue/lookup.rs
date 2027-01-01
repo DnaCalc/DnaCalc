@@ -1357,7 +1357,8 @@ fn matched(
                 let [area] = reference.areas() else {
                     return Err(ref_error);
                 };
-                let at = if area.cell_count() == 1 {
+                // An array formula reads the first cell (Excel 16.0.20729, engine cases ms-rankcut-match and -codes).
+                let at = if area.cell_count() == 1 || services.whole_arrays() {
                     area.first()
                 } else {
                     let caller = services
@@ -1962,8 +1963,9 @@ fn looked_up(
             // Excel reads on past the reference given, from its first cell down a column and
             // along a row or a single cell, and past the sheet's edge a blank (Excel 16.0.20625,
             // Touchstone 2026-12-12, dc-om0ag: `=LOOKUP(4,{1;2;3;4;5},D1)` is G1,
-            // `...,D1:D2)` D4, `...,D1:E1)` G1, `...,G!D1048575:D1048576)` blank). The engine
-            // files the cell read as one of the formula's inputs.
+            // `...,D1:D2)` D4, `...,D1:E1)` G1, `...,G!D1048575:D1048576)` blank). The formula
+            // does not follow from that cell when the keys are an array: LOOKUP finds its new value only when it is
+            // calculated for another reason (Excel 16.0.20729, engine cases lookuppast-*).
             Grid::Area { area, index } => {
                 let first = area.first();
                 let (row, column) = if along_row {
@@ -1976,7 +1978,10 @@ fn looked_up(
                     .zip(u32::try_from(column).ok())
                     .and_then(|(row, column)| CellKey::new(area.sheet(), row, column).ok())
                 {
-                    Some(key) => cell_value(site, services, index, key),
+                    Some(key) if matches!(grid, Grid::Area { .. }) => cell_value(site, services, index, key),
+                    Some(key) => reader(site, services, index)?.read_unfiled(key).map_err(|Unreadable| {
+                        Exit::Fault(FunctionFault::ReferenceUnreadable { id: site.id(), index })
+                    }),
                     None => Ok(CalcValue::empty()),
                 }
             }

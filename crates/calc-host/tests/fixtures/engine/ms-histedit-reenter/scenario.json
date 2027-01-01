@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-histedit-reenter",
+  "shape": [
+    "histedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "FREQUENCY function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/frequency-function",
+    "statement": "FREQUENCY groups values by intervals and returns an additional count above the highest interval. Test which values and intervals participate after edits."
+  },
+  "description": "Rewrite the bin expression after a clear. Alternate numeric coercion, a one-cell area, two cells and TAKE.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": -1,
+          "A2": 0,
+          "A3": 2,
+          "B1": 1,
+          "D1": "=FREQUENCY(A1:A3,IFERROR(B1,0))",
+          "F1": "=ROWS(D1#)",
+          "F2": "=SUM(D1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",null],
+    ["formula","Grid!D1","=FREQUENCY(A1:A3,IFERROR(B1,0))"],
+    ["formula","Grid!D1","=FREQUENCY(A1:A3,IFERROR(B1,0)+0)"],
+    ["formula","Grid!D1","=FREQUENCY(A1:A3,IFERROR(B1:B1,0))"],
+    ["formula","Grid!D1","=FREQUENCY(A1:A3,IFERROR(B1:B2,0))"],
+    ["formula","Grid!D1","=FREQUENCY(A1:A3,IFERROR(TAKE(B1:B2,1),0))"],
+    ["set","Grid!B1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

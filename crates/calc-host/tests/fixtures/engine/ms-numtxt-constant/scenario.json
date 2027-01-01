@@ -1,0 +1,31 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-numtxt-constant",
+  "shape": [
+    "numtxt"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "VSTACK function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/vstack-function",
+    "statement": "VSTACK appends arrays vertically. Compare how error handlers supply a generated array, selected range or scalar to a nested formula."
+  },
+  "description": "Stack a literal array selected by IFNA, then replace it with a scalar and restore it as the fallback.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "C1": "=ARRAYTOTEXT(VSTACK(IFNA({1;2},0)),1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!C1","=ARRAYTOTEXT(VSTACK(IFNA(A1,0)),1)"],
+    ["formula","Grid!C1","=ARRAYTOTEXT(VSTACK(IFNA(NA(),{1;2})),1)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

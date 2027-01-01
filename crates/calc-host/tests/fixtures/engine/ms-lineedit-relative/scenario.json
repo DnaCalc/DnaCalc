@@ -1,0 +1,52 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lineedit-relative",
+  "shape": [
+    "lineedit"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Mixed range endpoints",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-fml/src/reference/transform.rs#L869-L877",
+    "statement": "Implementation hypothesis. Deleting the absolute end of a mixed reference in a name invalidates that reference. Compare its sum with an intersection whose other name is Fixed."
+  },
+  "description": "Delete the fixed end of a mixed range named Growing. Compare the overlap with a plain sum of the same fixed block.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A4": 2,
+          "A5": 4,
+          "A6": 8,
+          "B5": 40,
+          "D1": "=SUM(Growing Fixed)",
+          "E1": "=ISFORMULA(D1)",
+          "F1": "=IFERROR(FORMULATEXT(D1),\"lost\")",
+          "G1": "=D1*10",
+          "H1": "=SUM(Fixed)",
+          "I1": "=SUM(Growing)",
+          "J1": "=SUM(Growing A4:A6)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Fixed",
+        "refers_to": "=Grid!$A$4:$A$6"
+      },
+      {
+        "name": "Growing",
+        "refers_to": "=Grid!$A$4:$A6"
+      }
+    ]
+  },
+  "steps": [
+    ["delete-rows","Grid",4,1],
+    ["set","Grid!A4",17],
+    ["insert-rows","Grid",4,1],
+    ["set","Grid!A4",23],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

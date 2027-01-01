@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-matchgrid-inline",
+  "shape": [
+    "matchgrid"
+  ],
+  "source": {
+    "author": "b_d_t on r/excel",
+    "section": "A quirk when REGEXEXTRACT returns a single value",
+    "url": "https://www.reddit.com/r/excel/comments/1mfazcw",
+    "statement": "The author reports that splitting an inline extraction can differ from splitting a cell containing the result and suggests INDEX. Extend the comparison to an explicit intersection inside a saved formula."
+  },
+  "description": "Switch from the first to all matches, then leave only one match. Read the split directly and inside a second formula.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a,b;c,d",
+          "A2": 0,
+          "B1": "([^;]+)",
+          "D1": "=TEXTSPLIT(@REGEXEXTRACT(A1,B1,A2),\",\")",
+          "D2": "=ARRAYTOTEXT(TEXTSPLIT(@REGEXEXTRACT(A1,B1,A2),\",\"),1)",
+          "D3": "=ARRAYTOTEXT(TEXTSPLIT(REGEXEXTRACT(A1,B1,A2),\",\"),1)",
+          "D4": "=ARRAYTOTEXT(TEXTSPLIT(INDEX(REGEXEXTRACT(A1,B1,A2),1,1),\",\"),1)",
+          "D5": "=FORMULATEXT(D2)",
+          "D6": "=FORMULATEXT(D3)",
+          "D7": "=ARRAYTOTEXT(D1#,1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",1],
+    ["set","Grid!A1","u,v,w"],
+    ["set","Grid!A2",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

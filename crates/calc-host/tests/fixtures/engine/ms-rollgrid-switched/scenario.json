@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rollgrid-switched",
+  "shape": [
+    "rollgrid"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Cell order with iteration enabled",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/recalc.rs#L52-L61",
+    "statement": "The code describes cell order for cycles and downstream readers when iteration is enabled. Test whether a reference in a branch that never runs can change that order."
+  },
+  "description": "Disable iteration and re-enable it between input changes.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "A2": 5,
+          "B1": "=IF(A1,D1+1,4)",
+          "B2": 3,
+          "D1": "=SCAN(0,B1:B2,LAMBDA(p,v,p+A2))"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.001
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["set","Grid!A2",9],
+    ["iteration",false],
+    ["set","Grid!A2",11],
+    ["iteration",true],
+    ["set","Grid!A2",9],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

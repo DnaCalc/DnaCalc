@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-shiftends-spillmanual",
+  "shape": [
+    "shiftends"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Dynamic array formulas and spilled array behavior",
+    "url": "https://support.microsoft.com/en-us/excel/dynamic-array-formulas-and-spilled-array-behavior",
+    "statement": "An array can change the number of cells it fills and can be blocked by content. Test a spill whose source reaches the last row."
+  },
+  "description": "Delete a row in manual mode. Calculate the readers first, then the anchor and then the readers again.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "='Data Set'!A1048576:A1048576",
+          "B1": "=ROWS(A1#)",
+          "C1": "=SUM(A1#)",
+          "D1": "=ISBLANK(A2)"
+        }
+      },
+      {
+        "name": "Data Set",
+        "cells": {
+          "A1048575": 2,
+          "A1048576": 5
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["delete-rows","Data Set",2,1],
+    ["calculate-range","Grid!B1:D1"],
+    ["calculate-range","Grid!A1"],
+    ["calculate-range","Grid!B1:D1"],
+    ["set","Data Set!A1048576",17],
+    ["calculate-sheet","Grid"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

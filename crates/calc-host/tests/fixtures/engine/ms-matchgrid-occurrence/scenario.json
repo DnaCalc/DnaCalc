@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-matchgrid-occurrence",
+  "shape": [
+    "matchgrid"
+  ],
+  "source": {
+    "author": "Leila Gharani, XelPlus",
+    "section": "Regex in Excel, REGEXREPLACE",
+    "url": "https://www.xelplus.com/regex-in-excel/",
+    "statement": "A zero occurrence replaces every match and negative positions count from the end. Compare a numbered replacement with alternative syntax at and beyond the last match."
+  },
+  "description": "Select all, last, missing and first matches using a named reference. Change case sensitivity and restore the dollar syntax.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a2 b3 C4",
+          "A2": 0,
+          "A3": 0,
+          "B1": "(?<item>[a-z])[0-9]",
+          "B2": "\\g<item>",
+          "D1": "=REGEXREPLACE(A1,B1,B2,A2,A3)",
+          "D2": "=REGEXREPLACE(A1,B1,\"$item\",A2,A3)",
+          "D3": "=IFERROR(LEN(D1),-1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",-1],
+    ["set","Grid!A2",3],
+    ["set","Grid!A3",1],
+    ["set","Grid!A2",1],
+    ["set","Grid!B2","$item"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

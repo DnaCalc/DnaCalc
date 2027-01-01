@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rankties-tiefree",
+  "shape": [
+    "rankties"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "Filter on top n values",
+    "url": "https://exceljet.net/formulas/filter-on-top-n-values",
+    "statement": "Bruns compares scores with a LARGE cutoff to select the top records. Test the boundary as a tie is made and broken."
+  },
+  "description": "Exchange the same ties without a reference between the lists.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "D1": 2,
+          "B1": "=FILTER(H1:H3,H1:H3=MAX(H1:H3))",
+          "A2": "=TRANSPOSE(FILTER(I1:I3,I1:I3=MAX(I1:I3)))",
+          "H1": 12,
+          "H2": 12,
+          "H3": 10,
+          "I1": 102,
+          "I2": "=IF(H2=12,101,102)",
+          "I3": 100,
+          "F1": "=SUM(B1#)",
+          "F2": "=SUM(A2#)",
+          "F3": "=B2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!H2",11],
+    ["calculate"],
+    ["set","Grid!H2",12],
+    ["set","Grid!H2",11],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

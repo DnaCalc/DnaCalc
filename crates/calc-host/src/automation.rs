@@ -59,7 +59,7 @@ pub(crate) mod clipboard;
 mod copy_marks;
 pub use crate::automation::clipboard::PageCopy;
 pub use crate::automation::find::FindSettings;
-pub use crate::runtime::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, MousePointer, RuntimeEvent, Subscription};
+pub use crate::runtime::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, MousePointer, RuntimeEvent, Subscription, WrittenCopy};
 mod formatting;
 pub use formatting::{set_autofit_measurement, with_autofit_measurement};
 mod protection;
@@ -84,7 +84,7 @@ mod form_design;
 pub(crate) mod macro_code;
 pub(crate) mod macro_editor;
 mod module_text;
-mod link_values;
+pub(crate) mod link_values;
 mod local_text;
 mod mail_links;
 mod more_members;
@@ -224,6 +224,10 @@ pub trait AutomationHost: ApplicationHost {
 
     /// Get a control by its VBA code name on a worksheet owned by this scope.
     fn worksheet_control(&self, _sheet: SheetId, _name: &str) -> Option<Reply> {
+        None
+    }
+    /// Left, top, width and height in points of the running ActiveX control `name` of `sheet`, once code moved or sized it.
+    fn moved_control(&self, _sheet: SheetId, _name: &str) -> Option<[f64; 4]> {
         None
     }
 
@@ -2067,6 +2071,20 @@ impl WorkbookAutomation {
     }
 
     fn change_link(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let changed = self.retarget_link(target, call)?;
+        let Some(replacement) = call.arg(1).as_text() else { return Ok(changed) };
+        self.with_write(|session| {
+            let path = crate::linked_books::full_path(&replacement, session.file_full_name()).unwrap_or_else(|| replacement.clone());
+            if let Some(receipt) = session.join_links(&path) {
+                Self::settle(session, receipt.recalc, call)?;
+                self.context_changed(session);
+            }
+            Ok(AutoValue::Empty)
+        })?;
+        Ok(changed)
+    }
+
+    fn retarget_link(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if !(2..=3).contains(&call.args.len()) {
             return Err(geometry::bad_count());
         }
@@ -2167,6 +2185,7 @@ impl WorkbookAutomation {
                 | ObjectKey::RangeFormat(held)
                 | ObjectKey::ShownFormat(held)
                 | ObjectKey::Characters { reference: held, .. }
+                | ObjectKey::Note { reference: held, .. }
                 | ObjectKey::RangeEdge {
                     reference: held, ..
                 }
@@ -2669,9 +2688,11 @@ impl ObjectModel for WorkbookAutomation {
         | ObjectKey::RangeFormat(reference)
         | ObjectKey::ShownFormat(reference)
         | ObjectKey::Characters { reference, .. }
+        | ObjectKey::Note { reference, .. }
         | ObjectKey::RangeEdge { reference, .. }
         | ObjectKey::RangeView { reference, .. }
-        | ObjectKey::Areas(reference) = &target.key
+        | ObjectKey::Areas(reference)
+        | ObjectKey::Report { item: calc_object_model::ReportItem::ListRow(_, reference), .. } = &target.key
         {
             self.release_stored(reference);
         }
@@ -3560,20 +3581,7 @@ impl calc_func::CellReader for SessionCells<'_> {
         Ok(())
     }
     fn subtotal_exclusions(&mut self, area: GridArea) -> Option<calc_func::SubtotalExclusions> {
-        let host = self.0.host();
-        let mut left_out = calc_func::SubtotalExclusions {
-            nested_subtotals: host.engine.subtotal_cells_in(area),
-            ..Default::default()
-        };
-        let rows = (area.first().row(), area.last().row());
-        for (row, why) in host.model().definitions().hidden_rows(area.sheet(), rows.0, rows.1) {
-            match why {
-                crate::RowHidden::Manual => left_out.hidden_rows.push(row),
-                crate::RowHidden::Filtered => left_out.filtered_rows.push(row),
-            }
-        }
-        left_out.hidden_rows.extend(host.engine.rows_hidden_by_default(host.model(), area));
-        Some(left_out)
+        Some(self.0.host().subtotal_exclusions(area))
     }
 }
 

@@ -113,6 +113,16 @@ impl WorkbookAutomation {
         call: &Call<'_>,
         plan: impl Fn(&HostSession, GridArea) -> Result<Vec<crate::CellEdit>, AutoError>,
     ) -> Result<(), AutoError> {
+        self.change_list_from(target, call, |session, area| Ok((plan(session, area)?, None)))
+    }
+
+    /// [`Self::change_list`], with where the formulas of the edits come from.
+    fn change_list_from(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+        plan: impl Fn(&HostSession, GridArea) -> Result<(Vec<crate::CellEdit>, Option<crate::ShownFrom>), AutoError>,
+    ) -> Result<(), AutoError> {
         let unchanged = std::cell::Cell::new(false);
         let guard = |session: &HostSession, area: GridArea| {
             self.guard_edit_as(session, area.sheet(), crate::ProtectedEdit::Sheet, || match call.member.name.as_str() {
@@ -121,12 +131,15 @@ impl WorkbookAutomation {
             })
         };
         let done = self.mutate_range_guarded(target, call, super::OWNER, guard, |session, range| {
-            let edits = plan(session, range.areas()[0])?;
+            let (edits, from) = plan(session, range.areas()[0])?;
             if edits.is_empty() {
                 unchanged.set(true);
                 return Err(refused(String::new()));
             }
-            Ok(SessionCommand::Edit { edits })
+            Ok(match from {
+                Some(from) => SessionCommand::EditFrom { edits, sources: vec![from] },
+                None => SessionCommand::Edit { edits },
+            })
         });
         match done {
             Err(_) if unchanged.get() => Ok(()),
@@ -174,8 +187,8 @@ impl WorkbookAutomation {
             XL_NO => Some(false),
             _ => return Err(refused("Application-defined or object-defined error".into())),
         };
-        self.change_list(target, call, |session, area| {
-            session.prepare_remove_duplicates(area, &columns, header).map(|(edits, _)| edits).map_err(refused)
+        self.change_list_from(target, call, |session, area| {
+            session.prepare_remove_duplicates(area, &columns, header).map(|(edits, _, from)| (edits, from)).map_err(refused)
         })?;
         Ok(AutoValue::Empty)
     }
@@ -301,6 +314,7 @@ impl WorkbookAutomation {
                     {
                         field.text = number;
                     } else if (decimal.is_some() || thousands.is_some())
+                        && !field.as_date
                         && field.text.contains(|c: char| c.is_ascii_digit())
                         && field.text.chars().all(|c| c.is_ascii_digit() || ".,-+ ".contains(c))
                     {

@@ -119,3 +119,32 @@ Range("A1").Value = "a": Range("A2").Value = "b": Range("A3").Value = "c": Range
 Range("A1").Value = 1: Range("A2").Value = 2: Range("A3").Value = 3: r = WorksheetFunction.Subtotal(9, Range("A1:A3")): Rows(2).Hidden = True: r = r & "/" & WorksheetFunction.Subtotal(109, Range("A1:A3"))
 # d_adjustments | 1/0.25/True
 With ActiveSheet.Shapes.AddShape(msoShapeRoundedRectangle, 10, 10, 80, 40): r = .Adjustments.Count: .Adjustments.Item(1) = 0.25: r = r & "/" & .Adjustments(1): r = r & "/" & (ActiveSheet.Shapes.AddShape(msoShapeRightArrow, 1, 1, 9, 9).Adjustments(2) = 0.5): End With
+# a_copied_sheet_keeps_the_order_of_its_objects | Rectangle 1/Chart 2/Rectangle 1/Chart 2
+Dim b As Workbook, w As Worksheet, c As ChartObject
+Set b = Workbooks.Add(xlWBATWorksheet): Set w = b.Worksheets(1)
+w.Range("A1").Value = 5: w.Range("A2").Value = 12
+w.Shapes.AddShape msoShapeRectangle, 5, 15, 240, 120
+Set c = w.ChartObjects.Add(5, 15, 240, 120)
+c.Chart.SetSourceData w.Range("A1:A2")
+r = w.Shapes(1).Name & "/" & w.Shapes(2).Name
+w.Copy After:=w
+Set w = b.Worksheets(2)
+r = r & "/" & w.Shapes(1).Name & "/" & w.Shapes(2).Name
+# and_one_that_was_opened_again | Rectangle 1/Chart 2/Rectangle 1/Chart 2/Rectangle 1/Chart 2/Rectangle 1/Chart 2
+Dim b As Workbook, w As Worksheet, c As ChartObject, p As String
+Set b = Workbooks.Add(xlWBATWorksheet): Set w = b.Worksheets(1)
+w.Range("A1").Value = 5: w.Range("A2").Value = 12
+w.Shapes.AddShape msoShapeRectangle, 5, 15, 240, 120
+Set c = w.ChartObjects.Add(5, 15, 240, 120)
+c.Chart.SetSourceData w.Range("A1:A2")
+p = ThisWorkbook.Path & "\first.xlsx": b.SaveAs p, xlOpenXMLWorkbook: b.Close False
+Set b = Workbooks.Open(p): Set w = b.Worksheets(1)
+r = w.Shapes(1).Name & "/" & w.Shapes(2).Name
+w.Copy After:=w
+Set w = b.Worksheets(2)
+r = r & "/" & w.Shapes(1).Name & "/" & w.Shapes(2).Name
+p = ThisWorkbook.Path & "\second.xlsx": b.SaveAs p, xlOpenXMLWorkbook: b.Close False
+Set b = Workbooks.Open(p)
+For Each w In b.Worksheets
+r = r & "/" & w.Shapes(1).Name & "/" & w.Shapes(2).Name
+Next w

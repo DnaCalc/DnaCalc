@@ -26,7 +26,7 @@ use answers::Question;
 use calc_skin::Selection;
 use dna_kit::page::blocks::{BlockFocus, BlockSpec, Region, props};
 use dna_kit::view::{Located, PartContext};
-use dna_kit::{Composition, Registry, StripContents, ViewCommand, ViewLayout};
+use dna_kit::{Composition, Registry, Session, StripContents, ViewCommand, ViewLayout};
 use leptos::prelude::*;
 use serde_json::json;
 use state::{Part, State};
@@ -158,6 +158,7 @@ fn view(part: PartContext, own: Option<Part>) -> impl IntoView {
                 (_, true) => view! {
                     {tools::bar(session, state, reading, own.is_none().then_some((shown, room)))}
                     {calls::note(state, false)}
+                    {notes(session, reading)}
                     {questions::row(state, reading)}
                     <div class="dna-whatif-parts">
                         {move || {
@@ -191,6 +192,26 @@ fn view(part: PartContext, own: Option<Part>) -> impl IntoView {
     }
 }
 
+/// What a person must know before trusting the numbers: they wait for F9, or a case would write over a formula.
+fn notes(session: Session, reading: reading::Reading) -> impl IntoView {
+    let waits = session.waits_for_f9();
+    let over = Memo::new(move |_| {
+        let formulas = reading.formulas.get();
+        reading.cases.with(|cases| cases.iter().filter_map(|case| {
+            let cells: Vec<String> = case.values.iter().filter(|(at, _)| formulas.contains(at)).map(|(at, _)| reading::address(*at)).collect();
+            (!cells.is_empty()).then(|| format!("The case {} has a value for {}, where a formula stands now. Its results count with that value in place of the formula.", case.name, cells.join(", ")))
+        }).collect::<Vec<_>>())
+    });
+    view! {
+        {move || waits.get().then(|| view! { <p class="dna-whatif-calls" data-what-if="waits" role="status">"This workbook calculates when you press F9, and it changed since. Until then some of these results are old, so comparisons can be wrong."</p> })}
+        {move || over.get().into_iter().map(|text| view! { <p class="dna-whatif-calls" data-what-if="over-formula" role="alert">{text}</p> }).collect_view()}
+    }
+}
+
 fn note(text: &'static str) -> AnyView {
     view! { <p class="dna-whatif-note" role="status" aria-busy="true">{text}</p> }.into_any()
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "../../dna-shell/tests/page/mod.rs"]
+mod page;

@@ -1,0 +1,52 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fillrows-remote-explicit",
+  "shape": [
+    "fillrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "SUBTOTAL function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/subtotal-function",
+    "statement": "SUBTOTAL 109 ignores filtered and manually hidden rows. Compare what is visible to the formula with the cells actually changed by FillDown."
+  },
+  "description": "Extend the requested filter itself to the final record. Repeat the same reader calculations.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "key",
+          "A2": "x",
+          "A3": "y",
+          "B1": "n",
+          "B2": 1,
+          "B3": 2,
+          "A4": "y",
+          "B4": 4,
+          "A5": "y",
+          "B5": 8,
+          "F1": "=SUBTOTAL(109,B4:B5)",
+          "G1": "=SUBTOTAL(109,B2:B5)-SUBTOTAL(109,B2:B3)",
+          "H1": "=SUBTOTAL(109,B4:B5)+0*B2",
+          "I1": "=SUBTOTAL(109,OFFSET(B4,0,0,2))",
+          "J1": "=AGGREGATE(9,5,B4:B5)",
+          "K1": "=SUBTOTAL(9,B4:B5)",
+          "L1": "=F1*10",
+          "M1": "=SUBTOTAL(109,B2:B5)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!A1:B5",1,"x"],
+    ["calculate"],
+    ["calculate-sheet","Grid"],
+    ["calculate-range","Grid!F1:M1"],
+    ["calculate-full"],
+    ["filter-off","Grid"],
+    ["calculate-range","Grid!F1:M1"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

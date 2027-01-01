@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-recalcmap-samefill",
+  "shape": [
+    "recalcmap"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.FillDown",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.filldown",
+    "statement": "FillDown copies the top row through the range. Compare readers of the source and destination cells."
+  },
+  "description": "Fill three equal values from the top. Compare the first row with the remaining rows.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 1,
+          "A3": 1,
+          "D1": "=#GETTING_DATA",
+          "E1": "=ERROR.TYPE(D1)+0*A1",
+          "E2": "=ERROR.TYPE(D1)+0*A2",
+          "E3": "=ERROR.TYPE(D1)+0*A3",
+          "F1": "=IF(A1,#GETTING_DATA,0)",
+          "F2": "=IF(A2,#GETTING_DATA,0)",
+          "F3": "=IF(A3,#GETTING_DATA,0)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["fill-down","Grid!A1:A3"],
+    ["calculate"],
+    ["fill-down","Grid!A1:A3"],
+    ["calculate-sheet","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

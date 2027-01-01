@@ -1,0 +1,60 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-refspell-listpairs",
+  "shape": [
+    "refspell"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "Sum across multiple worksheets with criteria",
+    "url": "https://exceljet.net/formulas/sum-across-multiple-worksheets-with-criteria",
+    "statement": "Bruns uses INDIRECT on a list of sheet names to supply ranges to SUMIF, then combines the totals with SUMPRODUCT. Change the list, the data and the way the addresses are built."
+  },
+  "description": "Join both pairs of endpoints with two periods.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "West",
+          "A2": "East",
+          "B1": "x",
+          "D1": "=SUMPRODUCT(SUMIF(INDIRECT(\"'\"&TabList&\"'!A1..A2\"),B1,INDIRECT(\"'\"&TabList&\"'!B1..B2\")))",
+          "H1": "=SUM(D1:D2)"
+        }
+      },
+      {
+        "name": "West",
+        "cells": {
+          "A1": "x",
+          "A2": "y",
+          "B1": 1,
+          "B2": 4
+        }
+      },
+      {
+        "name": "East",
+        "cells": {
+          "A1": "y",
+          "A2": "x",
+          "B1": 8,
+          "B2": 16
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "TabList",
+        "refers_to": "=Grid!$A$1:$A$2"
+      }
+    ]
+  },
+  "steps": [
+    ["set","East!B2",25],
+    ["set","West!A2","x"],
+    ["set","Grid!B1","y"],
+    ["set","Grid!B1","x"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

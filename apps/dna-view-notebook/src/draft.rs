@@ -568,6 +568,7 @@ mod tests {
             headers: 1,
             totals: 0,
             columns: vec!["Qty".into(), "Cost".into()],
+            id: 0, column_ids: Vec::new(), calculated: Vec::new(), empty: false,
         }];
         book.formulas = 8;
         book.ports = vec![NamedPort { name: "Rate".into(), scope: NameScope::Workbook, area: cell(9, 9), spill: false }];

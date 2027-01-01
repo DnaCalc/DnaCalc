@@ -1,0 +1,37 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"cutnested-both",
+ "scenario_sha256":"77abc9f2bacb9b88f033e2c53996c6f9752dce1986e065aa5f6ffa5bb1ec323a","book_sha256":"ca0a82bac392bf0b24f1d7264cd008bbd92bdd67307fe6f852b524d1e230f657",
+ "environment":{"excel_version":"16.0","excel_build":"20729","excel_file_version":"16.0.20729.20116","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"eg2","time":"2026-12-29T15:00:27Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"Sheet1","cells":{"A1":"n:402a000000000000","B2":"n:403a000000000000"},"formulas":{"B2":"=TotalCost+0*InitialCost"},"spills":{}},
+   {"name":"Out","cells":{},"formulas":{},"spills":{}}],
+   "counts":{"cells":2,"formulas":1,"spills":0},"digest":"8eb3eb586aa851c8556eea6af572ce2c5167ccbf6f2b83414b943ac80a1b4532"},
+  {"step":1,"op":["cut","Sheet1!B2","Out!B2"],"calculation_state":0,"sheets":[
+   {"name":"Sheet1","cells":{},"cells_gone":["B2"],"formulas":{},"formulas_gone":["B2"],"spills":{},"spills_gone":[]},
+   {"name":"Out","cells":{"B2":"n:403a000000000000"},"cells_gone":[],"formulas":{"B2":"=TotalCost+0*InitialCost"},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":2,"formulas":1,"spills":0},"digest":"bb620db0a4e42ba214e77648ad50506ac9f352be83e5d84da68cece3ce94700b"},
+  {"step":2,"op":"calculate","calculation_state":0,"sheets":[
+   {"name":"Sheet1","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"Out","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":2,"formulas":1,"spills":0},"digest":"bb620db0a4e42ba214e77648ad50506ac9f352be83e5d84da68cece3ce94700b"},
+  {"step":3,"op":["formula","Out!D1","=InitialCost"],"calculation_state":0,"sheets":[
+   {"name":"Sheet1","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"Out","cells":{"D1":"n:402a000000000000"},"cells_gone":[],"formulas":{"D1":"=InitialCost"},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":3,"formulas":2,"spills":0},"digest":"ee3037086d8b170f0b5459d7b39ed0a32b039d0f7e69b06c6669c362c7c1ca89"},
+  {"step":4,"op":["formula","Out!D2","=TotalCost"],"calculation_state":0,"sheets":[
+   {"name":"Sheet1","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"Out","cells":{"D2":"n:403a000000000000"},"cells_gone":[],"formulas":{"D2":"=TotalCost"},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":4,"formulas":3,"spills":0},"digest":"0e961fcb3d84021caf7ab805964d3b41eb0ee6bef826a6a8e1f2b05f905eb2ca"},
+  {"step":5,"op":["set","Sheet1!A1",20],"calculation_state":0,"sheets":[
+   {"name":"Sheet1","cells":{"A1":"n:4034000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"Out","cells":{"D1":"n:4034000000000000","B2":"n:4044000000000000","D2":"n:4044000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":4,"formulas":3,"spills":0},"digest":"f90ae228afeff14084f3d9b7bc0640830b615e9a0b4e864494f7cedd4347a79e"},
+  {"step":6,"op":"calculate-full","calculation_state":0,"sheets":[
+   {"name":"Sheet1","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"Out","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":4,"formulas":3,"spills":0},"digest":"f90ae228afeff14084f3d9b7bc0640830b615e9a0b4e864494f7cedd4347a79e"},
+  {"step":7,"op":"calculate-rebuild","calculation_state":0,"sheets":[
+   {"name":"Sheet1","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"Out","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":4,"formulas":3,"spills":0},"digest":"f90ae228afeff14084f3d9b7bc0640830b615e9a0b4e864494f7cedd4347a79e"}
+ ]}

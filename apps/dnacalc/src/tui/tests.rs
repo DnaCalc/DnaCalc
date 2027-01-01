@@ -410,6 +410,11 @@ fn a_path_from_the_home_folder_is_whole() {
 
 /// The guide's loan workbook with an App made of its cells, saved in `folder`.
 fn loan_app(folder: &std::path::Path, input: &str) -> String {
+    loan_app_with(folder, input, |_| Vec::new())
+}
+
+/// The same with changes of a test's own in the workbook.
+fn loan_app_with(folder: &std::path::Path, input: &str, more: impl Fn(calc_skin::grid::Sheet) -> Vec<calc_skin::ModelChange>) -> String {
     use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy};
     use calc_skin::grid::{Area, Key, Sheet};
     use calc_skin::{Batch, CellFormatting, Change, DocId, ModelChange, Origin, PresentationChange, ViewId, WorkbookPort, WritePolicy};
@@ -463,8 +468,11 @@ fn loan_app(folder: &std::path::Path, input: &str) -> String {
     commit(5, vec![Change::Presentation(PresentationChange::CreateDoc {
         doc: DocId(0x4150_5001.try_into().unwrap()), expect_view_rev: None, view: ViewId("app".into()), sheet: None, schema: 1, body,
     })]);
+    for (id, change) in (6..).zip(more(sheet)) {
+        commit(id, vec![Change::Model(change)]);
+    }
     let path = folder.join("Loan calculator.xlsx").to_string_lossy().into_owned();
-    host.with_session(calc_skin::SelectionCause::Open, |session| crate::session::save(session, "Loan.xlsx", &path)).unwrap_or_else(|_| panic!("saved"));
+    host.with_session(calc_skin::SelectionCause::Open, |session| crate::session::saved(session, "Loan.xlsx", &path)).unwrap_or_else(|_| panic!("saved"));
     path
 }
 
@@ -484,6 +492,13 @@ fn an_app_takes_its_inputs_and_shows_its_results() {
     assert!(window.screen().contains("300000"), "{}", window.screen());
     press(&window, "Tab");
     assert!(window.screen().contains("300,000") && window.screen().contains("1,610.46"), "{}", window.screen());
+    // Undo takes back what is being typed and never the amount that was entered before it.
+    window.type_keys("0.085");
+    press(&window, "Ctrl+Z");
+    assert!(window.screen().contains("0.08 ") && window.screen().contains("300,000"), "{}", window.screen());
+    press(&window, "Ctrl+Z Ctrl+Z Ctrl+Z Ctrl+Z Ctrl+Z Ctrl+Z Ctrl+Y");
+    assert!(window.screen().contains("300,000"), "{}", window.screen());
+    press(&window, "Escape");
     // Enter edits what is there, Esc leaves it as it was, and Esc does not leave an App that stands alone.
     press(&window, "Enter Backspace Escape Escape");
     assert!(window.screen().contains("5.00%") && window.screen().contains("Loan calculator"), "{}", window.screen());
@@ -528,4 +543,330 @@ fn a_workbook_without_an_app_says_so() {
     assert_eq!(window.open_app(true).unwrap_err(), "This workbook has no App.");
     palette(&window, "show app");
     assert!(status(&window).contains("has no App"), "{}", status(&window));
+}
+
+/// A binary workbook is saved as one, and keeps its name.
+#[test]
+fn a_binary_workbook_is_saved_in_place() {
+    let folder = folder("binary");
+    let book = folder.join("b.xlsb");
+    std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/calc-doc/tests/fixtures/dc_5sr/features.xlsb"), &book).unwrap();
+    let path = book.to_string_lossy().into_owned();
+    let window = open(Some(&path), Some("en-US")).unwrap();
+    press(&window, "Ctrl+Home");
+    enter(&window, &["1250"]);
+    press(&window, "Ctrl+S");
+    assert!(status(&window).contains("Saved"), "{}", window.screen());
+    let again = open(Some(&path), Some("en-US")).unwrap();
+    press(&again, "Ctrl+Home");
+    // The first cell that is not frozen.
+    assert_eq!(at(&again), ("B2".into(), "1250".into()));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// Two windows on one file: the older one does not write over what the newer one saved without asking.
+#[test]
+fn a_file_that_another_program_changed_is_not_overwritten_unasked() {
+    let folder = folder("two");
+    let path = folder.join("bill.xlsx").to_string_lossy().into_owned();
+    let first = window();
+    enter(&first, &["1"]);
+    press(&first, "F12");
+    for _ in 0..80 {
+        first.press("Backspace").unwrap();
+    }
+    first.type_keys(&path);
+    press(&first, "Enter");
+    assert!(status(&first).contains("Saved"), "{}", first.screen());
+    let second = open(Some(&path), Some("en-US")).unwrap();
+    let held = || std::fs::read(&path).unwrap();
+    press(&second, "Ctrl+Home");
+    enter(&second, &["2"]);
+    press(&second, "Ctrl+S");
+    // Its own save is no change by another.
+    enter(&second, &["3"]);
+    press(&second, "Ctrl+S");
+    assert!(status(&second).contains("Saved"), "{}", second.screen());
+    let newer = held();
+
+    press(&first, "Ctrl+S");
+    assert!(first.screen().contains("was changed by another program"), "{}", first.screen());
+    press(&first, "Enter");
+    assert_eq!(held(), newer, "Cancel is the first choice");
+    // Also on the way out: the window stays until the person has chosen.
+    enter(&first, &["4"]);
+    press(&first, "Ctrl+Q");
+    press(&first, "Enter");
+    assert!(!first.quits() && first.screen().contains("was changed by another program"), "{}", first.screen());
+    press(&first, "R");
+    assert!(first.quits() && held() != newer, "{}", first.screen());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// A rule for the years of the loan, which are in `Loan!B3`.
+fn rule_for_years(sheet: calc_skin::grid::Sheet, rule: calc_skin::ValidationRule) -> Vec<calc_skin::ModelChange> {
+    let cell = calc_skin::grid::Key(sheet.0, sheet.1, 3, 2);
+    vec![calc_skin::ModelChange::SetValidationRule { selected: calc_skin::grid::Area(cell, cell), rule: Box::new(rule) }]
+}
+
+/// What was typed in the App survives a look at the sheet, and every way out asks about it or takes it along.
+#[test]
+fn an_app_keeps_what_was_typed() {
+    let folder = folder("app-keeps");
+    let path = loan_app(&folder, "batched");
+    let window = open(Some(&path), Some("en-US")).unwrap();
+    palette(&window, "show app");
+    press(&window, "Tab");
+    window.type_keys("300000");
+    press(&window, "Enter Escape");
+    assert!(status(&window).contains("waits there") && row(&window, 1)[1] == "200,000", "{}", window.screen());
+    press(&window, "Ctrl+Q");
+    assert!(!window.quits() && window.screen().contains("Apply"), "{}", window.screen());
+    press(&window, "Escape");
+    palette(&window, "show app");
+    assert!(window.screen().contains("300000 *"), "{}", window.screen());
+
+    // A page that takes each entry at once: saving takes the field that is still open.
+    let path = loan_app(&folder, "live");
+    let window = open(Some(&path), Some("en-US")).unwrap();
+    window.open_app(true).unwrap();
+    settle(&window);
+    press(&window, "Tab");
+    window.type_keys("300000");
+    press(&window, "Ctrl+S");
+    assert!(status(&window).contains("Saved"), "{}", window.screen());
+    let again = open(Some(&path), Some("en-US")).unwrap();
+    again.open_app(true).unwrap();
+    settle(&again);
+    assert!(again.screen().contains("1,610.46"), "{}", again.screen());
+    // A field that is opened and left as it was writes nothing, so there is nothing to undo.
+    press(&again, "Tab Enter Enter Ctrl+Z");
+    assert!(again.screen().contains("1,610.46") && !status(&again).contains("Undid"), "{}", again.screen());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn an_app_asks_before_it_takes_what_a_rule_warns_about() {
+    use calc_skin::{ValidationAlert, ValidationAllow, ValidationRule};
+    let folder = folder("app-warns");
+    let path = loan_app_with(&folder, "live", |sheet| rule_for_years(sheet, ValidationRule {
+        allow: ValidationAllow::WholeNumber, first: "1".into(), second: "30".into(),
+        error_style: ValidationAlert::Warning, error_message: "Longer than thirty years".into(), ..ValidationRule::default()
+    }));
+    let window = open(Some(&path), Some("en-US")).unwrap();
+    window.open_app(true).unwrap();
+    settle(&window);
+    press(&window, "Tab ArrowDown ArrowDown");
+    window.type_keys("40");
+    press(&window, "Enter");
+    assert!(window.screen().contains("Longer than thirty years") && window.screen().contains("1,073.64"), "{}", window.screen());
+    press(&window, "Escape");
+    assert!(window.screen().contains("1,073.64"), "{}", window.screen());
+    press(&window, "Home Tab ArrowDown ArrowDown");
+    window.type_keys("40");
+    press(&window, "Enter Enter");
+    assert!(window.screen().contains("964.39"), "{}", window.screen());
+    // On the sheet the same rule asks the same way.
+    palette(&window, "show grid");
+    press(&window, "Ctrl+Home ArrowRight ArrowDown ArrowDown");
+    enter(&window, &["50"]);
+    assert!(window.screen().contains("Longer than thirty years") && window.screen().contains("964.39"), "{}", window.screen());
+    press(&window, "Enter");
+    assert!(row(&window, 3)[1] == "50" && !window.screen().contains("964.39"), "{}", window.screen());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// The cell's list opens on what the cell holds, in any case, and letters lead to an item without taking it.
+#[test]
+fn an_app_offers_the_list_of_its_cell() {
+    use calc_skin::{ValidationAllow, ValidationRule};
+    let folder = folder("app-list");
+    let path = loan_app_with(&folder, "live", |sheet| rule_for_years(sheet, ValidationRule {
+        allow: ValidationAllow::List, first: "15,30,Long,Short".into(), ..ValidationRule::default()
+    }));
+    let window = open(Some(&path), Some("en-US")).unwrap();
+    window.open_app(true).unwrap();
+    settle(&window);
+    press(&window, "Tab ArrowDown ArrowDown");
+    window.type_keys("s");
+    assert!(window.screen().contains("Enter takes it") && window.screen().contains("1,073.64"), "{}", window.screen());
+    press(&window, "ArrowUp ArrowUp ArrowUp Enter");
+    assert!(window.screen().contains("1,581.59"), "{}", window.screen());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// A number that does not fit is number signs, and a long table can be read to its end.
+#[test]
+fn an_app_shows_no_part_of_a_number_and_all_of_a_table() {
+    let folder = folder("app-long");
+    let path = loan_app_with(&folder, "live", |sheet| {
+        let cell = |row, column| calc_skin::grid::Key(sheet.0, sheet.1, row, column);
+        vec![calc_skin::ModelChange::InsertCells {
+            selected: calc_skin::grid::Area(cell(12, 1), cell(311, 4)), shift: calc_skin::InsertShift::EntireRow,
+        }, calc_skin::ModelChange::SetRowsHidden { sheet, bands: vec![(11, 11)], hidden: true }]
+    });
+    let window = open(Some(&path), Some("en-US")).unwrap();
+    window.open_app(true).unwrap();
+    settle(&window);
+    press(&window, "End");
+    assert!(window.screen().contains("Rows in gray (1) are hidden on the sheet"), "{}", window.screen());
+    assert!(window.screen().contains("more rows: Enter shows more"), "{}", window.screen());
+    press(&window, "Enter End");
+    assert!(!window.screen().contains("more rows") && window.screen().contains("11"), "{}", window.screen());
+    press(&window, "Home Tab");
+    window.type_keys("1E+35");
+    press(&window, "Enter Home");
+    assert!(window.screen().contains("################") && !window.screen().contains("100,000,000"), "{}", window.screen());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn an_input_takes_one_pasted_cell_whole() {
+    let folder = folder("app-paste");
+    let window = open(Some(&loan_app(&folder, "batched")), Some("en-US")).unwrap();
+    window.open_app(true).unwrap();
+    settle(&window);
+    press(&window, "Tab");
+    window.paste("\"first \"\"line\"\"\nsecond\"\n");
+    press(&window, "Enter");
+    assert!(window.screen().contains("first \"line\" se… *"), "{}", window.screen());
+    window.paste("1\t2\n");
+    assert!(status(&window).contains("has several"), "{}", window.screen());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// Without the hidden rows, in the workbook as on the terminal's own clipboard.
+#[test]
+fn a_copy_of_the_visible_cells_leaves_out_the_hidden_ones() {
+    let window = window();
+    enter(&window, &["1", "2", "3"]);
+    press(&window, "Ctrl+Home ArrowDown Ctrl+9 Ctrl+Home Shift+ArrowDown Shift+ArrowDown Alt+; Ctrl+C");
+    assert_eq!(window.copied_text().as_deref().map(str::trim_end), Some("1\r\n3"), "{}", window.screen());
+    // Going to a hidden cell says so.
+    press(&window, "Ctrl+G");
+    enter(&window, &["A2"]);
+    assert!(status(&window).contains("hidden"), "{}", status(&window));
+}
+
+/// Excel 16.0.20729: Enter in a selection and the arrow keys in a formula pass hidden rows and columns.
+#[test]
+fn enter_and_pointing_pass_hidden_cells() {
+    let window = window();
+    enter(&window, &["1", "2", "3"]);
+    press(&window, "Ctrl+Home ArrowDown Ctrl+9 Ctrl+Home Shift+ArrowDown Enter");
+    assert_eq!(at(&window).0, "A3", "{}", window.screen());
+    press(&window, "Enter");
+    assert_eq!(at(&window).0, "A1");
+    press(&window, "Shift+Enter");
+    assert_eq!(at(&window).0, "A3");
+    press(&window, "ArrowDown");
+    window.type_keys("=");
+    press(&window, "ArrowUp ArrowUp");
+    assert_eq!(at(&window).1, "=A1");
+    press(&window, "Escape Ctrl+Home ArrowRight Ctrl+0 ArrowRight");
+    window.type_keys("=");
+    press(&window, "ArrowLeft");
+    assert_eq!(at(&window).1, "=A1", "{}", window.screen());
+}
+
+/// Excel 16.0.20729: totals of one line take the same cells, over a gap too, and stop at a hidden column.
+#[test]
+fn totals_of_a_line_take_the_same_cells() {
+    let window = window();
+    enter(&window, &["1", "2", "3"]);
+    press(&window, "Ctrl+Home ArrowRight");
+    enter(&window, &["4"]);
+    press(&window, "ArrowDown");
+    enter(&window, &["6"]);
+    press(&window, "ArrowLeft Shift+ArrowRight Alt+=");
+    assert_eq!(row(&window, 4), ["6", "10"], "{}", window.screen());
+    press(&window, "Ctrl+Home ArrowDown ArrowRight");
+    assert_eq!(at(&window).1, "");
+    enter(&window, &["5"]);
+    assert_eq!(row(&window, 4), ["6", "15"]);
+    press(&window, "Ctrl+Home Ctrl+0 ArrowRight ArrowRight Shift+ArrowDown Shift+ArrowDown Alt+= Ctrl+Home ArrowRight ArrowRight");
+    assert_eq!(at(&window), ("C1".into(), "=SUM(B1)".into()), "{}", window.screen());
+}
+
+/// Excel 16.0.20729: a name on a hidden sheet leads nowhere.
+#[test]
+fn go_to_stays_where_it_is_when_the_sheet_is_hidden() {
+    let window = window();
+    press(&window, "Shift+F11");
+    assert!(line(&window, 22).contains("Sheet2"), "{}", line(&window, 22));
+    palette(&window, "hide sheet");
+    press(&window, "Ctrl+G");
+    enter(&window, &["Sheet2!C4"]);
+    assert!(status(&window).contains("hidden sheet Sheet2"), "{}", status(&window));
+    assert_eq!(at(&window).0, "A1");
+}
+
+#[test]
+fn a_range_that_was_pointed_at_is_fixed_at_both_ends() {
+    let window = window();
+    enter(&window, &["1", "2", "3"]);
+    press(&window, "Ctrl+Home ArrowRight");
+    window.type_keys("=SUM(");
+    press(&window, "ArrowLeft Shift+ArrowDown Shift+ArrowDown F4");
+    assert!(line(&window, 0).contains("=SUM($A$1:$A$3"), "{}", line(&window, 0));
+    press(&window, "F4");
+    assert!(line(&window, 0).contains("=SUM(A$1:A$3"), "{}", line(&window, 0));
+}
+
+/// What cannot be shown or done is said, and not passed over.
+#[test]
+fn what_is_missing_is_named() {
+    let window = window();
+    enter(&window, &["=STOCKHISTORY(\"MSFT\",1)"]);
+    press(&window, "Ctrl+Home");
+    assert!(row(&window, 1) == ["refused"] && status(&window).contains("A1: DNA Calc does not have a function"), "{}", window.screen());
+    press(&window, "/");
+    window.type_keys("goal seek");
+    assert!(window.screen().contains("not in the terminal yet"), "{}", window.screen());
+}
+
+#[test]
+fn cells_of_one_kind_are_selected_and_values_are_added() {
+    let window = window();
+    enter(&window, &["1", "=A1+1", "text"]);
+    press(&window, "Ctrl+Home");
+    palette(&window, "go to special");
+    window.type_keys("formulas");
+    press(&window, "Enter");
+    assert_eq!(at(&window).0, "A2", "{}", window.screen());
+    press(&window, "Ctrl+C Ctrl+Home");
+    palette(&window, "paste special");
+    press(&window, "ArrowUp ArrowUp ArrowUp ArrowUp ArrowUp");
+    press(&window, "Enter");
+    assert_eq!(row(&window, 1), ["3"], "{}", window.screen());
+    // A checkbox is ticked with the page's own command.
+    press(&window, "ArrowRight");
+    palette(&window, "insert checkbox");
+    palette(&window, "tick or clear");
+    assert_eq!(at(&window).1, "TRUE", "{}", window.screen());
+}
+
+/// As in Excel, a workbook opens on the sheet that was shown when it was saved.
+#[test]
+fn a_workbook_opens_on_the_sheet_it_was_saved_on() {
+    let folder = folder("open-on");
+    let path = folder.join("rates.xlsx").to_string_lossy().into_owned();
+    std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/manual-rates.xlsx"), &path).unwrap();
+    let opened = || {
+        let window = open(Some(&path), Some("en-US")).unwrap();
+        settle(&window);
+        let rate = row(&window, 1).swap_remove(0);
+        (window, rate)
+    };
+    let (_, north) = opened();
+    for keys in ["Ctrl+PageDown", "Ctrl+PageUp"] {
+        let (window, _) = opened();
+        press(&window, keys);
+        press(&window, "Ctrl+s");
+        settle(&window);
+        assert!(window.screen().contains("Saved"), "{}", window.screen());
+        let (again, rate) = opened();
+        assert_eq!(rate == north, keys == "Ctrl+PageUp", "{keys}: {}", again.screen());
+    }
+    std::fs::remove_dir_all(folder).unwrap();
 }

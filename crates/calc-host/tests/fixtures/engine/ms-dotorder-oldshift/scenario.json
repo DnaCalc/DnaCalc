@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dotorder-oldshift",
+  "shape": [
+    "dotorder"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Reading a previous spill",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/recalc.rs#L10637-L10656",
+    "statement": "The engine checks reads of the previous spill in manual calculation. Test which earlier cells are available when an input switches a formula to its own output."
+  },
+  "description": "Shift a fixed array one row down the same source.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B3": 5
+        },
+        "arrays": [
+          [
+            "B1:B2",
+            "=IF(A1,B2:B3,{1;2})"
+          ]
+        ]
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      1e-06
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["calculate"],
+    ["calculate"],
+    ["set","Grid!A1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

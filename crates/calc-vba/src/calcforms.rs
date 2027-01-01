@@ -8,6 +8,9 @@
 //! the application's [`FormPresenter`](crate::forms::FormPresenter) and brings their input.
 
 mod message_link;
+mod pages;
+
+pub use pages::{PageModule, pages_by_name};
 
 use crate::dialog::{self, DialogQuestion, DialogReply, Served};
 use crate::events::{ModuleKind, ProjectModule};
@@ -675,40 +678,6 @@ pub fn own_operations(source: &str) -> String {
     }).collect()
 }
 
-/// The pages of the MultiPages in `designs`, by the lower-case name of the MultiPage. The type that Excel makes for a form's
-/// MultiPage has a member for each page.
-pub fn named_pages<'a>(designs: impl IntoIterator<Item = &'a FormDesign>) -> Vec<(String, String)> {
-    let books = designs.into_iter().flat_map(|design| &design.saved.controls).filter(|own| own.kind == ControlKind::MultiPage);
-    books.flat_map(|book| book.pages.iter().map(|page| (book.name.to_lowercase(), page.name.to_lowercase()))).collect()
-}
-
-/// `MultiPage1.Page1` as `MultiPage1.Pages("Page1")`, for the pages that [`named_pages`] gives. The class of a MultiPage is
-/// one for all forms here, and the page's name would be no member of it.
-pub fn pages_by_name(source: &str, pages: &[(String, String)]) -> String {
-    let is_letter = |letter: char| letter.is_alphanumeric() || letter == '_';
-    if pages.is_empty() {
-        return source.to_owned();
-    }
-    source.split_inclusive('\n').map(|line| {
-        let mut out = String::new();
-        let mut from = 0;
-        for (dot, _) in line.match_indices('.') {
-            let before = line[..dot].trim_end_matches(is_letter).len();
-            let end = line[dot + 1..].find(|letter| !is_letter(letter)).map_or(line.len(), |end| dot + 1 + end);
-            let (book, page) = (line[before..dot].to_lowercase(), &line[dot + 1..end]);
-            let own = !book.is_empty() && pages.iter().any(|(own, name)| *own == book && *name == page.to_lowercase());
-            // Text in quotes, and a comment behind the last of them.
-            let quoted = line[..dot].matches('"').count() % 2 == 1 || line[..dot].split('"').step_by(2).any(|code| code.contains('\''));
-            if own && !quoted {
-                out.push_str(&line[from..=dot]);
-                out.push_str(&format!("Pages(\"{page}\")"));
-                from = end;
-            }
-        }
-        out + &line[from..]
-    }).collect()
-}
-
 /// Whether `prog_id` is one of the two objects that [`create`] makes.
 pub(crate) fn is_own_class(prog_id: &str) -> bool {
     [SURFACE_PROG_ID, PUMP_PROG_ID].iter().any(|own| own.eq_ignore_ascii_case(prog_id))
@@ -1238,6 +1207,24 @@ pub(crate) fn sheet_states(session: Weak<calcvba_host::OwnedSession>, module: &s
     let args = [Variant::from_string(module)];
     let answer = call_procedure(&session, sheet::SHEET_CONTROLS_MODULE, sheet::SHEET_CONTROL_STATES, &args)?.ok()?;
     SheetState::read(&answer.as_bstr()?.to_string())
+}
+
+/// Where the controls on the sheet of `module` are, in points from its corner. `None` where they were never made.
+pub(crate) fn sheet_places(session: Weak<calcvba_host::OwnedSession>, module: &str) -> Option<Vec<(String, [f32; 4])>> {
+    let session = session.upgrade()?;
+    let answer = call_procedure(&session, sheet::SHEET_CONTROLS_MODULE, sheet::PLACE_SHEET_CONTROLS, &[Variant::from_string(module)])?.ok()?;
+    let places = sheet::SheetPlace::read(&answer.as_bstr()?.to_string())?;
+    Some(places.into_iter().map(|own| (own.name, [own.left, own.top, own.width, own.height])).collect())
+}
+
+/// Move the control `name` on the sheet of `module` from `from` to `to`, both in points from the sheet's corner.
+pub(crate) fn place_sheet_control(session: Weak<calcvba_host::OwnedSession>, module: &str, name: &str, from: [f32; 4], to: [f32; 4]) {
+    let Some(session) = session.upgrade() else { return };
+    for (side, (from, to)) in ["Left", "Top", "Width", "Height"].into_iter().zip(from.into_iter().zip(to)) {
+        if (from - to).abs() > 0.01 {
+            let _ = call_ole_member(&session, module, name, side, true, Variant::from_f32(to));
+        }
+    }
 }
 
 /// Call a procedure of a project whose own macro may be running. `None` without such a procedure.

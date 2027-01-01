@@ -479,6 +479,30 @@ impl WorkbookAutomation {
         let AutoValue::Object(sheet) = dispatch(&self.application(), "ActiveSheet", InvokeKind::Get)? else {
             return Err(disabled());
         };
+        // Clear takes the sort that the list remembers too, also where nothing is filtered (Excel 16.0.20729).
+        let member = Descriptor::get().member(sheet.interface, "ShowAllData", InvokeKind::Method).ok_or_else(disabled)?;
+        let call = Call { interface: sheet.interface, member, args: Vec::new(), lcid };
+        let sorted = |session: &HostSession| {
+            let at = session.selection().active?;
+            let definitions = session.host().model().definitions();
+            let table = definitions.tables().iter().find(|table| table.filter.is_some() && table.area.contains(at));
+            let sorted = table.map(|table| &table.sorted).or_else(|| definitions.auto_filter(at.sheet()).map(|filter| &filter.sorted))?;
+            (!sorted.is_empty()).then_some(at)
+        };
+        if let ObjectKey::Worksheet { .. } = sheet.key
+            && matches!(
+                self.with_target(&sheet, |access, _| Ok(AutoValue::Bool(matches!(access, Access::Session(session, _) if sorted(session).is_some()))))?,
+                AutoValue::Bool(true)
+            )
+        {
+            return self.mutate_with_owner(&sheet, &call, OWNER, |session, _| {
+                let at = sorted(session).ok_or_else(disabled)?;
+                self.guard_show_all(session, at.sheet())?;
+                crate::filter::prepare_filter_clear(session.host(), at)
+                    .map(|edits| SessionCommand::Edit { edits })
+                    .map_err(|why| super::mutation::refused_edit(why, OWNER))
+            });
+        }
         if !matches!(dispatch(&sheet, "FilterMode", InvokeKind::Get)?, AutoValue::Bool(true)) {
             return Err(disabled());
         }

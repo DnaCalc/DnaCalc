@@ -54,9 +54,9 @@ enum { /* dna_value.kind */
     DNA_ERROR = 4,         /* integer: Excel's number, 2007 is #DIV/0! */
     DNA_ARRAY = 5,         /* values as in {1,2;3,4}. dna_call puts them in cells for a parameter that takes only cells,
                               as COUNTIF's first does, and when one of them is empty, which only a cell can be. */
-    DNA_MISSING = 6,       /* an argument left out, as in PMT(r,n,pv,,1) */
+    DNA_MISSING = 6,       /* an argument left out, as in PMT(r,n,pv,,1); in cells or an array it is an empty one */
     DNA_INTEGER = 7,       /* DNA_INTEGER to DNA_OBJECT: Excel's object model only, in dnacalc.h */
-    DNA_DATE = 8,
+    DNA_DATE = 8,          /* number: days from 30 December 1899, also where dates count from 1904 */
     DNA_CURRENCY = 9,      /* integer: ten thousandths */
     DNA_OBJECT = 10,
     DNA_RANGE = 11         /* an argument only: values in cells, whatever the parameter */
@@ -88,7 +88,8 @@ typedef struct dna_settings {
                             * the answer is DNA_REFUSED. */
     uint32_t date_1904;    /* dates count from 1904; a workbook has a setting of its own */
     const dna_char *locale; /* u"en-US" */
-    double now;            /* a fixed date and time for NOW and TODAY, as an Excel serial number */
+    double now;            /* a fixed date and time for NOW and TODAY, as an Excel serial number that counts from
+                            * 1900, also where date_1904 is on or a workbook counts from 1904 */
     uint64_t seed;         /* a fixed start for RAND */
     uint32_t processor;    /* one of DNA_PROCESSOR_ */
     uint32_t excel_version; /* the version of Excel whose answers it gives, by Microsoft's name for it: 2611. 0 is the
@@ -107,8 +108,8 @@ enum {
 
 uint32_t DNA_API dna_version(void); /* 1 */
 int32_t DNA_API dna_engine_new(const dna_settings *settings, dna_engine **engine);
-void DNA_API dna_engine_free(dna_engine *engine); /* and all that belongs to it; do not use a pointer to any of it again.
-    On its own thread, and not from a function that a calculation calls: there it does nothing. */
+int32_t DNA_API dna_engine_free(dna_engine *engine); /* and all that belongs to it; do not use a pointer to any of it again.
+    On its own thread, and not from a function that a calculation calls: there it frees nothing and does not answer DNA_OK. */
 uint32_t DNA_API dna_processor(const dna_engine *engine); /* which one is in use: THIS, INTEL or AMD */
 uint32_t DNA_API dna_excel_version(const dna_engine *engine); /* which one is in use, never 0 */
 const dna_char *DNA_API dna_last_error(const dna_engine *engine); /* valid until the next call on the engine */

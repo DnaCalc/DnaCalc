@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fitpaths-neighborstretch",
+  "shape": [
+    "fitpaths"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "COUNTBLANK and 16-row blocks",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-func/src/catalogue/aggregate.rs#L616-L662",
+    "statement": "The counter tests whether a 16-row block is empty and whether another cell exists below it. Compare counts across changes in sheet contents and row visibility."
+  },
+  "description": "Grow the spill next to the counted cell and watch the next full calculation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A16": "=SEQUENCE(C1)",
+          "A33": 1,
+          "B1": "=COUNTBLANK(B17)",
+          "C1": 1
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C1",2],
+    ["calculate-full"],
+    ["set","Grid!C1",1],
+    ["calculate-full"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

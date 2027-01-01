@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-delimgrid-call",
+  "shape": [
+    "delimgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/textbefore-function",
+    "section": "TEXTBEFORE function",
+    "statement": "The last argument supplies the value when a delimiter is absent. Test whether that value can be called before it reaches a worksheet cell."
+  },
+  "description": "Use the missing delimiter to select an addition function. Apply it and then change the referenced amount.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a:b",
+          "A2": 2,
+          "B1": "=LET(fn,TEXTBEFORE(A1,\":\",1,0,0,LAMBDA(n,n+A2)),fn(3))",
+          "B2": "=IFERROR(B1,71)",
+          "C1": "=TYPE(TEXTBEFORE(A1,\":\",1,0,0,LAMBDA(n,n+A2)))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1","none"],
+    ["set","Grid!A2",5],
+    ["set","Grid!A1","a:b"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

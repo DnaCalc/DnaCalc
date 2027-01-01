@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-refspell-unicodestyle",
+  "shape": [
+    "refspell"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "INDIRECT function",
+    "url": "https://exceljet.net/functions/indirect-function",
+    "statement": "INDIRECT can build a reference from text assembled from several parts. Compare its result with a direct reference after editing the text or the target."
+  },
+  "description": "Vary dollar signs and letter case before returning to an ASCII address.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 11,
+          "A2": 12,
+          "A3": 13,
+          "A4": 14,
+          "A13": 113,
+          "A31": 131,
+          "B1": 21,
+          "B2": 22,
+          "B3": 23,
+          "C1": 31,
+          "C2": 32,
+          "C3": 33,
+          "D1": "A٣",
+          "E1": "=SUM(INDIRECT(D1,TRUE))",
+          "F1": "=ISREF(INDIRECT(D1,TRUE))",
+          "G1": "=ROWS(INDIRECT(D1,TRUE))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!D1","$A\u0663"],
+    ["set","Grid!D1","A$\u0663"],
+    ["set","Grid!D1","$A$\u0663"],
+    ["set","Grid!D1","a\u0663"],
+    ["set","Grid!D1","A3"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

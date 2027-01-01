@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dep-ordinaryerror",
+  "shape": [
+    "dep"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "ROUND function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/round-function",
+    "statement": "ROUND can round to the left of the decimal point. Use a power error as a control for the rounding experiments."
+  },
+  "description": "Supply an ordinary power error as the same arguments and return to a finite value.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B1": "=10^A1",
+          "C1": "=DB(100,B1,5,1)",
+          "C2": "=VDB(100,1,B1,0,1)",
+          "C3": "=AMORLINC(B1,45000,45200,1,0,0.2)",
+          "C4": "=AMORDEGRC(B1,45000,45200,1,0,0.2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",309],
+    ["set","Grid!A1",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

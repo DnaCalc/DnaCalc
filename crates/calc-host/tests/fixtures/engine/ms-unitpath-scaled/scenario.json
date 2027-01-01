@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-unitpath-scaled",
+  "shape": [
+    "unitpath"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "CONVERT function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/convert-function",
+    "statement": "Microsoft lists K and kel for kelvin, Rank for Rankine and Reau for Réaumur, and describes case-sensitive metric prefixes. Test extreme amounts and the effect of adding or removing a prefix."
+  },
+  "description": "Convert kilokelvin to Celsius and Fahrenheit. Check invalid units at the same amount.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": "kK",
+          "A1": "=2^1015",
+          "C1": "=CONVERT(A1,B1,\"F\")",
+          "C2": "=CONVERT(A1,B1,\"C\")",
+          "C3": "=CONVERT(A1,B1,\"m\")",
+          "C4": "=CONVERT(A1,B1,\"K\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1","K"],
+    ["set","Grid!B1","kK"],
+    ["set","Grid!A1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

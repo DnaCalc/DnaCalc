@@ -2,7 +2,8 @@
 //! (dc-uar). Excel classifies the code's first section, not the value: `G` (General, text,
 //! fractions and codes it does not class), `F<n>` (fixed), `C<n>` (currency), `P<n>` (percent),
 //! `S<n>` (scientific) with n the decimal places, `D1` to `D9` (dates and times); `-` follows
-//! when the second section has a color, and `()` when the first section shows a parenthesis.
+//! when there is a second section and it or the first has a color, and `()` when the first section shows a
+//! parenthesis.
 //!
 //! Measured in Excel 16.0.20527 on 2026-10-29 (en-ZA: currency symbol `R`, a space as the group
 //! separator): the catalogue oracle's dcuar_cell rows, a cell holding 1.5 under each of 219 codes
@@ -21,14 +22,14 @@
 //!   The built-in dates of ID 14 and 22 are the locale's short date (`yyyy/mm/dd` under en-ZA,
 //!   so `G`), the others are their codes.
 //! - **Numbers**, in this order: `General` is `G`; a literal that is the profile's currency
-//!   symbol alone is `C`: quoted (`"R"0`, `0.00 "R"`) or a character that needs no quotes (en-US
+//!   symbol alone is `C`: quoted (`"R"0`, `0.00 "R"`; not escaped, `\R 0`) or a character that needs no quotes (en-US
 //!   `$#,##0_);($#,##0)` is `C0` in Microsoft's CELL page). A letter is a literal only quoted
 //!   or escaped, so the bare `R` of `R 0` is not the symbol: `R 0` is `F0`; a
 //!   `%` not escaped is `P`; an exponent is `S`; a fraction is `G`; a group separator after a
 //!   digit placeholder gives `,` (`#,##0.00` is `,2`, `$#,##0` and `#,##0,` `,0`); digit
 //!   placeholders are `F`; anything else is `G`. The decimal places are the placeholders after
 //!   the decimal point (before an exponent), at most 15.
-//! - `-` follows when the second section has a color, `()` when the first shows a parenthesis
+//! - `-` follows when there are two sections or more and the first or the second has a color, `()` when the first shows a parenthesis
 //!   (escaped or not; not quoted, not `_(` padding). A color is one the format grammar names
 //!   (`[Red]`, `[Color10]`, ECMA-376 Part 1, 18.8.31); another tag such as `[DBNum1]` is none.
 
@@ -47,9 +48,11 @@ pub(crate) struct FormatClass {
 
 #[derive(Clone, Debug, PartialEq)]
 enum Token {
-    /// A literal character: escaped (`\x`), or written as it stands when it is not a letter
-    /// (`$`, `(`, a space). A letter must be quoted or escaped to be a literal.
+    /// A literal character written as it stands: not a letter (`$`, `(`, a space). A letter must be
+    /// quoted or escaped to be a literal.
     Literal(char),
+    /// An escaped literal character (`\x`).
+    Escaped(char),
     /// A letter written as it stands that is no part of the format grammar (the `R` of `R 0`).
     Stray,
     /// A quoted literal.
@@ -141,7 +144,7 @@ fn tokens(section: &str) -> Vec<Token> {
             }
             '\\' => {
                 if let Some(&x) = chars.get(i + 1) {
-                    out.push(Token::Literal(x));
+                    out.push(Token::Escaped(x));
                 }
                 i += 2;
             }
@@ -378,7 +381,8 @@ fn number_class(tokens: &[Token], profile: &FormatProfile) -> String {
     let n = places(tokens);
     let symbol = profile.currency_symbol;
     // The profile's currency symbol written as literal text alone: quoted (`"R"`), or a literal
-    // character (`$#,##0` under en-US; a bare letter is no literal, so `R 0` is not).
+    // character (`$#,##0` under en-US; a bare letter is no literal, so `R 0` is not), and not
+    // escaped: `\R 0` is `F0` (Excel 16.0.20729, engine cases cellfile-codes and ms-cellformat-symbol).
     let currency = !symbol.is_empty()
         && tokens.iter().any(|t| match t {
             Token::Quoted(q) => q == symbol,
@@ -402,9 +406,12 @@ fn number_class(tokens: &[Token], profile: &FormatProfile) -> String {
         return "G".to_owned();
     }
     if tokens.iter().any(|t| *t == Token::Placeholder) {
-        let grouped = tokens
-            .windows(2)
-            .any(|w| w == [Token::Placeholder, Token::Group]);
+        // A comma after the last digit divides by a thousand and groups nothing: `0,` is `F0`, `#,##0,` `,0`
+        // (Excel 16.0.20729, engine case cellfile-codes).
+        let grouped = tokens.windows(2).enumerate().any(|(at, pair)| {
+            pair == [Token::Placeholder, Token::Group]
+                && tokens[at + 1..].iter().find(|t| **t != Token::Group) == Some(&Token::Placeholder)
+        });
         return if grouped {
             format!(",{n}")
         } else {
@@ -433,10 +440,10 @@ pub(crate) fn classify(code: &str, builtin: Option<u32>, profile: &FormatProfile
     } else {
         number_class(&first, profile)
     };
-    let color = parts
-        .get(1)
-        .is_some_and(|second| tokens(second).iter().any(|t| *t == Token::Color));
-    let parentheses = first.iter().any(|t| *t == Token::Literal('('));
+    // With two sections or more a color of the first counts too (Excel 16.0.20729, engine case ms-cellformat-condition:
+    // `[>=0][Red]0;0` and `[Red]0;0`), with one alone it does not (`[Red]0`).
+    let color = parts.len() > 1 && parts[..2].iter().any(|part| tokens(part).iter().any(|t| *t == Token::Color));
+    let parentheses = first.iter().any(|t| matches!(t, Token::Literal('(') | Token::Escaped('(')));
     if color {
         class.push('-');
     }
@@ -470,6 +477,10 @@ mod tests {
             ("R 0", "F0"),
             ("\"R\"0", "C0"),
             ("0.00 \"R\"", "C2"),
+            (r"\R 0", "F0"),
+            ("0,", "F0"),
+            ("0.00,,", "F2"),
+            ("#,##0,", ",0"),
             ("\"R \"", "G"),
             ("[$R-1C09]#,##0.00", ",2"),
             ("0%", "P0"),
@@ -483,6 +494,9 @@ mod tests {
             ("\"(\"0\")\"", "F0"),
             ("_(0.0_)", "F1"),
             (";[Red]0", "G-"),
+            ("[Red]0", "F0"),
+            ("[Red]0;0", "F0-"),
+            ("[<1][Red]0;0", "F0-"),
             ("0.0000000000000000000000000000000", "F15"),
             ("m/d/yy", "D4"),
             ("d-mmm-yy", "D1"),

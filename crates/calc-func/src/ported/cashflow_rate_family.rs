@@ -776,7 +776,9 @@ pub(crate) fn xirr_kernel(
         // -1e-300 bisect towards 0 and are #NUM! when f(0) is farther out (dc-u6870: 56 of 240
         // fresh rows, predicted #NUM!, were #NUM!).
         let settled = m > 0.0 || fm.abs() <= 2e-8 * values[0].abs();
-        if w <= tol && settled {
+        // A bracket exactly as wide as the tolerance is halved once more (Excel 16.0.20729, engine cases
+        // ms-flowedit-sign, -later, -spill and -tries).
+        if w < tol && settled {
             return Ok(m);
         }
         if opposite(fm) {
@@ -1483,6 +1485,18 @@ mod tests {
         assert_ne!(hi, at(4096.0, big + 8192.0));
         for anchor in [2047.0, 2048.0, 2049.0] {
             assert_eq!(at(anchor, big + 8192.0), hi, "anchor {anchor}");
+        }
+    }
+
+    /// A guess of 1E-8/(1-1E-8) makes the first bracket exactly as wide as the tolerance: Excel halves it once more
+    /// (16.0.20729, engine case ms-flowedit-sign).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn xirr_halves_a_bracket_as_wide_as_the_tolerance() {
+        let guess = 1e-8 / (1.0 - 1e-8);
+        for (guess, excel) in [(guess, 0x3e25_798e_e5ca_e28e_u64), (-guess, 0xbe25_798e_e5ca_e28e)] {
+            let rate = xirr_kernel(&[-1.0, 1.0], &[43500, 43865], Some(guess)).expect("a rate");
+            assert_eq!(rate.to_bits(), excel, "{guess}");
         }
     }
 

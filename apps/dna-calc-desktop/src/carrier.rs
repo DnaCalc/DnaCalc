@@ -41,24 +41,7 @@ pub(crate) fn number_shortcuts(
         format!("{hour}:mm{suffix}")
     });
     let date = short_date.filter(|pattern| pattern.contains("dd")).map(|_| "dd-mmm-yy".into());
-    let currency = currency.and_then(|(symbol, positive, negative)| {
-        // Keep format metacharacters and date/time letters in an override literal.
-        let symbol = match symbol.as_str() {
-            "" => return None,
-            "$" | "£" | "€" | "¥" | "R" => symbol,
-            _ if symbol.contains('"') || symbol.chars().any(char::is_control) => return None,
-            _ => format!("\"{symbol}\""),
-        };
-        // Win32 LOCALE_ICURRENCY and LOCALE_INEGCURR are independent.
-        // Substitute the symbol last so an override cannot change the template.
-        let positive = *["$n", "n$", "$ n", "n $"].get(positive as usize)?;
-        let negative = *[
-            "($n)", "-$n", "$-n", "$n-", "(n$)", "-n$", "n-$", "n$-",
-            "-n $", "-$ n", "n $-", "$ n-", "$ -n", "n- $", "($ n)", "(n $)",
-        ].get(negative as usize)?;
-        let separator = if negative.starts_with('(') { "_);" } else { ";[Red]" };
-        Some(format!("{positive}{separator}{negative}").replace('n', "#,##0.00").replace('$', &symbol))
-    });
+    let currency = currency.and_then(|(symbol, positive, negative)| calc_host::currency_format(&symbol, positive, negative));
     calc_skin_host::NumberShortcuts { date, time, currency }
 }
 
@@ -137,6 +120,14 @@ impl SkinCarrier {
         self.extras.clear();
         self.agents.offer(&session);
         self.primary = Some(session);
+    }
+
+    /// The page is gone, and with it its further workers. What its workbook has goes on to the next page.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn leave_page(&mut self) -> Option<WireSession> {
+        self.closing = None;
+        self.extras.clear();
+        self.primary.take().map(WireSession::for_next_page)
     }
 
     /// Whether channel 0 is currently a level-1 `calc-skin` session.

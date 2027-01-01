@@ -92,7 +92,8 @@ impl WorkbookAutomation {
             // Merged cells go along, which the plain copy of cells knows nothing of.
             let host = session.host();
             let merged = |area: GridArea| host.merged_areas(area.sheet()).iter().any(|merge| merge.intersection(area).is_some());
-            if mode != crate::PasteMode::All || merged(from) || merged(written) {
+            let filtered = !cut && from.row_count() == 1 && crate::paste::hides_rows(host, to);
+            if mode != crate::PasteMode::All || merged(from) || merged(written) || filtered {
                 let failed = |why: String| super::clipboard::paste_failed(&format!("Range.{}", call.member.name), why);
                 let snapshot = crate::CopySnapshot::capture(host, from).map_err(|why| failed(why.to_string()))?;
                 let plan = host.prepare_range_transfer(&snapshot, to, cut, false, mode).map_err(failed)?;
@@ -445,7 +446,7 @@ impl WorkbookAutomation {
         if cut && !own {
             return Err(AutoError::not_modelled(format!("{} of cells cut in another workbook", call.label()), OWNER));
         }
-        if let Some(now) = self.with_access(|access| Ok(Self::marked_now(Self::session_of(&access, call)?, clip)))? {
+        if let Some(now) = self.with_access(|access| Ok(self.marked_now(Self::session_of(&access, call)?, clip)))? {
             snapshots = std::rc::Rc::from([now]);
         }
         Ok(Some(InsertedClip { snapshots, area, cut, own }))
@@ -709,15 +710,8 @@ impl WorkbookAutomation {
             // (Excel 16.0.20729). Excel sorts a table's header in among its rows where the macro says there is none;
             // here the header stays.
             let mut table_header = false;
-            for table in session.host().model().definitions().tables().iter().filter(|table| table.area.intersection(area).is_some()) {
-                let failed = || AutoError::excel(1004, "Sort method of Range class failed");
-                if table.area.intersection(area) != Some(area) {
-                    return Err(failed());
-                }
-                let last = CellKey::new(area.sheet(), table.area.last().row() - table.totals_rows, table.area.last().column());
-                area = last.ok().and_then(|last| GridArea::new(table.area.first(), last).ok()).ok_or_else(failed)?;
-                table_header = table.header_rows > 0;
-                break;
+            if let Some(within) = crate::actions::sorted_within_table(session.host(), area) {
+                (area, table_header) = within.map_err(|_| AutoError::excel(1004, "Sort method of Range class failed"))?;
             }
             // The region a one-cell Sort widened to is written too. Protection lets a Sort through only with
             // AllowSorting and unlocked cells, or UserInterfaceOnly (ww24/b case 1, dc-l74t0).
@@ -736,9 +730,9 @@ impl WorkbookAutomation {
                     rows.push((area.first(), order_a == 2));
                 }
                 // Columns have no header: xlYes changes nothing (Excel 16.0.20729).
-                let edits = crate::sort_columns::prepare(session.host(), area, &rows, false)
+                let (edits, from) = crate::sort_columns::prepare(session.host(), area, &rows, false)
                     .map_err(|why| super::mutation::refused_edit(why, OWNER))?;
-                return Ok(SessionCommand::Edit { edits });
+                return Ok(SessionCommand::EditFrom { edits, sources: vec![from] });
             }
             let header = table_header || match header {
                 0 => guess_sort_header(session.host(), area)?,
@@ -780,6 +774,7 @@ impl WorkbookAutomation {
                     case_sensitive,
                     custom_orders: if custom.is_empty() { Vec::new() } else { vec![custom.clone()] },
                     texts_as_numbers: texts_as_numbers.clone(),
+                    unremembered: true,
                     ..Default::default()
                 },
             }))

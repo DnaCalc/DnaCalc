@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-csefit-one",
+  "shape": [
+    "csefit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "INDEX function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/index-function",
+    "statement": "INDEX can return a value or a reference. Test how the surrounding function handles several positions in a legacy array."
+  },
+  "description": "Use a one-cell legacy array and change only the second input.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 4,
+          "F1": "=SUM(INDEX(A1:A3,{1;2;3}))"
+        },
+        "arrays": [
+          [
+            "D1",
+            "=SUM(INDEX(A1:A3,{1;2;3}))"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",5],
+    ["formula","Grid!A2","=1/0"],
+    ["set","Grid!A2",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

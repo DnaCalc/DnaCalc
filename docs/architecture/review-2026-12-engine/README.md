@@ -535,3 +535,8 @@ rounds' medians, with the lowest and the highest of them.
 `growth-counts.tsv` was counted again at this commit. Only its `table` rows changed: a calculation of 16,000
 rows now visits 96,004 while evaluating, where it visited 256,096,003. All rounds are kept in the evidence store under
 `bench/speed-baseline-20261223`.
+
+Since 1 January 2027 the nightly build counts again each night and names what needs a tenth more work than
+`growth-counts.tsv` (docs/maintenance/TESTS.md). The file was renewed that day at c36df4e74: no shape needs more work than
+before, and `sumifs` visits 128,396 cells at 16,000 rows instead of 3,296,000. After a change that rightly needs more, renew it
+with the `counts.tsv` of `cargo xtask bench --growth --counts` in the same commit.

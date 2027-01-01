@@ -109,7 +109,7 @@ pub(crate) fn drivers(state: &State, scope: &SourceRef, meter: &mut QueryWork) -
     let mut found: Vec<_> = inputs.into_iter()
         .map(|(at, links)| (!reached.contains(&at), !named.contains_key(&at), Reverse(links), at)).collect();
     found.sort();
-    let driver = |at: CellKey, links| Driver { at: Key::of(at), name: named.get(&at).cloned(), label: label(host, at), links };
+    let driver = |at: CellKey, links| Driver { at: Key::of(at), name: named.get(&at).cloned(), label: label(host, at), links, whole: host.validation(at).is_some_and(|rule| rule.kind == "whole" && rule.show_error) };
     let more = |all: usize| all.saturating_sub(MOST_DRIVERS) as u64;
     let (more_inputs, more_results) = (more(found.len()), more(ranked.len()));
     let inputs = found.into_iter().take(MOST_DRIVERS).map(|(_, _, links, at)| driver(at, links.0)).collect();

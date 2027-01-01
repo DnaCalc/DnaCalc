@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-typehash-take-array",
+  "shape": [
+    "typehash"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "TAKE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/take-function",
+    "statement": "TAKE returns rows or columns from an array. Test how an enclosing expression treats them after re-entry."
+  },
+  "description": "Turn the source into a computed array inside TAKE before using identical arithmetic.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B2": 1,
+          "B3": 2,
+          "B4": 3,
+          "J1": "=FORMULATEXT(H3)",
+          "J2": "=FORMULATEXT(H7)",
+          "J3": "=ISREF(TAKE(B2:B4+0,3))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!H3","=SUM(TAKE(B2:B4+0,3)+1)"],
+    ["type","Grid!H7","=SUM(TAKE(B2:B4+0,3)+1)"],
+    ["set","Grid!B2",10],
+    ["set","Grid!B4",30],
+    ["set","Grid!B3",20],
+    ["formula","Grid!H3","=SUM(TAKE(B2:B4+0,3)+1)"],
+    ["formula","Grid!H7","=SUM(TAKE(B2:B4+0,3)+1)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

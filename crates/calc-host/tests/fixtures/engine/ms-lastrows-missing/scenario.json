@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-missing",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "FILTER function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/filter-function",
+    "statement": "FILTER with no matching rows and no fallback produces #CALC!. Test how this error is handled inside a range endpoint."
+  },
+  "description": "Give the single-cell FILTER an explicit error fallback.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 1,
+          "B1": 10,
+          "B2": 20,
+          "F1": "=SUM(B1:TipHere)",
+          "F2": "=IFERROR(ERROR.TYPE(F1),0)",
+          "F3": "=SUM(TipHere)",
+          "F4": "=ISREF(TipHere)",
+          "F5": "=IFERROR(ERROR.TYPE(F3),0)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "TipHere",
+        "refers_to": "=FILTER(Grid!$B$1,Grid!$A$1,NA())"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",0],
+    ["calculate"],
+    ["set","Grid!A1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

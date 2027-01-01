@@ -339,7 +339,7 @@ fn dc_g0n31__pasted_and_replaced_texts_take_excels_formats() {
                     formulas: true,
                     scope: calc_host::search::SearchScope::Selection,
                 };
-                calc_host::search::replace_edits(book.host(), &options, &by, None, false).and_then(|edits| {
+                calc_host::search::replace_edits(book.host(), &options, &by, None, calc_host::search::ReplacedBy::Person).and_then(|edits| {
                     let receipt = book.dispatch(SkinIntent::Edit { edits });
                     receipt.error.map_or(Ok(()), |error| Err(format!("{error:?}")))
                 })
@@ -615,4 +615,37 @@ fn dc_dmyvi__a_shortened_percent_entry_is_read_as_excel_reads_it() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// What the formula bar shows, entered as it is, leaves the cell as it was: an @, the name of a linked file, and an error
+/// that is no entry. The times of these regions are read back from what they show.
+#[test]
+fn what_is_shown_and_entered_again_changes_nothing() {
+    let mut book = book(" ");
+    let at = CellKey::new(sheet(&book), 2, 3).unwrap();
+    for text in ["A2:A9", "=@A2:A9", "=SUM(A2:A9*2)", "=IF(@A2:A9>1,1,2)"] {
+        put(&mut book, at, &format!("={}", text.trim_start_matches(['=', '@'])), false, FormulaForm::Legacy).unwrap();
+        let held = book.host().model().cell(at).cloned();
+        let text = calc_host::search::edited_text(book.host(), at, held.as_ref());
+        let text = if matches!(held, Some(CellInput::Formula(_))) { book.host().shown_formula_text(at, &text) } else { text };
+        type_in(&mut book, at, &text).unwrap();
+        assert_eq!(book.host().model().cell(at), held.as_ref(), "{text}");
+    }
+    let error = CellInput::Error(calc_doc_model::value::WorksheetErrorCode::Calc);
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![calc_host::CellEdit::Set { at, input: error.clone() }] }).accepted());
+    type_in(&mut book, at, "#CALC!").unwrap();
+    assert_eq!(book.host().model().cell(at), Some(&error));
+    for culture in ["ja-JP", "ko-KR", "zh-CN", "tr-TR", "en-US", "de-DE"] {
+        let options = HostOptions { locale: FormatProfile::for_culture(culture), ..HostOptions::default() };
+        let mut book = HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), options).unwrap();
+        book.set_clock(Some(46_378.75));
+        let at = CellKey::new(sheet(&book), 2, 3).unwrap();
+        let time = CellInput::Number(calc_doc_model::FiniteNumber::new(0.354_166_666_666_666_7).unwrap());
+        assert!(book.dispatch(SkinIntent::Edit { edits: vec![calc_host::CellEdit::Set { at, input: time }] }).accepted());
+        set_format(&mut book, at, "h:mm");
+        let text = calc_host::search::edited_text(book.host(), at, book.host().model().cell(at));
+        type_in(&mut book, at, &text).unwrap();
+        let Some(CellInput::Number(now)) = book.host().model().cell(at) else { panic!("{culture}: {text} is no number") };
+        assert!((now.get() - 8.5 / 24.).abs() < 1e-14, "{culture}: {text}");
+    }
 }

@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rollgrid-rename",
+  "shape": [
+    "rollgrid"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "section": "Cell order with iteration enabled",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/727c33869171a7d238b0bc2cc313a6e38e618a57/crates/calc-engine/src/recalc.rs#L52-L61",
+    "statement": "The code describes cell order for cycles and downstream readers when iteration is enabled. Test whether a reference in a branch that never runs can change that order."
+  },
+  "description": "Rename West to East before changing the input again.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 5,
+          "B1": "=West!C1"
+        }
+      },
+      {
+        "name": "West",
+        "cells": {
+          "C1": "=IF(TRUE,Grid!A1,Grid!B1)"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.001
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",9],
+    ["rename-sheet","West","East"],
+    ["set","Grid!A1",11],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

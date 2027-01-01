@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-delimgrid-unionlet",
+  "shape": [
+    "delimgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/wrapcols-function",
+    "section": "WRAPCOLS function",
+    "statement": "WRAPCOLS fills an incomplete column using its padding argument. Compare a reduction with and without LET."
+  },
+  "description": "Compare a wrapped column directly and inside LET. Change the input length to add or remove padding.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B1": 5,
+          "B2": 7,
+          "C1": "=SEQUENCE(A1)",
+          "D1": "=SUM(WRAPCOLS(C1#,2,(B1,B2)))",
+          "D2": "=LET(t,WRAPCOLS(C1#,2,(B1,B2)),SUM(t))",
+          "E1": "=LET(t,WRAPCOLS(C1#,2,#VALUE!),SUM(t))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",4],
+    ["set","Grid!A1",3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,7 +1,7 @@
 //! dc-r6wjb: what shows, and what is calculated, under Manual calculation, with iteration on, and when the mode
 //! changes: the findings of the review of 25 December 2026.
 use calc_doc_model::{IterationSettings, SheetEdit, SheetKey, SheetName};
-use calc_host::value::{CellKey, CoreRef, ExcelText, GridArea};
+use calc_host::value::{CalcValue, CellKey, CoreRef, ExcelText, GridArea};
 use calc_host::{
     CalcMode::{self, Automatic, AutomaticExceptTables, Manual},
     CalcScope, CellEdit, EvalSelection, HostOptions, HostSession, MemorySource, OpenPolicy, ProjectedValue,
@@ -207,6 +207,55 @@ fn a_range_that_holds_part_of_an_array_formula_is_not_calculated() {
     assert!(range(&mut book, "B1", "D2"));
     assert_eq!(shown(&book, "B1 D1 D2"), "8 70 20");
 }
+/// Rows hidden once more, or a filter applied once more, change nothing in the workbook, but what reads the rows waits
+/// for a calculation. One who follows a cell is told so, as a fresh read tells it.
+#[test]
+fn one_who_follows_a_cell_hears_that_it_waits_after_rows_are_hidden_again() {
+    use calc_host::{DeltaMirror, FilterChange, FilterCriteria, Interest, WorkbookCommand};
+    use std::{cell::RefCell, rc::Rc};
+    for (reapply, hidden_before) in [(false, false), (false, true), (true, false)] {
+        let mut book = blank();
+        let sheet = key(&book, "A1").sheet();
+        let total = if reapply { "=SUBTOTAL(9,D4)+0*H2" } else { "=SUBTOTAL(9,D4)" };
+        enter(&mut book, &[("A1", "Amount"), ("A2", "2"), ("A3", "4"), ("D4", "8"), ("F1", total), ("G1", "=F1*3")]);
+        let hide = || SkinIntent::Command(WorkbookCommand::AxisFormat {
+            sheet, rows: true, first: 4, count: 1, size_bits: None, hidden: Some(true),
+        });
+        let filter = |book: &mut HostSession, change| {
+            let revision = book.host().revision().get();
+            go(book, SkinIntent::Command(WorkbookCommand::AutoFilter { sheet, revision, change }));
+        };
+        if hidden_before {
+            go(&mut book, hide());
+        }
+        let area = GridArea::new(key(&book, "A1"), key(&book, "A3")).unwrap();
+        filter(&mut book, FilterChange::Enable { area });
+        let criteria = Some(FilterCriteria::Values { values: vec!["2".into()], blank: false });
+        filter(&mut book, FilterChange::Column { column: 1, criteria });
+        if reapply {
+            enter(&mut book, &[("H8", "0")]);
+        }
+        drain(&mut book);
+        mode(&mut book, Manual);
+        let mirror = Rc::new(RefCell::new(DeltaMirror::default()));
+        let sink = Rc::clone(&mirror);
+        let cells = [key(&book, "F1"), key(&book, "G1")];
+        let follow = Interest::Area(GridArea::new(cells[0], cells[1]).unwrap());
+        book.subscribe(follow, Box::new(move |delta| sink.borrow_mut().apply(delta).unwrap())).unwrap();
+        assert_eq!(shown(&book, "F1 G1"), "8 24");
+        if reapply {
+            filter(&mut book, FilterChange::Reapply);
+        } else {
+            go(&mut book, hide());
+        }
+        assert_eq!(shown(&book, "F1 G1"), "8? 24?", "{reapply} {hidden_before}");
+        let page = project(book.host(), &ProjectionRequest { cells: cells.to_vec() }).unwrap();
+        for (at, fresh) in cells.iter().zip(page.cells()) {
+            assert_eq!(mirror.borrow().cell(*at), Some(fresh), "{reapply} {hidden_before}");
+        }
+    }
+}
+
 
 #[test]
 fn another_sheet_waits_after_the_calculation_of_one() {
@@ -354,6 +403,70 @@ fn an_entry_under_manual_calculation_is_compared_with_the_values_shown() {
     }
 }
 
+/// The same before the first calculation of a workbook opened in Manual: its cells show the values that the file saved
+/// (manual-list of the reviewer's findings).
+#[test]
+fn an_entry_after_opening_in_manual_is_compared_with_the_saved_values() {
+    let mut book = blank();
+    enter(&mut book, &[("A1", "=1+1"), ("A2", "=A1*2"), ("A3", "=1/4")]);
+    let rules = [
+        ("E1", "list", "$A$1:$A$2"), ("E2", "list", "OFFSET($A$1,0,0,$A$1,1)"), ("E3", "whole", "$A$1"), ("E4", "decimal", "$A$1+0"),
+        ("E5", "date", "$A$1"), ("E6", "time", "$A$3"), ("E7", "textLength", "$A$1"), ("E8", "custom", "E8<=$A$1"),
+    ];
+    let sheet = key(&book, "A1").sheet();
+    let made = rules.map(|(at, kind, first)| {
+        let at = key(&book, at);
+        calc_doc_model::Validation {
+            kind: kind.into(),
+            operator: "lessThanOrEqual".into(),
+            error_style: "stop".into(),
+            formula1: Some(first.into()),
+            show_error: true,
+            areas: vec![(at.row(), at.column(), at.row(), at.column())],
+            authored_copy: false,
+            source: None,
+            allow_blank: true,
+            show_input: true,
+            in_cell_dropdown: true,
+            formula2: None,
+            error_title: None,
+            error: None,
+            prompt_title: None,
+            prompt: None,
+            ime_mode: None,
+        }
+    });
+    edit(&mut book, CellEdit::Validations { sheet, rules: made.to_vec() });
+    mode(&mut book, Manual);
+    go(&mut book, SkinIntent::SetCalculateBeforeSave(false));
+    let bytes = saved(&mut book);
+    for calculated in [false, true] {
+        let mut book = open(bytes.clone());
+        if calculated {
+            go(&mut book, SkinIntent::Recalculate);
+        }
+        for at in ["E1", "E2"] {
+            let list = book.host().validation_list(key(&book, at)).unwrap_or_default();
+            assert_eq!(list, [2.0, 4.0].map(CalcValue::number), "{at}, calculated: {calculated}");
+        }
+        for (at, wrong, right) in [
+            ("E1", "77", "4"), ("E2", "77", "4"), ("E3", "77", "2"), ("E4", "77", "1.5"), ("E5", "77", "2"), ("E6", "0.5", "0.25"),
+            ("E7", "abc", "ab"), ("E8", "77", "2"), ("E1", "=70+7", "=2+2"), ("E3", "=70+7", "=1+1"),
+        ] {
+            for (text, taken) in [(wrong, false), (right, true)] {
+                let at_cell = key(&book, at);
+                let receipt = book.dispatch(SkinIntent::EnterCell { at: at_cell, text: text.into() });
+                assert_eq!(receipt.accepted(), taken, "{at} {text}, calculated: {calculated}: {:?}", receipt.error);
+            }
+        }
+        // Each cell of an array formula by its own value: E3 allows at most 2.
+        let area = GridArea::new(key(&book, "E3"), key(&book, "E4")).unwrap();
+        for (formula, taken) in [("=A1:A2", false), ("=A2:A3", false), ("=A1:A2/2", true)] {
+            assert_eq!(book.prepare_legacy_array(area, formula).is_ok(), taken, "{formula}, calculated: {calculated}");
+        }
+    }
+}
+
 /// Excel 16.0.20625: `Application.CalculationState` is pending while only a data table waits, and while a reader on
 /// another sheet waits after the calculation of one.
 #[test]
@@ -489,4 +602,45 @@ fn precision_as_displayed_under_manual_calculation_rounds_what_shows() {
     assert_eq!(shown(&book, "B2 D1 G2").replace('?', ""), format!("0.67 {before} 0.3"));
     go(&mut book, SkinIntent::Recalculate);
     assert_eq!(shown(&book, "B2 D1 G2"), "0.29 0.29 0.3");
+}
+
+/// undo-iteration: a formula that has not been calculated yet starts at zero, also after Undo of a row inserted elsewhere.
+/// What the cell held before, or that it held nothing, doesn't count.
+#[test]
+fn a_counter_that_waits_starts_at_zero_after_an_undone_row() {
+    for before in [None, Some("=23+50")] {
+        let mut book = blank();
+        mode(&mut book, Manual);
+        iterate(&mut book, 1);
+        enter(&mut book, &before.map(|text| ("A1", text)).into_iter().collect::<Vec<_>>());
+        let at = key(&book, "A1");
+        let edits = book.prepare_cell_entry(at, "=IFERROR(A1+7,100)").unwrap();
+        go(&mut book, SkinIntent::Edit { edits });
+        insert_row(&mut book, 10);
+        go(&mut book, SkinIntent::Undo);
+        for wanted in ["7", "14"] {
+            go(&mut book, SkinIntent::Recalculate);
+            drain(&mut book);
+            assert_eq!(shown(&book, "A1"), wanted, "before: {before:?}");
+        }
+    }
+}
+
+/// A formula typed beside the header of a table makes the table one column wider, also when a calculation that stops
+/// after each formula has not come to it yet.
+#[test]
+fn a_table_grows_for_a_header_formula_while_the_workbook_calculates() {
+    use calc_host::{TableChange, WorkbookCommand, WorkBudget};
+    let mut book = blank();
+    let area = GridArea::new(key(&book, "E1"), key(&book, "G4")).unwrap();
+    let change = TableChange::Create { area, name: "Stock".into() };
+    let revision = book.host().revision().get();
+    go(&mut book, SkinIntent::Command(WorkbookCommand::Table { revision, change }));
+    // A volatile formula, calculated before the new one.
+    enter(&mut book, &[("A1", "=INDIRECT(\"B1\")")]);
+    book.set_calculation_budget(WorkBudget::evaluations(1));
+    enter(&mut book, &[("H1", "=1")]);
+    drain(&mut book);
+    let tables = book.host().model().definitions().tables();
+    assert_eq!(tables[0].area, GridArea::new(key(&book, "E1"), key(&book, "H4")).unwrap());
 }

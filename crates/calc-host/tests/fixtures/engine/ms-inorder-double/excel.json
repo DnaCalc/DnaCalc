@@ -1,0 +1,35 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"ms-inorder-double",
+ "scenario_sha256":"71819a98f8be0d5efbffa1e4519ebf3cfaa0fba1fe90a0c0118f415253aeac52","book_sha256":"4e947bb7c34b12038e9b33f233149b485c4fbdd4f0225c6569c954f2487545c3",
+ "environment":{"excel_version":"16.0","excel_build":"20729","excel_file_version":"16.0.20729.20116","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"statements","time":"2026-12-30T04:34:09Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A1":"n:4008000000000000","B1":"n:4000000000000000","C1":"n:3ff0000000000000","D1":"n:4008000000000000","C2":"n:4000000000000000"},"formulas":{"A1":"=SUM(Parts)","B1":"=SHEETS(Parts)","C1":"=VSTACK(Parts)","D1":"=SUM(North:East!A1)"},"spills":{"C1":"C1:C2"}},
+   {"name":"North","cells":{"A1":"n:3ff0000000000000"},"formulas":{},"spills":{}},
+   {"name":"East","cells":{"A1":"n:4000000000000000"},"formulas":{},"spills":{}}],
+   "counts":{"cells":7,"formulas":4,"spills":1},"digest":"29a89795d625a91d9fcb0cc69bf9965e51c03ec0a84d3cccf2c376a6aecdf292"},
+  {"step":1,"op":["rename-sheet","North","One End"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{"D1":"=SUM('One End:East'!A1)"},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"One End","cells":{"A1":"n:3ff0000000000000"},"formulas":{},"spills":{}},
+   {"name":"East","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":7,"formulas":4,"spills":1},"digest":"df229110c49a08132082a6e3800d2f8d682be9fddafc14eac0968c1ae413ae3a"},
+  {"step":2,"op":["set","One End!A1",9],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A1":"n:4026000000000000","C1":"n:4022000000000000","D1":"n:4026000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"One End","cells":{"A1":"n:4022000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"East","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":7,"formulas":4,"spills":1},"digest":"b2dd20e0ba44c253d0fbdb57d20d959c86ca769d54b03518a3ab8a1f06dfb2c5"},
+  {"step":3,"op":["rename-sheet","One End","North"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{"D1":"=SUM(North:East!A1)"},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"North","cells":{"A1":"n:4022000000000000"},"formulas":{},"spills":{}},
+   {"name":"East","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":7,"formulas":4,"spills":1},"digest":"99e98ca98ecd7f141de65a379f9401a9a0b7d8f6bef636816e02f08d361655a4"},
+  {"step":4,"op":"calculate-full","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"North","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"East","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":7,"formulas":4,"spills":1},"digest":"99e98ca98ecd7f141de65a379f9401a9a0b7d8f6bef636816e02f08d361655a4"},
+  {"step":5,"op":"calculate-rebuild","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"North","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"East","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":7,"formulas":4,"spills":1},"digest":"99e98ca98ecd7f141de65a379f9401a9a0b7d8f6bef636816e02f08d361655a4"}
+ ]}

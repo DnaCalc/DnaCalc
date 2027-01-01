@@ -148,11 +148,9 @@ fn command(args: &[String]) -> Result<bool, String> {
         }
         "values" => {
             quiet_panics();
-            let kept: Vec<(String, Case)> = (given.plain.iter())
-                .map(|path| {
-                    let name = std::path::Path::new(path).file_stem().unwrap_or_default();
-                    Ok((name.to_string_lossy().into_owned(), read_case(path)?))
-                })
+            let names = values::names(&given.plain)?;
+            let kept: Vec<(String, Case)> = (names.into_iter().zip(&given.plain))
+                .map(|(name, path)| Ok((name, read_case(path)?)))
                 .collect::<Result<_, String>>()?;
             let out = given.all("out").last().ok_or("values needs --out")?;
             let file = std::fs::File::create(out).map_err(|error| format!("{out}: {error}"))?;
@@ -308,6 +306,52 @@ mod tests {
         });
         let trouble = trouble.into_inner().expect("no judge panics");
         assert!(trouble.is_empty(), "\n{}", trouble.join("\n"));
+    }
+
+    /// What differs between two ways to the same workbook, or from the formula's text, in Excel too (fuzzer-against-excel).
+    #[test]
+    fn what_excel_does_too_is_no_finding() {
+        quiet_panics();
+        let sheet = |cells: Value, names: Value, steps: Value| {
+            let document = serde_json::json!({"workbook": {"names": names, "sheets": [{"name": "Grid", "cells": cells}]}, "steps": steps});
+            let case = Case::read(&document).expect("a case");
+            let properties = [Property::Explained, Property::Fresh, Property::Loaded, Property::Reopened, Property::Save, Property::Undo];
+            let told: Vec<_> = check(&case, &properties).failures.into_iter().map(|failure| failure.detail).collect();
+            assert!(told.is_empty(), "{told:?}");
+        };
+        let none = || serde_json::json!([]);
+        let formats = serde_json::json!([["number-format", "Grid!A1", "\"$\"0"], ["number-format", "Grid!A1", "0"], ["calculate-full"]]);
+        sheet(serde_json::json!({"F1": "=CELL(\"format\")"}), none(), formats);
+        let rounding = serde_json::json!({"C2": "=ROUND(8E+307*2,-308)", "D2": "=IFERROR(C2,42)"});
+        sheet(rounding, none(), serde_json::json!([["set", "Grid!F2", 1], ["set", "Grid!F3", 1]]));
+        let lines = serde_json::json!({"C3": "=ROWS(A1:A1048576)"});
+        sheet(lines, none(), serde_json::json!([["fill-down", "Grid!C3:C4"]]));
+        let records = serde_json::json!({"F1": "=DCOUNT(A1:A10,,E1:E2)"});
+        sheet(records, none(), serde_json::json!([["hide-rows", "Grid", 11, 1], ["calculate-full"], ["show-rows", "Grid", 11, 1], ["calculate-full"]]));
+        let rate = serde_json::json!([{"name": "Rate", "refers_to": "=0.25"}]);
+        sheet(serde_json::json!({"E2": "=Rate"}), rate, serde_json::json!([["name", "Rate", "=Grid!$B$4:$B$4"]]));
+        let fee = serde_json::json!([{"name": "Fee", "refers_to": "=Grid!$H$5"}]);
+        sheet(serde_json::json!({"C2": "=Fee"}), fee, serde_json::json!([["name", "Fee", "=Grid!$H$5:$H$6"]]));
+    }
+
+    /// A file holds 0 for a subnormal result, as Excel writes it. The saved workbook is still calculated, and shows the
+    /// result again.
+    #[test]
+    fn a_saved_zero_for_a_subnormal_result_is_what_the_writer_owes() {
+        quiet_panics();
+        let compared = |formula: &str| {
+            let cells = serde_json::json!({"A1": 1, "B1": formula, "C1": "=B1*2^1022"});
+            let case = serde_json::json!({"workbook": {"sheets": [{"name": "Grid", "cells": cells}]}, "steps": []});
+            let checked = check(&Case::read(&case).expect("a case"), &[Property::Save, Property::Loaded]);
+            let failures: Vec<_> = checked.failures.iter().map(|failure| &failure.detail).collect();
+            assert!(failures.is_empty(), "{formula}: {failures:?}");
+            checked.compared
+        };
+        let ordinary = compared("=1.5*2^-1021-2^-1021");
+        assert!(ordinary > 2);
+        for formula in ["=1.5*2^-1022-2^-1022", "=2^-1022-1.5*2^-1022"] {
+            assert_eq!(compared(formula), ordinary, "{formula}");
+        }
     }
 
     #[test]

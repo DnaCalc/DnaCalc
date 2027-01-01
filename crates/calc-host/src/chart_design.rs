@@ -1038,9 +1038,6 @@ fn rewritten(held: &Chart, place: usize, formula: &str) -> Result<Vec<SeriesEntr
 /// Select Data: the chart with these series, in this order.
 fn with_series(host: &HostState, sheet: SheetId, held: &Chart, entries: &[SeriesEntry]) -> Result<Chart, String> {
     const GONE: &str = "The chart's series changed meanwhile. Open the dialog again.";
-    if chart::file_held(host, &held.part) && !host.axis_edits.is_empty() {
-        return Err("Save and reopen before changing the chart's series after inserting or deleting rows or columns.".into());
-    }
     let mut changed = held.clone();
     let order: Vec<u32> = held.series_order().into_iter()
         .filter_map(|place| held.plots.iter().flat_map(|plot| &plot.series).nth(place)).map(|series| series.index).collect();
@@ -1273,11 +1270,12 @@ fn fit_marks(chart: &mut Chart) {
     }
 }
 
-/// `chart` in place of the one with `part`, checked as the saver writes it.
+/// `chart`, with its formulas as the model has them or as they read now, in place of the one with `part`, checked as the
+/// saver writes it.
 pub(crate) fn replaced(host: &HostState, sheet: SheetId, part: &str, chart: Chart) -> Result<Vec<CellEdit>, String> {
     let mut charts = host.model().definitions().charts(sheet).to_vec();
     let held = charts.iter_mut().find(|held| held.part == part).ok_or("The chart no longer exists.")?;
-    if *held == chart {
+    if *held == chart || *host.current_chart(sheet, held) == chart {
         return Ok(Vec::new());
     }
     *held = chart;
@@ -1307,9 +1305,6 @@ pub(crate) fn plotted(host: &HostState, sheet: SheetId, chart: &Chart, area: Gri
         } else {
             STOCK_SERIES.into()
         });
-    }
-    if !host.axis_edits.is_empty() && chart::file_held(host, &chart.part) {
-        return Err("Save and reopen before changing the chart's data after inserting or deleting rows or columns (dc-zjsg)".into());
     }
     let mut changed = chart.clone();
     // An index the file holds keeps its meaning; a series that comes in takes the next one.
@@ -1486,11 +1481,8 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
             return replaced(host, sheet, &held.part, changed);
         }
     }
-    if in_file {
-        if !host.axis_edits.is_empty() {
-            return Err("Save and reopen before changing the chart's type after inserting or deleting rows or columns (dc-zjsg)".into());
-        }
-    }
+    // A chart made anew stands where the sheet has it now.
+    let anchor = host.current_anchor(sheet, &held.anchor, held.edit_as.as_deref(), held.made).unwrap_or(held.anchor);
     let modern = |plot: &str| plot.starts_with("cx:");
     let was_modern = held.plots.iter().any(|plot| modern(&plot.kind));
     let (shape, before) = (SourceShape::of(kind), held.plots.first().map_or(SourceShape::Series, SourceShape::of_plot));
@@ -1572,10 +1564,12 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
     } else if was_modern && held.title.as_deref() == Some("Chart Title") {
         (None, true)
     } else {
-        (held.title.clone(), shown.is_some() && held.title.is_none())
+        let title = if held.title_formula.is_some() { shown.clone() } else { held.title.clone() };
+        let automatic = shown.is_some() && title.is_none();
+        (title, automatic)
     };
     let new = chart::NewChart {
-        anchor: held.anchor,
+        anchor,
         drawing_id: None,
         unique_start: unique,
         title: title.clone(),
@@ -1626,11 +1620,13 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
             name: held.name.clone(),
             hidden: held.hidden,
             prints: held.prints,
-            anchor: held.anchor,
+            anchor: if in_file { anchor } else { held.anchor },
             edit_as: held.edit_as.clone(),
             part: if in_file { fresh.part.clone() } else { held.part.clone() },
             drawing_id: if in_file { Some(host.next_drawing_id(sheet)) } else { held.drawing_id },
             unique_next: unique,
+            // The files of the charts of 2016 get their title's text alone.
+            title_formula: held.title_formula.clone().filter(|_| !new_modern),
             title,
             auto_title_deleted,
             legend: held.legend.clone().map(|at| if new_modern && at == "tr" { "r".into() } else { at }),
@@ -1656,7 +1652,8 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
         let Some(old) = primary_axis(held, vertical).cloned() else { continue };
         let Some(id) = primary_axis(&changed, vertical).map(|axis| axis.id) else { continue };
         if let Some(axis) = changed.axes.iter_mut().find(|axis| axis.id == id) {
-            (axis.title, axis.deleted) = (old.title, old.deleted);
+            axis.title = host.shown_axis_title(sheet, &old);
+            (axis.title_formula, axis.deleted) = (old.title_formula.filter(|_| !new_modern), old.deleted);
         }
         if changed.part != held.part && let Some(style) = held_text.remove(&format!("axis:{}", old.id)) {
             changed.element_text.insert(format!("axis:{id}"), style);
@@ -1830,6 +1827,7 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
             let label = own_label(&mut changed, *series, *point)?;
             // An empty text gives the label what it says by itself.
             label.source = (!text.is_empty()).then(|| calc_doc_model::ChartData { cache: vec![Some(text.clone())], ..Default::default() });
+            label.fields = false;
             replaced(host, sheet, part, changed)
         }
         ChartDesign::Place(piece, place) => {
@@ -2228,10 +2226,11 @@ impl HostSession {
     pub fn prepare_chart_design(&self, sheet: SheetId, name: &str, change: &ChartDesign) -> Result<Vec<CellEdit>, String> {
         let host = self.host();
         let held = named(host, sheet, name).ok_or("Select one chart.")?;
-        design(host, sheet, held, change)
+        design(host, sheet, &host.current_chart(sheet, held), change)
     }
 
-    /// Plan the chart `chart` in place of the one with its part, checked as the saver writes it.
+    /// Plan the chart `chart`, with its formulas as they read now, in place of the one with its part, checked as the
+    /// saver writes it.
     pub(crate) fn prepare_changed_chart(&self, sheet: SheetId, chart: Chart) -> Result<Vec<CellEdit>, String> {
         let host = self.host();
         chart::prepare_properties(host, sheet, host.revision().get(), &chart.part, None, false, None)?;

@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-spillturn-readers",
+  "shape": [
+    "spillturn"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Range.Calculate",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/excel-performance/excel-improving-calculation-performance",
+    "statement": "Microsoft says Range.Calculate resolves dependencies within its target. Test a reference that reaches a newly occupied spill cell."
+  },
+  "description": "Check whether the new column reaches a subtotal, a blank count, a lookup and several aggregates during the same calculation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "D3": "=SEQUENCE(A1,5-A1,10)",
+          "G1": "=SUBTOTAL(9,F3:F4)",
+          "H1": "=COUNTBLANK(F3:F4)",
+          "I1": "=XLOOKUP(15,F3:F4,F3:F4,42)",
+          "J1": "=SUMIF(F3:F4,\">0\")",
+          "K1": "=IFERROR(AVERAGE(F3:F4),-1)",
+          "L1": "=INDEX(F3:F4,2)",
+          "M1": "=COUNT(F3:F4)",
+          "N1": "=SUMPRODUCT(F3:F4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",2],
+    ["calculate-range","Grid!D1:N5"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

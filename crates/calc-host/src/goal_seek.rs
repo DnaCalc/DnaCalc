@@ -220,6 +220,7 @@ impl HostSession {
                     taken: Default::default(),
                     lost: Vec::new(),
                     rounded: false,
+                    links: Vec::new(),
                 });
             }
             if revision != model.revision() {

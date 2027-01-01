@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dbedit-samekey",
+  "shape": [
+    "dbedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "TYPE function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/type-function",
+    "statement": "TYPE returns 1 for a number and 16 for an error. Compare a saved reader with one entered after reopening."
+  },
+  "description": "Start with the overflow selected and write the same criterion again.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Key",
+          "A2": "Ax",
+          "A3": "Z",
+          "C1": "Value",
+          "C3": 10,
+          "F1": "Key",
+          "F2": "Ax",
+          "C2": "=ROUND(8E+307*2,-308)",
+          "D1": "=TYPE(C2)",
+          "D2": "=ISNUMBER(C2)",
+          "D3": "=IFERROR(C2,42)",
+          "G1": "=DCOUNT(A1:C3,3,F1:F2)",
+          "G2": "=DGET(A1:C3,3,F1:F2)",
+          "G3": "=DSUM(A1:C3,3,F1:F2)",
+          "G4": "=TYPE(G2)",
+          "G5": "=IFERROR(G2,42)",
+          "B1": "Input"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!F2","Ax"],
+    ["calculate"],
+    ["calculate-full"],
+    ["set","Grid!F2","Z"],
+    ["set","Grid!F2","Ax"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

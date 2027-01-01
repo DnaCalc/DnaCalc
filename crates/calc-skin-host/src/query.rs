@@ -129,7 +129,12 @@ fn validation_editor(
     let mut choices = Vec::with_capacity(list.len());
     for value in list {
         meter.work(1, 0, 0)?;
-        let RawValue::Text(value) = raw(&value) else {
+        let value = raw(&value);
+        // A field's own choice for nothing comes last.
+        if value == RawValue::Blank {
+            continue;
+        }
+        let RawValue::Text(value) = value else {
             return Ok(query::InputEditor::Field);
         };
         let Ok(label) = String::from_utf16(&value) else {
@@ -608,8 +613,10 @@ pub(crate) fn invalidated(
         {
             return authored;
         }
+        // Under Manual calculation nothing follows that would tell of the formulas further on: they too are old now.
+        let manual = pending && state.session().host().calc_mode() == calc_host::CalcMode::Manual;
         touches.any(|touch| {
-            touch.areas.as_ref().is_none_or(|writes| {
+            manual && !touch.pending.is_empty() || touch.areas.as_ref().is_none_or(|writes| {
                 writes
                     .iter()
                     .any(|write| areas.iter().any(|area| area.intersection(*write).is_some()))
@@ -1271,7 +1278,7 @@ pub(crate) fn shown_value_for(
             None,
             Provenance::Refused {
                 owner: "dc-b67gh".into(),
-                reason: format!("{refusal:?}"),
+                reason: calc_host::calculation_reason(refusal),
             },
         ),
         ProjectedValue::Stale(stale) => {
@@ -1359,6 +1366,25 @@ pub(crate) fn dress_font(font: &mut CellFontEffects, look: &calc_host::CellLook)
 
 pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCell {
     show_cell_with(state.session().host(), projected, None, None)
+}
+
+/// Shows cells outside the worksheet, on a page or in a list: as their conditional formats have them, because a currency
+/// or a color that a rule gives belongs to what the cell says.
+pub(crate) struct Shower<'a> {
+    host: &'a calc_host::HostState,
+    conditional: BTreeMap<calc_host::value::SheetId, calc_host::ConditionalFormats>,
+}
+
+impl<'a> Shower<'a> {
+    pub(crate) fn new(host: &'a calc_host::HostState) -> Self {
+        Self { host, conditional: BTreeMap::new() }
+    }
+
+    pub(crate) fn show(&mut self, projected: &ProjectedCell) -> WorkbookCell {
+        let at = projected.at();
+        let formats = self.conditional.entry(at.sheet()).or_insert_with(|| self.host.conditional_formats(at.sheet()));
+        show_cell_with(self.host, projected, None, formats.look(self.host, at).as_ref())
+    }
 }
 
 /// The cell as `table`, the style of its table, and `look`, its conditional formats, dress it.
@@ -2247,6 +2273,8 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             };
             query::Rules::encode(&query::CellRules {
                 refusal,
+                required: validation.as_ref().is_some_and(|rule| !rule.allow_blank),
+                hint: validation.as_ref().and_then(|rule| rule.prompt.as_ref()).map(|(_, text)| text.clone()).filter(|text| !text.is_empty()),
                 validation: validation.map(|rule| format!("{rule:?}")),
                 input_editor,
             })?
@@ -2806,7 +2834,15 @@ fn print_preview(
                 circular_holds |= calculation.held_by_circular_rule();
                 external_caches |= calculation.reads_external_links();
             }
-            _ => return Err(invalid("Calculate or resolve stale, refused or uncalculated formulas before printing.")),
+            other => {
+                let at = cell.at();
+                let (sheet, place) = (host.model().sheet_by_id(at.sheet()).map(|sheet| sheet.name().text().to_string_lossy()), Key::of(at));
+                let place = format!("{}!{}{}", sheet.unwrap_or_default(), calc_host::value::column_letters(place.3), place.2);
+                return Err(invalid(&match other {
+                    ProjectedValue::NotModeled { refusal, .. } => format!("{place} has no value to print: {refusal}"),
+                    _ => format!("{place} has no current value. Calculate the workbook before printing."),
+                }));
+            }
         }
     }
     let mut cells = display_window(host, areas, &page, budget);
@@ -2824,6 +2860,7 @@ fn print_preview(
         header_pictures,
         path,
         theme: host.theme_colours().to_vec(),
+        text_ends: !explicit,
         print_area,
         print_titles,
         notes,

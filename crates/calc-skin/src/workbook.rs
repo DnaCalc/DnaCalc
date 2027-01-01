@@ -539,6 +539,9 @@ pub struct WorksheetPrint {
     /// The saved worksheet print area, independent of temporary print scope and page limits.
     #[serde(default)]
     pub print_area: String,
+    /// The last column is the one that the used cells and their text reach, not that of a print area or a selection.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub text_ends: bool,
     /// Saved whole-row and whole-column bands, even when no page repeats them.
     #[serde(default)]
     pub print_titles: String,
@@ -736,7 +739,7 @@ impl HeardClicks {
     }
 }
 
-/// The reply to a committed change to the workbook's sheets: the stamp it produced, with the sheet and
+/// The reply to a committed change to the workbook's sheets, or to one with a notice: the stamp it produced, with the sheet and
 /// selection the host left this window on. A client shows them as they are and selects nothing itself.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EditReceipt {
@@ -745,6 +748,9 @@ pub struct EditReceipt {
     pub sheet: Option<Sheet>,
     /// The selection on it. Its `seq` is the one the frame's selection event carries.
     pub selection: Selection,
+    /// What the person should know about what they entered, such as that a linked workbook has to be opened for its values.
+    #[serde(default)]
+    pub notice: Option<String>,
 }
 
 /// Excel's status-bar figures over a selection: Count is the cells that are not empty, the
@@ -1798,6 +1804,9 @@ pub struct WorksheetRow {
     /// The original, one-based worksheet row, retained across view sort and filter.
     pub row: u32,
     pub cells: Vec<WorkbookCell>,
+    /// The worksheet doesn't show the row: a filter or a person hides it.
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1811,6 +1820,9 @@ pub struct RowPage {
     pub matched_rows: u32,
     pub offset: u32,
     pub rows: Vec<WorksheetRow>,
+    /// How many of the source's rows of data the worksheet doesn't show.
+    #[serde(default)]
+    pub hidden_rows: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -2148,6 +2160,9 @@ pub enum ModelChange {
         selected: Area,
         chart: ChartChoice,
         shown: Area,
+        /// Whether a series is a row of the cells. Without it the cells decide, as in Excel.
+        #[serde(default)]
+        by_rows: Option<bool>,
     },
     /// F11: a new chart over the selected cells, as [`ModelChange::InsertChart`] takes them, on a new chart sheet before
     /// their worksheet. New in 1.51.
@@ -3348,6 +3363,9 @@ pub struct Driver {
     pub label: Option<String>,
     /// How many formulas read an input, or how many cells a result reads.
     pub links: u64,
+    /// The input's data validation takes whole numbers alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub whole: bool,
 }
 
 /// What a cell would show in one state of a [`WorkbookQuery::Trials`]. New in 1.118.
@@ -3701,6 +3719,9 @@ pub enum Operation {
     /// Move the cells marked as cut in another open workbook here, from the first cell of `to` on. Both workbooks change,
     /// each with a step of its own to undo.
     PasteCut { workbook: WorkbookId, to: Area },
+    /// The page put its copy or cut on the system clipboard. The application's other pages hear it as
+    /// [`Event::ClipboardWritten`]. New in 1.121.
+    WroteCopy { workbook: WorkbookId, written: WrittenCopy },
     /// End the marked copy or cut, whoever made it. The page can still paste its own last copy.
     ClearCopyMark { workbook: WorkbookId },
     /// Pin the current publication for these page bindings without editing the workbook.
@@ -3801,6 +3822,7 @@ impl Operation {
             | Operation::TryOn { .. }
             | Operation::CancelCalculation
             | Operation::CutCells { .. }
+            | Operation::WroteCopy { .. }
             | Operation::ClearCopyMark { .. }
             | Operation::Addin(_)
             | Operation::CheckStructurePassword { .. }
@@ -3823,8 +3845,23 @@ pub enum Event {
     /// The marked copy (the marching ants) changed: a macro's `Range.Copy`/`Cut`, a page's Copy or Cut, or nothing
     /// marked in this workbook any more (`None`). The runtime's clipboard is the one owner.
     CopyMark { mark: Option<CopyMarkArea> },
+    /// What a page of the application put on the system clipboard last, so that every page knows it when it is pasted. It
+    /// stays when the mark ends, and is `None` from a new Copy or Cut until its page has written it. New in 1.121.
+    ClipboardWritten { written: Option<WrittenCopy> },
     /// Whether a debugger can attach and where a macro is stopped (`surfaces`).
     Debug(crate::DebugFacts),
+}
+
+/// A copy or cut on the system clipboard, as the page that made it wrote it there. New in 1.121.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WrittenCopy {
+    /// The page's number for it, which is also in its table.
+    pub copy: u64,
+    /// [`crate::clipboard::text_name`] of its text.
+    pub text: String,
+    /// Its cells move, so they can be pasted once.
+    #[serde(default)]
+    pub cut: bool,
 }
 
 /// The area a copy or cut marked, in 1-based rows and columns.

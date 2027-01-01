@@ -1,0 +1,56 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-digitkey-conv",
+  "shape": [
+    "digitkey"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "section": "Convert text to numbers",
+    "url": "https://exceljet.net/formulas/convert-text-to-numbers",
+    "statement": "Bruns suggests VALUE and adding zero for converting numeric text. Compare those operations with other readers after changing the characters."
+  },
+  "description": "Compare VALUE, arithmetic and NUMBERVALUE on single characters from UNICHAR with code point checks.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1635,
+          "B1": "=UNICHAR(A1)",
+          "C1": "=UNICODE(B1)",
+          "F1": "=VALUE(B1)",
+          "G1": "=B1+0",
+          "H1": "=NUMBERVALUE(B1)",
+          "I1": "=--B1",
+          "J1": "=SUM(B1)",
+          "K1": "=B1%"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",55],
+    ["set","Grid!A1",1779],
+    ["set","Grid!A1",55],
+    ["set","Grid!A1",2409],
+    ["set","Grid!A1",55],
+    ["set","Grid!A1",2537],
+    ["set","Grid!A1",55],
+    ["set","Grid!A1",3667],
+    ["set","Grid!A1",55],
+    ["set","Grid!A1",4969],
+    ["set","Grid!A1",55],
+    ["set","Grid!A1",65299],
+    ["set","Grid!A1",55],
+    ["set","Grid!A1",179],
+    ["set","Grid!A1",55],
+    ["set","Grid!A1",9314],
+    ["set","Grid!A1",55],
+    ["set","Grid!A1",120785],
+    ["set","Grid!A1",55],
+    ["set","Grid!A1",51],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

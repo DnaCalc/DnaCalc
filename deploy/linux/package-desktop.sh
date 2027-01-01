@@ -24,6 +24,8 @@ commit=$(git rev-parse --short=12 HEAD)
 excel_dna=$(excel_dna_files)
 build=${CARGO_TARGET_DIR:-target/pkg}
 
+mkdir -p "$build"
+shorten_paths "$(realpath "$build")"
 block=$(page_block "$out")
 # An installed program knows a newer one by the number of commits; a clone without the whole history would count too few.
 if [ "$(git rev-parse --is-shallow-repository)" != false ]; then

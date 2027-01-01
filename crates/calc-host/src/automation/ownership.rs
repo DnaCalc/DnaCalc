@@ -129,7 +129,7 @@ impl WorkbookAutomation {
             // The panes and the view of a window.
             ObjectKey::BookWindow { .. } => self.with_target(target, |_, _| Ok(AutoValue::Object(object("Window", target.key.clone())))),
             // Formats, characters, validation and errors of cells.
-            ObjectKey::RangeFormat(_) | ObjectKey::ShownFormat(_) | ObjectKey::RangeEdge { .. } | ObjectKey::Characters { .. } => {
+            ObjectKey::RangeFormat(_) | ObjectKey::ShownFormat(_) | ObjectKey::RangeEdge { .. } | ObjectKey::Characters { .. } | ObjectKey::Note { .. } => {
                 self.with_range(target, |access, _, range, _| self.acquire(access, range, RangeAxis::Cells))
             }
             ObjectKey::Host(_) if class_name(target).starts_with("FileDialog") && class_name(target) != "FileDialog" => {

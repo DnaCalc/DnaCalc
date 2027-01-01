@@ -619,6 +619,15 @@ impl Shape {
         self.text_link.iter_mut().chain(children).collect()
     }
 
+    /// Those of them that name their cells where they are now: all of an object made since the file was opened.
+    pub fn current_text_links_mut(&mut self) -> Vec<&mut String> {
+        if self.made {
+            return self.text_links_mut();
+        }
+        let own = self.text_link.iter_mut().filter(|_| self.text_link_now);
+        own.chain(self.children.iter_mut().flat_map(Shape::current_text_links_mut)).collect()
+    }
+
     /// Whether the shape or one in the group takes a fill or a shadow from the theme by a number above the plain first.
     pub fn is_styled(&self) -> bool {
         self.style.as_ref().is_some_and(|style| style.fill.index > 1 || style.effect.index > 0)
@@ -653,9 +662,30 @@ pub struct ShapeConnection {
     pub site: u32,
 }
 
+/// The workbook that a macro assignment names, as it is written, and the macro with its arguments. An exclamation mark in an
+/// argument separates nothing: `Book1!'Mark "Go!"'`, `'Sales 2026.xlsm'!Mark`.
+pub fn split_macro(name: &str) -> (Option<&str>, &str) {
+    let mark = match name.strip_prefix('\'') {
+        Some(rest) => {
+            // The workbook's name in quotes, in which a quote is written twice.
+            let mut signs = rest.char_indices().peekable();
+            loop {
+                match signs.next() {
+                    Some((_, '\'')) if signs.peek().is_some_and(|(_, next)| *next == '\'') => drop(signs.next()),
+                    Some((at, '\'')) => break Some(at + 2).filter(|at| name[*at..].starts_with('!')),
+                    Some(_) => {}
+                    None => break None,
+                }
+            }
+        }
+        None => name[..name.find(['\'', '"']).unwrap_or(name.len())].rfind('!'),
+    };
+    mark.map_or((None, name), |mark| (Some(&name[..mark]), &name[mark + 1..]))
+}
+
 /// A macro assignment as a file states it: a name alone is a macro of the workbook itself, `[0]!Name`.
 pub fn file_macro(name: &str) -> std::borrow::Cow<'_, str> {
-    match name.is_empty() || name.contains('!') {
+    match name.is_empty() || split_macro(name).0.is_some() {
         true => name.into(),
         false => format!("[0]!{name}").into(),
     }
@@ -749,6 +779,9 @@ pub struct Shape {
     pub text: Option<Vec<String>>,
     /// The cell whose text the shape shows in place of its own (`xdr:sp textlink`), as `Sheet1!$A$1`. (dc-3zb90)
     pub text_link: Option<String>,
+    /// [`Self::text_link`] was given since the file was opened: it names the cell where that is now, also for an object
+    /// of the file, whose other references keep to the rows and columns of the file.
+    pub text_link_now: bool,
     /// The text body's properties (empty without a body).
     pub body: ShapeBody,
     /// A picture's `a:blip r:embed`.
@@ -824,6 +857,7 @@ impl Shape {
             effects: ShapeEffects::default(),
             text: None,
             text_link: None,
+            text_link_now: false,
             body: ShapeBody::default(),
             picture: None,
             picture_svg: None,
@@ -956,4 +990,22 @@ pub struct SheetShapes {
     pub controls: Vec<FormControl>,
     /// The `cNvPr id` and `name` of each anchor's object, charts included, from the bottom of the drawing to its top.
     pub layers: Vec<(u32, String)>,
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_mark_in_an_argument_names_no_workbook() {
+        for (name, book, own) in [
+            ("Mark", None, "Mark"),
+            ("[0]!Mark", Some("[0]"), "Mark"),
+            ("Book1.xlsm!'Mark \"Go!\"'", Some("Book1.xlsm"), "'Mark \"Go!\"'"),
+            ("'Sales ''26.xlsm'!'Mark \"!\"'", Some("'Sales ''26.xlsm'"), "'Mark \"!\"'"),
+            ("'Mark \"!\"'", None, "'Mark \"!\"'"),
+        ] {
+            assert_eq!(super::split_macro(name), (book, own), "{name}");
+        }
+        assert_eq!(super::file_macro("'Mark \"!\"'"), "[0]!'Mark \"!\"'");
+    }
 }

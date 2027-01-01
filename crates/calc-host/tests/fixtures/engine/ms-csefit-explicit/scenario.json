@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-csefit-explicit",
+  "shape": [
+    "csefit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "ROW function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/row-function",
+    "statement": "Without a reference ROW uses the row of the formula. Test which position Excel uses inside a fixed output rectangle."
+  },
+  "description": "Switch between explicit row and column vectors.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "C1": 2,
+          "K1": "=COUNT(E1:G3)",
+          "K2": "=SUM(IFERROR(E1:G3,0))"
+        },
+        "arrays": [
+          [
+            "E1:G3",
+            "=IF(C1=1,ROW(A1:A3),COLUMN(E1:G1))"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C1",1],
+    ["set","Grid!C1",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

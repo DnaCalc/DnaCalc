@@ -352,14 +352,12 @@ impl<'r> SharedReader<'r> {
     pub(super) fn text_spill(&self, anchor: CellKey) -> calc_func::TextReference {
         use calc_func::TextReference;
         match self.spill_extent(anchor) {
-            SpillExtent::Area(area) if area.cell_count() == 1 => {
-                match self.reader.borrow().is_dynamic_array(anchor) {
-                    Some(true) => TextReference::Area(area),
-                    Some(false) => TextReference::Invalid,
-                    None => TextReference::NotModelled,
-                }
-            }
-            SpillExtent::Area(area) => TextReference::Area(area),
+            SpillExtent::Area(area) => match self.reader.borrow().is_dynamic_array(anchor) {
+                Some(true) => TextReference::Area(area),
+                Some(false) => TextReference::Invalid,
+                None if area.cell_count() > 1 => TextReference::Area(area),
+                None => TextReference::NotModelled,
+            },
             SpillExtent::None => TextReference::Invalid,
             SpillExtent::NotModelled => TextReference::NotModelled,
         }
@@ -466,6 +464,21 @@ impl CellReader for ReaderCells<'_, '_> {
         self.read(area, true, visit)
     }
 
+    fn read_unfiled(&mut self, at: CellKey) -> Result<CalcValue, Unreadable> {
+        let read = self.shared.reader.borrow_mut().read_unfiled(self.shared.request, at);
+        let refusal = match read {
+            Ok(crate::reference::CellRead::Value(value)) => return Ok(value),
+            Ok(crate::reference::CellRead::Blank) => return Ok(CalcValue::empty()),
+            Ok(crate::reference::CellRead::Missing) => match self.shared.reader.borrow().read_denial() {
+                Some(denial) => ReadRefusal::Denied(denial),
+                None => ReadRefusal::Missing(at),
+            },
+            Err(error) => ReadRefusal::Contract(error),
+        };
+        self.shared.refusal.set(Some(refusal));
+        Err(Unreadable)
+    }
+
     fn search_line(&mut self, area: GridArea, key: &calc_func::ExactKey<'_>) -> Option<Option<u64>> {
         let mut reader = self.shared.reader.borrow_mut();
         reader.search_line(self.shared.request, area, key).map(|found| found.at)
@@ -491,8 +504,8 @@ impl CellReader for ReaderCells<'_, '_> {
         self.shared.reader.borrow_mut().keep_cells(area, crate::reference::AreaCells { cells, blanks: Vec::new() });
     }
 
-    fn rows_hold_a_cell(&mut self, sheet: SheetId, first_row: u32, last_row: u32) -> Option<bool> {
-        self.shared.reader.borrow_mut().rows_hold_a_cell(sheet, first_row, last_row)
+    fn holds_a_cell(&mut self, area: GridArea) -> Option<bool> {
+        self.shared.reader.borrow_mut().holds_a_cell(area)
     }
 
     fn subtotal_exclusions(&mut self, area: GridArea) -> Option<SubtotalExclusions> {

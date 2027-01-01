@@ -32,6 +32,14 @@ pub(super) struct Window {
     /// No copy for recovery is made before this.
     pub(super) next_copy: Cell<Instant>,
     pub(super) title: RefCell<String>,
+    /// The process that ran the page ended, and the window is blank.
+    #[cfg(target_os = "macos")]
+    pub(super) page_ended: Cell<bool>,
+    /// When a page last took the place of one that ended.
+    #[cfg(target_os = "macos")]
+    pub(super) page_again: Cell<Option<Instant>>,
+    /// The page's journal begins with the workbook as it is: the page took the place of one that ended.
+    pub(super) journal_anew: Cell<bool>,
     /// What the page was last told of updates.
     pub(super) update_told: RefCell<String>,
     pub(super) macros: super::macro_tools::WindowMacros,
@@ -73,6 +81,11 @@ impl Window {
             unjournaled: Cell::default(),
             next_copy: Cell::new(Instant::now()),
             title: RefCell::default(),
+            #[cfg(target_os = "macos")]
+            page_ended: Cell::default(),
+            #[cfg(target_os = "macos")]
+            page_again: Cell::default(),
+            journal_anew: Cell::default(),
             update_told: RefCell::default(),
             macros: super::macro_tools::WindowMacros::new(options.edit_macros),
         })
@@ -99,6 +112,18 @@ impl Window {
             web.serve_assets(HOST, std::sync::Arc::new(page))?;
             calc_platform_desktop::page_url(HOST, "index.html")
         };
+        web.navigate(&target)
+    }
+
+    /// Asks for the page once more, after [`Self::load`]. `anew`: its workbook stayed open, so it recovers nothing.
+    #[cfg(target_os = "macos")]
+    pub(super) fn load_again(&self, options: &Options, anew: bool) -> Result<(), String> {
+        let Some(web) = &self.web else { return Ok(()) };
+        let mut target = options.url.clone().unwrap_or_else(|| calc_platform_desktop::page_url(HOST, "index.html"));
+        if anew {
+            target.push(if target.contains('?') { '&' } else { '?' });
+            target.push_str(crate::journal::AGAIN);
+        }
         web.navigate(&target)
     }
 }
@@ -194,6 +219,15 @@ impl App {
                     app.request(&message);
                 }
             })?;
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(web) = &window.web {
+            let of = Rc::downgrade(window);
+            web.on_page_ended(move || {
+                if let Some(window) = of.upgrade() {
+                    window.page_ended.set(true);
+                }
+            });
         }
         // Closing the window asks about a changed workbook first (dc-dac89).
         let of = (Rc::downgrade(self), Rc::downgrade(window));

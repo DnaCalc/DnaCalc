@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-numtxt-same",
+  "shape": [
+    "numtxt"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Excel Recalculation",
+    "url": "https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation",
+    "statement": "Range calculation can refresh a subset of the formulas. Check when an error reaches each reader and what restores agreement."
+  },
+  "description": "Rewrite one over one in an input to one reader, then change it in the formula that produces the error.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 1,
+          "B1": "=IF(A1,#GETTING_DATA,0)",
+          "C1": "=ERROR.TYPE(B1)",
+          "C2": "=ERROR.TYPE(B1)+0*A2",
+          "D1": "=ISNA(B1)",
+          "D2": "=ISTEXT(VALUETOTEXT(B1,1))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",1],
+    ["set","Grid!A2",1],
+    ["calculate"],
+    ["calculate-sheet","Grid"],
+    ["set","Grid!A1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

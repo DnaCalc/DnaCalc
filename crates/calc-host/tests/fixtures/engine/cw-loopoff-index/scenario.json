@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-loopoff-index",
+  "shape": [
+    "loopoff"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2015/09/14/excel-circular-references-calculation-detection-control-and-removal/",
+    "section": "Controlling Circular References",
+    "statement": "Williams describes an IF switch for disabling a circular reference. Test when dependents see the reset value."
+  },
+  "description": "Select either a constant or the formula itself through INDEX.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": 0,
+          "A3": 3,
+          "A4": "=INDEX(A3:A4,B1+1)+1",
+          "D1": "=A4",
+          "D2": "=D1+10",
+          "D4": "=A4",
+          "A5": "=A4"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.001
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",1],
+    ["calculate"],
+    ["set","Grid!B1",0],
+    ["calculate"],
+    ["set","Grid!B1",1],
+    ["set","Grid!B1",0],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

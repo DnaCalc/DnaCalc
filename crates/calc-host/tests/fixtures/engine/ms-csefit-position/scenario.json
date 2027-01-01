@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-csefit-position",
+  "shape": [
+    "csefit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "ROW function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/row-function",
+    "statement": "Without a reference ROW uses the row of the formula. Test which position Excel uses inside a fixed output rectangle."
+  },
+  "description": "Compare implicit row and column numbers with explicit references.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {},
+        "arrays": [
+          [
+            "E1:G3",
+            "=ROW()"
+          ],
+          [
+            "I1:K3",
+            "=COLUMN()"
+          ],
+          [
+            "M1:O3",
+            "=ROW(A1:A3)"
+          ],
+          [
+            "Q1:S3",
+            "=COLUMN(I1:K1)"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["calculate-row-major","Grid!E1:G3"],
+    ["calculate-row-major","Grid!I1:K3"],
+    ["calculate-range","Grid!E1:K3"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dbedit-beside",
+  "shape": [
+    "dbedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "DCOUNT function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/dcount-function",
+    "statement": "DCOUNT counts matching records if the field is omitted and numeric entries when a field is specified."
+  },
+  "description": "Clear a referenced cell in the same row outside the database.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Key",
+          "A2": 1,
+          "B1": "Amt",
+          "D1": "Key",
+          "H5": 9,
+          "F1": "=DCOUNT(A1:B8,,D1:D2)+H5*0"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["clear","Grid!H5"],
+    ["calculate"],
+    ["set","Grid!A2",2],
+    ["calculate-full"],
+    ["set","Grid!H5",7],
+    ["set","Grid!H5",null],
+    ["set","Grid!H5",null],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

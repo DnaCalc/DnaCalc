@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-groupedit-percent",
+  "shape": [
+    "groupedit"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "PIVOTBY function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/pivotby-function",
+    "statement": "PIVOTBY groups and aggregates records. The relative_to argument selects the comparison total. Test a parent row total after a key edit."
+  },
+  "description": "Compare the parent share with one as the order of positive values changes.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": "a",
+          "A3": "a",
+          "A4": "a",
+          "B2": "X",
+          "B3": "X",
+          "B4": "Y",
+          "C2": 10000000000000000,
+          "C3": 1,
+          "C4": 2,
+          "D2": 1,
+          "D3": 1,
+          "D4": 1,
+          "G2": "=PIVOTBY(A2:B4,D2:D4,C2:C4,PERCENTOF,0,2,,1,,,4)",
+          "P2": "=I6",
+          "P3": "=I6=1",
+          "P4": "=J6"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B3","Z"],
+    ["set","Grid!C3",11],
+    ["set","Grid!B3","X"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

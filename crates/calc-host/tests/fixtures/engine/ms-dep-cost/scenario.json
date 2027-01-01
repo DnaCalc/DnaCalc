@@ -1,0 +1,33 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dep-cost",
+  "shape": [
+    "dep"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "VDB function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/vdb-function",
+    "statement": "VDB supports partial periods and an optional switch to straight line. Compare the recorded amounts as the inputs change."
+  },
+  "description": "Step down from a full normal remainder, then restore it.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B1": "=VDB(A1*2^-1022,1*2^-1022,2,0,1,2)",
+          "C1": "=B1*2^1022"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",{"bits":"3fffffffffffffff"}],
+    ["set","Grid!A1",2],
+    ["set","Grid!A1",{"bits":"4000000000000001"}],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

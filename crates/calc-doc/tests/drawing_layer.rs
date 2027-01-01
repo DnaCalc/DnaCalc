@@ -2008,6 +2008,51 @@ fn a_legacy_caption_with_a_line_break_is_read() {
     assert_eq!(load(&saved).sheets()[0].shapes().controls, controls);
 }
 
+/// Only the spaces and line ends of the markup join into one space. Every other space of a caption is part of its text.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_legacy_caption_keeps_its_nonbreaking_spaces() {
+    let captions = ["5\u{a0}kg", "5\u{202f}kg\u{3000}net", "\u{a0}\u{a0}5 kg\u{a0}\nnet\u{2003}\u{2003}weight", "\u{a0}"];
+    let loaded = load(&with_part(LEGACY_CONTROLS, "xl/drawings/vmlDrawing1.vml", LEGACY_2007.as_bytes()));
+    let sheet = first_sheet(&loaded);
+    for caption in captions {
+        let mut controls = loaded.model().definitions().controls(sheet).to_vec();
+        for control in &mut controls[..2] {
+            control.caption = Some(caption.into());
+        }
+        let (saved, _) = save_model(&loaded, &edited(&loaded, vec![WorkbookOp::SetControls { sheet, controls: controls.clone() }]));
+        assert_eq!(load(&saved).sheets()[0].shapes().controls, controls, "{caption:?}");
+    }
+    let drawing = LEGACY_2007.replacen("Make the\n", "\t Make\u{a0}the \r\n ", 1);
+    let loaded = load(&with_part(LEGACY_CONTROLS, "xl/drawings/vmlDrawing1.vml", drawing.as_bytes()));
+    assert_eq!(loaded.sheets()[0].shapes().controls[0].caption.as_deref(), Some("Make\u{a0}the report"));
+}
+
+/// Excel's own markup of the captions " a  b   c" and "x  y " (16.0.20729.20116, 1 January 2027), its line ends included:
+/// it is read as the captions, and written with the same nonbreaking and plain spaces.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_legacy_caption_has_the_spaces_that_excel_writes() {
+    let button = "<span style='mso-spacerun:yes'>\u{a0}</span>a<span\r\n   style='mso-spacerun:yes'>\u{a0} </span>b<span style='mso-spacerun:yes'>\u{a0}\u{a0}\r\n   </span>c";
+    let check = "x<span\r\n   style='mso-spacerun:yes'>\u{a0} </span>y ";
+    let drawing = LEGACY_2007.replacen("Make the\n  report", button, 1).replacen("Tick", check, 1);
+    let loaded = load(&with_part(LEGACY_CONTROLS, "xl/drawings/vmlDrawing1.vml", drawing.as_bytes()));
+    let sheet = first_sheet(&loaded);
+    let mut controls = loaded.model().definitions().controls(sheet).to_vec();
+    assert_eq!(controls[0].caption.as_deref(), Some(" a  b   c"));
+    assert_eq!(controls[1].caption.as_deref(), Some("x  y "));
+
+    controls[0].caption = Some("  a  b   c".into());
+    controls[1].caption = Some(" x  y ".into());
+    let (saved, _) = save_model(&loaded, &edited(&loaded, vec![WorkbookOp::SetControls { sheet, controls: controls.clone() }]));
+    let stored = stored_text(&saved, "xl/drawings/vmlDrawing1.vml");
+    let run = |spaces: &str| format!("<span style=\"mso-spacerun:yes\">{spaces}</span>");
+    let (one, two, three) = (run("\u{a0}"), run("\u{a0} "), run("\u{a0}\u{a0} "));
+    assert!(stored.contains(&format!("{two}a{two}b{three}c<")), "{stored}");
+    assert!(stored.contains(&format!("{one}x{two}y <")), "{stored}");
+    assert_eq!(load(&saved).sheets()[0].shapes().controls, controls);
+}
+
 /// dc-wgh7b: the first change of such a sheet states all its controls in the worksheet too, as Excel does, and removing
 /// them leaves the other shapes of the legacy drawing.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

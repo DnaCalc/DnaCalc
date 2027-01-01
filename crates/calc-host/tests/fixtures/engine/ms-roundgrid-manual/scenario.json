@@ -1,0 +1,52 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-roundgrid-manual",
+  "shape": [
+    "roundgrid"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "IFNA function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/ifna-function",
+    "statement": "IFNA supplies a fallback specifically for #N/A. Check whether it fires for the last item in an array of rounded values."
+  },
+  "description": "Shorten the digit count array in manual mode. Calculate the anchor and its readers separately, obstruct the last cell, then clear it and restore the length.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1.25,
+          "A2": 2.75,
+          "B1": 0,
+          "B2": 1,
+          "B3": 0,
+          "C1": 3,
+          "A3": "=\"bad\"",
+          "D1": "=ROUNDUP(A1:A3,TAKE(B1:B3,C1))",
+          "H1": "=SUM(--ISNA(D1#))",
+          "H2": "=SUM(IFNA(D1#,10))",
+          "J1": "=SEQUENCE(1,1+H1)",
+          "J2": "=SUM(J1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!C1",2],
+    ["calculate-range","Grid!H1:J2"],
+    ["calculate-range","Grid!D1"],
+    ["calculate-range","Grid!H1:J2"],
+    ["calculate"],
+    ["set","Grid!D3","stop"],
+    ["calculate-sheet","Grid"],
+    ["clear","Grid!D3"],
+    ["calculate-sheet","Grid"],
+    ["set","Grid!C1",3],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

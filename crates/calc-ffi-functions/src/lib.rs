@@ -18,7 +18,7 @@ use std::ffi::{c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 use std::thread::ThreadId;
-use value::{ARRAY, Builder, EMPTY, RANGE, Table, Value};
+use value::{ARRAY, Builder, EMPTY, MISSING, RANGE, Table, Value};
 
 pub const OK: i32 = 0;
 pub const BAD_ARGUMENT: i32 = 1;
@@ -171,7 +171,7 @@ impl Engine {
         Random(self.random.clone())
     }
 
-    fn call(&self, function: &str, arguments: &[Value]) -> Done<Table> {
+    pub fn call(&self, function: &str, arguments: &[Value]) -> Done<Table> {
         let name = function.to_ascii_uppercase();
         let target = calc_func::catalogue()
             .resolve_surface(Notation::Call, &name)
@@ -192,7 +192,7 @@ impl Engine {
                     let (table, values) = unsafe { argument.table() }.map_err(bad)?;
                     let values = values
                         .iter()
-                        .map(|value| unsafe { value.cell() })
+                        .map(|value| unsafe { value.cell_from(self.date_1904) })
                         .collect::<Result<_, _>>()
                         .map_err(bad)?;
                     cells
@@ -200,7 +200,7 @@ impl Engine {
                         .ok_or_else(|| bad("a range is larger than a sheet"))?
                 }
                 // SAFETY: as above.
-                _ => unsafe { argument.calc() }
+                _ => unsafe { argument.calc_from(self.date_1904) }
                     .map_err(|why| bad(format!("argument {}: {why}", position + 1)))?,
             });
         }
@@ -257,11 +257,11 @@ fn why(name: &str, target: calc_func::FunctionCallTarget<'_>, fault: &FunctionFa
     }
 }
 
-/// Whether an array has an empty value, which only a cell can hold.
+/// Whether an array has an empty value, or one left out, which only a cell can hold.
 fn has_blanks(array: &Value) -> Done<bool> {
     // SAFETY: the caller of dna_call vouches for its arguments.
     let (_, cells) = unsafe { array.table() }.map_err(bad)?;
-    Ok(cells.iter().any(|cell| cell.kind == EMPTY))
+    Ok(cells.iter().any(|cell| matches!(cell.kind, EMPTY | MISSING)))
 }
 
 /// `#VALUE!`, what a function of the program that answers nothing gives.
@@ -430,22 +430,24 @@ pub unsafe extern "system" fn dna_engine_new(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn dna_engine_free(engine: *mut Engine) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
-        let Some(held) = (unsafe { engine.as_ref() }) else { return };
+pub unsafe extern "system" fn dna_engine_free(engine: *mut Engine) -> i32 {
+    let freed = catch_unwind(AssertUnwindSafe(|| {
+        let Some(held) = (unsafe { engine.as_ref() }) else { return OK };
         // Nothing of the engine may be touched from another thread, nor go while a call runs on it.
         if held.thread != std::thread::current().id() {
-            return;
+            return WRONG_THREAD;
         }
         if held.running.get() > 0 {
             *held.error.borrow_mut() = value::terminated("the engine is calculating");
-            return;
+            return BAD_ARGUMENT;
         }
         let parts = std::mem::take(&mut *held.parts.borrow_mut());
         let _host = fpu::HostState::take();
         drop(parts);
         drop(unsafe { Box::from_raw(engine) });
+        OK
     }));
+    freed.unwrap_or(FAILED)
 }
 
 /// Whose last bits the engine's calculations have: 1, 2 or 3, never 0 for the default; 0 without an engine.

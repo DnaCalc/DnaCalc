@@ -2,6 +2,7 @@
 use crate::value::{CellKey, CoreRef, GridArea, MAX_COLUMNS, MAX_ROWS, SheetId};
 use crate::{CellEdit, HostState, ProjectedValue, ProjectionRequest};
 pub use calc_doc_model::{AutoFilter, FilterCriteria, FilterOperator, FilterPredicate};
+use calc_doc_model::SortedLook;
 pub use calc_object_model::command_bars::SelectedCellFilter;
 use calc_engine::{DetachedEvaluationContext, DetachedReadPolicy};
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
@@ -14,13 +15,17 @@ pub use menu::{
 
 /// The block of non-empty cells around `at`, grown through every neighbouring non-empty cell (Excel's CurrentRegion).
 pub fn current_region(model: &calc_doc_model::ModelRoot, at: CellKey) -> GridArea {
-    region_around(at, |key| model.cell(key).is_some())
+    region_around(GridArea::cell(at), |key| model.cell(key).is_some())
 }
 
 /// [`current_region`] that also counts the cells arrays, data tables and spilled results fill.
 pub(crate) fn current_region_of(host: &HostState, at: CellKey) -> GridArea {
+    region(host, GridArea::cell(at))
+}
+
+fn region(host: &HostState, area: GridArea) -> GridArea {
     let definitions = host.model().definitions();
-    region_around(at, |key| {
+    region_around(area, |key| {
         host.model().cell(key).is_some()
             || definitions.arrays_meeting(GridArea::cell(key)).next().is_some()
             || definitions.data_table_containing(key).is_some()
@@ -28,10 +33,25 @@ pub(crate) fn current_region_of(host: &HostState, at: CellKey) -> GridArea {
     })
 }
 
-fn region_around(at: CellKey, filled: impl Fn(CellKey) -> bool) -> GridArea {
-    let sheet = at.sheet();
+/// `area` of a worksheet's filter with the rows right below it, as far down as the block of cells around it reaches:
+/// setting a condition and Reapply take those in (Excel 16.0.20729, engine cases ms-fillrows-remote-*).
+fn with_rows_below(host: &HostState, area: GridArea) -> GridArea {
+    let last = region(host, area).last().row().max(area.last().row());
+    let end = CellKey::new(area.sheet(), last, area.last().column()).expect("inside the grid");
+    let longer = GridArea::new(area.first(), end).expect("an ordered area");
+    let mut tables = host.model().definitions().tables().iter();
+    if tables.any(|table| table.area.intersection(longer).is_some()) { area } else { longer }
+}
+
+/// The range that a condition set now decides about: what a filter's menu offers comes from there.
+fn reached(host: &HostState, area: GridArea, table: Option<&str>) -> GridArea {
+    if table.is_none() { with_rows_below(host, area) } else { area }
+}
+
+fn region_around(area: GridArea, filled: impl Fn(CellKey) -> bool) -> GridArea {
+    let sheet = area.sheet();
     let occupied = |row: u32, column: u32| CellKey::new(sheet, row, column).is_ok_and(&filled);
-    let (mut top, mut left, mut bottom, mut right) = (at.row(), at.column(), at.row(), at.column());
+    let (mut top, mut left, mut bottom, mut right) = (area.first().row(), area.first().column(), area.last().row(), area.last().column());
     // For each side the line of cells last found empty, so that a long list reads each cell beside it once.
     let mut empty = [(0, 0, 0); 4];
     let mut has = |side: usize, line: u32, from: u32, to: u32, filled: &dyn Fn(u32) -> bool| {
@@ -316,38 +336,79 @@ fn criterion_text(host: &HostState, at: CellKey, value: &crate::value::CalcValue
     })
 }
 
-/// Prepares Reapply for the table that holds `at`, or else for the worksheet's AutoFilter. A table sorts the rows that
-/// stay visible once more, as it was sorted last.
+/// Prepares Reapply for the table that holds `at`, or else for the worksheet's AutoFilter. The rows that stay visible
+/// are sorted once more, as the list was sorted last.
 pub fn prepare_filter_reapply(host: &HostState, at: CellKey) -> Result<Vec<CellEdit>, String> {
-    let mut edits = prepare_filter_at(host, at, FilterChange::Reapply, "reapply")?;
-    let tables = host.model().definitions().tables();
-    let Some((table, filter)) = tables
-        .iter()
-        .filter(|table| table.area.contains(at))
-        .find_map(|table| Some((table, table.filter.as_ref()?)))
-    else {
-        return Ok(edits);
+    prepare_filter_reapply_from(host, at).map(|(edits, _)| edits)
+}
+
+/// The filter's half of [`prepare_filter_reapply`]: the rows keep their order.
+pub(crate) fn prepare_filter_only(host: &HostState, at: CellKey) -> Result<Vec<CellEdit>, String> {
+    prepare_filter_at(host, at, FilterChange::Reapply, "reapply")
+}
+
+/// [`prepare_filter_reapply`], and where the formulas of the rows it sorts come from.
+pub fn prepare_filter_reapply_from(host: &HostState, at: CellKey) -> Result<(Vec<CellEdit>, Option<crate::ShownFrom>), String> {
+    let mut edits = prepare_filter_only(host, at)?;
+    let definitions = host.model().definitions();
+    let table = definitions.tables().iter().find(|table| table.filter.is_some() && table.area.contains(at));
+    let sorted = match table {
+        Some(table) => {
+            let after = edits.iter().find_map(|edit| match edit {
+                CellEdit::Tables(tables) => tables.iter().find(|own| own.part == table.part)?.filter.as_ref(),
+                _ => None,
+            });
+            match after.or(table.filter.as_ref()) {
+                Some(filter) => crate::actions::prepare_sort_again(host, table, &filter.filtered_rows)?,
+                None => None,
+            }
+        }
+        None => {
+            let after = edits.iter().find_map(|edit| match edit {
+                CellEdit::AutoFilter { filter, .. } => filter.as_ref(),
+                _ => None,
+            });
+            match after.or(definitions.auto_filter(at.sheet())) {
+                Some(filter) => crate::actions::prepare_list_sort_again(host, filter)?,
+                None => None,
+            }
+        }
     };
-    let filtered = edits
-        .iter()
-        .find_map(|edit| match edit {
-            CellEdit::Tables(tables) => tables.iter().find(|own| own.part == table.part)?.filter.as_ref(),
-            _ => None,
-        })
-        .unwrap_or(filter)
-        .filtered_rows
-        .clone();
-    let mut sorted = crate::actions::prepare_sort_again(host, table, &filtered)?;
-    // The sort leaves the tables' definitions as they are, but for a sort it remembers, which stays the same here.
-    sorted.retain(|edit| !matches!(edit, CellEdit::Tables(_)));
+    let Some((mut sorted, from)) = sorted else { return Ok((edits, None)) };
+    // The sort leaves the definitions as they are, but for a sort they remember, which stays the same here.
+    sorted.retain(|edit| !matches!(edit, CellEdit::Tables(_) | CellEdit::AutoFilter { .. }));
     edits.extend(sorted);
-    Ok(edits)
+    Ok((edits, Some(from)))
 }
 
 /// Prepares Clear for the table that holds `at`, or else for the worksheet's AutoFilter: the criteria go, the
-/// filter stays.
+/// filter stays. The sort that it remembers goes too, and the rows keep their order; `ShowAllData` keeps the sort
+/// (Excel 16.0.20729).
 pub fn prepare_filter_clear(host: &HostState, at: CellKey) -> Result<Vec<CellEdit>, String> {
-    prepare_filter_at(host, at, FilterChange::Clear, "clear")
+    let mut edits = prepare_filter_at(host, at, FilterChange::Clear, "clear")?;
+    let definitions = host.model().definitions();
+    if let Some(table) = definitions.tables().iter().find(|table| table.filter.is_some() && table.area.contains(at)) {
+        if !table.sorted.is_empty() {
+            if !edits.iter().any(|edit| matches!(edit, CellEdit::Tables(_))) {
+                edits.push(CellEdit::Tables(definitions.tables().to_vec()));
+            }
+            for edit in &mut edits {
+                if let CellEdit::Tables(tables) = edit {
+                    tables.iter_mut().filter(|own| own.part == table.part).for_each(|own| own.sorted.clear());
+                }
+            }
+        }
+    } else if let Some(filter) = definitions.auto_filter(at.sheet()).filter(|filter| !filter.sorted.is_empty()) {
+        if !edits.iter().any(|edit| matches!(edit, CellEdit::AutoFilter { .. })) {
+            edits.push(CellEdit::AutoFilter { sheet: at.sheet(), filter: Some(filter.clone()) });
+        }
+        for edit in &mut edits {
+            if let CellEdit::AutoFilter { filter: Some(next), .. } = edit {
+                next.sorted.clear();
+            }
+        }
+    }
+    Ok(edits)
 }
 
 fn prepare_filter_at(host: &HostState, at: CellKey, change: FilterChange, verb: &str) -> Result<Vec<CellEdit>, String> {
@@ -511,6 +572,13 @@ fn hides_rows(table: &calc_doc_model::Table) -> bool {
     table.filter.as_ref().is_some_and(|filter| !filter.columns.is_empty() || !filter.filtered_rows.is_empty())
 }
 
+/// Whether a filter of `sheet`, its own or a table's, has chosen rows. One that takes every row counts too.
+pub(crate) fn chooses_rows(host: &HostState, sheet: SheetId) -> bool {
+    let definitions = host.model().definitions();
+    let own = definitions.auto_filters().any(|(of, filter)| of == sheet && (!filter.columns.is_empty() || !filter.filtered_rows.is_empty()));
+    own || definitions.tables().iter().any(|table| table.sheet == sheet && hides_rows(table))
+}
+
 /// A filter that begins over `area`: of a header merged across columns only the first has an arrow, and a merged cell
 /// has its value in its first row alone, the others count as blank.
 fn begin(host: &HostState, area: GridArea) -> AutoFilter {
@@ -569,36 +637,8 @@ pub(crate) fn prepare_for(
             cell_color,
             color,
         } => {
-            let color = crate::format::color(&color)?;
             let mut styles = (**host.styles()).clone();
-            let mut dxf = calc_doc_model::DifferentialFormat::default();
-            if cell_color {
-                dxf.fill = Some(calc_doc_model::Fill {
-                    pattern_type: Some(if color.is_some() { "solid" } else { "none" }.into()),
-                    fg_color: color,
-                    ..Default::default()
-                });
-            } else {
-                dxf.font = Some(calc_doc_model::Font {
-                    color: Some(color.unwrap_or(calc_doc_model::StyleColor {
-                        auto: true,
-                        ..Default::default()
-                    })),
-                    ..Default::default()
-                });
-            }
-            let dxf_id = if let Some(id) = styles
-                .differential_formats
-                .iter()
-                .position(|old| old == &dxf)
-            {
-                id as u32
-            } else {
-                let id = u32::try_from(styles.differential_formats.len())
-                    .map_err(|_| refusal("has too many differential formats"))?;
-                styles.differential_formats.push(dxf);
-                id
-            };
+            let dxf_id = color_format(&mut styles, cell_color, &color)?;
             staged_styles = Some(styles);
             let criteria = Some(FilterCriteria::Color { dxf_id, cell_color });
             match seed_area {
@@ -720,6 +760,11 @@ pub(crate) fn prepare_for(
             if !f.valid() {
                 return Err(refusal("criteria exceed supported limits"));
             }
+            if table.is_none() && !f.columns.is_empty() {
+                let longer = with_rows_below(host, f.area);
+                f.taken_in += longer.row_count() - f.area.row_count();
+                f.area = longer;
+            }
             f.filtered_rows = apply(
                 host,
                 &f,
@@ -740,8 +785,18 @@ pub(crate) fn prepare_for(
     validate_editable_sheet(host, sheet, edit)?;
     // A filter with criteria decides about all rows of its range: those hidden by hand show again, and a row hidden while
     // it is on counts as filtered (Excel 16.0.20729, engine cases creator-visibility-mixed and cw-rowcalc-swap).
-    let shown_again = match &next {
+    let rows_by_hand = match &next {
         Some(filter) if !filter.columns.is_empty() => shown_rows(host, filter),
+        // Without its filter a line of totals that was hidden is hidden by hand.
+        None => old
+            .and_then(|old| totals_row(host, old.area).filter(|row| old.filtered_rows.contains(row)))
+            .and_then(|row| {
+                let format = host.model().definitions().axis_layouts().get(sheet, calc_doc_model::Axis::Rows, row);
+                calc_doc_model::AxisFormatEdit::new(sheet, calc_doc_model::Axis::Rows, row, format.with_hidden(true))
+            })
+            .map(CellEdit::AxisFormat)
+            .into_iter()
+            .collect(),
         _ => Vec::new(),
     };
     let mut edits = if next.as_ref() == old {
@@ -761,7 +816,7 @@ pub(crate) fn prepare_for(
     if let Some(styles) = staged_styles.filter(|s| s != host.styles().as_ref()) {
         edits.insert(0, CellEdit::Styles(std::sync::Arc::new(styles)));
     }
-    edits.extend(shown_again);
+    edits.extend(rows_by_hand);
     Ok(edits)
 }
 
@@ -888,6 +943,19 @@ impl<P> CustomTerm<P> {
         }
     }
 
+    /// What it says of a cell that shows `shown`, where it asks for one text, or for blanks or everything but blanks:
+    /// numbers are then found by the text that their format gives them, `=03` and not `=3` where 3 is shown as 03 (Excel,
+    /// engine cases ms-digitkey-mask*, -exact* and -fmt*).
+    fn of_shown(&self, shown: impl FnOnce() -> Result<String, String>) -> Result<Option<bool>, String> {
+        let equal = match self.equality {
+            Some(true) if !self.value.iter().any(|unit| matches!(unit, '*' | '?' | '~')) => true,
+            Some(false) if self.value.is_empty() && !self.spaces => false,
+            _ => return Ok(None),
+        };
+        let shown: Vec<char> = shown()?.trim_matches(' ').to_lowercase().chars().collect();
+        Ok(Some((shown == self.value) == equal))
+    }
+
     /// What it says of `value`, where that is not what COUNTIF says: the spaces around a text do not count, a text of
     /// spaces is blank, and a text equals a number, logical value or error that is spelled like it, `2` but not `02`.
     fn of_text(&self, value: &crate::value::CalcValue) -> Option<bool> {
@@ -902,17 +970,25 @@ impl<P> CustomTerm<P> {
             return None;
         }
         let own: Vec<char> = own.to_lowercase().chars().collect();
-        Some(if self.typed { own == self.value } else { matches_pattern(&self.value, &own) } == equal)
+        // Without a `*` or `?` a `~` is a `~`, as for COUNTIF.
+        let literal = self.typed || !self.value.iter().any(|unit| matches!(unit, '*' | '?'));
+        Some(if literal { own == self.value } else { matches_pattern(&self.value, &own) } == equal)
     }
 }
 
-/// Whether `text` is as `pattern` says, in which `*` is any characters, `?` is one, and `~` takes the next as it is.
+/// Whether `text` is as `pattern` says, in which `*` is any characters, `?` is one, and `~` takes the next as it is; one at
+/// the end is nothing.
 fn matches_pattern(pattern: &[char], text: &[char]) -> bool {
     // The places in the pattern that the text read so far may lead to.
     let after_stars = |mut places: BTreeSet<usize>| {
         let mut from: Vec<usize> = places.iter().copied().collect();
         while let Some(place) = from.pop() {
-            if pattern.get(place) == Some(&'*') && places.insert(place + 1) {
+            let nothing = match pattern.get(place) {
+                Some('*') => true,
+                Some('~') => place + 1 == pattern.len(),
+                _ => false,
+            };
+            if nothing && places.insert(place + 1) {
                 from.push(place + 1);
             }
         }
@@ -923,7 +999,7 @@ fn matches_pattern(pattern: &[char], text: &[char]) -> bool {
         let next = places.iter().filter_map(|&place| match pattern.get(place)? {
             '*' => Some(place),
             '?' => Some(place + 1),
-            '~' if place + 1 < pattern.len() => (pattern[place + 1] == *unit).then_some(place + 2),
+            '~' => (pattern.get(place + 1) == Some(unit)).then_some(place + 2),
             own => (own == unit).then_some(place + 1),
         });
         places = after_stars(next.collect());
@@ -1226,7 +1302,15 @@ pub(crate) fn apply(
                 };
                 let mut terms = Vec::new();
                 for predicate in predicates {
-                    let plan = compiled(&format!("{}>0", count(format!("{}{}", predicate.operator.symbol(), predicate.value))))?;
+                    // A price in euros is a number for a filter in every region, which it is not for COUNTIF.
+                    let euros = if predicate.operator != FilterOperator::Equal && predicate.value.contains('€') {
+                        let read = compiled(&format!("VALUE({})", quote(&predicate.value)))?;
+                        read.evaluate_in(&context, origin).ok().and_then(|read| read.as_number()).map(|number| number.to_string())
+                    } else {
+                        None
+                    };
+                    let value = euros.as_ref().unwrap_or(&predicate.value);
+                    let plan = compiled(&format!("{}>0", count(format!("{}{value}", predicate.operator.symbol()))))?;
                     let number = predicate.value.trim().parse::<f64>().is_ok_and(f64::is_finite) || {
                         // A date, a percentage or a number with separators. A text such as `*n*` can be refused.
                         let read = compiled(&format!("ISNUMBER(VALUE({}))", quote(&predicate.value)))?;
@@ -1295,7 +1379,11 @@ pub(crate) fn apply(
             let value = context.read_cell(at).map_err(refusal)?;
             let mut shows = *and;
             for term in terms {
-                let met = match term.of_text(&value) {
+                let by_text = match term.of_shown(|| shown_text(host, at, &value))? {
+                    None => term.of_text(&value),
+                    met => met,
+                };
+                let met = match by_text {
                     Some(met) => met,
                     None => {
                         let result = term.plan.evaluate_in(&context, at);
@@ -1321,8 +1409,51 @@ pub(crate) fn apply(
         }
     }
     hidden.extend(unlike_icon);
+    // A row that was hidden before stays so (engine cases ms-digitkey-end*).
+    if let Some(row) = totals_row(host, filter.area) {
+        if host.model().definitions().band_hidden(filter.area.sheet(), calc_doc_model::Axis::Rows, row) {
+            hidden.insert(row);
+        } else {
+            hidden.remove(&row);
+        }
+    }
     Ok(hidden)
 }
+
+/// The last row of a worksheet's AutoFilter where it is a line of totals, which a filter leaves as it is: a cell of it
+/// holds one SUBTOTAL and nothing else, so neither `(SUBTOTAL(9,B2:B9))` nor `SUBTOTAL(9,B2:B9)+0`. Rows below what the
+/// sheet uses do not count (Excel, engine cases ms-digitkey-last* and -trail*). In a table the totals row is outside the
+/// filter, and a data row with a SUBTOTAL is like any other.
+pub(crate) fn totals_row(host: &HostState, area: GridArea) -> Option<u32> {
+    use calc_fml::syntax::SyntaxKind;
+    if host.model().definitions().tables().iter().any(|table| table.area.contains(area.first())) {
+        return None;
+    }
+    let row = area.last().row().min(host.extent_used(area.sheet(), true, false)?.last().row());
+    let totals = (area.first().column()..=area.last().column()).any(|column| {
+        let at = CellKey::new(area.sheet(), row, column).expect("a column of the filter");
+        let Some(crate::CellInput::Formula(formula)) = host.model().cell(at) else { return false };
+        let text = formula.text().to_string_lossy();
+        text.to_ascii_uppercase().contains("SUBTOTAL") && {
+            let tree = calc_fml::parse_formula(&text);
+            tree.expression().is_some_and(|node| {
+                node.kind() == SyntaxKind::CallExpr
+                    && node.tokens().first().is_some_and(|name| name.text().eq_ignore_ascii_case("SUBTOTAL"))
+            })
+        }
+    });
+    (totals && row > area.first().row()).then_some(row)
+}
+
+/// The text that the cell shows, whatever the column's width, and nothing where its format shows nothing.
+fn shown_text(host: &HostState, at: CellKey, value: &crate::value::CalcValue) -> Result<String, String> {
+    match value.core_ref() {
+        CoreRef::Text(_) | CoreRef::Number(_) => crate::automation::WorkbookAutomation::value_in_width(host, value, at, None)
+            .or_else(|_| criterion_text(host, at, value)),
+        _ => criterion_text(host, at, value),
+    }
+}
+
 /// Whether nothing is known of what the cell shows: the value a file holds for a spilled cell is known (dc-v3ikr.53).
 fn unreadable(host: &HostState, at: CellKey) -> bool {
     host.model().definitions().not_available(at, host.model().cell(at).is_some())
@@ -1387,7 +1518,60 @@ pub fn prepare_filter_header(
         (None, None) => return Err("Select an AutoFilter header first".into()),
     };
     let listed = collect_filter_values(host, filter, table, at.column())?;
-    prepare_filter_criteria(host, at, Some(menu::chosen_criteria(&listed.values, values, blank)))
+    let held = filter.columns.get(&at.column()).filter(|held| {
+        let chosen: BTreeSet<&str> = values.iter().map(String::as_str).collect();
+        // The boxes as the filter ticks them say nothing new. Read as choices they could say more than it does: a date
+        // that it lets through by its text would be chosen as a date, or with its whole year.
+        matches!(held, FilterCriteria::Values { .. } | FilterCriteria::Dates { .. })
+            && listed.values.iter().all(|value| value.chosen == chosen.contains(value.text.as_str()))
+            && chosen.is_subset(&listed.values.iter().map(|value| value.text.as_str()).collect())
+            && (!listed.has_blank || listed.blank == blank)
+    });
+    let criteria = match held {
+        Some(held) => without_gone_values(host, &AutoFilter { area: reached(host, filter.area, table), ..filter.clone() }, at.column(), held)?,
+        None => menu::chosen_criteria(&listed.values, values.clone(), blank),
+    };
+    prepare_filter_criteria(host, at, Some(criteria))
+}
+
+/// The criterion `held` of a column without what no cell of it has any more: OK in the unchanged list drops that (Excel
+/// 16.0.20729, 1 January 2027).
+fn without_gone_values(host: &HostState, filter: &AutoFilter, column: u32, held: &FilterCriteria) -> Result<FilterCriteria, String> {
+    let same = |text: &str| text.trim_end_matches(' ').to_lowercase();
+    let cells = (filter.area.first().row() + 1..=filter.area.last().row())
+        .map(|row| CellKey::new(filter.area.sheet(), row, column).unwrap())
+        .collect();
+    let page = crate::project(host, &ProjectionRequest { cells }).map_err(|e| e.to_string())?;
+    let (mut texts, mut days, mut empty) = (BTreeSet::new(), BTreeSet::new(), false);
+    for cell in page.cells() {
+        let text = filter_value_text(host, cell.at(), cell.value())?;
+        empty |= text.is_empty();
+        texts.insert(same(&text));
+        if let Some(CoreRef::Number(number)) = cell.value().shown().as_ref().map(|value| value.core_ref())
+            && dated(host, cell.at())
+            && let Some(parts) = menu::date_parts(host, number)
+        {
+            days.extend((1..=parts.len()).map(|length| parts[..length].to_vec()));
+        }
+    }
+    let left = |values: &[String]| values.iter().filter(|value| texts.contains(&same(value))).cloned().collect::<Vec<_>>();
+    let kept = match held {
+        FilterCriteria::Values { values, blank } => FilterCriteria::Values { values: left(values), blank: *blank && empty },
+        FilterCriteria::Dates { groups, values, blank } => FilterCriteria::Dates {
+            groups: groups.iter().filter(|group| days.contains(*group)).cloned().collect(),
+            values: left(values),
+            blank: *blank && empty,
+        },
+        other => other.clone(),
+    };
+    Ok(match &kept {
+        FilterCriteria::Values { values, blank: false } if values.is_empty() => held.clone(),
+        FilterCriteria::Dates { groups, values, blank } if groups.is_empty() => match values.is_empty() && !blank {
+            true => held.clone(),
+            false => FilterCriteria::Values { values: values.clone(), blank: *blank },
+        },
+        _ => kept,
+    })
 }
 
 /// Distinct texts the cells show, including rows excluded by other columns. A cell without a
@@ -1446,7 +1630,8 @@ fn collect_filter_values(
     column: u32,
 ) -> Result<FilterValues, String> {
     validate_area(host, f.area, table, crate::ProtectedEdit::Filter)?;
-    read_filter_values(host, f, column, false)
+    let reached = AutoFilter { area: reached(host, f.area, table), ..f.clone() };
+    read_filter_values(host, &reached, column, false)
 }
 
 /// As [`collect_filter_values`], also on a protected sheet. With `others` a value tells whether the filters of the other
@@ -1489,7 +1674,8 @@ pub(crate) fn read_filter_values(host: &HostState, f: &AutoFilter, column: u32, 
     };
     // A filter does not tell small letters from capitals, so one entry stands for both. Nor does it regard spaces at
     // the end of a text: Excel's slicer has one button for "x" and "x " (16.0.20625, 25 December 2026, dc-p1ef1.11).
-    let mut values: BTreeMap<(u8, String), (f64, FilterValue)> = BTreeMap::new();
+    // The file keeps only the text, so the number 7 and the text 7 are one entry too. A date is another.
+    let mut values: BTreeMap<(bool, String), (u8, f64, FilterValue)> = BTreeMap::new();
     let mut has_blank = false;
     let mut timed = BTreeSet::new();
     let (mut texts, mut numbers, mut dates) = (0, 0, 0);
@@ -1537,13 +1723,18 @@ pub(crate) fn read_filter_values(host: &HostState, f: &AutoFilter, column: u32, 
                     (1, 0.0)
                 }
             };
-            match values.entry((kind, text.to_lowercase())) {
+            match values.entry((!date.is_empty(), text.to_lowercase())) {
                 Entry::Occupied(mut held) => {
-                    held.get_mut().1.chosen |= chosen;
-                    held.get_mut().1.has_data |= has_data;
+                    let (first, size, value) = held.get_mut();
+                    value.chosen |= chosen;
+                    value.has_data |= has_data;
+                    // It stands where the number stands.
+                    if kind < *first {
+                        (*first, *size) = (kind, number);
+                    }
                 }
                 Entry::Vacant(place) => {
-                    place.insert((number, FilterValue { text, label, chosen, date, has_data }));
+                    place.insert((kind, number, FilterValue { text, label, chosen, date, has_data }));
                 }
             }
         } else {
@@ -1552,7 +1743,8 @@ pub(crate) fn read_filter_values(host: &HostState, f: &AutoFilter, column: u32, 
             blank_has_data |= has_data;
         }
     }
-    let mut values: Vec<_> = values.into_iter().collect();
+    let mut values: Vec<_> = values.into_iter().map(|((_, text), (kind, number, value))| ((kind, text), (number, value))).collect();
+    values.sort_by(|(a, _), (b, _)| a.cmp(b));
     // A cell can hold as its text what stands for a date here; the date then gets a text that no other entry has.
     let typed: BTreeSet<String> = values.iter().filter(|(_, (_, value))| value.date.is_empty()).map(|((_, text), _)| text.clone()).collect();
     for (_, (_, value)) in values.iter_mut().filter(|(_, (_, value))| !value.date.is_empty()) {
@@ -1589,6 +1781,53 @@ pub(crate) fn is_bold(host: &HostState, at: CellKey) -> bool {
         .or_else(|| parent.and_then(|parent| parent.font_id))
         .and_then(|index| table.fonts.get(index as usize))
         .is_some_and(|font| font.bold)
+}
+
+/// The differential format that says this fill or font color, or none with an empty text; a new one where no other does.
+fn color_format(styles: &mut calc_doc_model::StyleTable, cell_color: bool, color: &str) -> Result<u32, String> {
+    let color = crate::format::color(color)?;
+    let mut dxf = calc_doc_model::DifferentialFormat::default();
+    if cell_color {
+        dxf.fill = Some(calc_doc_model::Fill {
+            pattern_type: Some(if color.is_some() { "solid" } else { "none" }.into()),
+            fg_color: color,
+            ..Default::default()
+        });
+    } else {
+        let automatic = || calc_doc_model::StyleColor { auto: true, ..Default::default() };
+        dxf.font = Some(calc_doc_model::Font { color: Some(color.unwrap_or_else(automatic)), ..Default::default() });
+    }
+    if let Some(id) = styles.differential_formats.iter().position(|old| *old == dxf) {
+        return Ok(id as u32);
+    }
+    let id = u32::try_from(styles.differential_formats.len()).map_err(|_| refusal("has too many differential formats"))?;
+    styles.differential_formats.push(dxf);
+    Ok(id)
+}
+
+/// How a table or a filter remembers a sort by `mark`; a color gets its format in `styles`.
+pub(crate) fn remembered_look(styles: &mut calc_doc_model::StyleTable, mark: &crate::SortMark) -> Result<SortedLook, String> {
+    Ok(match mark {
+        crate::SortMark::Fill(color) => SortedLook::Color { dxf_id: color_format(styles, true, color.as_deref().unwrap_or_default())?, cell_color: true },
+        crate::SortMark::Font(color) => SortedLook::Color { dxf_id: color_format(styles, false, color.as_deref().unwrap_or_default())?, cell_color: false },
+        crate::SortMark::Icon(Some((set, index))) => SortedLook::Icon { set: set.clone(), index: Some(*index as u32) },
+        // As a filter by no icon is written.
+        crate::SortMark::Icon(None) => SortedLook::Icon { set: "3Arrows".into(), index: None },
+    })
+}
+
+/// The reverse of [`remembered_look`].
+pub(crate) fn mark_of(host: &HostState, look: &SortedLook) -> Result<crate::SortMark, String> {
+    Ok(match look {
+        SortedLook::Color { dxf_id, cell_color } => {
+            let format = host.styles().differential_formats.get(*dxf_id as usize).ok_or_else(|| refusal("sort color format is unavailable"))?;
+            match cell_color {
+                true => crate::SortMark::Fill(fill_color(host, format.fill.as_ref())?),
+                false => crate::SortMark::Font(font_color(host, format.font.as_ref())?),
+            }
+        }
+        SortedLook::Icon { set, index } => crate::SortMark::Icon(index.map(|index| (set.clone(), index as usize))),
+    })
 }
 
 fn effective_filter_color(

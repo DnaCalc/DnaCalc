@@ -551,11 +551,16 @@ pub fn reach_new_rows(root: &ModelRoot, formula: &str, at: CellKey, data: GridAr
     found.sort_unstable();
     let digits = |unit: &u16| (u16::from(b'0')..=u16::from(b'9')).contains(unit);
     let last = (i64::from(data.last().row()) + count).to_string();
-    for (start, end) in found.into_iter().rev() {
+    // Where the row that ends at `end` begins, and the row: a file can say `A3:A2`, whose lower row comes first.
+    let row = |units: &[u16], start: usize, end: usize| {
         let from = end - units[start..end].iter().rev().take_while(|unit| digits(unit)).count();
-        if from < end {
-            units.splice(from..end, last.encode_utf16());
-        }
+        Some((from, String::from_utf16(&units[from..end]).ok()?.parse::<u32>().ok()?))
+    };
+    for (start, end) in found.into_iter().rev() {
+        let colon = start + units[start..end].iter().rposition(|unit| *unit == u16::from(b':')).expect("a range");
+        let (Some((first, above)), Some((second, below))) = (row(&units, start, colon), row(&units, colon + 1, end)) else { continue };
+        let lower = if above > below { first..colon } else { second..end };
+        units.splice(lower, last.encode_utf16());
     }
     String::from_utf16(&units[1..]).ok()
 }

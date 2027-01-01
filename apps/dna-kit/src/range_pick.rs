@@ -113,10 +113,16 @@ struct Pointed {
 }
 
 impl Pointed {
+    /// Whether the next pick takes the place of this one: nothing was typed since, and no other text is selected.
+    fn goes_on(&self, field: &str, text: &str, caret: Option<(u32, u32)>) -> bool {
+        let place = self.place();
+        self.field == field && self.written == text && caret.is_none_or(|(from, to)| from == to || place.0 <= from && to <= place.1)
+    }
+
     /// A pick into `text`, whose selection is `caret` in UTF-16 units. A pick after another without typing between them
-    /// takes its place.
+    /// takes its place, unless the person has selected something else for it to replace.
     fn begin(last: Option<Self>, field: &str, picks: Picks, text: &str, caret: Option<(u32, u32)>) -> Self {
-        if let Some(last) = last.filter(|last| last.field == field && last.written == text) {
+        if let Some(last) = last.filter(|last| last.goes_on(field, text, caret)) {
             return last;
         }
         let around = caret.and_then(|(from, to)| {
@@ -127,13 +133,15 @@ impl Pointed {
         // A formula that is a single reference gets another one, and one with more in it takes it at the caret.
         let single = text.trim_start_matches('=').chars().all(|letter| letter.is_alphanumeric() || "$:!'. _,".contains(letter));
         let open = |before: &str| before.trim_end().ends_with(['=', '+', '-', '*', '/', '^', '&', '<', '>', '(', ',', ';', ':', '{']);
+        // Right after the equal sign only selected text gives way, and the rest of the formula stays.
+        let selects = caret.is_some_and(|(from, to)| from < to);
         let fits = |before: &str| {
             if picks == Picks::Argument {
                 return !text.trim().is_empty() && (open(before) || !single);
             }
             // After a comma another one is asked for. The RefEdit of a workbook's form takes the pick alone, as in Excel.
             picks != Picks::Sheet && before.trim_end().ends_with(',')
-                || matches!(picks, Picks::Formula | Picks::Chart) && text.starts_with('=') && !before.is_empty() && before != "=" && (open(before) || !single)
+                || matches!(picks, Picks::Formula | Picks::Chart) && text.starts_with('=') && !before.is_empty() && (before != "=" && (open(before) || !single) || selects && !single)
         };
         let (before, after) = around.filter(|(before, _)| fits(before)).unwrap_or_else(|| {
             let sign = if matches!(picks, Picks::Reference | Picks::Formula | Picks::Chart) { "=" } else { "" };
@@ -507,13 +515,14 @@ pub(crate) fn start(session: Session, taker: Taker) -> PickKeys {
             }
             "F4" => {
                 let text = taker.with_value(|taker| (taker.text)(&field));
-                // All of what was just picked changes, and in typed text the address at the caret.
-                let picked = pointed.with_value(|last| last.as_ref().filter(|last| last.field == field && Some(&last.written) == text.as_ref()).map(Pointed::place));
-                let caret = picked.or_else(|| taker.with_value(|taker| (taker.caret)()));
+                // All of what was just picked changes, and in typed or selected text the address at the caret.
+                let caret = taker.with_value(|taker| (taker.caret)());
+                let picked = pointed.with_value(|last| last.as_ref().filter(|last| text.as_ref().is_some_and(|text| last.goes_on(&field, text, caret))).map(Pointed::place));
+                let caret = picked.or(caret);
                 let turned = text.zip(caret).and_then(|(text, (from, to))| other_anchors(&text, from as usize, to as usize));
                 if let Some((text, end)) = turned {
                     // The next pick still takes its place.
-                    pointed.update_value(|last| if let Some(last) = last.as_mut().filter(|last| last.field == field) { last.written.clone_from(&text) });
+                    pointed.update_value(|last| if let Some(last) = last.as_mut().filter(|_| picked.is_some()) { last.written.clone_from(&text) });
                     taker.with_value(|taker| (taker.put)(&field, text, end));
                 }
                 true
@@ -522,9 +531,9 @@ pub(crate) fn start(session: Session, taker: Taker) -> PickKeys {
                 if editing {
                     return false;
                 }
-                // It goes on from the last pick while nothing was typed, or else from the active cell.
-                let text = taker.with_value(|taker| (taker.text)(&field));
-                let goes_on = pointed.with_value(|last| last.as_ref().is_some_and(|last| last.field == field && Some(&last.written) == text.as_ref()));
+                // It goes on from the last pick while nothing was typed or selected, or else from the active cell.
+                let (text, caret) = taker.with_value(|taker| ((taker.text)(&field), (taker.caret)()));
+                let goes_on = pointed.with_value(|last| last.as_ref().zip(text.as_ref()).is_some_and(|(last, text)| last.goes_on(&field, text, caret)));
                 let own = untrack(|| session.active()).map(|at| (at.2, at.3));
                 let from = anchor.get_value().map(|spot| (spot.0, spot.1)).filter(|_| goes_on).or(own);
                 let Some(from) = from else { return false };
@@ -715,6 +724,42 @@ mod tests {
         for (text, caret, wants) in [("", 0, "B2"), ("A1:A5", 5, "B2"), ("A1*", 3, "A1*B2"), ("A1*2", 0, "B2A1*2"), ("SUM(,2)", 4, "SUM(B2,2)")] {
             assert_eq!(begin(None, Picks::Argument, text, Some((caret, caret))).write("B2"), wants, "{text}");
         }
+    }
+
+    /// What is highlighted after a pick is what the next one replaces (second-selection of the reviewer's findings).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_pick_replaces_the_selected_text_and_not_the_pick_before() {
+        let begin = |last, picks, text: &str, from, to| Pointed::begin(last, "box", picks, text, Some((from, to)));
+        let after_d1 = || {
+            let mut first = begin(None, Picks::Argument, "A1+B1", 3, 5);
+            assert_eq!(first.write("D1"), "A1+D1");
+            Some(first)
+        };
+        for (from, to, wants) in [
+            (0, 2, "C1+D1"), (0, 5, "C1"), (0, 4, "C11"),
+            // The caret alone, and the last pick or a part of it, leave the place where it was.
+            (5, 5, "A1+C1"), (1, 1, "A1+C1"), (3, 5, "A1+C1"), (3, 4, "A1+C1"),
+        ] {
+            assert_eq!(begin(after_d1(), Picks::Argument, "A1+D1", from, to).write("C1"), wants, "{from} to {to}");
+        }
+        // The pick after that takes the new place.
+        let mut second = begin(after_d1(), Picks::Argument, "A1+D1", 0, 2);
+        let text = second.write("C1");
+        assert_eq!(begin(Some(second), Picks::Argument, &text, 2, 2).write("E1:E9"), "E1:E9+D1");
+        // A chart's formula and that of a rule.
+        let mut values = begin(None, Picks::Chart, "=SERIES(,Data!$A$2:$A$3,Data!$B$2:$B$3,1)", 24, 38);
+        let text = values.write("Data!$D$2:$D$3");
+        assert_eq!(text, "=SERIES(,Data!$A$2:$A$3,Data!$D$2:$D$3,1)");
+        for from in [9, 14] {
+            let mut categories = begin(Some(values.clone()), Picks::Chart, &text, from, 23);
+            assert_eq!(categories.write("Data!$C$2:$C$3"), "=SERIES(,Data!$C$2:$C$3,Data!$D$2:$D$3,1)", "{from}");
+        }
+        let mut rule = begin(None, Picks::Formula, "=A1>B1", 4, 6);
+        let text = rule.write("$D$1");
+        assert_eq!(begin(Some(rule), Picks::Formula, &text, 1, 3).write("$C$1"), "=$C$1>$D$1");
+        assert_eq!(begin(None, Picks::Formula, "=A1>B1", 1, 3).write("$C$1"), "=$C$1>B1");
+        assert_eq!(begin(None, Picks::Formula, "=A1>B1", 1, 1).write("$C$1"), "=$C$1");
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

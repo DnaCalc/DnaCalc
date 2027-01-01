@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-cpdays-duration",
+  "shape": [
+    "cpdays"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "DURATION function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/duration-function",
+    "statement": "DURATION is a weighted average of cash flow times. Test both duration measures near the limits of the weighted sum."
+  },
+  "description": "Increase and restore the coupon exponent. Compare duration, modified duration and a small-value test.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=DATE(2024,2,29)",
+          "A2": "=DATE(2026,8,31)",
+          "B1": "=2^B5",
+          "B2": 0.06,
+          "B3": 2,
+          "B4": 0,
+          "B5": 1014,
+          "D1": "=DURATION(A1,A2,B1,B2,B3,B4)",
+          "D2": "=MDURATION(A1,A2,B1,B2,B3,B4)",
+          "E1": "=IFERROR(D1<1E-300,FALSE)",
+          "F1": "=COUPNUM(A1,A2,B3,B4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B5",1015],
+    ["set","Grid!B5",1016],
+    ["set","Grid!B5",1015],
+    ["set","Grid!B5",1014],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

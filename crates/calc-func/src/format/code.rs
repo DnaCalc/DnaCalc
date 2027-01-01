@@ -428,6 +428,11 @@ fn compile_anew(code: &str, decimal: char, group: Option<char>) -> Result<Code, 
         let mut section = brackets(text, decimal)?;
         let chars: Vec<char> = text.chars().collect();
         section.kind = section_kind(&chars, decimal, group)?;
+        // A section that begins with A/P spoils the code whichever section writes the value (Excel 16.0.20729 en-ZA,
+        // docs/reviews/smart-fuzzer/short-time.md: TEXT(1,"0;A/P") and TEXT(1,"[$-409]A/P h") are #VALUE!).
+        if section.body.get(..3).is_some_and(|head| head.eq_ignore_ascii_case("a/p")) {
+            return Err(Failure::Value);
+        }
         section.dated = classify_datetime_format(&section.body, decimal);
         if section.dated == DateTimeFormat::InvalidDateTime {
             return Err(Failure::Value);
@@ -454,6 +459,11 @@ fn compile_anew(code: &str, decimal: char, group: Option<char>) -> Result<Code, 
         section.tagged = first.tagged;
         section.packed_calendar = first.packed_calendar;
         section.numbering = first.numbering;
+        // The first section alone decides about the system's date or time (docs/reviews/smart-fuzzer/
+        // system-sections.md: TEXT(45000,"[<1]h:mm;[$-F800]yyyy-mm-dd") is 2023-03-15).
+        // A later section with digits writes its number all the same (functions/text-system-tags 0042:
+        // TEXT(-1,"[$-F800]dddd;0") is 1).
+        section.system = first.system.filter(|_| section.kind != Some(Kind::Number));
     }
     Ok(Code { sections })
 }

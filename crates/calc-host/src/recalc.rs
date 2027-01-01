@@ -239,6 +239,9 @@ fn step_inner(
                     return HostProgress::Current;
                 }
             }
+            if requested || host.requested_calculation.is_some() {
+                host.last_rows_before = None;
+            }
             // dc-uar: the facts CELL and INFO read, as of this revision.
             host.renew_workbook_facts();
             host.calculation_demanded = current_demanded || host.requested_calculation.is_some();
@@ -600,6 +603,7 @@ impl HostState {
     /// Install a connector for RTD subscriptions and refresh the function bindings.
     pub fn set_rtd_connector(&mut self, connector: std::rc::Rc<dyn calc_fml::RtdConnector>) {
         self.rtd_connector = Some(connector);
+        self.rtd_moves.replace(self.moves.clone());
         let functions = self.base_functions.clone();
         self.set_user_functions(functions);
     }
@@ -608,6 +612,13 @@ impl HostState {
         work: calc_engine::RecalcWork,
     ) -> calc_engine::RecalcWork {
         let work = work.with_user_view(self.user_view());
+        if let Some(connector) = &self.rtd_connector
+            && *self.rtd_moves.borrow() != self.moves
+        {
+            let known = self.rtd_moves.replace(self.moves.clone());
+            let moves = crate::command::moves_between(&known, &self.moves);
+            connector.cells_moved(&|at| moves.iter().try_fold(at, |at, change| change.cell(at)));
+        }
         match &self.rtd_connector {
             Some(inner) => work.with_rtd_connector(std::rc::Rc::new(RecordingConnector {
                 inner: inner.clone(),

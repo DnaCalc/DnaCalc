@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-unitpath-reau",
+  "shape": [
+    "unitpath"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "CONVERT function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/convert-function",
+    "statement": "Microsoft lists K and kel for kelvin, Rank for Rankine and Reau for Réaumur, and describes case-sensitive metric prefixes. Test extreme amounts and the effect of adding or removing a prefix."
+  },
+  "description": "Convert a negative amount to Réaumur. Change the prefix, target and sign.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": "kkel",
+          "C1": "Reau",
+          "A1": "=-2^1015",
+          "D1": "=CONVERT(A1,B1,C1)",
+          "E1": "=CONVERT(D1,C1,B1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1","kel"],
+    ["set","Grid!B1","kkel"],
+    ["set","Grid!C1","F"],
+    ["set","Grid!C1","m"],
+    ["set","Grid!C1","Reau"],
+    ["formula","Grid!A1","=2^1015"],
+    ["set","Grid!A1",100],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

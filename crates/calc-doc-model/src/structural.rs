@@ -577,7 +577,8 @@ impl ModelRoot {
                     Some((sheet, row, why))
                 }
             });
-        let mut next = Definitions::new(arrays, names, tables, unloaded)
+        let mut next = Definitions::new(arrays, vec![], tables, unloaded)
+            .with_names_of(definitions, names)
             .with_unmoved(definitions)
             .with_pivots(pivots.unwrap_or_else(|| Arc::clone(definitions.pivots())))
             .with_styles(if definitions.styles().runs.iter().next().is_some() {
@@ -671,13 +672,14 @@ impl ModelRoot {
         // this session moves here (dc-nje6x).
         for (sheet, shapes) in definitions.all_shapes() {
             let mut shapes = shapes.to_vec();
-            for shape in shapes.iter_mut().filter(|shape| shape.made) {
-                for text in shape.text_links_mut() {
+            for shape in &mut shapes {
+                for text in shape.current_text_links_mut() {
                     if let Some(moved) = rewriter.name(self, text, NameScope::Sheet(sheet), &change) {
                         *text = moved;
                     }
                 }
-                if sheet == edit.sheet()
+                if shape.made
+                    && sheet == edit.sheet()
                     && let Some(anchor) = moved_anchor(edit, &shape.anchor, shape.edit_as.as_deref())
                 {
                     shape.anchor = anchor;
@@ -697,6 +699,8 @@ impl ModelRoot {
                 let Some(area) = moved_area(edit, filter.area) else {
                     continue;
                 };
+                let given = moved_area(edit, filter.given_area());
+                filter.taken_in = given.map_or(0, |given| area.last().row().saturating_sub(given.last().row()));
                 filter.area = area;
                 if edit.axis() == Axis::Rows {
                     filter.filtered_rows = filter
@@ -857,6 +861,7 @@ impl ModelRoot {
                 moved_area(edit, area)
             }
         }).map(Arc::new).unwrap_or(parts.view_part);
+        let view_part = view_part.without_gone_tables(definitions.tables(), next.tables()).map(Arc::new).unwrap_or(view_part);
         self.rebuilt(
             Parts {
                 sheets: parts.sheets,
@@ -941,6 +946,28 @@ impl ModelRoot {
             let mut shapes = shapes.to_vec();
             shapes.iter_mut().flat_map(crate::Shape::text_links_mut).for_each(&text);
             definitions = definitions.with_shapes(sheet, shapes);
+        }
+        // What a control is linked to and a sparkline shows is on its own sheet where it names none.
+        let own = |text: &mut String, sheet: SheetId| {
+            if let Some(next) = rewriter.name(self, text, NameScope::Sheet(sheet), change) {
+                *text = next;
+            }
+        };
+        for sheet in self.sheets().iter().map(SheetEntry::id) {
+            let mut controls = self.definitions().controls(sheet).to_vec();
+            for text in controls.iter_mut().flat_map(|control| [&mut control.link, &mut control.range]).flatten() {
+                own(text, sheet);
+            }
+            if controls != self.definitions().controls(sheet) {
+                definitions = definitions.with_controls(sheet, controls);
+            }
+            let mut groups = self.definitions().sparklines(sheet).to_vec();
+            for text in groups.iter_mut().flat_map(|group| group.sparklines.iter_mut().map(|line| &mut line.data).chain(&mut group.dates)) {
+                own(text, sheet);
+            }
+            if groups != self.definitions().sparklines(sheet) {
+                definitions = definitions.with_sparklines(sheet, groups);
+            }
         }
         let mut tables = self.definitions().tables().to_vec();
         for table in &mut tables {
@@ -1050,6 +1077,11 @@ impl ModelRoot {
                 parts.sheets.remove(at);
                 if let Some(view_part) = parts.view_part.mapped(self.sheets(), |area, _| (area.sheet() != *sheet).then_some(area)) {
                     parts.view_part = Arc::new(view_part);
+                }
+                for table in self.definitions().tables().iter().filter(|table| table.sheet == *sheet) {
+                    if let Some(view_part) = parts.view_part.with_table_gone(&table.display_name) {
+                        parts.view_part = Arc::new(view_part);
+                    }
                 }
                 parts.layout = parts
                     .layout
@@ -1312,9 +1344,9 @@ fn edit_table_columns(
             cut(&mut table.column_formats, a, b);
             cut(&mut table.column_ids, a, b);
             cut(&mut table.totals_formulas, a, b);
-            table.sorted.retain(|(column, _)| !(a as u32..=b as u32).contains(column));
-            for (column, _) in table.sorted.iter_mut().filter(|(column, _)| *column > b as u32) {
-                *column -= (b - a + 1) as u32;
+            table.sorted.retain(|key| !(a as u32..=b as u32).contains(&key.column));
+            for key in table.sorted.iter_mut().filter(|key| key.column > b as u32) {
+                key.column -= (b - a + 1) as u32;
             }
         }
         crate::op::AxisChange::Insert => {
@@ -1322,8 +1354,8 @@ fn edit_table_columns(
                 return inserted;
             }
             let at = (edit.first() - left) as usize;
-            for (column, _) in table.sorted.iter_mut().filter(|(column, _)| *column >= at as u32) {
-                *column += edit.count();
+            for key in table.sorted.iter_mut().filter(|key| key.column >= at as u32) {
+                key.column += edit.count();
             }
             for k in 0..edit.count() as usize {
                 // Excel names a new table column after the column on its left (measured, m7-names).

@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-shiftends-repeat",
+  "shape": [
+    "shiftends"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Excel specifications and limits",
+    "url": "https://support.microsoft.com/en-us/excel/excel-specifications-and-limits",
+    "statement": "Excel has 1,048,576 rows and 16,384 columns. Test whether a surviving area retains the worksheet boundary when rows or columns are removed."
+  },
+  "description": "Delete two rows together and then one more. Compare the sizes of a one-cell area, a row range and a whole column.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "C1": "=ROWS(A1048576:A1048576)",
+          "D1": "=ROWS(1048576:1048576)",
+          "E1": "=ROWS(A:A)",
+          "F1": "=ROWS(A2:A1048576)",
+          "G1": "=ROWS(A2:A65536)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["delete-rows","Grid",2,2],
+    ["delete-rows","Grid",2,1],
+    ["insert-rows","Grid",2,3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

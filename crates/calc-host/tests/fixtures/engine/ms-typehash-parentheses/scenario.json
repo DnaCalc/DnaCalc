@@ -1,0 +1,52 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-typehash-parentheses",
+  "shape": [
+    "typehash"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "INDIRECT function",
+    "url": "https://support.microsoft.com/en-us/excel/functions/indirect-function",
+    "statement": "INDIRECT returns a reference specified by text. Compare names referring to a range and to a spill."
+  },
+  "description": "Enclose the same named spill in parentheses and repeat those edits.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B2": "=SEQUENCE(A1)",
+          "H1": "=SUM(SourceCells)",
+          "H2": "=SUM(INDIRECT(\"SourceCells\"))",
+          "H3": "=ISREF(INDIRECT(\"SourceCells\"))",
+          "H4": "=ROWS(INDIRECT(\"SourceCells\"))",
+          "H5": "=SUM(INDIRECT(\"B2#\"))",
+          "H6": "=SUM(INDIRECT(\"AnchorCell#\"))"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "SourceCells",
+        "refers_to": "=(Grid!$B$2#)"
+      },
+      {
+        "name": "AnchorCell",
+        "refers_to": "=Grid!$B$2"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["set","Grid!B4",7],
+    ["set","Grid!A1",3],
+    ["set","Grid!B4",null],
+    ["set","Grid!A1",0],
+    ["set","Grid!A1",2],
+    ["set","Grid!A1",3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

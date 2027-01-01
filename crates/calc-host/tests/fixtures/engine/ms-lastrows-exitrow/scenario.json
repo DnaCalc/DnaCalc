@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-lastrows-exitrow",
+  "shape": [
+    "lastrows"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "section": "Iterative calculation",
+    "url": "https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel",
+    "statement": "Excel can calculate circular references by iteration. Check when a dependent sees the current value as a lookup starts and stops selecting its own cell."
+  },
+  "description": "Place the dependent below the formula in B3.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "B1": 10,
+          "C1": 1,
+          "B2": "=INDEX(B1:B2,C1)+1",
+          "B3": "=B2"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      1e-06
+    ]
+  },
+  "steps": [
+    ["set","Grid!C1",2],
+    ["calculate"],
+    ["set","Grid!C1",1],
+    ["set","Grid!B1",20],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

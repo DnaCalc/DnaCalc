@@ -153,7 +153,8 @@ fn a_binary_save_keeps_protection_and_properties() {
         let mut again = open(&saved);
         // The same once more as XML, and from a binary save of the opened file, which changes no protection.
         let xml = open(&saved_as(&mut again, &SavePolicy::default()).unwrap());
-        enter(&mut again, 51, 4, "8");
+        // The range that everybody may edit: no other cell takes an entry.
+        enter(&mut again, 3, 2, "8");
         let twice = open(&saved_as(&mut again, &binary).unwrap_or_else(|why| panic!("{with_cell}: {why}")));
         for kept in [&again, &xml, &twice] {
             let id = sheet(kept, 0);
