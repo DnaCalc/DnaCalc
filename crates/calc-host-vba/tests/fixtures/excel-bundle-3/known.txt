@@ -1,4 +1,1 @@
-FilteredPasteFormulas filtered-paste-formulas
-InsertCopiedFiltered insert-copied-filtered
-TotalsRowFormats totals-row-formats
 FixedText fixed-text-by-variant
