@@ -233,6 +233,7 @@ fn notes(package: &Package, part: &str, sheet: SheetId) -> Result<Vec<ReviewNote
             compatibility: false,
             shown: false,
             frame: None,
+            serial: Default::default(),
         })
         .collect())
 }
@@ -457,6 +458,7 @@ fn threaded(package: &Package, part: &str, sheet: SheetId) -> Result<Vec<ReviewN
                     compatibility: false,
                     shown: false,
                     frame: None,
+                    serial: Default::default(),
                 },
             ));
         }

@@ -147,7 +147,7 @@ fn field(
     let choices = session.following_with_budget::<query::ColumnEntries>(BUDGET);
     let allowed = Memo::new(move |_| match choices.at(at.get().map(|at| query::ColumnEntries { at, use_validation: true })) {
         Live::Ready(answer) if answer.body.validation => {
-            answer.body.entries.iter().map(calc_skin::RawValue::display).collect::<Vec<_>>()
+            answer.body.entries.iter().filter(|value| **value != calc_skin::RawValue::Blank).map(calc_skin::RawValue::display).collect::<Vec<_>>()
         }
         _ => Vec::new(),
     });

@@ -239,6 +239,9 @@ fn step_inner(
                     return HostProgress::Current;
                 }
             }
+            if requested || host.requested_calculation.is_some() {
+                host.last_rows_before = None;
+            }
             // dc-uar: the facts CELL and INFO read, as of this revision.
             host.renew_workbook_facts();
             host.calculation_demanded = current_demanded || host.requested_calculation.is_some();

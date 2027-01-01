@@ -2266,6 +2266,7 @@ pub(super) fn book_of(target: &ObjectRef) -> BookOf<'_> {
         | ObjectKey::RangeEdge { reference, .. }
         | ObjectKey::RangeView { reference, .. }
         | ObjectKey::Characters { reference, .. }
+        | ObjectKey::Note { reference, .. }
         | ObjectKey::Areas(reference) => BookOf::Range(reference),
         _ => BookOf::Application,
     }

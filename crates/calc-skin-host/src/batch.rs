@@ -136,12 +136,15 @@ impl RowAbove {
 /// `=C3` in a table's new row.
 fn judge(host: &calc_host::HostState, after: &Arc<calc_doc_model::ModelRoot>, cells: &BTreeSet<CellKey>, warnings: &mut Vec<String>) -> Result<(), Refusal> {
     let entries: Vec<_> = cells.iter().map(|&at| (at, after.cell(at))).collect();
-    for (at, failure) in host.check_entries_in(after, &entries) {
-        if failure.style == calc_host::ErrorStyle::Stop {
-            return Err(Refusal::Validation { target: source_area(GridArea::cell(at)), reason: failure.to_string() });
-        }
-        warn(warnings, &failure);
+    host.check_entries_in(after, &entries).iter().try_for_each(|(at, failure)| answer(*at, failure, warnings))
+}
+
+/// What a rule says of the entry in `at`: no, or a question to the person.
+fn answer(at: CellKey, failure: &calc_host::ValidationFailure, warnings: &mut Vec<String>) -> Result<(), Refusal> {
+    if failure.style == calc_host::ErrorStyle::Stop {
+        return Err(Refusal::Validation { target: source_area(GridArea::cell(at)), reason: failure.to_string() });
     }
+    warn(warnings, failure);
     Ok(())
 }
 
@@ -3512,6 +3515,12 @@ fn prepare_one(
         }.map_err(refusal)?;
         if !judged.is_empty() {
             judge(state.session().host(), &after, &judged, &mut warnings)?;
+        }
+        if let [Change::Model(ModelChange::Enter { at, .. })] = request.changes[..] {
+            let at = cell(at)?;
+            if let Some(failure) = state.session().check_table_growth(&after, at) {
+                answer(at, &failure, &mut warnings)?;
+            }
         }
         if !ranges_with_metadata.is_empty() {
             properties.extend(range_properties(&before, &after, &ranges_with_metadata, &edits));

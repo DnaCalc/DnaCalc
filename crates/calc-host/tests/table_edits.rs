@@ -135,7 +135,8 @@ fn dc_p1ef1__a_hidden_total_follows_its_cells_when_the_last_data_row_goes() {
     done(table_action(&mut book, options(&part, true, false)));
     done(axis(&mut book, sheet, Axis::Rows, AxisChange::Delete, 3));
     done(table_action(&mut book, options(&part, true, true)));
-    stays(&mut book, vec![String::new(), "87".into()], vec!["=B5 is 87".into(), "87".into()], |book| cells(book, &["B3", "B5"]));
+    // What the total reads went up with the row and comes down again with it.
+    stays(&mut book, vec![String::new(), "87".into(), String::new()], vec!["=B5 is 87".into(), String::new(), "87".into()], |book| cells(book, &["B3", "B4", "B5"]));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

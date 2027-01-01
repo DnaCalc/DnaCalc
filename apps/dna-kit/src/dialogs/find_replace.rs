@@ -202,11 +202,13 @@ pub(super) fn repeat_command(view: &crate::view::Scope, session: Session) -> Vie
     .when("mode:ready")
 }
 
-/// Where to search: the selection. When this dialog went to a found cell, it is still the selection that was searched.
+/// Where to search: the selection. When this dialog went to a found cell, it is still the selection that was searched,
+/// unless the cell is on another worksheet, which a search of the workbook can find.
 fn scope(session: Session, target: &Target) -> FindScope {
     let came_from = session.local::<Found>().went.get_untracked();
     match came_from {
-        Some((workbook, at, scope)) if workbook == target.workbook && target.active == at && target.areas == [Area(at, at)] => scope,
+        Some((workbook, at, scope))
+            if workbook == target.workbook && scope.sheet == target.sheet && target.active == at && target.areas == [Area(at, at)] => scope,
         _ => FindScope { sheet: target.sheet, areas: target.areas.clone() },
     }
 }

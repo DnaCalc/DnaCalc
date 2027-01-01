@@ -4,23 +4,28 @@
 #
 # The two programs are built as those for people, with a throwaway key and a site on the computer itself, so that they
 # neither look at dnacalc.com nor take anything that is signed for people. minisign has to be on the PATH.
+# On Linux cargo-xwin makes the Windows programs, on Windows (Git's shell) cargo itself.
 set -eu
 page=$(realpath "$1") out=$(realpath -m "$2")
 here=$(dirname "$(realpath "$0")") root=$(realpath "$(dirname "$0")/../..")
 product=dna-calc-windows-x64 target=x86_64-pc-windows-msvc
 [ ! -e "$out" ] || { echo "update-trial.sh: $out is there already" >&2; exit 1; }
 cd "$root"
+case $(uname) in
+  MINGW* | MSYS*) cargo=cargo page=$(cygpath -m "$page") ;;
+  *) cargo="cargo xwin" ;;
+esac
 keys=$(mktemp -d)
 trap 'rm -rf "$keys"' EXIT
 minisign -G -E -W -p "$keys/trial.pub" -s "$keys/trial.key" >/dev/null
-key=$(tail -n 1 "$keys/trial.pub")
+key=$(tail -n 1 "$keys/trial.pub" | tr -d '\r')
 for which in old new; do
   # A trial's builds are compared with each other only.
   [ $which = old ] && build=1 || build=2
   echo "update-trial.sh: $which, build $build"
   RUSTFLAGS="-C target-feature=+crt-static" DNACALC_CALC_PAGE=$page DNACALC_BUILD=$build \
     DNACALC_TRIAL_UPDATE_KEY=$key DNACALC_TRIAL_UPDATE_SITE=http://localhost:8099/updates/ \
-    cargo xwin build --release --locked --target $target -p dna-calc-desktop -p calc-xll-shim
+    $cargo build --release --locked --target $target -p dna-calc-desktop -p calc-xll-shim
   mkdir -p "$out/$which"
   cp "target/$target/release/dna-calc-desktop.exe" "$out/$which/"
   cp "target/$target/release/xlcall32.dll" "$out/$which/XLCALL32.DLL"

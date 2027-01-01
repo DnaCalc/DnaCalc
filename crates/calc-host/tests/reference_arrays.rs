@@ -1122,6 +1122,8 @@ fn function_fuzzer_findings_give_excels_answers() {
         ("=TEXT(\"open\",\"AM/PM\")", "\"open\""),
         ("=TEXT(45000,\"[<1]h:mm;[$-F800]yyyy-mm-dd\")", "\"2023-03-15\""),
         ("=TEXT(0.5,\"[>=1]yyyy-mm-dd;[$-F400]h:mm\")", "\"12:00\""),
+        // A later section with digits writes its number (functions/text-system-tags 0042, nightly comparison of 1 January 2027).
+        ("=TEXT(-1,\"[$-F800]dddd;0\")", "\"1\""),
         ("=TEXT(0,\"0;;[$-F400]\"\"off\"\"\")", "\"off\""),
         ("=TEXT(-1,\";[$-F400]\")", "\"\""),
         ("=MAX(FILTERXML(\"<log><at>2024-01-01</at><at>2024-01-02T12:00:00Z</at></log>\",\"//at\"))", "45293.5"),

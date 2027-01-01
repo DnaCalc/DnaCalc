@@ -1094,7 +1094,7 @@ enum Instruction {
         /// context independently of scalar selector admission.
         lifted_admission: Admission,
         /// IFERROR's and IFNA's fallback is given on as the reference it is: where the call is what a LAMBDA
-        /// gives (Excel 16.0.20729, engine cases ms-emptybranch-lambda, -parameter, -wrapped and -named:
+        /// or a defined name gives (Excel 16.0.20729, engine cases ms-lastrows-blank, -area and -na; ms-emptybranch-lambda, -parameter, -wrapped and -named:
         /// `=ISREF(LAMBDA(x,IFNA(x,B1))(A1))` over #N/A is TRUE, `=ISREF(IFNA(A1,B1))`,
         /// `=LAMBDA(x,ISREF(IFNA(x,B1)))(A1)` and `=ISREF(LET(x,A1,IFNA(x,B1)))` FALSE).
         fallback_reference: bool,

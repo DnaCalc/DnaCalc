@@ -850,6 +850,39 @@ fn shift_f4_repeats_the_last_find_with_its_options() {
 
 /// Native-only: links the workbook service to drive the dialogs over the shell's packet carrier.
 #[test]
+fn a_search_of_the_workbook_goes_on_from_the_worksheet_it_came_to() {
+    use dna_kit::dialogs::find_replace;
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 1, 1, "north budget");
+    session.command("grid.new-worksheet").unwrap();
+    page.settle();
+    let first = session.active().expect("the new worksheet's active cell");
+    assert_ne!(session.active_sheet(), Some(page.sheet), "the new worksheet is shown");
+    let south = calc_skin::grid::Key(first.0, first.1, 3, 2);
+    session.select_cell(south);
+    page.settle();
+    session.begin_edit(south, Some("south budget".into()));
+    session.commit_edit();
+    page.settle();
+
+    open(&page, find_replace::FIND);
+    set(&page, "find.within", Value::Choice(Some("workbook".into())));
+    set(&page, "find.what", Value::Text("budget".into()));
+    for at in [page.at(1, 1), south, page.at(1, 1)] {
+        dialog::accept(session).unwrap();
+        page.settle();
+        assert_eq!(session.active(), Some(at), "{:?}", dialog::state(session).unwrap().message);
+    }
+    // Shift+F4 repeats it without the bar.
+    assert!(dialog::close(session));
+    assert!(page.press("Shift+F4", Focus::Stage));
+    page.settle();
+    assert_eq!(session.active(), Some(south));
+}
+
+/// Native-only: links the workbook service to drive the dialogs over the shell's packet carrier.
+#[test]
 fn find_walks_the_matches_and_replace_all_changes_them_at_once() {
     use dna_kit::dialogs::find_replace;
     let page = Page::open();

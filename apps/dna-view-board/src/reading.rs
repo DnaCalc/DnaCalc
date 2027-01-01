@@ -122,7 +122,7 @@ fn groups(session: Session, state: State, read: Memo<Option<Read>>, axis: Memo<O
         let same = seen.with_value(|seen| seen.as_ref().is_some_and(|(own, _)| *own == key));
         let Live::Ready(counted) = counted else { return if same { before.cloned().flatten() } else { None } };
         let mut known = match allowed {
-            Live::Ready(answer) if answer.body.validation && !axis.month => answer.body.entries.iter().map(calc_skin::RawValue::display).collect(),
+            Live::Ready(answer) if answer.body.validation && !axis.month => answer.body.entries.iter().filter(|value| **value != calc_skin::RawValue::Blank).map(calc_skin::RawValue::display).collect(),
             _ => Vec::new(),
         };
         known.extend(added);

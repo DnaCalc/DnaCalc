@@ -1524,8 +1524,35 @@ fn binary_value(path: Option<String>) -> serde_json::Value {
 
 /// Like [`open_locale`]; with `attach` (a `host:port` DevTools address) the driver attaches to the
 /// browser already running there, as the WebView2 of `dna-calc-desktop --app --debug-port` is,
-/// instead of starting a headless one.
+/// instead of starting a headless one. A Safari that does not start is tried again, each time with
+/// its own driver and after a longer pause: in an hour on a hosted Mac it opens some hundred times,
+/// and one of them fails.
 pub(crate) fn open_attached(
+    browser: &Browser,
+    download_root: &Path,
+    locale: Option<&str>,
+    attach: Option<&str>,
+    save_dir: Option<&Path>,
+) -> Result<(DriverProcess, Session), String> {
+    let mut pauses = [5, 20, 60].into_iter();
+    loop {
+        let opened = open_once(browser, download_root, locale, attach, save_dir);
+        let (Err(error), "safari") = (&opened, browser.name) else {
+            return opened;
+        };
+        let Some(pause) = pauses.next().filter(|_| session_failure(error)) else {
+            return opened;
+        };
+        println!("SMOKE safari did not start, again in {pause} s: {error}");
+        // The Safari that hangs holds the next one up. Only on a hosted machine: elsewhere it can be a person's own.
+        if std::env::var_os("GITHUB_ACTIONS").is_some() {
+            let _ = Command::new("killall").args(["-KILL", "Safari"]).stderr(Stdio::null()).status();
+        }
+        thread::sleep(Duration::from_secs(pause));
+    }
+}
+
+fn open_once(
     browser: &Browser,
     download_root: &Path,
     locale: Option<&str>,
@@ -3941,6 +3968,7 @@ fn chooses_guarded(action: &Action) -> bool {
 /// Cases of the page that say what only a browser's page does, by the start of their name, with what the program does.
 const ONLY_IN_A_BROWSER: &[(&str, &str)] = &[
     ("Classic recovers what was committed when the workbook engine stops", "the program calculates itself and has no worker to stop"),
+    ("A second tab keeps its unsaved work", "the program has windows, not tabs, and numbers the journal of each itself"),
     ("The File page: New, Save As", "the program can save to the file, so Save is there"),
     ("File, New and Open put workbooks beside", "the program asks with a box of the system when a workbook closes"),
     ("Agentic takes speech only", "the program says that speech is not tried there yet"),

@@ -54,7 +54,8 @@ The parts of `every-system`, several with commas:
 - `libraries`: the packages of a library release, installed as a person would, with the samples and
   guide pages of that release.
 
-The parts of `program` are `browsers`, `window`, `mac` and `installer`; `open-update` is the half of `installer` that updates a DNA Calc with unsaved changes. Its input `suite` chooses the `core` cases or the `full` ones.
+The parts of `program` are `browsers`, `window`, `mac` and `installer`; `open-update` is the half of `installer` that updates a DNA Calc with unsaved changes. `own-update` makes two versions of
+DNA Calc and has the older one update itself, with the steps of "A trial on Windows" in `docs/architecture/APP_UPDATES.md`. Its input `suite` chooses the `core` cases or the `full` ones.
 Building the page takes nearly an hour, so a try can take the page of an earlier run, and one group of cases:
 `-f 'inputs[parts]=safari' -f 'inputs[page]=<number of that run>' -f 'inputs[group]=classic'`. The files of a run are kept for 90 days.
 The window's cases run with `--one-window`, since a second workbook otherwise gets a window that the driver doesn't see. With `--save-dir` the
@@ -78,11 +79,22 @@ gh api -X POST repos/DnaCalc/DnaCalc/actions/workflows/every-system.yml/dispatch
 The job "the systems compared" has the result: how many tests passed on each system, and each test that failed with the systems it
 failed on. A test that failed once and then passed alone is listed under "now and then". `failures.md` in the files of each job has the reasons.
 
+## The other repositories
+
+CalcVBA and CalcForms each have an `every-system` of their own: all their tests on the same six systems, started by hand. Inputs:
+`machines`, and `only` for some packages. Its page under Actions names each test that failed.
+
+```sh
+gh api -X POST repos/DnaCalc/CalcVBA/actions/workflows/every-system.yml/dispatches -f ref=master
+```
+
+`soft_x87` builds and tests its packages on six systems at every push.
+
 ## Rules
 
 - Everything in a run can be read by anyone. Only our own code and test data that is already public: no real workbooks of other
   people, no formulas that crash Excel, nothing from a private repository, no names or addresses.
-- No secrets and no signing keys. Nothing is released or published from there.
+- No secrets and no signing keys (`own-update` makes a key for its trial and throws it away). Nothing is released or published from there.
 - Never on a pull request, and not on a push.
 - Only the standard machines. The larger ones cost money.
 - An account has 20 machines at once, 5 of them Macs, and 6 hours for a job. `every-system` takes at most two Macs and `mac-numerics` three.

@@ -175,6 +175,9 @@ and a site on the computer itself. On the Windows computer `Try-Update.ps1` in t
 | `Stop`, `Start`, `Damage` at once | no button; "Look now" says that what was offered is not signed; `Status`: old |
 | At each step | what the virus scanner says, and how long the exchange takes |
 
+GitHub's Windows machine does the same with `tools/release/Try-RunningUpdate.ps1`, which presses the buttons itself: part `own-update`
+of the workflow `program` ([every system](../maintenance/EVERY_SYSTEM.md)).
+
 ## How it was tried
 
 - `cargo test -p calc-update`: damaged and foreign lists, signatures and patches, names that lead elsewhere, files in use, an
