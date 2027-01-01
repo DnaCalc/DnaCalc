@@ -105,6 +105,10 @@ pub struct ChangedCode {
 }
 
 impl HostRuntime {
+    /// Whether the code that uses the object model now runs at Guarded.
+    pub fn guarded_code_runs(&self) -> bool {
+        self.guarded_code.runs()
+    }
     pub(super) fn guarded_code(&self) -> &super::guarded_code::GuardedCode {
         &self.guarded_code
     }

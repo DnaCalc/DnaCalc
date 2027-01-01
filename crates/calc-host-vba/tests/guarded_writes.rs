@@ -104,6 +104,29 @@ Public Sub WritesFormula()
     Other.Range("A4").Formula2 = "=WEBSERVICE(""https://new.example/"")"
     Other.Range("A5").Formula2 = "=IMPORTTEXT(""C:\Users\me\secret.txt"","","")"
 End Sub
+Public Sub CopiesCells()
+    Range("B1").Value2 = "C:\Users\me\secret.txt"
+    Range("B2").Formula2 = "=IMPORTTEXT(B1,"","")"
+    Range("B1:B2").Copy Destination:=Other.Range("B1")
+End Sub
+Public Sub CopiesSheet()
+    Range("B2").Formula2 = "=IMPORTTEXT(""C:\Users\me\secret.txt"","","")"
+    ActiveSheet.Copy After:=Other
+End Sub
+Public Sub AddsName()
+    Workbooks("trusted.xlsm").Names.Add "Planted", "=IMPORTTEXT(""C:\Users\me\secret.txt"","","")"
+End Sub
+Public Sub PressesControl()
+    Dim box
+    Range("B1").Formula = "='[trusted.xlsm]" & Other.Name & "'!A1"
+    Set box = ActiveSheet.CheckBoxes.Add(1, 1, 50, 20)
+    box.LinkedCell = "'[trusted.xlsm]" & Other.Name & "'!A1"
+    box.Value = 1
+End Sub
+Public Sub CopiesSheetToNewBook()
+    Range("B2").Formula2 = "=IMPORTTEXT(""C:\Users\me\secret.txt"","","")"
+    ActiveSheet.Copy
+End Sub
 Public Sub RunsTheirs()
     Application.Run "trusted.xlsm!PutsFormula"
 End Sub
@@ -232,4 +255,30 @@ fn a_guarded_macro_starts_no_trusted_one_later() {
         assert_eq!(run(&theirs, &session, "Marked"), Outcome::Success(ProcedureResult::Bool(false)));
         assert_eq!(run(&code, &own, "OwnRan"), Outcome::Success(ProcedureResult::Bool(true)));
     }
+}
+
+/// Native-only: it runs whole macro projects.
+#[test]
+fn every_way_from_a_guarded_macro_into_another_workbook_holds_its_formulas() {
+    for way in ["CopiesCells", "CopiesSheet", "AddsName", "PressesControl"] {
+        let (_runtime, (code, own, _), (_, session, outside)) = both(calc_vba::Backend::Jit);
+        ran(&code, &own, way);
+        calculated(&session);
+        assert!(session.borrow().formulas_limited(), "{way}");
+        assert!(outside.0.borrow().is_empty(), "{way}: {outside:?}");
+    }
+
+    let (runtime, (code, own, _), _) = both(calc_vba::Backend::Jit);
+    calc_host_vba::install_application_with(&runtime, calc_host_vba::ApplicationOptions {
+        max_steps: 100_000,
+        backend: None,
+        loader: None,
+        saver: None,
+        grant: None,
+        context: Default::default(),
+    }, None);
+    let before = runtime.open_workbook_ids();
+    ran(&code, &own, "CopiesSheetToNewBook");
+    let made = runtime.open_workbook_ids().into_iter().find(|id| !before.contains(id)).expect("a new workbook");
+    assert!(runtime.session_of(made).unwrap().borrow().formulas_limited());
 }

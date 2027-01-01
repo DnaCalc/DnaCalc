@@ -344,6 +344,10 @@ impl Factory {
         if let Some(now) = now {
             session.set_clock(Some(now));
         }
+        // What a Guarded macro makes may hold its formulas from the start, as a copied sheet does.
+        if !opening_file && runtime.guarded_code_runs() {
+            session.limit_formulas();
+        }
         let session = Rc::new(RefCell::new(session));
         let id = runtime.adopt(session.clone());
         let placement = crate::Placement::in_runtime(&runtime, id).with_context(self.options.context.clone());
