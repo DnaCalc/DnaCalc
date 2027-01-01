@@ -2,7 +2,7 @@
 //! moved (Excel 16.0.20729, 26 December 2026, dc-c2k3y). `ExternalBook::positions` names the state of that workbook for
 //! which the formulas of this one are written, so that a revision brought back by Undo follows from where it stood.
 use crate::{CellEdit, HostSession, HostState};
-use calc_doc_model::{CellInput, ExternalBook, FormulaText, ModelRoot, NameScope};
+use calc_doc_model::{CellInput, Chart, ExternalBook, FormulaText, ModelRoot, NameScope};
 use calc_fml::reference::{ExternalBookRef, StructuralEdit, WrittenQualifier};
 use calc_value::{CellKey, ExcelText, GridArea, SheetId, workbook_names_equal};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -44,20 +44,11 @@ const MOST_ORIGINS: usize = 100_000;
 enum Place {
     Cell(CellKey),
     Name(String, NameScope),
+    /// A formula of the chart with this part, by its place among [`calc_doc_model::Chart::formulas`].
+    Chart(SheetId, String, usize),
 }
 
 impl Place {
-    fn of(edit: &CellEdit) -> Option<(Self, FormulaText)> {
-        Some(match edit {
-            CellEdit::Set { at, input: CellInput::Formula(formula) } => (Self::Cell(*at), formula.clone()),
-            CellEdit::SetArray { array, formula } => (Self::Cell(array.anchor()), formula.clone()),
-            CellEdit::SetName { name, scope, formula: Some(formula) } => {
-                (Self::Name(name.clone(), *scope), FormulaText::new(ExcelText::from_interop_assignment(formula.as_str())).ok()?)
-            }
-            _ => return None,
-        })
-    }
-
     fn formula(&self, model: &ModelRoot) -> Option<FormulaText> {
         match self {
             Self::Cell(at) => match model.cell(*at)? {
@@ -66,22 +57,46 @@ impl Place {
             },
             Self::Name(name, scope) => {
                 let held = model.definitions().names().iter().find(|held| held.name == *name && held.scope == *scope)?;
-                FormulaText::new(ExcelText::from_interop_assignment(held.formula.as_str())).ok()
+                text_of(&held.formula)
+            }
+            Self::Chart(sheet, part, at) => {
+                let chart = model.definitions().charts(*sheet).iter().find(|chart| chart.part == *part)?;
+                text_of(chart.formulas().nth(*at)?)
             }
         }
     }
+}
 
-    fn edit(&self, model: &ModelRoot, formula: FormulaText) -> CellEdit {
-        match self {
-            Self::Cell(at) => match model.definitions().array_containing(*at).filter(|array| array.anchor() == *at) {
-                Some(array) => CellEdit::SetArray { array: *array, formula },
-                None => CellEdit::Set { at: *at, input: CellInput::Formula(formula) },
-            },
-            Self::Name(name, scope) => {
-                CellEdit::SetName { name: name.clone(), scope: *scope, formula: Some(formula.text().to_string_lossy()) }
+fn text_of(formula: &str) -> Option<FormulaText> {
+    FormulaText::new(ExcelText::from_interop_assignment(formula)).ok()
+}
+
+/// The edits that write `changed`: names, cells, and the charts of each sheet together.
+fn edits_of(model: &ModelRoot, changed: HashMap<Place, FormulaText>) -> Vec<CellEdit> {
+    let (mut names, mut cells, mut charts) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::<SheetId, Vec<Chart>>::new());
+    for (place, formula) in changed {
+        match place {
+            Place::Cell(at) => {
+                cells.insert(at, match model.definitions().array_containing(at).filter(|array| array.anchor() == at) {
+                    Some(array) => CellEdit::SetArray { array: *array, formula },
+                    None => CellEdit::Set { at, input: CellInput::Formula(formula) },
+                });
+            }
+            Place::Name(name, scope) => {
+                let edit = CellEdit::SetName { name: name.clone(), scope, formula: Some(formula.text().to_string_lossy()) };
+                names.insert((name, scope), edit);
+            }
+            Place::Chart(sheet, part, at) => {
+                let charts = charts.entry(sheet).or_insert_with(|| model.definitions().charts(sheet).to_vec());
+                let chart = charts.iter_mut().find(|chart| chart.part == part);
+                if let Some(held) = chart.and_then(|chart| chart.formulas_mut().nth(at)) {
+                    *held = formula.text().to_string_lossy();
+                }
             }
         }
     }
+    let charts = charts.into_iter().map(|(sheet, charts)| CellEdit::Charts { sheet, charts });
+    names.into_values().chain(cells.into_values()).chain(charts).collect()
 }
 
 impl Positions {
@@ -202,30 +217,54 @@ impl Way {
                     *formula = next;
                 }
             }
+            CellEdit::Charts { sheet, charts } => {
+                for formula in charts.iter_mut().flat_map(Chart::formulas_mut) {
+                    if let Some(next) = self.name(model, formula, NameScope::Sheet(*sheet)) {
+                        *formula = next;
+                    }
+                }
+            }
             _ => {}
         }
     }
 
+    /// What `formula`, held by `place`, becomes; `None` when it stays as it is.
+    fn at(&self, model: &ModelRoot, place: &Place, formula: &FormulaText) -> Option<FormulaText> {
+        let scope = match place {
+            Place::Cell(at) => return self.formula(model, formula, *at),
+            Place::Name(_, scope) => *scope,
+            Place::Chart(sheet, ..) => NameScope::Sheet(*sheet),
+        };
+        text_of(&self.name(model, &formula.text().to_string_lossy(), scope)?)
+    }
+
     /// What changes in the workbook `host`.
-    fn edits(&self, host: &HostState) -> Vec<CellEdit> {
+    fn changed(&self, host: &HostState) -> HashMap<Place, FormulaText> {
         let model = host.model();
-        let mut edits = Vec::new();
+        let mut changed = HashMap::new();
         for sheet in model.sheets() {
             for (at, input) in model.sheet_cells(sheet.id()).into_iter().flatten() {
                 let CellInput::Formula(formula) = input else { continue };
-                let Some(formula) = self.formula(model, formula, at) else { continue };
-                edits.push(match model.definitions().array_containing(at).filter(|array| array.anchor() == at) {
-                    Some(array) => CellEdit::SetArray { array: *array, formula },
-                    None => CellEdit::Set { at, input: CellInput::Formula(formula) },
-                });
+                if let Some(formula) = self.formula(model, formula, at) {
+                    changed.insert(Place::Cell(at), formula);
+                }
             }
         }
         for name in model.definitions().names() {
-            if let Some(formula) = self.name(model, &name.formula, name.scope) {
-                edits.push(CellEdit::SetName { name: name.name.clone(), scope: name.scope, formula: Some(formula) });
+            if let Some(formula) = self.name(model, &name.formula, name.scope).as_deref().and_then(text_of) {
+                changed.insert(Place::Name(name.name.clone(), name.scope), formula);
             }
         }
-        edits
+        for (sheet, charts) in model.definitions().all_charts() {
+            for chart in charts {
+                for (at, formula) in chart.formulas().enumerate() {
+                    if let Some(formula) = self.name(model, formula, NameScope::Sheet(sheet)).as_deref().and_then(text_of) {
+                        changed.insert(Place::Chart(sheet, chart.part.clone(), at), formula);
+                    }
+                }
+            }
+        }
+        changed
     }
 }
 
@@ -343,8 +382,9 @@ impl HostSession {
         if way.is_empty() {
             return false;
         }
-        let mut edits = way.edits(&self.host);
-        self.from_origins(number, book, was, now, &mut edits);
+        let mut changed = way.changed(&self.host);
+        self.from_origins(number, book, was, now, &mut changed);
+        let edits = edits_of(self.host.model(), changed);
         for sheet in &mut book.sheets {
             if let Some((_, new)) = way.renamed.iter().find(|(old, _)| workbook_names_equal(old, &sheet.name)) {
                 sheet.name.clone_from(new);
@@ -357,9 +397,9 @@ impl HostSession {
         !edits.is_empty() && self.commit_unrecorded(&edits)
     }
 
-    /// Puts right in `edits` what an earlier state of the workbook, from which `now` follows without anything undone,
+    /// Puts right in `changed` what an earlier state of the workbook, from which `now` follows without anything undone,
     /// tells better than `was`, and keeps what they change.
-    fn from_origins(&mut self, number: u32, book: &ExternalBook, was: &Rc<Position>, now: &Position, edits: &mut Vec<CellEdit>) {
+    fn from_origins(&mut self, number: u32, book: &ExternalBook, was: &Rc<Position>, now: &Position, changed: &mut HashMap<Place, FormulaText>) {
         let model = self.host.model.clone();
         let origins = &mut self.followed.positions.origins;
         // Where the sheets were called or stood otherwise, the texts are written for other names.
@@ -372,21 +412,18 @@ impl HostSession {
             }
             !held.is_empty()
         });
-        let mut changed: HashMap<Place, (FormulaText, CellEdit)> =
-            edits.drain(..).filter_map(|edit| Place::of(&edit).map(|(place, formula)| (place, (formula, edit)))).collect();
         for ((_, place), held) in origins.iter().filter(|((link, _), _)| *link == number) {
             let earlier = held.iter().filter(|held| now.moves.starts_with(&held.position.moves));
             let Some(held) = earlier.max_by_key(|held| held.position.moves.len()) else { continue };
-            let mut edit = place.edit(&model, held.formula.clone());
-            Way::between(number, book, &held.position, now).edit(&model, &mut edit);
-            let Some((_, formula)) = Place::of(&edit) else { continue };
+            let way = Way::between(number, book, &held.position, now);
+            let formula = way.at(&model, place, &held.formula).unwrap_or_else(|| held.formula.clone());
             if formula == held.now {
                 changed.remove(place);
             } else {
-                changed.insert(place.clone(), (formula, edit));
+                changed.insert(place.clone(), formula);
             }
         }
-        for (place, (formula, _)) in &changed {
+        for (place, formula) in &*changed {
             let Some(before) = place.formula(&model) else { continue };
             let held = origins.entry((number, place.clone())).or_default();
             for held in &mut *held {
@@ -402,12 +439,6 @@ impl HostSession {
                 !held.is_empty()
             });
         }
-        edits.extend(changed.into_values().map(|(_, edit)| edit));
-        edits.sort_by_key(|edit| match Place::of(edit) {
-            Some((Place::Cell(at), _)) => (Some(at), None),
-            Some((Place::Name(name, _), _)) => (None, Some(name)),
-            None => (None, None),
-        });
     }
 
     /// The state that a link made now is written for.
