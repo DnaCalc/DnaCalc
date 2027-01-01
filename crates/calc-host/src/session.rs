@@ -4328,7 +4328,7 @@ impl HostSession {
     fn spills_over_content(&self) -> Vec<CellKey> {
         let engine = &self.host.engine;
         let mut anchors = BTreeSet::new();
-        for spill in engine.spills().chain(engine.cached_arrays()).chain(engine.crowded_spills()).filter(|spill| !spill.is_fixed()) {
+        for spill in engine.standing_spills().chain(engine.crowded_spills()).filter(|spill| !spill.is_fixed()) {
             let mut held = self.host.model.cells(spill.area()).into_iter().flatten();
             let merges = self.host.model.definitions().merges(spill.area().sheet()).unwrap_or_default();
             if held.any(|(at, _)| at != spill.anchor()) || merges.iter().any(|area| area.intersection(spill.area()).is_some()) {
@@ -5601,7 +5601,7 @@ impl HostSession {
             }
             // The cells a published spill fills, which no input or definition names: a dynamic
             // array's result spills past the area the model gives it.
-            for spill in self.host.engine.spills() {
+            for spill in self.host.engine.standing_spills() {
                 cells.extend(cells_of(intersection(spill.area(), area)));
             }
             cells.extend(definitions.unloaded_in(area).map(|(at, _)| at));

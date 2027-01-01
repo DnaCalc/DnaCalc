@@ -538,7 +538,7 @@ fn spilled_after(host: &HostState, area: GridArea, pending: &[CellEdit]) -> bool
         CellEdit::Set { at, input } => *at == anchor && !matches!(input, calc_doc_model::CellInput::Formula(_)),
         _ => false,
     });
-    host.engine.spills().map(|spill| spill.area())
+    host.engine.standing_spills().map(|spill| spill.area())
         .chain(host.model().definitions().arrays_meeting(area).filter(|array| array.kind() != calc_doc_model::ArrayKind::Legacy).map(|array| array.area()))
         .any(|spilled| overlaps(area, spilled) && !gone(spilled.first()))
 }

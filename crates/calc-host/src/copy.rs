@@ -1292,7 +1292,7 @@ fn spill_areas(host: &HostState) -> impl Iterator<Item = GridArea> + '_ {
     let calculated = |at| matches!(host.engine.result(at), Some(calc_engine::FormulaResult::Calculated { .. }));
     let held = (host.model.definitions().arrays())
         .filter(move |array| array.kind() != ArrayKind::Legacy && !calculated(array.anchor()));
-    (host.engine.spills().map(|spill| spill.area())).chain(held.map(|array| array.area()))
+    (host.engine.standing_spills().map(|spill| spill.area())).chain(held.map(|array| array.area()))
 }
 
 /// Refuses `to` when it holds a part of one of `arrays` that is not left untouched.

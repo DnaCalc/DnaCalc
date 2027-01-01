@@ -2178,6 +2178,13 @@ impl Run<'_, '_> {
         Ok((lifted, computed_blank_results))
     }
 
+    /// Whether `target` reads arrays whole here. A formula entered with Ctrl+Shift+Enter gives AGGREGATE the first
+    /// cell of a block or row of ranks and MATCH that of a range of match types, wherever it stands (Excel
+    /// 16.0.20729, engine cases ms-rankcut-block and -horizontal).
+    fn whole_for(&self, target: Target) -> bool {
+        self.whole || self.fixed.is_some() && matches!(target.0.spelling(), "AGGREGATE" | "MATCH")
+    }
+
     /// [`is_lifted`], and in an array formula over several cells every array of references where a reference is taken.
     fn is_lifted(&self, target: Target, index: usize, value: &CalcValue) -> bool {
         is_lifted(target, self.instance.plan.form, index, value)
@@ -2736,7 +2743,7 @@ impl Run<'_, '_> {
                 environment.as_ref(),
                 self.reader.lotus_evaluation(),
                 self.float_status,
-                self.whole,
+                self.whole_for(target),
             );
             if let Some(text) = text.as_mut() {
                 services = services.with_reference_text(text);
@@ -3475,7 +3482,7 @@ impl Run<'_, '_> {
                 environment.as_ref(),
                 self.reader.lotus_evaluation(),
                 self.float_status,
-                self.whole,
+                self.whole_for(target),
             );
             invoke(
                 target.0,
@@ -3673,7 +3680,7 @@ impl Run<'_, '_> {
                 environment.as_ref(),
                 self.reader.lotus_evaluation(),
                 self.float_status,
-                self.whole,
+                self.whole_for(target),
             );
             invoke(target.0, &mut arguments, &mut services, &mut scratch)
         };

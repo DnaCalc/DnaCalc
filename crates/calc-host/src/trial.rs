@@ -243,7 +243,7 @@ impl CalculationTrial {
 
     /// The result spill areas of the trial's calculation.
     pub fn spills(&self) -> impl Iterator<Item = GridArea> + '_ {
-        self.host.engine.spills().map(|spill| spill.area())
+        self.host.engine.standing_spills().map(|spill| spill.area())
     }
 
     /// Whether this trial installed or attempted a multi-cell output.

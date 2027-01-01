@@ -521,6 +521,49 @@ impl CompiledPlan {
             .collect()
     }
 
+    /// References out of which INDEX or XLOOKUP picks several cells by a list of positions or keys, written nowhere
+    /// else in the formula. `several` says whether reference operand `index` is of more than one cell. A circle that
+    /// goes only through such references is none to Excel (see `calc_engine`'s `circles_excel_sees`).
+    pub fn picked_from_references(&self, several: &dyn Fn(usize) -> bool) -> Vec<usize> {
+        let mut picked = vec![false; self.references.len()];
+        let mut ordinary = vec![false; self.references.len()];
+        for block in &self.blocks {
+            let mut from = vec![false; block.len()];
+            for (at, instruction) in block.iter().enumerate() {
+                let Instruction::Call { target, argc, .. } = instruction else { continue };
+                // The argument the cells come from, and those that say which.
+                let (source, selectors) = match target.0.spelling() {
+                    "INDEX" => (0, 1..3),
+                    "XLOOKUP" => (2, 0..1),
+                    _ => continue,
+                };
+                let Some(arguments) = argument_spans(block, at, *argc) else { continue };
+                let list = |span: &std::ops::Range<usize>| match &block[span.end - 1] {
+                    Instruction::Literal(Literal::Array { rows, cols, .. }) => rows * cols > 1,
+                    Instruction::Reference(index) => several(*index),
+                    Instruction::Call { target, .. } => {
+                        calc_catalogue::arguments::returns_array(target.0.spelling())
+                    }
+                    _ => false,
+                };
+                if arguments.iter().enumerate().any(|(index, span)| selectors.contains(&index) && list(span))
+                    && let Some(span) = arguments.get(source).filter(|span| span.len() == 1)
+                {
+                    from[span.start] = true;
+                }
+            }
+            for (at, instruction) in block.iter().enumerate() {
+                match instruction {
+                    Instruction::Reference(index) if from[at] => picked[*index] = true,
+                    Instruction::Reference(index) => ordinary[*index] = true,
+                    Instruction::Reference3D { first, count } => ordinary[*first..first + count].fill(true),
+                    _ => {}
+                }
+            }
+        }
+        (0..picked.len()).filter(|index| picked[*index] && !ordinary[*index]).collect()
+    }
+
     /// References written only alone as arguments that are asked which cells they are and not what
     /// the cells hold ([`calc_catalogue::arguments::asks_only_which_cells`]), and nowhere else in
     /// the formula or its names.
@@ -1182,6 +1225,25 @@ enum Instruction {
     /// pushes the result, or refuses it as [`EvalFault::NearZeroFinalSum`]. Compile emits the two
     /// negations as calls of their own, between the guard and this check.
     NearZeroCheck,
+}
+
+/// Where each argument of the call at `at` of `block` is written, when all of them are literals, references and calls.
+fn argument_spans(block: &[Instruction], at: usize, argc: usize) -> Option<Vec<std::ops::Range<usize>>> {
+    let mut spans = Vec::with_capacity(argc);
+    let mut end = if at > 0 && matches!(block[at - 1], Instruction::KeepReferences) { at - 1 } else { at };
+    for _ in 0..argc {
+        let last = end.checked_sub(1)?;
+        let start = match &block[last] {
+            Instruction::Literal(_) | Instruction::Omitted | Instruction::Reference(_) => last,
+            Instruction::Call { argc: 0, retain: false, .. } => last,
+            Instruction::Call { argc, retain: false, .. } => argument_spans(block, last, *argc)?.first()?.start,
+            _ => return None,
+        };
+        spans.push(start..end);
+        end = start;
+    }
+    spans.reverse();
+    Some(spans)
 }
 
 /// The identifier bound to a definition body; anonymous fixture catalogues omit it.
