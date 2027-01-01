@@ -166,7 +166,7 @@ engine-workbooks	fitpaths	functions	taken	engine thread			80 workbooks differed 
 engine-workbooks	lastrows	functions	taken	engine thread			77 workbooks differed from Excel on 31 December, 22:15 SAST	27 left on 1 January
 engine-workbooks	weekmask	functions	taken	engine thread			67 workbooks differed from Excel on 31 December, 22:15 SAST	67 left on 1 January
 engine-workbooks	rankties	filters	taken	engine thread			53 workbooks differed from Excel on 31 December, 22:15 SAST	32 left on 1 January
-engine-workbooks	sortkeys	filters	taken	engine thread			49 workbooks differed from Excel on 31 December, 22:15 SAST	23 left on 1 January: 12 where Excel sorts a table's header among its rows, which we leave, and lists side by side whose filters share rows
+engine-workbooks	sortkeys	filters	taken	engine thread			49 workbooks differed from Excel on 31 December, 22:15 SAST	24 left on 1 January: 11 where Excel sorts a table's header among its rows, which we leave, and lists side by side whose filters share rows
 engine-workbooks	rankcut	formulas	taken	engine thread			41 workbooks differed from Excel on 31 December, 22:15 SAST	22 left on 1 January
 engine-workbooks	csefit	formulas	taken	engine thread			34 workbooks differed from Excel on 31 December, 22:15 SAST	5 left on 1 January
 engine-workbooks	delimgrid	functions	taken	engine thread			31 workbooks differed from Excel on 31 December, 22:15 SAST	12 left on 1 January
