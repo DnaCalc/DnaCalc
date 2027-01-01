@@ -107,8 +107,8 @@ pub fn takes_value_as_is(spelling: &str, index: usize) -> bool {
 
 /// Whether argument `index` of `spelling` takes, in an ordinary formula, one value of what IF or CHOOSE gives there, as
 /// it takes one cell of a range: a delimiter and what TEXTSPLIT fills with. `=TEXTBEFORE(A1,@IF(A2,{"-",":"},":"))` and
-/// `=TEXTAFTER(A1,@CHOOSE({1,2},"-",":"))` use the first delimiter, `=TEXTBEFORE(A1,{"-",":"})` both (Excel
-/// 16.0.20729, engine cases ms-delimgrid-*).
+/// `=TEXTAFTER(A1,@CHOOSE({1,2},"-",":"))` use the first delimiter, `=TEXTBEFORE(A1,{"-",":"})` both. A name
+/// of `={"-",":"}` gives the first one too, `=TEXTBEFORE(A1,@SepHere)` (Excel 16.0.20729, engine cases ms-delimgrid-*).
 pub fn takes_one_choice(spelling: &str, index: usize) -> bool {
     matches!((spelling, index), ("TEXTBEFORE" | "TEXTAFTER", 1) | ("TEXTSPLIT", 1 | 2 | 5))
 }

@@ -39,6 +39,16 @@ pub(crate) fn excel_stored_or_zero(value: f64) -> f64 {
     if value.is_normal() { value } else { 0.0 }
 }
 
+/// The last addition of a running sum of PRICE, DURATION and ODDFPRICE: one that passes the largest
+/// double reads back as 0, while a sum already past it stays so and the function is #NUM!. With five
+/// payments and a yield of 0, PRICE(DATE(2024,2,29),DATE(2026,8,31),r,0,100,2,0) is 1.7976931348623155e308
+/// at a rate whose 250-fold is just below the range and 100, the redemption, one step higher; at 1E+306 and a
+/// yield of 0.06 the fourth of the five sums overflows and it is #NUM! (Excel 16.0.20729, engine cases ms-cpdays-*).
+pub(crate) fn excel_last_sum(sum: f64, last: f64) -> f64 {
+    let total = crate::ported::excel_numeric::excel_x87_add(sum, last);
+    if sum.is_finite() && last.is_finite() && !total.is_finite() { 0.0 } else { total }
+}
+
 /// Excel's negation: a number whose high 16 bits are zero (+0 and the positives below 2^-1026,
 /// crate::catalogue::excel_hi16_zero) is left as it is, every other one changes sign, so a value
 /// below 2^-1026 of either sign comes out positive (NUM.SUBNORMAL.NEGATE). FV and PV negate their

@@ -1,0 +1,5 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"fuzz-20270101T1223-28 0000":{"names":{},"sheets":[{"cells":{"C1":"=#N/A"},"name":"D"}]},"fuzz-20270101T1223-28 0001":{"names":{},"sheets":[{"cells":{"B1":"0x0000000000000000"},"name":"D"}]},"fuzz-20270101T1223-28 0002":{"names":{},"sheets":[{"cells":{"B1":"0x0000000000000000","B2":"0x4018000000000000"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=STEYX(IFNA(#N/A,B1),C1)","function":"STEYX","id":"fuzz-20270101T1223-28 0000","layout":"fuzz-20270101T1223-28 0000","layout_sha":"4b8f1ab2b1e843f4f0ad412d1753840b406cae84a850567f1b8a452ace702f7f"},
+{"at":"D!AC1","formula":"=STEYX(B1,IFERROR(#N/A,C1))","function":"STEYX","id":"fuzz-20270101T1223-28 0001","layout":"fuzz-20270101T1223-28 0001","layout_sha":"0ad1e045587136917eec79b72eb1e1b382cb8d1522289c921fbd7b0cef91de45"},
+{"at":"D!AC1","formula":"=STEYX(CHOOSE(1,B1:B2,0),IFNA(#N/A,C1))","function":"STEYX","id":"fuzz-20270101T1223-28 0002","layout":"fuzz-20270101T1223-28 0002","layout_sha":"da62d837279ee219f260146a0e48905c5c328dec39e2a48af7ec4636533df0ca"}
+]}
