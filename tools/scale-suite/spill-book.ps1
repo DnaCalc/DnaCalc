@@ -17,7 +17,10 @@ function Write-SpillBook($Job,$Template,$formula,[scriptblock]$WriteRows){
         $writer=[IO.StreamWriter]::new($zip.CreateEntry($part).Open())
         try {
             $writer.Write('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>')
-            $anchor='<c r="A1"><v>1</v></c><c r="B1" cm="1"><f t="array" ref="B1">'+$formula+'+$A$1</f></c>'
+            $anchor='<c r="A1"><v>1</v></c>'
+            if($null -ne $formula){
+                $anchor+='<c r="B1" cm="1"><f t="array" ref="B1">'+$formula+'+$A$1</f></c>'
+            }
             & $WriteRows $writer $anchor
             $writer.Write('</sheetData></worksheet>')
         } finally {$writer.Dispose()}
