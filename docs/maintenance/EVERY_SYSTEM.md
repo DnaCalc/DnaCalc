@@ -26,6 +26,7 @@ kept in this repository. It says whether DNA Calc is the same everywhere.
 | `mac-numerics` | The last bits of the functions on the Mac, a program of its own |
 | `dotnet-for-add-ins` | Which .NET add-ins get on a Windows machine without .NET |
 | `visual-studio` | Visual Studio 2026 or 2022 opens an Excel-DNA project, starts the published DNA Calc with F5 and stops in the add-in |
+| `excel-dna-templates` | What the full-featured templates of Excel-DNA make in C#, VB and F#: ribbon, message box, shortcut, menu, Excel's objects, and a PC with only .NET 10, only .NET 11 or none. The published DNA Calc, or with `page` this commit's |
 | `ci` | The old check of every push. It stays switched off, and starts by hand only |
 
 `every-system` runs every night at about 02:40 in Johannesburg with the parts `tests` and `values` (owner, 2026-12-29). A scheduled task of the
