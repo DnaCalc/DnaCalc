@@ -32,11 +32,7 @@ if ($Before) {
     Check 'the older version installs' { Invoke-Installer '/i' $Before; (Get-Item $exe).VersionInfo.FileVersion }
     $was = Get-State
     $Msi = Get-Changed $Msi
-    # Fails as one of its last steps, when the old files are gone and the new ones are there.
-    $fails = Join-Path $work 'fails.msi'
-    Copy-Item $Msi $fails
-    Invoke-Sql $fails "INSERT INTO ``CustomAction`` (``Action``,``Type``,``Source``,``Target``) VALUES ('FailsHere',1058,'TARGETDIR','cmd.exe /c exit 1')",
-        "INSERT INTO ``InstallExecuteSequence`` (``Action``,``Sequence``) VALUES ('FailsHere',6590)"
+    $fails = New-Failing $Msi
     $held = Get-Held $Msi
     function Assert-Fails {
         $code = 0

@@ -73,15 +73,17 @@ fn execute(raw: &[String]) -> Result<(), String> {
         // The folder's files beyond those that the source names are added to a copy of it.
         let copy = out.join(format!("{source}.wxs"));
         let fork = calc_identity::THIS != calc_identity::OURS;
+        let main_folder = if fork { calc_identity::THIS.windows_folder } else { places::MAIN };
+        let mut whole = String::new();
         if !extra.is_empty() || fork {
-            let mut whole = fs::read_to_string(&source_file).map_err(|e| e.to_string())?;
+            whole = fs::read_to_string(&source_file).map_err(|e| e.to_string())?;
             if !extra.is_empty() {
                 whole = with_extra_files(&whole, &extra)?;
             }
             if fork {
                 whole = of_a_fork(&whole, &calc_identity::THIS);
             }
-            fs::write(&copy, whole).map_err(|e| e.to_string())?;
+            fs::write(&copy, &whole).map_err(|e| e.to_string())?;
         }
         let built = cargo::output(
             Command::new(&wixl)
@@ -94,7 +96,7 @@ fn execute(raw: &[String]) -> Result<(), String> {
                     "-D",
                     &format!("Commit={commit}"),
                 ])
-                .args(["-D", &format!("ProductCode={code}")])
+                .args(["-D", &format!("ProductCode={code}"), "-D", &format!("Folder={main_folder}")])
                 .arg("-D")
                 .arg(format!("Src={}", package_dir.join(folder).display()))
                 .arg("-D")
@@ -119,6 +121,7 @@ fn execute(raw: &[String]) -> Result<(), String> {
         }
         if !extra.is_empty() {
             remove_what_updates_added(&wixl, &out.join(&name), &extra)?;
+            put_upgrades_in_order(&wixl, &out.join(&name), &whole)?;
         }
         keep_the_old_until_the_new_is_in(&wixl, &out.join(&name))?;
         artifacts.push(record_file(&out, &name)?);
@@ -226,10 +229,13 @@ fn guid_of(hash: &str) -> String {
 
 const BASE: [&str; 4] = [CALC_EXE, "XLCALL32.DLL", "README.txt", "LICENSE"];
 
-/// A file that comes with DNA Kode: CalcVBA's programs, and all of DNA Kode's own folder.
+/// DNA Calc IDE installed on its own, by its own installer. DNA Calc's brings the IDE too and takes that one's place.
+const IDE_ALONE: &str = "EAC504F9-6564-471A-9C0F-CEE5EA919EFF";
+
+/// A file that comes with the IDE: CalcVBA's programs, and all of the IDE's own folder.
 fn is_extra(name: &str) -> bool {
-    MACRO_TOOLS.contains(&name)
-        || name.strip_prefix(DNA_KODE_FOLDER).and_then(|rest| rest.strip_prefix('/')).is_some_and(calc_update::release::can_be_a_file)
+    macro_tool_files().iter().any(|tool| tool == name)
+        || name.strip_prefix(places::IDE).and_then(|rest| rest.strip_prefix('/')).is_some_and(calc_update::release::can_be_a_file)
 }
 
 fn extra_names(rows: &Value) -> Vec<String> {
@@ -266,7 +272,10 @@ fn with_extra_files(source: &str, names: &[String]) -> Result<String, String> {
             let parent = folder_id(&folders, parent);
             directories += &format!("    <DirectoryRef Id=\"{parent}\"><Directory Id=\"{id}\" Name=\"{own}\" /></DirectoryRef>\n");
         }
-        let hash = calc_verdict::sha256_hex(format!("dnacalc-msi-component:DNA-Calc/{folder}").as_bytes());
+        if !names.iter().any(|name| name.rsplit_once('/').map_or("", |(within, _)| within) == *folder) {
+            continue;
+        }
+        let hash = calc_verdict::sha256_hex(format!("dnacalc-msi-component:{}/{folder}", places::MAIN).as_bytes());
         let guid = guid_of(&hash);
         components += &format!("    <DirectoryRef Id=\"{id}\"><Component Id=\"Files{at}\" Guid=\"{guid}\">\n");
         for (file, name) in names.iter().enumerate() {
@@ -283,20 +292,35 @@ fn with_extra_files(source: &str, names: &[String]) -> Result<String, String> {
         );
         features += &format!("      <ComponentRef Id=\"Files{at}\" />\n");
     }
-    if names.iter().any(|name| *name == format!("{DNA_KODE_FOLDER}/{DNA_KODE_LOADER}")) {
-        // DNA Kode on its own. Its loader looks for .NET first; without one there is nothing that can start alone.
-        let guid = guid_of(&calc_verdict::sha256_hex(b"dnacalc-msi-component:DNA-Calc/start-dna-kode"));
-        components += &format!(
-            "    <DirectoryRef Id=\"ProgramMenuFolder\"><Component Id=\"DnaKodeShortcut\" Guid=\"{guid}\">\n      \
-             <Shortcut Id=\"DnaKodeStartMenu\" Name=\"DNA Kode\" Target=\"[INSTALLDIR]{DNA_KODE_FOLDER}\\{DNA_KODE_LOADER}\" WorkingDirectory=\"INSTALLDIR\" />\n      \
-             <RegistryValue Root=\"HKCU\" Key=\"Software\\DNA Calc\\DNA Calc\" Name=\"DnaKodeShortcut\" Type=\"integer\" Value=\"1\" KeyPath=\"yes\" />\n    \
-             </Component></DirectoryRef>\n"
+    let mut replaces = String::new();
+    let ide = folder_id(&folders, places::IDE);
+    let mut add = |id: &str, folder: &str, what: &str| {
+        let guid = guid_of(&calc_verdict::sha256_hex(format!("dnacalc-msi-component:{}:{id}", places::MAIN).as_bytes()));
+        components += &format!("    <DirectoryRef Id=\"{folder}\"><Component Id=\"{id}\" Guid=\"{guid}\">\n{what}    </Component></DirectoryRef>\n");
+        features += &format!("      <ComponentRef Id=\"{id}\" />\n");
+    };
+    if names.iter().any(|name| *name == format!("{}/{IDE_EXE}", places::IDE)) {
+        // Written after the installation of the IDE alone is removed, which takes this key with it.
+        add("IdeKey", &ide, &format!(
+            "      <RegistryValue Root=\"HKCU\" Key=\"Software\\DNA Calc\\IDE\" Name=\"InstallDir\" Type=\"string\" Value=\"[{ide}]\" KeyPath=\"yes\" />\n"
+        ));
+        replaces = format!(
+            "    <Upgrade Id=\"{IDE_ALONE}\"><UpgradeVersion Minimum=\"0.0.0\" IncludeMinimum=\"yes\" Property=\"IDE_ALONE\" /></Upgrade>\n"
         );
-        features += "      <ComponentRef Id=\"DnaKodeShortcut\" />\n";
+    }
+    if names.iter().any(|name| *name == format!("{}/{IDE_LOADER}", places::IDE)) {
+        // The IDE on its own. Its loader looks for .NET first; without one there is nothing that can start alone.
+        add("IdeShortcut", "ProgramMenuFolder", &format!(
+            "      <Shortcut Id=\"IdeStartMenu\" Name=\"DNA Calc IDE\" Target=\"[{ide}]{IDE_LOADER}\" WorkingDirectory=\"{ide}\" />\n      \
+             <RegistryValue Root=\"HKCU\" Key=\"Software\\DNA Calc\\DNA Calc\" Name=\"IdeShortcut\" Type=\"integer\" Value=\"1\" KeyPath=\"yes\" />\n"
+        ));
     }
     let feature = "    <Feature Id=\"Main\" Level=\"1\">\n";
     let (before, after) = source.split_once(feature).ok_or("the installer's source has no feature Main")?;
-    Ok(format!("{before}{directories}{components}{feature}{features}{after}"))
+    // Before `MajorUpgrade`, for `put_upgrades_in_order`.
+    let major = "    <MajorUpgrade ";
+    let (first, rest) = before.split_once(major).ok_or("the installer's source has no MajorUpgrade")?;
+    Ok(format!("{first}{replaces}{major}{rest}{directories}{components}{feature}{features}{after}"))
 }
 
 /// The installer of a fork: its own name, and Guids made from ours and that name, the same from build to build. With ours it
@@ -304,7 +328,7 @@ fn with_extra_files(source: &str, names: &[String]) -> Result<String, String> {
 fn of_a_fork(source: &str, fork: &calc_identity::Identity) -> String {
     let mut text = String::new();
     let mut rest = source;
-    while let Some((at, mark)) = [" Guid=\"", " UpgradeCode=\""].iter().filter_map(|mark| rest.find(mark).map(|at| (at, mark))).min() {
+    while let Some((at, mark)) = [" Guid=\"", " UpgradeCode=\"", "<Upgrade Id=\""].iter().filter_map(|mark| rest.find(mark).map(|at| (at, mark))).min() {
         let (before, after) = rest.split_at(at + mark.len());
         let (guid, after) = after.split_once('"').unwrap_or((after, ""));
         let own = guid_of(&calc_verdict::sha256_hex(format!("{}:{guid}", fork.name).as_bytes()));
@@ -313,22 +337,39 @@ fn of_a_fork(source: &str, fork: &calc_identity::Identity) -> String {
     }
     text += rest;
     let program = fork.com.prog_id.strip_suffix(".Application").unwrap_or(fork.com.prog_id);
-    text.replace("DnaCalc.Workbook", &format!("{program}.Workbook")).replace("DNA OneCalc", &format!("{} OneCalc", fork.name)).replace("DNA Calc", fork.name)
+    text.replace("Manufacturer=\"DNA Kode\"", &format!("Manufacturer=\"{}\"", fork.name))
+        .replace("DnaCalc.Workbook", &format!("{program}.Workbook"))
+        .replace("DNA OneCalc", &format!("{} OneCalc", fork.name))
+        .replace("DNA Calc", fork.name)
 }
 
-/// An update can add files to DNA Kode's folders that the MSI does not know: uninstalling removes them too. wixl has no
+/// An update can add files to the folders of the IDE and CalcVBA that the MSI does not know: uninstalling removes them too. wixl has no
 /// word for this, so the rows are written into the finished MSI, by msibuild, which comes with it.
 fn remove_what_updates_added(wixl: &OsStr, msi: &Path, names: &[String]) -> Result<(), String> {
     let folders = folders_of(names);
     let mut write = msi_tool(wixl, "msibuild");
     write.arg(msi);
     for (at, folder) in folders.iter().enumerate().skip(1) {
+        if !names.iter().any(|name| name.rsplit_once('/').is_some_and(|(within, _)| within == *folder)) {
+            continue;
+        }
         let id = folder_id(&folders, folder);
         write.arg("-q").arg(format!(
             "INSERT INTO `RemoveFile` (`FileKey`,`Component_`,`FileName`,`DirProperty`,`InstallMode`) VALUES ('Added{at}','Files{at}','*.*','{id}',2)"
         ));
     }
     let done = cargo::output(&mut write)?;
+    if done.status.success() { Ok(()) } else { Err(format!("msibuild: {}", cargo::text(&done.stderr))) }
+}
+
+/// Windows refuses a table whose rows are not in the order in which the file has their texts (error 2229). In the table Upgrade each
+/// new row comes before the others, so the product that was written first goes in again. msiinfo does not show this; the trial
+/// in Try-OneFolder.ps1 does.
+fn put_upgrades_in_order(wixl: &OsStr, msi: &Path, source: &str) -> Result<(), String> {
+    let Some(code) = source.split_once("<Upgrade Id=\"").and_then(|(_, rest)| rest.split('"').next()) else { return Ok(()) };
+    let out = "DELETE FROM `Upgrade` WHERE `ActionProperty`='IDE_ALONE'";
+    let back = format!("INSERT INTO `Upgrade` (`UpgradeCode`,`VersionMin`,`Attributes`,`ActionProperty`) VALUES ('{{{code}}}','0.0.0',256,'IDE_ALONE')");
+    let done = cargo::output(msi_tool(wixl, "msibuild").arg(msi).args(["-q", out, "-q", &back]))?;
     if done.status.success() { Ok(()) } else { Err(format!("msibuild: {}", cargo::text(&done.stderr))) }
 }
 
@@ -387,9 +428,10 @@ fn verify_payload(dir: &Path, rows: &Value, folder: &str) -> Result<(), String> 
         names.push(name);
     }
     let has = |name: &str| names.contains(&name);
-    let macros = MACRO_TOOLS.iter().any(|tool| has(tool)) || names.iter().any(|name| name.contains('/'));
+    let tools = macro_tool_files();
+    let macros = tools.iter().any(|tool| has(tool)) || names.iter().any(|name| name.contains('/'));
     if !expected.iter().all(|name| has(name))
-        || macros && !(MACRO_TOOLS.iter().all(|tool| has(tool)) && has(&format!("{DNA_KODE_FOLDER}/{DNA_KODE_EXE}")))
+        || macros && !(tools.iter().all(|tool| has(tool)) && has(&format!("{}/{IDE_EXE}", places::IDE)))
     {
         return Err(format!("incomplete {folder} payload"));
     }
@@ -413,19 +455,31 @@ mod tests {
     fn a_forks_installer_leaves_an_installed_dna_calc_alone() {
         let fork = calc_identity::Identity {
             name: "Acme Calc",
+            windows_folder: "AcmeCalc",
             com: calc_identity::Com { prog_id: "AcmeCalc.Application", ..calc_identity::OURS.com },
             ..calc_identity::OURS
         };
-        for source in [include_str!("../../../../deploy/windows/dna-calc.wxs"), include_str!("../../../../deploy/windows/dna-onecalc.wxs")] {
+        let calc = include_str!("../../../../deploy/windows/dna-calc.wxs");
+        let with_ide = with_extra_files(calc, &["IDE/CalcIDE.exe", "IDE/CalcIDE.Loader.exe"].map(str::to_owned)).unwrap();
+        for source in [calc, &with_ide, include_str!("../../../../deploy/windows/dna-onecalc.wxs")] {
             let own = of_a_fork(source, &fork);
             let guids = |text: &str| -> Vec<String> {
                 text.split(['"']).filter(|part| part.len() == 36 && part.matches('-').count() == 4).map(str::to_owned).collect()
             };
             assert_eq!(guids(source).len(), guids(&own).len());
             assert!(guids(source).len() > 2 && guids(source).iter().all(|guid| !own.contains(guid.as_str())));
-            assert!(!own.contains("DNA Calc") && !own.contains("DnaCalc.Workbook") && own.contains("Name=\"Acme Calc"));
+            assert!(!own.contains("DNA Calc") && !own.contains("DnaCalc.Workbook") && !own.contains("\"DnaCalc\"") && !own.contains("DNA Kode") && own.contains("Name=\"Acme Calc"));
             assert_eq!(own, of_a_fork(source, &fork));
         }
+    }
+
+    /// Native-only: a component belongs to its folder. Who changes the main folder gives these two new Guids, here and in the source.
+    #[test]
+    fn the_components_belong_to_the_main_folder() {
+        let source = include_str!("../../../../deploy/windows/dna-calc.wxs");
+        let guid = |id: &str| source.split_once(&format!("<Component Id=\"{id}\" Guid=\"")).unwrap().1.split('"').next().unwrap();
+        let now = (places::MAIN, guid("App"), guid("Clock"));
+        assert_eq!(now, ("DnaCalc", "B3A0C1D4-52E7-4F0B-8C6E-1D9B7A2F4E31", "4E6F2B97-0A3C-4D15-9B82-C7D1E5A8F360"));
     }
 
     #[test]
@@ -530,20 +584,23 @@ mod tests {
         }
     }
 
-    /// Native-only: DNA Kode's folders and CalcVBA's programs are in the source, in the folders they belong in.
+    /// Native-only: the folders of the IDE and CalcVBA are in the source, with what belongs to the IDE.
     #[test]
-    fn dna_kode_gets_a_component_for_each_folder() {
-        let names = ["DnaKode/DnaKode.IDE.exe", "DnaKode/HotReload/net6/a.dll", "calcvba-cli.exe"].map(str::to_owned);
-        assert_eq!(folders_of(&names), ["", "DnaKode", "DnaKode/HotReload", "DnaKode/HotReload/net6"]);
+    fn the_ide_gets_a_component_for_each_folder() {
+        let names = ["IDE/CalcIDE.exe", "IDE/HotReload/net6/a.dll", "CalcVBA/calcvba-cli.exe"].map(str::to_owned);
+        assert_eq!(folders_of(&names), ["", "CalcVBA", "IDE", "IDE/HotReload", "IDE/HotReload/net6"]);
         let source = include_str!("../../../../deploy/windows/dna-calc.wxs");
         let made = with_extra_files(source, &names).unwrap();
-        assert!(made.contains("<DirectoryRef Id=\"Extra2\"><Directory Id=\"Extra3\" Name=\"net6\" />"), "{made}");
-        assert!(made.contains("Name=\"a.dll\" Source=\"$(var.Src)/DnaKode/HotReload/net6/a.dll\""));
-        assert_eq!(made.matches("<ComponentRef Id=\"Files").count(), 4);
+        assert!(made.contains("<DirectoryRef Id=\"Extra3\"><Directory Id=\"Extra4\" Name=\"net6\" />"), "{made}");
+        assert!(made.contains("Name=\"a.dll\" Source=\"$(var.Src)/IDE/HotReload/net6/a.dll\""));
+        assert_eq!(made.matches("<ComponentRef Id=\"Files").count(), 3, "a folder without files has none");
         assert_eq!(made, with_extra_files(source, &names).unwrap());
-        assert!(!made.contains("DnaKodeShortcut"), "without the loader DNA Kode has no Start menu entry");
-        let made = with_extra_files(source, &["DnaKode/DnaKode.Loader.exe".to_owned()]).unwrap();
-        assert!(made.contains("Target=\"[INSTALLDIR]DnaKode\\DnaKode.Loader.exe\""), "{made}");
-        assert!(is_extra("DnaKode/a.dll") && !is_extra("DnaKode/../a.dll") && !is_extra("DnaKodeOther/a.dll") && !is_extra("other.exe"));
+        assert!(made.contains("Key=\"Software\\DNA Calc\\IDE\" Name=\"InstallDir\" Type=\"string\" Value=\"[Extra2]\""), "{made}");
+        assert!(made.find(&format!("<Upgrade Id=\"{IDE_ALONE}\">")).unwrap() < made.find("<MajorUpgrade").unwrap());
+        assert!(!made.contains("IdeShortcut"), "without the loader the IDE has no Start menu entry");
+        let made = with_extra_files(source, &["IDE/CalcIDE.Loader.exe".to_owned()]).unwrap();
+        assert!(made.contains("Target=\"[Extra1]CalcIDE.Loader.exe\""), "{made}");
+        assert!(!with_extra_files(source, &["CalcVBA/calcvba-cli.exe".to_owned()]).unwrap().contains(IDE_ALONE), "without the IDE its own installation stays");
+        assert!(is_extra("IDE/a.dll") && !is_extra("IDE/../a.dll") && !is_extra("IDEOther/a.dll") && !is_extra("other.exe") && !is_extra("calcvba-cli.exe"));
     }
 }
