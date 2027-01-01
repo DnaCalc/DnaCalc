@@ -2495,3 +2495,53 @@ fn saved_filter_range() {
     }
     for [live, reopened] in pairs { assert_eq!(live, reopened); }
 }
+
+// A fill offered by the arrow must work on the same rows as its list of values.
+#[test]
+fn filter_extra_color() {
+    use calc_skin::query::Query;
+    let (host, sheet) = blank();
+    let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut commit = edits(&host, &port);
+    let at = |r| Key(sheet.0, sheet.1, r, 1);
+    let put = |at, text: &str| Change::Model(ModelChange::Enter { at, text: text.into(), over: false });
+    commit(vec![
+        put(at(1), "Birds"), put(at(2), "11"), put(at(3), "29"),
+        put(Key(sheet.0, sheet.1, 1, 3), "=SUBTOTAL(109,A2:A3)"),
+    ]).unwrap();
+    commit(vec![Change::Model(ModelChange::FormatCells {
+        areas: vec![Area(at(3), at(3))],
+        format: Box::new(CellFormatting { fill_color: Some(FormatColor::Rgb([255, 199, 206])), ..Default::default() }),
+    })]).unwrap();
+    commit(vec![Change::Model(ModelChange::ToggleAutoFilter { selected: Area(at(1), at(2)) })]).unwrap();
+    let pink = || {
+        let q = query::ColumnEntries { at: at(1), use_validation: true };
+        let menu = query::ColumnEntries::decode(port.ask(q.request(), BUDGET).unwrap()).unwrap().body.filter.unwrap();
+        assert_eq!(menu.values, [("11".into(), true), ("29".into(), true)]);
+        assert_eq!(menu.fills.len(), 2);
+        let sample = menu.fills.iter().find(|item| item.color.as_deref() == Some("#ffc7ce")).unwrap();
+        assert_eq!(sample.at, at(3));
+        Change::Model(ModelChange::FilterByCell { at: sample.at, by: CellFilter::Fill })
+    };
+    let subtotal = || host.with_session(SelectionCause::Open, |b| calculated(b, CellKey::new(b.host().sheets()[0].id(), 1, 3).unwrap()));
+    assert_eq!(subtotal(), 40.);
+    let first = commit(vec![pink()]);
+    let got = subtotal();
+    println!("Pink first: {first:?}, subtotal {got}");
+    if first.is_ok() {
+        port.run(Operation::Undo).unwrap();
+        while host.advance() {}
+    }
+    assert_eq!(subtotal(), 40.);
+    commit(vec![Change::Model(ModelChange::SetColumnFilter {
+        at: at(1), values: vec!["29".into()], blank: false, clear: false,
+    })]).unwrap();
+    assert_eq!(subtotal(), 29.);
+    commit(vec![Change::Model(ModelChange::ClearFilter { at: at(1) })]).unwrap();
+    assert_eq!(subtotal(), 40.);
+    commit(vec![pink()]).unwrap();
+    println!("Pink after choosing 29 and clearing: subtotal {}", subtotal());
+    assert_eq!(subtotal(), 29.);
+    first.unwrap();
+    assert_eq!(got, subtotal());
+}

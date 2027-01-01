@@ -114,6 +114,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [An IF result jumps from 4 to 12](numeric-condition.md) but its slope reads 7 unless the condition spells out the comparison with zero | DNA Calc 2c1d3a83c |
 | Open | [An error in the first label hides a good What-if range](whatif-label.md) with no warning, even though the worksheet still holds both rows | DNA Calc 8016095dc |
 | Repaired [7b845bb04][batch] | [Undo stops at a combined name removal and sheet visibility change](visibility.md) in a skin client | DNA Calc 30e6bf97d |
+| Open | [Filter by Color refuses a fill from the next row](filter-extra-color.md) even though the arrow offers it and selecting the same row by value works | DNA Calc 935730e3e |
 | Open | [A macro finds no sort fields in a reopened table](table-sort-key.md) and gets error 1004 when it reapplies the saved sort | DNA Calc 851ef0fbf |
 | Open | [One blank amount stops a PowerShell table export](table-blank.md) even when the same module just imported those rows | DNA Calc 588c3093f |
 | Open | [PowerShell refuses to export a table to Sales!C4](table-address.md) even though both C4 and Sheet1!C4 before the rename work | DNA Calc 588c3093f |
