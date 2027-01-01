@@ -2957,3 +2957,53 @@ fn saved_site_order() {
 fn saved_site_code() {
     reapply_sites(&["Plot_X2025_North", "Plot_x2025_North"]);
 }
+
+#[test]
+fn fill_spilled_count() {
+    let fill = |spill, ctrl| {
+        let (host, s) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut commit = edits(&host, &port);
+        let at = |r, c| Key(s.0, s.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter {
+            at: at(r, c), text: text.into(), over: false,
+        });
+        commit(vec![
+            if spill { put(1, 1, "=SEQUENCE(1,2,11,18)") } else { put(1, 2, "29") },
+            put(2, 2, "11"), put(3, 2, "97"), put(1, 4, "=SUM(B3:B4)"),
+        ]).unwrap();
+        let read = |h: &SkinHost| h.with_session(SelectionCause::Open, |book| {
+            let id = book.host().sheets()[0].id();
+            let cells = (1..=4).map(|r| CellKey::new(id, r, 2).unwrap()).collect();
+            let page = calc_host::project(book.host(), &calc_host::ProjectionRequest { cells }).unwrap();
+            let counts = page.cells().iter().map(|c| c.value().shown().and_then(|v| v.as_number())).collect::<Vec<_>>();
+            assert_eq!(counts[..2], [Some(29.), Some(11.)]);
+            assert_eq!(page.cells()[0].spill().is_some(), spill);
+            (counts[2], counts[3], calculated(book, CellKey::new(id, 1, 4).unwrap()))
+        });
+        let before = (Some(97.), None, 97.);
+        assert_eq!(read(&host), before);
+        let from = Area(at(1, 2), at(2, 2));
+        let to = Area(at(3, 2), at(4, 2));
+        commit(vec![Change::Model(if ctrl {
+            ModelChange::ExtendFill { from, to, invert_series: true, lists: vec![] }
+        } else {
+            ModelChange::ExtendFillWithChoice { from, to, choice: FillHandleChoice::Copy, lists: vec![] }
+        })]).unwrap();
+        let result = read(&host);
+        port.run(Operation::Undo).unwrap();
+        while host.advance() {}
+        assert_eq!(read(&host), before);
+        port.run(Operation::Redo).unwrap();
+        while host.advance() {}
+        assert_eq!(read(&host), result);
+        assert_eq!(read(&reopen_survey(&host)), result);
+        println!("spill={spill} Ctrl={ctrl}, B3 B4 and D1 after reopening: {result:?}");
+        result
+    };
+    let expected = (Some(29.), Some(11.), 40.);
+    assert_eq!(fill(false, false), expected);
+    assert_eq!(fill(false, true), expected);
+    assert_eq!(fill(true, false), expected);
+    assert_eq!(fill(true, true), expected);
+}
