@@ -8,7 +8,11 @@ Use only codex/findings in DnaCalc. No production edits. Only cases, scripts, ge
 
 ## Resume here
 
-Fetched both branches on January 1 at 12:19 and 12:26 UTC. Master 4505ac9e8. [Report](STATUS.md) and [look back](METHOD.md) January 1 at 09:48. Seven new faults since then, latest confirmed at 12:29, outside the [register](../findings.tsv). It still lists 148 `reviewer` reports, 146 repaired, one no-fault and one waiting for Excel. This includes follow-ups and questions. Keep these separate from December's historical counts. **Ten repairs checked independently on resumption.**
+Fetched both branches on January 1 at 12:49, 13:00 and 13:05 UTC. Master 03e377297. [Report](STATUS.md) and [look back](METHOD.md) January 1 at 09:48. Nine new faults since then, plus one follow-up at 13:11, outside the [register](../findings.tsv). It still lists 148 `reviewer` reports, 146 repaired, one no-fault and one waiting for Excel. This includes follow-ups and questions. Keep these separate from December's historical counts. **Ten repairs checked independently on resumption.**
+
+- January 1, 12:49 round. With Set precision as displayed, [Goal Seek accepted 48 but left 49](seek-length.md) and [Undo after Clear Contents restored 12 instead of 12.25](undo-length.md). Tested 80 searches, with 32 false successes and 48 controls, and 160 Undo trials, with 24 lost fractions and 136 controls. Checked 80 search files and 480 Undo files. All nine January cases failed again on clean isolated 03e377297. The duplicate 7 filter, spill exchange, fixed array convergence and SCAN copy repairs passed. No live Excel or browser.
+- Follow-up to 36bf4f332: [an unrelated edit in Manual hid a saved spill range from the grid](saved-spill-range.md). The [case](cases/entry.rs#L2799-L2843) lost B2:B3 on both cells until Calculate. In 64 trials and 4,928 cell readings the repair brought missing workbook ranges from 208 to zero and missing cell ranges from 988 to 684. All displayed numbers agreed. Checked 800 values in 64 XLSX files, including 272 pasted numbers. In 32 more trials, entered fixed and spill references separately and checked the totals after growth. Did not test mouse pointing. No extra fault counted.
+- On 073e73bef, copied worksheets between workbooks with different colors already in use. In 96 trials all 1,440 states agreed. Checked 7,392 numbers and 992 format references in 384 files. No refusals.
 
 - January 1, 12:19 round. [Linear Solver reports zero as the maximum of 0, 1 and 4](solver-spill-maximum.md) when SUM starts below the first cell of a growing SEQUENCE. The [three-cell case](cases/entry.rs#L2671-L2710) passed on ddf70ff07 and failed on clean isolated builds of 0b626d28a and 4505ac9e8. Including the first cell, always zero, restored the correct refusal. In 128 workbooks on 0b626d28a, Solver gave 128 wrong optima and 128 false refusals as infeasible in 1,024 calls. All 32 incorrect linearity decisions in 512 trials came at input zero. Checked worksheet names and values in 256 files. On 4505ac9e8 all six previous January cases still failed and the duplicate 7 filter repair passed. Host only, no browser or live Excel.
 - Checked [UNIQUE with mixed labels](../../../tools/scale-suite/UNIQUE.md) in 96 trials. Put U+0651 and U+FE7D, or U+064E U+0651 and U+FC60, between letters in both orders. Changed the first letter of one label and changed it back. Tested rows and columns with 16, 65 and 129 IDs, number or text first, both settings of exactly once, Undo, Redo and reopening. All 126,144 readings in 864 states agreed. Checked 81,792 values including 40,320 spill values in 288 files.
@@ -527,11 +531,11 @@ Fetched both branches on January 1 at 12:19 and 12:26 UTC. Master 4505ac9e8. [Re
 
 ### Next work
 
-1. Check whether the remembered color in c9b55297b survives copying a sheet to a workbook with other colors already in its style list. Compare the source and copy after changing the colors and choosing Reapply on both. Check tables and ordinary filters with a save and reopen between edits. The `ms-spillturn-path` checker disagreement under 09ef96409 remains unresolved; the recorded steps alone did not show a wrong result. An IFERROR argument referring to B1 with `=IF(TRUE,#NAME?,0)` once left a browser waiting for preview. No cause or saved change established.
+1. Check the linked what-if tables in 50c689af1. Compare the first and second calculations after editing a source, reversing the tables' positions and reopening before the edit. Check both tables and an independent reader. The `ms-spillturn-path` checker disagreement under 09ef96409 remains unresolved; the recorded steps alone did not show a wrong result. An IFERROR argument referring to B1 with `=IF(TRUE,#NAME?,0)` once left a browser waiting for preview. No cause or saved change established.
 2. The first 171 scenarios included 60 rejected data table edits. Reran those with the correct D1:E4 rectangle, plus patterns for sorting, displayed precision and names. All 114 corrected inputs ran. Another 36 name changes isolated differences on saving and reentering the @ prefix, overlapping open dc-v3ikr.68 and dc-hkebk. Do not count them as new faults. Trials with 480 results agreed with entry and forced calculation. Sixteen shared range scenarios gave 51,172 comparisons without a discrepancy.
 3. Verified 83 compressed and raw answer files from CalcFunc-Evidence against manifest.tsv. Applied 521,741 distinct numeric argument and answer tuples from 13 functions to the library, excluding errors, unsupported rows and non-normal inputs other than zero. At least one of the Intel or AMD models matched each numeric result. Every direct answer obtained matched the general route for its own mode. This does not select a CPU for a recording of unknown provenance. Check recorded errors next and separate processor-specific cases. That checkout is absent on this orb.
 
-On this Linux orb use `. "$HOME/.cargo/env"` for Rust 1.94.1. The clean DnaCalc worktree is `.amp/in/orb-backup/isolated`. From there run the absolute path to the review branch's `cases/entry.sh` with the test name and the absolute build directory `target/proof-4505ac9e8` under the review root. Use `CARGO_NET_GIT_FETCH_WITH_CLI=true CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3 RUST_MIN_STACK=16777216`. Only run named, in-scope cases. The old scenario executable from 416aede20 predates the repairs. Rebuild before using it. Nothing in scratch is required for the published cases.
+On this Linux orb use `. "$HOME/.cargo/env"` for Rust 1.94.1. The clean DnaCalc worktree is `.amp/in/orb-backup/isolated`. From there run the absolute path to the review branch's `cases/entry.sh` with the test name and the absolute build directory `target/proof-03e377297` under the review root. Use `CARGO_NET_GIT_FETCH_WITH_CLI=true CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3 RUST_MIN_STACK=16777216`. Only run named, in-scope cases. The old scenario executable from 416aede20 predates the repairs. Rebuild before using it. Nothing in scratch is required for the published cases.
 
 Earlier environment notes, including checks in the other repository, are in the [18:04 checkpoint](https://github.com/DnaCalc/DnaCalc/blob/a224b7b40748ef7ee1139554e34298d501a6f633/docs/reviews/codex/STATE.md#next-work).
 
@@ -541,10 +545,10 @@ Use `git rev-list --since-as-filter='2026-12-27T09:20:00Z' origin/master` in Dna
 
 | Repository | Fetched master | Last examined | Reviewed | Waiting |
 |---|---|---|---:|---:|
-| DnaCalc | 4505ac9e85888cb31b2a818a2c7eaca0f65ad457 | 4505ac9e8 | 1278 | 476 |
+| DnaCalc | 03e37729757a2e695cb038abdad1256a32ee4222 | 03e377297 | 1286 | 481 |
 | CalcVBA | 5d7083fb84148762dcb0fcd52b08416243b6150e | 5d7083fb8 | 53 | 0 |
 
-Of 1,771 DnaCalc commits, 17 exclusions sit outside both columns. See the completed groups below.
+Of 1,785 DnaCalc commits, 18 exclusions sit outside both columns. See the completed groups below.
 
 ## Work and proof
 
@@ -562,7 +566,9 @@ Once a day and after six hours without a proven fault, spend at most 30 minutes 
 
 ### DnaCalc
 
-547 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only`. These are mechanical checks. Keep both parents separate. January 1 added 216 to the previous 331. In `09dd44037..4505ac9e8`, 73 other merges and 403 of 451 non-merges remain to classify or review. Do not treat a review of one change in a mixed commit as clearing the rest.
+553 two-parent merges have no independent edits under `git log --min-parents=2 --remerge-diff --format=@@%H --name-only`. These are mechanical checks. Keep both parents separate. January 1 added 222 to the previous 331. In `09dd44037..03e377297`, 73 other merges and 408 of 459 non-merges remain to classify or review. Do not treat a review of one change in a mixed commit as clearing the rest.
+
+- January 1, 12:49: six clean merges, browser test wait 228410e7d and register assignments e1bc5019f. Excluded a619e30b4 (add-in trial). Still waiting: bbb044572, f647ad8e7, 50c689af1, 36bf4f332 and 2e5d3b1fc. Checked the saved spill part of the two engine changes above. Across 2,773 recordings the scenario and workbook hashes stayed unchanged. Of 64 changed summaries, 61 now agree with Excel and three still differ. This compares the reports, not a replay.
 
 - January 1, 12:19: 16 clean merges, documents and tracker 6c17a9581, eee9aae80, a2013bbcc and 95420e48c. Checked 9c709c55f's UNIQUE generator, expected results and 54 pairs of timing rows, repetitions, bounds and medians. No independent Windows timings. Checked 924e9acab's Goal Seek edit and caaeb5c04's Solver change. Excluded 4cb7f2c25, 0da7004e1, 3a2356412, f2c6e71c2, f2cb157ee, 5b784dbb4, 1f52c4d2d, 74ff5ae87 and 68b2288d5 (packaging, add-ins and forms). Still waiting: mixed merge ef4051366, 033a911f0, 49b2c95d5, 7da130bf8, 6e5e4b1e9, 06a1d91de (tested only the slopes), 38a23ea9f and 8b7073e0f.
 

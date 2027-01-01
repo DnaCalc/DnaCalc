@@ -2795,3 +2795,49 @@ fn undo_length() {
     assert_eq!(answers[0], (49., 49.));
     assert_eq!(answers[1], answers[0]);
 }
+
+// Before the first calculation the file supplies the displayed numbers and their spill range.
+#[test]
+fn saved_spill_range() {
+    use calc_skin::query::Query;
+    let (book, sheet) = blank();
+    let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let put = |at, text: &str| Change::Model(ModelChange::Enter { at, text: text.into(), over: false });
+    let port = connect(&book);
+    edits(&book, &port)(vec![put(Key(sheet.0, sheet.1, 2, 2), "=SEQUENCE(2,1,13,7)")]).unwrap();
+    port.run(Operation::SetCalculation(CalculationMode::Manual)).unwrap();
+    while book.advance() {}
+    let mut bytes = Vec::new();
+    book.with_session(SelectionCause::Open, |b| b.save_copy(&Default::default(), &mut bytes).unwrap());
+    let [window] = open_books([("Birds.xlsx", bytes)]);
+    let host = window.host();
+    let port = connect(host);
+    let sheet = host.with_session(SelectionCause::Open, |b| Sheet::of(b.host().sheets()[0].id()));
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let area = Area(at(2, 2), at(3, 2));
+    let marked = || {
+        let question = query::Cells { interest: Interest::Area(area) };
+        let page = query::Cells::decode(port.ask(question.request(), BUDGET).unwrap()).unwrap().body;
+        host.with_session(SelectionCause::Open, |b| {
+            assert_eq!(b.host().calc_mode(), calc_host::CalcMode::Manual);
+            let anchor = CellKey::new(b.host().sheets()[0].id(), 2, 2).unwrap();
+            assert_eq!(b.host().spill_area(anchor).map(Area::of), Some(area));
+        });
+        [2, 3].map(|row| {
+            let cell = page.cells.iter().find(|c| c.at == at(row, 2)).unwrap();
+            assert_eq!(cell.shown.value.display(), if row == 2 { "13" } else { "20" });
+            cell.spill == Some(SpillExtent::Filled(area))
+        })
+    };
+    assert_eq!(marked(), [true; 2]);
+    edits(host, &port)(vec![put(at(1, 6), "97")]).unwrap();
+    let edited = marked();
+    port.run(Operation::Undo).unwrap();
+    while host.advance() {}
+    let undone = marked();
+    port.run(Operation::Calculate { scope: SourceRef::Workbook }).unwrap();
+    while host.advance() {}
+    assert_eq!(marked(), [true; 2]);
+    println!("B2:B3 reported to the grid after editing F1: {edited:?}, after Undo: {undone:?}");
+    assert_eq!([edited, undone], [[true; 2]; 2]);
+}
