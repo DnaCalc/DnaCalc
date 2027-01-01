@@ -1,0 +1,50 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "creator-trim-choices-array",
+ "shape": [
+  "trim"
+ ],
+ "source": {
+  "author": "Dave Bruns",
+  "url": "https://exceljet.net/functions/trimrange-function",
+  "section": "Dave Bruns / TRIMRANGE",
+  "statement": "Trimming can express a dynamic reference as the occupied region changes."
+ },
+ "description": "TRIMRANGE with two trim choices, from an array",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": 0,
+     "A2": 1,
+     "I2": 11,
+     "I3": 29,
+     "I4": 47,
+     "D4": "=TRIMRANGE(I1:I5,A1:A2+0)",
+     "F1": "=SUM(TRIMRANGE(I1:I5,A1:A2+0))",
+     "F2": "=SUM(D4#)",
+     "F3": "=ROWS(TRIMRANGE(I1:I5,A1:A2+0))",
+     "F4": "=COLUMNS(TRIMRANGE(I1:I5,A1:A2+0))"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "Grid!A1",
+   3
+  ],
+  [
+   "set",
+   "Grid!A2",
+   2
+  ],
+  [
+   "set",
+   "Grid!I2",
+   53
+  ]
+ ]
+}

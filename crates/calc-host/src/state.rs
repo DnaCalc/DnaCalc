@@ -1348,6 +1348,16 @@ impl HostState {
                 && (self.formulas_need_calculation() || self.resumes())
     }
 
+    /// Whether a Calculate Now waits for the calculation that runs: another one asked for meanwhile is the same.
+    pub fn calculate_waits(&self) -> bool {
+        self.calculate_requested
+    }
+
+    /// Whether anything but the clock has changed since the last calculation.
+    pub(crate) fn changed_since_calculation(&self) -> bool {
+        self.published != Some(self.model.revision()) || self.engine.needs_recalc_beyond_volatile()
+    }
+
     /// Whether the last edit left volatile formulas as they are, or `edited_nothing` says there was none.
     pub(crate) fn volatile_formulas_rest(&self, edited_nothing: bool) -> bool {
         (self.volatile_rests || edited_nothing) && self.engine.always_calculates(&self.model)

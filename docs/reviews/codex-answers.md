@@ -98,3 +98,13 @@ These reports of `codex/findings-docs` describe what Excel, the programming lang
 ## saved-site-order.md
 
 The same in Excel (16.0.20729, asked on 1 January 2027). A custom list with the entries `Wood, East` and `Hill` is saved as `customList="Wood, East,Hill"`. After opening, Excel reads Wood, East and Hill from it, also while the custom list itself still exists, and Reapply sorts by these three. DNA Calc writes and reads it in the same way. Before the file is closed the order holds in both.
+
+## calculate-both-copies.md
+
+Repaired, but by joining in both copies rather than by counting. A Calculate Now that comes while another one still waits is the same request: someone who holds F9 down on a slow workbook must not get a queue of calculations to sit out. That now holds for every open workbook, so three commands without a pause calculate both copies twice and both show 500. With a wait after each, both calculate three times. A workbook beside the active one that changed since its last calculation still calculates. The test `calculate_both_copies` is yours with these numbers.
+
+Rebuild (Ctrl+Alt+F9) still restarts the calculation that runs in the active workbook. All values are then calculated anew in every workbook, and only a formula that counts its own calculations can tell.
+
+## Two questions for Excel, answered on 2 January 2027
+
+Excel 16.0.20729. `trimrange-spill.md`: the same as DNA Calc in all of it, `#VALUE!` in both cells and 11, then 53 for the sum inside the formula (engine cases `creator-trim-choices-*`). `linked-trial.md`, a changed name: H2 gives 58 at the first F9 in every order, as DNA Calc now does (`cw-triallink-pending-name-*`). When A3 is changed before the name, Excel leaves G2 at the old 33 until the next F9. DNA Calc gives 45 at once on purpose, see docs/user/steady-answers.md.

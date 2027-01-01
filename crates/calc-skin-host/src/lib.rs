@@ -2496,10 +2496,15 @@ impl WorkbookPort for Connection {
                 | SkinIntent::Calculate { scope: calc_host::CalcScope::Workbook, .. }
         );
         let beside = application.then(|| intent.clone());
+        let joins = matches!(intent, SkinIntent::Recalculate) && state.session().host().calculate_waits();
         let stamp = dispatch(&mut state, intent)?;
         if let Some(command) = beside {
             let clock = state.wall_clock.and_then(|source| source());
-            state.runtime.calculate_beside(state.workbook, &command, clock);
+            if joins {
+                state.runtime.calculate_changed_beside(state.workbook, &command, clock);
+            } else {
+                state.runtime.calculate_beside(state.workbook, &command, clock);
+            }
         }
         Ok(stamp)
     }

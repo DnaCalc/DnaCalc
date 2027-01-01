@@ -129,6 +129,12 @@ pub(crate) fn prepare(
     let last = found.area.last();
     let tail = GridArea::new(corner(last.row() + 1 - found.removed() as u32, found.area.first().column()), last)
         .expect("the last rows of the range");
+    // A row goes as a whole or not at all: clearing takes nothing from a formula that fills its cells from outside them.
+    let arrays = host.model().definitions().arrays_meeting(tail).map(|array| (array.anchor(), host.array_extent(array)));
+    let spills = host.engine.standing_spills().map(|spill| (spill.anchor(), spill.area()));
+    if arrays.chain(spills).any(|(anchor, extent)| !tail.contains(anchor) && extent.intersection(tail).is_some()) {
+        return Err("Duplicates can't be removed here: a formula outside the rows to remove fills some of their cells.".into());
+    }
     // The rows that stay show what they showed, in Manual too (Excel 16.0.20729, 1 January 2027).
     rows.retain(|_, target| *target < tail.first().row());
     let from = Some(crate::ShownFrom::moved(found.area, rows));
