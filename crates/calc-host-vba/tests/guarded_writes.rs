@@ -290,29 +290,33 @@ fn every_way_from_a_guarded_macro_into_another_workbook_holds_its_formulas() {
 #[test]
 fn dc_3z08o__a_guarded_macro_loads_no_add_in() {
     const GUARDED: &str = r#"
-Public Said As String
-Private Sub Note(way As String)
-    If Err.Number = 0 Then Said = Said & way & " passed;"
-    Err.Clear
-End Sub
 Public Function Straight() As Variant
     Straight = Application.RegisterXLL("C:\own\straight.xll")
 End Function
 Public Sub Straightly()
     Application.RegisterXLL "C:\own\later.xll"
 End Sub
-Public Function Ways() As String
-    Dim x
-    On Error Resume Next
-    x = Application.RegisterXLL("C:\own\a.xll"): Note "RegisterXLL"
-    x = CallByName(Application, "RegisterXLL", 1, "C:\own\b.xll"): Note "CallByName"
-    x = Application.Run("Straight"): Note "Run"
-    x = Application.Run("trusted.xlsm!Loads"): Note "Run of a trusted macro"
-    x = Application.ExecuteExcel4Macro("REGISTER(""C:\own\c.xll"")"): Note "REGISTER"
-    x = Application.ExecuteExcel4Macro("REGISTER(""C:\own\c.xll"",""f"",""B"")"): Note "REGISTER of a function"
-    x = Application.ExecuteExcel4Macro("CALL(""C:\own\d.xll"",""f"",""B"")"): Note "CALL"
-    Ways = Said
-End Function
+Public Sub Way1()
+    Application.RegisterXLL "C:\own\a.xll"
+End Sub
+Public Sub Way2()
+    CallByName Application, "RegisterXLL", 1, "C:\own\b.xll"
+End Sub
+Public Sub Way3()
+    Application.Run "Straight"
+End Sub
+Public Sub Way4()
+    Application.Run "trusted.xlsm!Loads"
+End Sub
+Public Sub Way5()
+    Application.ExecuteExcel4Macro "REGISTER(""C:\own\c.xll"")"
+End Sub
+Public Sub Way6()
+    Application.ExecuteExcel4Macro "REGISTER(""C:\own\c.xll"",""f"",""B"")"
+End Sub
+Public Sub Way7()
+    Application.ExecuteExcel4Macro "CALL(""C:\own\d.xll"",""f"",""B"")"
+End Sub
 Public Sub Cells()
     On Error Resume Next
     Dim x
@@ -323,6 +327,8 @@ Public Sub Cells()
     x = Application.Evaluate("IMPORTTEXT(""C:\own\secret.txt"","","")")
     Range("A1").Formula = "='trusted.xlsm'!Loads()"
     Workbooks("trusted.xlsm").Worksheets(1).Range("A1").Formula = "=Loads()"
+End Sub
+Public Sub Later()
     Application.OnTime 45000.5, "Straightly"
 End Sub
 "#;
@@ -349,13 +355,22 @@ End Function
         let straight = run(&code, &own, "Straight");
         assert!(!matches!(straight, Outcome::Success(_)), "{straight:?}");
         #[cfg(windows)]
-        assert!(format!("{straight:?}").contains("RegisterXLL") && format!("{straight:?}").contains("ffi"), "{straight:?}");
-        assert_eq!(run(&code, &own, "Ways"), Outcome::Success(ProcedureResult::Text("".into())));
-        run(&code, &own, "Cells");
+        assert!(format!("{straight:?}").contains("cannot load an add-in at the macro level Guarded"), "{straight:?}");
+        for way in ["Way1", "Way2", "Way3", "Way4"] {
+            let outcome = run(&code, &own, way);
+            assert!(!matches!(outcome, Outcome::Success(_)), "{way}: {outcome:?}");
+        }
+        // A formula gives an error value and lets the macro go on.
+        for formulas in ["Way5", "Way6", "Way7", "Cells", "Later"] {
+            run(&code, &own, formulas);
+        }
         now.set(45001.0);
+        let mut late = 0;
         while let Some(outcome) = runtime.run_due_scheduled_macro(true) {
             assert!(outcome.is_err());
+            late += 1;
         }
+        assert_eq!(late, 1);
         assert!(asked.borrow().is_empty(), "{asked:?}");
         assert!(reached.0.borrow().is_empty() && read.0.borrow().is_empty(), "{reached:?} {read:?}");
 

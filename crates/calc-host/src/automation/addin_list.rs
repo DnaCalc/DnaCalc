@@ -127,9 +127,7 @@ impl WorkbookAutomation {
         // Guarded code loads no native code, whatever the add-in's own level and whoever calls for it. The policy of the object
         // model does not know the level of a workbook's macros.
         if self.runtime().guarded_code_runs() {
-            return Err(AutoError::PolicyDenied {
-                capability: calc_object_model::descriptor::Capability::Ffi.key(), subject: call.label(), number: 70,
-            });
+            return Err(AutoError::excel(1004, "macros cannot load an add-in at the macro level Guarded"));
         }
         let path = self.full_path(&path.as_text().ok_or_else(geometry::type_mismatch)?);
         let load = self.runtime().addin_loader()
