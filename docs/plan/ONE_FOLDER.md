@@ -148,8 +148,13 @@ On the branch `one-folder`:
 - the program: **New version** in the old folder, CreateObject, Visual Studio's entry, the state of the old installation,
   and the code that finds and starts the IDE and CalcVBA, with the name people see.
 
+Tried on the owner's computer, 1 January, on a hidden desktop and with settings of its own (`tools/release/Try-WithIde.ps1`): the branch's DNA Calc
+beside the IDE's first build with the new names. Visual Basic starts `IDE\CalcIDE.exe` by its loader, the IDE shows the workbook's project and modules,
+both use `CalcVBA\calcvba-service.exe`, and an edit of a module's file calculates in the sheet. Not tried: what the IDE looks like (the
+pictures of a hidden desktop stay white), typing in the IDE, its debugger, and the IDE started on its own.
+
 Next, in this order:
-1. A package of this branch with the IDE of the rename, made and tried on Windows: DNA Calc starts the IDE, and both use `CalcVBA`.
+1. The IDE looks in `..\CalcVBA` first when it starts on its own; today DNA Calc tells it where CalcVBA is.
 2. The owner confirms the layout. The branch is merged, with the version 0.3.1 in the same push.
 3. A first installer with the real IDE, tried with `program.yml`, part `installer`, before it is published.
 4. Better behaviour when an installer finds DNA Calc open: close without the question, keep the changes in the journal, and start

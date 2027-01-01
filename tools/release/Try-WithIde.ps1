@@ -44,7 +44,8 @@ function Wait-For([string]$what, [int]$seconds, [scriptblock]$body) {
 # Settings of its own for both, and none of the person's CalcVBA.
 $env:LOCALAPPDATA = Join-Path $work 'local'
 $env:CALCIDE_SETTINGS_DIRECTORY = Join-Path $work 'ide-settings'
-New-Item -ItemType Directory -Force $env:LOCALAPPDATA, $env:CALCIDE_SETTINGS_DIRECTORY | Out-Null
+$env:TEMP = $env:TMP = Join-Path $work 'temp'
+New-Item -ItemType Directory -Force $env:TEMP, $env:LOCALAPPDATA, $env:CALCIDE_SETTINGS_DIRECTORY | Out-Null
 Remove-Item Env:CALCVBA_SERVICE, Env:CALCVBA_CLI, Env:CALCVBA_BIN -ErrorAction SilentlyContinue
 $copy = Join-Path $work (Split-Path $from -Leaf)
 Copy-Item $from $copy
