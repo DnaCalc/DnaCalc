@@ -171,8 +171,15 @@ pub(super) fn read(session: Session, state: MapState, source: Memo<Option<Drawn>
         let tick = picture.clock.map(|clock| values.get(&clock.tick).and_then(number));
         // A clock that shows no number (a workbook just opened, a lost server) has no tick to record at.
         if tick != Some(None) {
-            let cells: BTreeSet<_> = picture.cells().into_iter().chain(studio.probes.get_untracked()).collect();
-            let shown: Vec<_> = cells.into_iter().filter_map(|at| Some((at, number(values.get(&at)?).unwrap_or(f64::NAN)))).collect();
+            let value = |at: &Key| values.get(at).and_then(number).unwrap_or(f64::NAN);
+            let mut shown: BTreeMap<Key, f64> = picture.cells().into_iter().map(|at| (at, value(&at))).collect();
+            // A block on the scope may stand outside this part: what has not come yet is no gap.
+            for at in studio.probes.get_untracked() {
+                if values.contains_key(&at) {
+                    shown.entry(at).or_insert_with(|| value(&at));
+                }
+            }
+            let shown: Vec<_> = shown.into_iter().collect();
             studio.recording.update(|recording| recording.take(stamp.workbook, tick.flatten(), shown));
         }
         seen

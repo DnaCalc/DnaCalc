@@ -153,3 +153,9 @@ fn board(part: PartContext) -> impl IntoView {
 fn reading_note(text: &'static str) -> AnyView {
     view! { <p class="dna-board-note" role="status" aria-busy="true">{text}</p> }.into_any()
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "../../dna-shell/tests/page/mod.rs"]
+mod page;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod reviewed;

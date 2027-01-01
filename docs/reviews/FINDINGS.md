@@ -13,7 +13,7 @@ somebody to look at it (Govert, 31 December 2026). The reports themselves stay w
 | state | See below |
 | who | Who has it: a pull request as `PR 29`, or the thread |
 | commit | The commit on master that repaired it |
-| tests | The tests that keep it, with spaces between: the name of a Rust test, a file, or `file#name of the case` |
+| tests | The tests that keep it, with spaces between: the name of a Rust test, a file, or `file#name of the case`. `CalcVBA:file#name` is in the CalcVBA repository, where the check can't look; the commit is then the one here that moved to that CalcVBA |
 | note | The reason for `no-fault` and `excel`, the other finding for `same`, and anything a reader needs |
 
 | State | Meaning |

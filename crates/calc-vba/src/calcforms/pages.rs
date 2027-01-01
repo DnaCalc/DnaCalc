@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct PageModule<'a> {
     pub name: &'a str,
     pub form: bool,
+    /// Its public variables are known by their bare names in every module.
+    pub standard: bool,
     pub source: &'a str,
 }
 
@@ -17,6 +19,8 @@ type Names = BTreeMap<String, String>;
 #[derive(Clone)]
 enum Owner {
     Form(String),
+    /// The MultiPage of that name on the form, or on any form where the code doesn't tell which.
+    Book(Option<String>, String),
     /// An object of another class.
     Other,
     /// The code doesn't tell.
@@ -61,7 +65,9 @@ pub fn pages_by_name<'d>(modules: &[PageModule], designs: impl IntoIterator<Item
     let mut public = Names::new();
     let declared: Vec<_> = modules.iter().map(|module| {
         let (own, others) = module_names(module.source);
-        public.extend(others);
+        if module.standard {
+            public.extend(others);
+        }
         own
     }).collect();
     modules.iter().zip(declared).map(|(module, declared)| {
@@ -98,8 +104,22 @@ impl Scope<'_> {
             if ends_with {
                 self.withs.pop();
             }
-            for at in 2..line.len() {
-                let [book, dot, page] = &line[at - 2..=at] else { continue };
+            for at in 1..line.len() {
+                let [dot, page] = &line[at - 1..=at] else { continue };
+                // `.Page1` of a `With MultiPage1`.
+                let first = !line[..at - 1].last().is_some_and(|end| end.joins(dot) && (end.is_name() || matches!(end.text, ")" | "]")));
+                if first && !dot.continued && dot.text == "." && dot.joins(page)
+                    && let Some(Owner::Book(form, book)) = self.withs.last()
+                    && pages.iter().any(|[own, name, member]| form.as_ref().is_none_or(|form| form == own) && name == book && page.text.to_lowercase() == *member)
+                {
+                    out.push_str(&source[from..page.at]);
+                    out.push_str(&format!("Pages(\"{}\")", page.text));
+                    from = page.at + page.text.len();
+                }
+                if at < 2 {
+                    continue;
+                }
+                let book = &line[at - 2];
                 if dot.text != "." || !book.is_name() || !page.is_name() || !book.joins(dot) || !dot.joins(page) {
                     continue;
                 }
@@ -107,7 +127,7 @@ impl Scope<'_> {
                 let own = match self.before(&line, at - 2, &name) {
                     Owner::Form(form) => pages.contains(&[form, name, member]),
                     Owner::Unknown => pages.iter().any(|[_, book, page]| *book == name && *page == member),
-                    Owner::Other => false,
+                    Owner::Book(..) | Owner::Other => false,
                 };
                 if own {
                     out.push_str(&source[from..page.at]);
@@ -116,7 +136,14 @@ impl Scope<'_> {
                 }
             }
             if line.first().is_some_and(|first| first.is("With")) {
-                self.withs.push(self.leads_to(&line, line.len() - 1));
+                let last = line.len() - 1;
+                let name = line[last].text.to_lowercase();
+                let owner = match self.before(&line, last, &name) {
+                    Owner::Form(form) if pages.iter().any(|[own, book, _]| *own == form && *book == name) => Owner::Book(Some(form), name),
+                    Owner::Unknown if last > 1 && pages.iter().any(|[_, book, _]| *book == name) => Owner::Book(None, name),
+                    _ => self.leads_to(&line, last),
+                };
+                self.withs.push(owner);
             }
         }
         out + &source[from..]

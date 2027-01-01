@@ -492,6 +492,27 @@ r = r & "/" & Replace(s.Range("A6").Validation.Formula1, ">0", "") & " " & s.Ran
 s.Range("E1:E3").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlLessEqual, "=D1"
 With s.Range("E2:E3").Validation: .Modify xlValidateWholeNumber, xlValidAlertStop, xlGreater, .Formula1: End With
 r = r & "/" & s.Range("E2").Validation.Formula1 & " " & s.Range("E3").Validation.Formula1
+# Find and Replace look in the text of Range.Formula, not in that of a file | True True False/=SUM(G3#)=10/=LET(Cost,5,Cost*3)=15/=SUM(SEQUENCE(3))/7
+Range("F3").Formula2 = "=SEQUENCE(3)": Range("G3").Formula2 = "=SEQUENCE(4)": Range("A1").Formula2 = "=SUM(F3#)": Range("A2").Formula2 = "=LET(Cost,2,Cost*3)": Range("A3").Formula2 = "=SUM(SEQUENCE(3))"
+r = (Not Range("A1:A3").Find("F3#", , xlFormulas, xlPart) Is Nothing) & " " & (Not Range("A1:A3").Find("=LET(Cost,2,Cost*3)", , xlFormulas, xlWhole) Is Nothing) & " " & (Not Range("A1:A3").Find("_xl", , xlFormulas, xlPart) Is Nothing)
+Range("A1").Replace "F3#", "G3#", xlPart: r = r & "/" & Range("A1").Formula & "=" & Range("A1").Value
+Range("A2").Replace "LET(Cost,2", "LET(Cost,5", xlPart: r = r & "/" & Range("A2").Formula & "=" & Range("A2").Value
+Range("A3").Replace "fn", "zz", xlPart: r = r & "/" & Range("A3").Formula
+Range("A3").Replace "=SUM(SEQUENCE(3))", "7", xlWhole: r = r & "/" & Range("A3").Formula
+# The formula of a rule has no prefixes of a file | =LET(q,A1,q>2) =LET(q,A1,q>2)
+Dim s: Range("A1").Validation.Add xlValidateCustom, xlValidAlertStop, xlBetween, "=LET(q,A1,q>2)"
+Range("A2").FormatConditions.Add xlExpression, , "=LET(q,A1,q>2)": ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\again.xlsm"
+Set s = Workbooks.Open(ThisWorkbook.Path & "\again.xlsm").Worksheets("Data"): r = s.Range("A1").Validation.Formula1 & " " & s.Range("A2").FormatConditions(1).Formula1
+# A formula with whole columns keeps its value when it is written back | =VLOOKUP(@A1:A3,A:B,2,FALSE) 13 13 =SUM(@A:A*2) 6 6
+Dim c
+Range("A1:B1").Value2 = Array(2, 11): Range("A2:B2").Value2 = Array(3, 13): Range("A3:B3").Value2 = Array(5, 17)
+Range("F2").Formula = "=VLOOKUP(A1:A3,A:B,2,FALSE)": Range("H2").Formula = "=SUM(A:A*2)"
+For Each c In Array(Range("F2"), Range("H2"))
+r = r & IIf(IsEmpty(r), "", " ") & c.Formula2 & " " & c.Value2: c.Formula2 = c.Formula2: r = r & " " & c.Value2
+Next
+# FormulaR1C1 has no prefixes of a file either | =SUM(SEQUENCE(3)) =SUM(R[1]C[5]#) =LET(Cost,2,Cost*3)
+Range("A1").Formula2 = "=SUM(SEQUENCE(3))": Range("F3").Formula2 = "=SEQUENCE(3)": Range("A2").Formula2 = "=SUM(F3#)": Range("A3").Formula2 = "=LET(Cost,2,Cost*3)"
+r = Range("A1").FormulaR1C1 & " " & Range("A2").FormulaR1C1 & " " & Range("A3").FormulaR1C1
 # blank_cells_skipped_by_a_paste_keep_their_note_and_link | 1 1 Invoice/1 1 Invoice 7/2 2 Paid Invoice 3
 Dim s, t: Set s = ThisWorkbook.Worksheets("Data"): Set t = ThisWorkbook.Worksheets("Results")
 s.Hyperlinks.Add s.Range("B2"), "", "Data!F8", , "Invoice": s.Range("B2").AddComment "Approved": s.Range("A2").Copy: s.Range("B2").PasteSpecial xlPasteAll, , True
