@@ -56,6 +56,15 @@ End Function
 Public Function Coloured(r As Range) As Double
  Coloured = r.Interior.Color
 End Function
+Public Function Asks(ByVal x As Double) As String
+ Asks = "calculation"
+ On Error Resume Next
+ Asks = Application.Run("DNACALC.PURPOSE")
+End Function
+Public Function Holds(ByVal x As Double) As Double
+ Application.Run "DNACALC.HOLDBACK", "it pays somebody"
+ Holds = x + 1
+End Function
 Public Function Counted(ByVal x As Double) As Double
  Total = Total + 1
  Counted = Total
@@ -144,6 +153,28 @@ fn a_macro_function_that_does_more_leaves_its_reason() {
         assert_eq!((met.at, &met.why, &met.results), (at(&book, "C5"), &why, &vec![0]), "{formula}");
         assert!(met.function.as_deref().is_some_and(|name| name.eq_ignore_ascii_case(function)), "{formula} {met:?}");
         assert_eq!(shown(&book, "Z1"), "nothing", "{formula} wrote in the sheet");
+    }
+}
+
+/// A macro function asks what it is called for and ends a call without a value, with its reason.
+#[test]
+fn dc_5htuu__a_macro_function_hears_what_it_is_called_for_and_may_hold_back() {
+    let mut book = book();
+    enter(&mut book, "C5", "=Asks(A1)");
+    enter(&mut book, "C6", "=IFERROR(Holds(A1),-7)");
+    let word = |value: &CalcValue| match value.core_ref() {
+        CoreRef::Text(text) => text.to_string_lossy(),
+        _ => exact(value),
+    };
+    let page = project(book.host(), &ProjectionRequest { cells: vec![at(&book, "C5"), at(&book, "C6")] }).unwrap();
+    let cells: Vec<_> = page.cells().iter().map(|cell| word(&cell.value().shown().unwrap())).collect();
+    assert_eq!(cells, ["calculation".to_owned(), exact(&CalcValue::number(3.))]);
+    let (input, results) = (at(&book, "A1"), [at(&book, "C5"), at(&book, "C6")]);
+    let trial = || [(input, CalcValue::number(3.))].into();
+    for (exploring, purpose) in [(false, "search"), (true, "exploring")] {
+        let told = book.host().with_fast_calc_of(|fast| if exploring { fast.exploring() } else { fast }.trial(trial(), &results)).unwrap();
+        assert_eq!(word(told[0].as_ref().unwrap()), purpose);
+        assert_eq!(told[1].as_ref().unwrap_err().why, Why::HeldBack("it pays somebody".into()));
     }
 }
 

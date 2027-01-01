@@ -22,8 +22,8 @@ pub enum Warning {
 pub enum SlopeSource {
     /// A derivative that is known for each operation in it.
     Rules,
-    /// A sum over ranges.
-    Sum(SumOf),
+    /// Sums over ranges, and what is added to them or multiplied with them.
+    Sum,
     /// The formula itself, evaluated again with one cell moved a little.
     Steps,
 }
@@ -54,6 +54,45 @@ pub struct LocalSlopes {
     pub warning: Option<Warning>,
     /// Every step is a sum, or a product with something that doesn't move.
     pub linear: bool,
+}
+
+/// How a sum answers to one cell.
+#[derive(Clone, Copy, Debug)]
+pub struct Part {
+    pub cell: CellKey,
+    pub slope: f64,
+    /// A text or an empty cell counts for nothing, until it is a number.
+    pub counts: bool,
+}
+
+/// A number that is a sum of cells, each times something that doesn't move, and of what doesn't move.
+#[derive(Clone, Debug, Default)]
+pub struct Total {
+    pub value: f64,
+    /// The size of what was added up: how far the value's last digits can be off.
+    pub size: f64,
+    /// The cells that move.
+    pub parts: Vec<Part>,
+}
+
+impl Total {
+    fn still(value: f64) -> Self {
+        Self { value, size: value.abs(), parts: Vec::new() }
+    }
+
+    fn times(mut self, by: f64) -> Self {
+        self.value *= by;
+        self.size *= by.abs();
+        self.parts.iter_mut().for_each(|part| part.slope *= by);
+        self
+    }
+
+    fn plus(mut self, other: Self) -> Self {
+        self.value += other.value;
+        self.size += other.size;
+        self.parts.extend(other.parts);
+        self
+    }
 }
 
 /// A number on the way through the formula.
@@ -145,6 +184,19 @@ impl CompiledPlan {
         if self.runs_criteria() { Some(Warning::Branch) } else { found }
     }
 
+    /// Whether it calculates with sums over ranges, and only adds, subtracts, multiplies and divides besides.
+    fn has_totals(&self) -> bool {
+        let sums = |instruction: &Instruction| matches!(instruction, Instruction::Call { target, .. } if matches!(target.0.spelling(), "SUM" | "SUMPRODUCT" | "AVERAGE"));
+        let [block] = &self.blocks[..] else { return false };
+        block.iter().any(sums) && block.iter().all(|instruction| match instruction {
+            Instruction::Call { target, .. } => sums(instruction) || matches!(target.0.spelling(), "+" | "-" | "%" | "*" | "/"),
+            Instruction::Reference(_) | Instruction::Literal(Literal::Number(_)) | Instruction::NearZeroGuard { .. } => true,
+            // The check of a final sum stands behind its guard.
+            Instruction::Copy(_) | Instruction::NearZeroCheck => true,
+            _ => false,
+        })
+    }
+
     /// Whether the formula solves an equation by getting nearer step by step, so that its last digits don't answer to a
     /// small move.
     pub fn stops_when_near(&self) -> bool {
@@ -158,8 +210,8 @@ impl CompiledPlan {
 impl FormulaInstance {
     /// Where its slopes come from, as far as the formula tells; at a point that no rule covers it is stepped.
     pub fn slope_source(&self) -> SlopeSource {
-        if let Some((of, _)) = self.whole_sum() {
-            return SlopeSource::Sum(of);
+        if self.whole_sum().is_some() || self.plan.has_totals() {
+            return SlopeSource::Sum;
         }
         let known = |instruction: &Instruction| match instruction {
             Instruction::Call { target, .. } => target.0.is_comparison() || has_rule(target.0.spelling()),
@@ -245,6 +297,101 @@ impl FormulaInstance {
             }
         }
         Some(())
+    }
+
+    /// The formula as a sum of its cells, if it is one at this point: sums over ranges and single numbers, added,
+    /// subtracted, and multiplied or divided by what doesn't move. `number` gives the number in a cell and whether it
+    /// moves, `sum` a sum over ranges.
+    pub fn total(&self, mut number: impl FnMut(CellKey) -> Option<(f64, bool)>, mut sum: impl FnMut(SumOf, &[GridArea]) -> Option<Total>) -> Option<Total> {
+        enum Held {
+            Cells(GridArea),
+            Total(Total),
+        }
+        if !self.plan.has_totals() {
+            return None;
+        }
+        let mut one = |held: Held| match held {
+            Held::Total(total) => Some(total),
+            Held::Cells(area) => {
+                let cell = Some(area.first()).filter(|cell| *cell == area.last())?;
+                let (value, moves) = number(cell)?;
+                let parts = if moves { vec![Part { cell, slope: 1.0, counts: true }] } else { Vec::new() };
+                Some(Total { parts, ..Total::still(value) })
+            }
+        };
+        let block = self.plan.blocks.first()?;
+        let mut held: Vec<Held> = Vec::new();
+        let mut at = 0;
+        while let Some(instruction) = block.get(at) {
+            at += 1;
+            match instruction {
+                Instruction::Reference(reference) => held.push(Held::Cells(self.areas[*reference].ok()?)),
+                Instruction::Literal(Literal::Number(bits)) => held.push(Held::Total(Total::still(f64::from_bits(*bits)))),
+                Instruction::Call { target, argc, retain, .. } => {
+                    let first = held.len() - argc;
+                    let given: Vec<Held> = held.split_off(first);
+                    if *retain {
+                        // Only what they are worth is asked for later, by the guard below.
+                        for given in &given {
+                            held.push(match given {
+                                Held::Cells(area) => Held::Cells(*area),
+                                Held::Total(total) => Held::Total(Total::still(total.value)),
+                            });
+                        }
+                    }
+                    let answer = match (target.0.spelling(), given.len()) {
+                        ("SUM", _) => given.into_iter().try_fold(Total::default(), |so_far, given| {
+                            Some(so_far.plus(match given {
+                                Held::Cells(area) => sum(SumOf::Cells, &[area])?,
+                                Held::Total(total) => total,
+                            }))
+                        })?,
+                        ("AVERAGE", 1) | ("SUMPRODUCT", 2) => {
+                            let areas: Vec<GridArea> = given.iter().map(|given| match given {
+                                Held::Cells(area) => Some(*area),
+                                Held::Total(_) => None,
+                            }).collect::<Option<_>>()?;
+                            sum(if areas.len() == 1 { SumOf::Mean } else { SumOf::Products }, &areas)?
+                        }
+                        (name, 1 | 2) => {
+                            let mut given = given.into_iter();
+                            let left = one(given.next()?)?;
+                            match (name, given.next()) {
+                                ("+", None) => left,
+                                ("-", None) => left.times(-1.0),
+                                ("%", None) => left.times(0.01),
+                                ("+", Some(right)) => left.plus(one(right)?),
+                                ("-", Some(right)) => left.plus(one(right)?.times(-1.0)),
+                                ("*", Some(right)) => match one(right)? {
+                                    right if right.parts.is_empty() => left.times(right.value),
+                                    right if left.parts.is_empty() => right.times(left.value),
+                                    _ => return None,
+                                },
+                                ("/", Some(right)) => {
+                                    let right = one(right)?;
+                                    if !right.parts.is_empty() || right.value == 0.0 {
+                                        return None;
+                                    }
+                                    left.times(1.0 / right.value)
+                                }
+                                _ => return None,
+                            }
+                        }
+                        _ => return None,
+                    };
+                    held.push(Held::Total(answer));
+                }
+                Instruction::NearZeroGuard { skip } => {
+                    let sum = held.pop()?;
+                    held.truncate(held.len().checked_sub(2)?);
+                    held.push(sum);
+                    at += skip;
+                }
+                _ => return None,
+            }
+        }
+        let total = one(held.pop()?)?;
+        (total.value.is_finite() && total.parts.iter().all(|part| part.slope.is_finite())).then_some(total)
     }
 
     /// The ranges of a formula that is `=SUM(range)`, `=SUMPRODUCT(range,range)` or `=AVERAGE(range)` alone.

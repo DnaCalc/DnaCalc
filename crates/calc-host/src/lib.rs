@@ -261,7 +261,7 @@ mod text_reach;
 mod solver;
 pub use solver::{Aim as SolverAim, Relation as SolverRelation, SolverAnswer, SolverConstraint, SolverEnd, SolverMethod, SolverMust, SolverRight, SolverSetUp};
 mod goal_seek;
-pub use goal_seek::{slower_goal_seek, SearchReport, Way as SearchWay};
+pub use goal_seek::{slower_goal_seek, SearchReport, SearchTurn, TurnEnd, Way as SearchWay};
 mod query;
 mod history;
 mod project;

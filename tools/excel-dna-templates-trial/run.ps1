@@ -34,6 +34,8 @@ function Project($name, $language, $change) {
 $major = , @('</TargetFramework>', '</TargetFramework><RollForward>Major</RollForward>')
 foreach ($l in 'cs', 'vb', 'fs') { Project "Made$l" $l; Project "Major$l" $l $major }
 Project 'Tencs' 'cs' (, @('net6.0-windows', 'net10.0-windows'))
+# What the DNA Calc IDE sets in each new project.
+foreach ($l in 'cs', 'vb', 'fs') { Project "Ide$l" $l (@('net6.0-windows', 'net10.0-windows'), $major[0]) }
 'packages: ' + ((Get-ChildItem "$env:USERPROFILE\.nuget\packages\exceldna.*" -Directory | ForEach-Object { "$($_.Name) $((Get-ChildItem $_ -Directory).Name -join ', ')" }) -join '; ')
 Get-Content (Get-ChildItem "$at\Majorcs\obj", "$at\Majorcs\bin" -Recurse -Filter '*64.dna' | Select-Object -First 1)
 
@@ -141,6 +143,7 @@ Whole 'Tencs' 'cs'
 $env:DOTNET_ROLL_FORWARD = 'Major'; Seen 'Madecs' 'only NET 10, DOTNET_ROLL_FORWARD Major'; $env:DOTNET_ROLL_FORWARD = $null
 Only '11.0'
 Seen 'Madecs' 'only NET 11, project as made'; Whole 'Majorcs' 'cs'
+foreach ($l in 'cs', 'vb', 'fs') { Whole "Ide$l" $l }
 Only ''
 Seen 'Madecs' 'no NET at all'
 "$failed wrong"; if ($failed) { exit 1 }
