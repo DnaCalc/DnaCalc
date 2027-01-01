@@ -1,0 +1,83 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "cw-triallink-linked-alone",
+ "shape": [
+  "triallink"
+ ],
+ "source": {
+  "author": "Charles Williams",
+  "url": "https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/",
+  "section": "What-if tables",
+  "statement": "A what-if table substitutes trial values to evaluate a model. Test when a second table sees the result of the first."
+ },
+ "description": "The same without any formula in G",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": 3,
+     "A2": 10,
+     "B1": "=A1*A2",
+     "B2": "=B1+1",
+     "C2": 1,
+     "C3": 2,
+     "C4": 4,
+     "D1": "=B2",
+     "E1": "=A1",
+     "J2": 5,
+     "J3": 6,
+     "J4": 8,
+     "K1": "=D3+A2"
+    },
+    "data_tables": [
+     [
+      "C1:E4",
+      null,
+      "A1"
+     ],
+     [
+      "J1:K4",
+      null,
+      "A2"
+     ]
+    ]
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "Grid!A2",
+   6
+  ],
+  [
+   "set",
+   "Grid!A2",
+   7
+  ],
+  [
+   "set",
+   "Grid!A1",
+   5
+  ],
+  [
+   "set",
+   "Grid!A2",
+   8
+  ],
+  [
+   "set",
+   "Grid!C3",
+   9
+  ],
+  [
+   "set",
+   "Grid!C3",
+   11
+  ],
+  [
+   "calculate"
+  ]
+ ]
+}
