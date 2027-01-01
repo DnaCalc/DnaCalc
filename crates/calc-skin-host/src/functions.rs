@@ -27,7 +27,7 @@ pub(crate) fn list(state: &State) -> FunctionList {
             .unwrap_or_default();
         *beside = Beside { path, docs };
     }
-    FunctionList { functions: host.callable_functions(&beside.docs).into_iter().map(facts).collect() }
+    FunctionList { functions: host.callable_functions(&beside.docs).into_iter().filter(|function| !function.hidden).map(facts).collect() }
 }
 
 fn facts(function: CallableDescriptor) -> FunctionFacts {

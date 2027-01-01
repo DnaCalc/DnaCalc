@@ -91,16 +91,53 @@ fn java_functions_run_in_the_engine() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
-#[test]
-#[ignore = "needs Jinx, a JDK and jinx-com4j: JINX_XLL, JINX_JAR, JINX_JDK, JINX_COM4J"]
-fn java_macros_use_excels_objects_in_the_engine() {
-    let jars: Vec<PathBuf> = std::fs::read_dir(installed("JINX_COM4J"))
+fn com4j() -> Vec<PathBuf> {
+    std::fs::read_dir(installed("JINX_COM4J"))
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.extension().is_some_and(|end| end == "jar"))
-        .collect();
-    let objects = ("Objects", include_str!("fixtures/jinx/Objects.java"));
-    let folder = prepared("objects", &[SAMPLE, objects], &jars);
+        .collect()
+}
+
+const OBJECTS: (&str, &str) = ("Objects", include_str!("fixtures/jinx/Objects.java"));
+
+#[test]
+#[ignore = "needs Jinx, a JDK and jinx-com4j: JINX_XLL, JINX_JAR, JINX_JDK, JINX_COM4J"]
+fn java_and_the_macros_of_a_workbook_call_each_other() {
+    let folder = prepared("macros", &[SAMPLE, OBJECTS], &com4j());
+    let source = r#"Public Function Twice(x)
+ Twice = x * 2
+End Function
+Public Function Plain()
+ Plain = Run("jx.area", 6, 7) & " " & Application.Run("jx.add", 2, 3) & " " & Run("jx.join", "-", "a", "b") & " " & Run("jx.fail")
+End Function
+Public Function Objects()
+ Dim person
+ person = Run("jx.person", "Ann")
+ Objects = TypeName(person) & " " & Run("jx.name", person) & " " & Run("jx.release", person) & " " & Run("jx.release", person)
+End Function
+Public Function ThroughJava()
+ ThroughJava = Run("jo.twice", 21)
+End Function
+"#;
+    let module = calc_doc::SourceModule { name: "Ours", kind: calc_doc::SourceModuleKind::Standard, source };
+    let book = folder.join("ours.xlsm");
+    std::fs::write(&book, calc_doc::source_vba_package(&[module]).unwrap()).unwrap();
+    for (name, answer) in [
+        ("Plain", "42 5 a-b ## macro failed"),
+        ("Objects", "String Ann True False"),
+        ("ThroughJava", "42.0"),
+    ] {
+        let report = engine(&folder, &["run", book.to_str().unwrap(), "--macro", name]);
+        assert_eq!(report["result"]["value"], json!(answer), "{name}: {report}");
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+#[ignore = "needs Jinx, a JDK and jinx-com4j: JINX_XLL, JINX_JAR, JINX_JDK, JINX_COM4J"]
+fn java_macros_use_excels_objects_in_the_engine() {
+    let folder = prepared("objects", &[SAMPLE, OBJECTS], &com4j());
     // com4j (native/safearray.h) makes the outer index of a Java array the second one of Automation's, so rows and columns
     // are exchanged before Excel or DNA Calc sees them. A text that reads as a number is entered as one.
     let report = engine(&folder, &["run", BOOK, "--macro", "jo.fill", "H1", "I1", "H2", "I2", "H3", "H4"]);
