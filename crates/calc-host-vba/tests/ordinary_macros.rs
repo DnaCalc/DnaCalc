@@ -1506,15 +1506,6 @@ fn separator_questions() {
     let region = calc_host::FormatProfile::for_culture("en-ZA").and_then(|region| region.with_separators(".", "\u{a0}"));
     for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
         let ours = answers_in(region, code, "Call AskSeparators", "separator-questions.tsv", backend);
-        // Excel answered in 2026, and 1/2 without a year is 2 January of the year that it is.
-        let days = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() / 86_400;
-        let length = |year: u64| if year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400)) { 366 } else { 365 };
-        let (mut year, mut first) = (2026, 20_454);
-        while first + length(year) <= days {
-            first += length(year);
-            year += 1;
-        }
-        let ours = ours.replace(&format!("Date {year}/01/02, format d-mmm, formula {}", first + 25_570), "Date 2026/01/02, format d-mmm, formula 46024");
         let wrong = different(&ours.lines().collect::<Vec<_>>(), &excel.lines().collect::<Vec<_>>(), known);
         assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
     }
