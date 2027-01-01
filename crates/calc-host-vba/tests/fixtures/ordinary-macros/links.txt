@@ -300,3 +300,10 @@ Set k = Workbooks.Add(xlWBATWorksheet): k.Worksheets(1).Range("A1").Formula = "=
 s.Worksheets.Add(After:=a).Name = "Rates": Set k = Workbooks.Open(p & "summary.xlsx"): Set t = k.Worksheets(1): Application.CalculateFullRebuild: a.Range("A1").Cut s.Worksheets("Rates").Range("D3")
 k.Activate: Application.CalculateFullRebuild: a.Range("A1").Value2 = 29: k.Activate: Application.CalculateFullRebuild: r = r & "/" & t.Range("A1").Value2 & "/" & t.Range("A1").Formula
 k.Close False: s.Close False
+
+# copied_chart_follows | =[first.xlsx]Sheet1!A1 =SERIES(,,[first.xlsx]Sheet1!$A$1:$A$2,1) / =[first.xlsx]Prices!A2 =SERIES(,,[first.xlsx]Prices!$A$2:$A$3,1)
+Dim s, k, p, t, c, q: Application.DisplayAlerts = False: p = ThisWorkbook.Path & "\"
+Set s = Workbooks.Add(xlWBATWorksheet): s.Worksheets(1).Range("A1").Value2 = 17: s.Worksheets(1).Range("A2").Value2 = 29: Set q = s.Worksheets.Add(After:=s.Worksheets(1)): q.Name = "Show": q.Range("A1").Formula = "=Sheet1!A1"
+Set c = q.ChartObjects.Add(10, 10, 200, 100).Chart: c.SeriesCollection.NewSeries.Values = s.Worksheets(1).Range("A1:A2"): s.SaveAs p & "first.xlsx"
+Set k = Workbooks.Add(xlWBATWorksheet): q.Copy After:=k.Worksheets(1): Set t = k.Worksheets("Show"): Set c = t.ChartObjects(1).Chart: r = t.Range("A1").Formula & " " & c.SeriesCollection(1).Formula
+s.Worksheets("Sheet1").Rows(1).Insert: s.Worksheets("Sheet1").Name = "Prices": r = r & " / " & t.Range("A1").Formula & " " & c.SeriesCollection(1).Formula

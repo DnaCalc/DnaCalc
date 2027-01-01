@@ -118,12 +118,11 @@ pub trait CellReader {
     /// Offers the reader the cells the complete read of `area` just made gave.
     fn keep_cells(&mut self, _area: GridArea, _cells: Arc<HeldCells>) {}
 
-    /// Whether `sheet` holds a cell (a constant or a formula, whatever its value) in rows
-    /// `first_row` to `last_row`, in any column; `None` when the reader cannot say. It reads no
-    /// value and names no dependency: COUNTBLANK asks it about the 16-row blocks of its range
-    /// and the rows below (dc-nvvb9), which Excel counts from the sheet's storage, not from the
-    /// cells the formula references.
-    fn rows_hold_a_cell(&mut self, _sheet: SheetId, _first_row: u32, _last_row: u32) -> Option<bool> {
+    /// Whether `area` holds a cell: a constant, a formula or what an array fills, whatever its value, and over whole
+    /// rows a hidden row too. `None` when the reader cannot say. It reads no value and names no dependency: COUNTBLANK
+    /// asks it about the 16-row blocks of its range and the cells around them (dc-nvvb9), which Excel counts from the
+    /// sheet's storage, not from the cells the formula references.
+    fn holds_a_cell(&mut self, _area: GridArea) -> Option<bool> {
         None
     }
 
