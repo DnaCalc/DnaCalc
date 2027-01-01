@@ -13,7 +13,7 @@ use std::sync::Arc;
 pub struct Fonts {
     db: Arc<fontdb::Database>,
     faces: RefCell<BTreeMap<fontdb::ID, Arc<Face>>>,
-    known: RefCell<BTreeMap<(String, bool, bool), fontdb::ID>>,
+    known: RefCell<BTreeMap<(String, bool, bool, bool), fontdb::ID>>,
     /// The face that has a character the cell's own lacks.
     spare: RefCell<BTreeMap<char, Option<fontdb::ID>>>,
 }
@@ -45,19 +45,10 @@ pub(crate) struct Run {
     pub glyphs: Vec<Glyph>,
 }
 
-fn families(name: &str, stand_in: &str) -> Vec<String> {
-    let mut out = vec![name.to_owned()];
-    for family in stand_in.split(',').map(|family| family.trim().trim_matches('\'')) {
-        match family {
-            // The last of each is what a Mac has: only Office itself sees the fonts that come with it there.
-            "sans-serif" => out.push("Arial".into()),
-            "serif" => out.extend(["Cambria", "Caladea", "Liberation Serif", "Times New Roman"].map(str::to_owned)),
-            "monospace" => out.extend(["Consolas", "Liberation Mono", "DejaVu Sans Mono", "Menlo"].map(str::to_owned)),
-            family => out.push(family.to_owned()),
-        }
-    }
-    out.extend(["Calibri", "Carlito"].map(str::to_owned));
-    out
+/// The families a face is looked for in, first choice first.
+fn families(face: &CellFace, stand_in: bool) -> Vec<String> {
+    let own = (!stand_in).then(|| face.name.clone());
+    own.into_iter().chain(face.stand_ins(1).into_iter().map(|(family, _)| family)).collect()
 }
 
 fn find(db: &fontdb::Database, families: &[String], bold: bool, italic: bool) -> Option<fontdb::ID> {
@@ -91,9 +82,13 @@ impl Fonts {
     }
 
     pub(crate) fn face(&self, face: &CellFace, bold: bool, italic: bool) -> Option<Arc<Face>> {
-        let key = (face.name.to_lowercase(), bold, italic);
+        self.face_or_stand_in(face, bold, italic, false)
+    }
+
+    fn face_or_stand_in(&self, face: &CellFace, bold: bool, italic: bool, stand_in: bool) -> Option<Arc<Face>> {
+        let key = (face.name.to_lowercase(), bold, italic, stand_in);
         let known = self.known.borrow().get(&key).copied();
-        let id = known.or_else(|| find(&self.db, &families(&face.name, face.stand_in()), bold, italic))?;
+        let id = known.or_else(|| find(&self.db, &families(face, stand_in), bold, italic))?;
         self.known.borrow_mut().insert(key, id);
         self.load(id)
     }
@@ -131,7 +126,8 @@ impl Fonts {
     /// Characters for a worksheet on a screen ([`calc_glyphs`]), from the face that the same cell is printed in.
     pub fn characters(&self, wanted: &calc_glyphs::Wanted) -> Option<calc_glyphs::Set> {
         let wanted_face = CellFace { name: wanted.family.clone(), size: 11. };
-        let face = self.face(&wanted_face, wanted.bold, wanted.italic)?;
+        let stood_in = wanted.stand_in || !self.has(&wanted.family);
+        let face = self.face_or_stand_in(&wanted_face, wanted.bold, wanted.italic, wanted.stand_in)?;
         let pixels = self.drawn_pixels(&wanted_face, &face, f64::from(wanted.pixels));
         let mut set = calc_glyphs::outline::draw(&face.data, face.index, &calc_glyphs::Wanted { pixels: pixels as u16, ..wanted.clone() }).ok()?;
         for &character in wanted.characters.iter().filter(|c| !set.glyphs.contains_key(c)).collect::<Vec<_>>() {
@@ -143,9 +139,11 @@ impl Fonts {
             }
         }
         // A face that stands in for the cell's own has wider digits at some sizes, and a number has to fit as in Excel.
-        if let Some(digit) = wanted_face.digit(f64::from(wanted.pixels)).filter(|_| !self.has(&wanted.family)) {
-            for (_, glyph) in set.glyphs.iter_mut().filter(|(c, _)| c.is_ascii_digit()) {
-                glyph.advance = digit as i16;
+        if stood_in {
+            for (&c, glyph) in &mut set.glyphs {
+                if let Some(known) = wanted_face.known_advance(c, f64::from(wanted.pixels), !wanted.bold && !wanted.italic) {
+                    glyph.advance = known as i16;
+                }
             }
         }
         Some(set)
@@ -163,7 +161,7 @@ impl Fonts {
                         usvg::FontFamily::Monospace => Some("Liberation Mono".into()),
                         _ => None,
                     }).collect();
-                    let names: Vec<_> = names.into_iter().chain(families("Calibri", "")).collect();
+                    let names: Vec<_> = names.into_iter().chain(["Calibri", "Carlito"].map(str::to_owned)).collect();
                     find(db, &names, font.weight() >= 600, font.style() != usvg::FontStyle::Normal)
                 }),
                 select_fallback: usvg::FontResolver::default_fallback_selector(),
@@ -288,17 +286,6 @@ mod tests {
         };
         // Carlito's digits are as wide as Calibri's, narrower than those of Consolas, and Cambria's are not known.
         assert_eq!(["Calibri", "Carlito", "Consolas", "Cambria"].map(height), [15., 15., 16., 15.]);
-    }
-
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn a_mac_has_a_face_of_each_kind() {
-        let last = |name: &str| {
-            let face = CellFace { name: name.into(), size: 11. };
-            let names = families(name, face.stand_in());
-            names[names.len() - 3].clone()
-        };
-        assert_eq!(["Cambria", "Consolas", "Segoe UI"].map(last), ["Times New Roman", "Menlo", "Arial"]);
     }
 
     /// Hebrew runs from right to left, and the numbers in it from left to right.

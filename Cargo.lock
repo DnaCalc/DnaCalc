@@ -1054,6 +1054,7 @@ dependencies = [
  "calc-glyphs",
  "calc-identity",
  "calc-macro-security",
+ "calc-skin",
  "calc-surrogate-wire",
  "fontdb",
  "getrandom 0.4.3",

@@ -9,14 +9,14 @@ use serde_json::{Value, json};
 
 /// The fonts of this computer, with Carlito for one that has neither it nor Calibri.
 pub(crate) fn fonts() -> Result<Fonts, Failure> {
-    Fonts::new(calc_platform_desktop::fonts::system("Carlito", &calc_chart_render::FONTS)).map_err(fail)
+    Fonts::new(calc_platform_desktop::fonts::system(&calc_chart_render::BROUGHT)).map_err(fail)
 }
 
 /// Lets macros write charts as pictures and sheets as PDF files.
 pub(crate) fn install() {
     calc_chart_render::install();
     calc_page_export::install(
-        || Fonts::new(calc_platform_desktop::fonts::system("Carlito", &calc_chart_render::FONTS)),
+        || Fonts::new(calc_platform_desktop::fonts::system(&calc_chart_render::BROUGHT)),
         || clock_now(),
     );
 }

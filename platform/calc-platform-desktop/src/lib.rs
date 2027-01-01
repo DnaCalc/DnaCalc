@@ -117,6 +117,10 @@ pub use webview::{
     runtime_version,
 };
 
+/// Draws the characters of a worksheet, for the page's painter: `None` leaves them to the page.
+#[cfg(any(windows, feature = "window"))]
+pub type Characters = fn(&calc_glyphs::Wanted) -> Option<calc_glyphs::Set>;
+
 /// A folder as the desktop outside Windows opens it: a `file:` address.
 #[cfg_attr(not(all(unix, feature = "window")), allow(dead_code))]
 fn folder_address(folder: &std::path::Path) -> String {
