@@ -609,7 +609,6 @@ fn reach_in_definitions(host: &HostState, on: crate::value::SheetId, reach: &dyn
             // The stored text of a chart from the file still means the cells before rows or columns of the sheet moved. One
             // that can't be written again stays as it is.
             let mut next = host.current_chart(sheet, chart).into_owned();
-            next.followed_edits = if chart.made { 0 } else { host.axis_edits.len() };
             if follow(origin(sheet), &mut next.formulas_mut())
                 && host.loaded().check_chart_properties(sheet, &next).is_ok()
             {
