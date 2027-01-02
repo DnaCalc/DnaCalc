@@ -12,6 +12,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [To table changes which cells a card reads](card-column.md). Every card uses `$F$1`, but the second worksheet row reads F2. Changing F1 leaves 32 instead of 36 after reopening | DNA Calc d7d1814c2 |
 | Open | [Ctrl+Enter can leave a row reading the previous count](enter-rows.md). An existing formula makes a fill total 32 instead of 50. Changing the second count leaves 32 instead of 68 after reopening | DNA Calc 92c2d5a0f |
 | Open | [The Board counts one visit for two cards](card-tags.md). The offered sum for `Finch?` includes `FinchA` and shows 40 instead of 11. To table saves the same error | DNA Calc 92c2d5a0f |
+| Open | [Skip blanks can leave a sparkline reading another row](skip-line.md). Include a blank beside a number and the chart can show a rise to 47 where the count fell to 11. The total stays right | DNA Calc 2784ea83e |
 | Repaired [2296bc9f3][tables] | [Paste erases a note from a filtered-out row](filtered-rules.md). The count stays at 29, but its link, highlight and validation can change. A limit of 30 now lets 47 through after reopening | DNA Calc 877249033 |
 | Repaired [2296bc9f3][tables] | [Copying A and C can bring B's result](pending-copy.md). In Manual, `=47` shows 29 and Paste Values makes it permanent. With iteration on, even a full calculation can keep 29 | DNA Calc a0fcdf7bf |
 | Repaired [2296bc9f3][tables] | [Sort A to Z moves a sighting into the filter heading](filter-heading.md) when the whole list is selected. A total falls from 40 to 29. Even when the heading stays first, Reapply can reverse the sort after reopening | DNA Calc c51fa6c64 |
@@ -233,6 +234,7 @@ The [native replay](cases/handoff/revisions.rs) takes 1,443 distinct command seq
 
 | Question | What we checked |
 |---|---|
+| Can one blank change which site shows a fall? | Code inspection suggested testing Skip blanks. [TLC](cases/SkipLine.tla) chose a paste that looks right until an edit. [Lean](cases/SkipLine.lean) predicted which two charts would disagree while their endpoints still add up. All [119 affected pastes and 357 controls](skip-line.md#what-the-models-predicted) agreed. |
 | Does converting a figure preserve the cells it reads? | [TLC](cases/CardColumn.tla) found a later edit to an unused cell that exposed a moving row. [Native replay](card-column.md#what-the-model-caught-and-what-it-missed) also exposed a shift the model had missed. Even a fully fixed reference changed. |
 | Can adding a row hide existing rows on another card? | Code inspection suggested [a conversion from text to number](card-visits.md). [TLC](cases/AddVisit.tla) predicted visits with no matching card. [Lean](cases/AddVisit.lean) checked the threshold at which two such additions hide even Owl's list. Undo brought it back. |
 | Can two pastes into different groups change what you can enter later? | Code inspection suggested checking the destination. [TLC](cases/FilteredRules.tla) predicted 47 would pass despite the old limit of 30. [Lean](cases/FilteredRules.lean) predicted [reversing the pastes](filtered-rules.md#the-last-paste-sets-both-groups-limits) would reverse every decision despite identical counts. All 28 pairs did. |
@@ -301,6 +303,7 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [Does Skip blanks change the sparkline beside a blank?](excel-questions/skip-line.md)
 - [Does Ctrl+Enter move a reference when the destination already shows the draft?](excel-questions/enter-rows.md)
 - [What does a filtered-out destination keep on Paste?](excel-questions/filtered-rules.md)
 - [Which result accompanies a formula copied across a gap?](excel-questions/pending-copy.md)

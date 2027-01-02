@@ -4808,3 +4808,49 @@ fn paired_headings() {
     }
     assert_eq!(results, [[want(40.), want(40.), want(84.), want(84.)]; 2]);
 }
+
+// A blank next to the copied number should affect only the cell under that blank.
+#[test]
+fn skip_line() {
+    let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut results = Vec::new();
+    for wide in [false, true] {
+        let (h, s) = blank();
+        let p = connect(&h);
+        let mut edit = edits(&h, &p);
+        let at = |r, c| Key(s.0, s.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        let mut data = vec![put(2, 4, "47"), put(5, 4, "17"), put(5, 5, "31"), put(5, 7, "=SUM(D5:E5)")];
+        for r in [2, 5, 6] {
+            data.extend([put(r, 1, "29"), put(r, 2, "29"), put(r, 3, "47")]);
+        }
+        edit(data).unwrap();
+        for (row, series) in [(2, 2), (5, 6)] {
+            edit(vec![Change::Model(ModelChange::InsertSparklines {
+                data: Area(at(series, 1), at(series, 3)), cells: Area(at(row, 4), at(row, 4)), kind: SparklineKind::Line,
+            })]).unwrap();
+        }
+        let read = |host: &SkinHost| host.read_session(|b| {
+            let sheet = b.host().sheets()[0].id();
+            assert_eq!(calculated(b, CellKey::new(sheet, 5, 7).unwrap()), 78.);
+            b.host().sparklines(sheet).into_iter().flat_map(|(_, lines)| lines)
+                .find(|line| line.cell == CellKey::new(sheet, 5, 4).unwrap()).unwrap().values
+        }).unwrap();
+        let workbook = p.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+        let from = Area(at(2, 4), at(2, if wide { 5 } else { 4 }));
+        p.run(Operation::CopyCells { workbook, copy: 1, from }).unwrap();
+        edit(vec![Change::Model(ModelChange::PasteCopied {
+            copy: 1, to: Area(at(5, 4), at(5, 4)),
+            contents: PasteContents::Special { part: PastePart::All, transpose: false, skip_blanks: true, arithmetic: None },
+        })]).unwrap();
+        assert_eq!(read(&h), [29., 29., 47.].map(Some));
+        let back = reopen_survey(&h);
+        let port = connect(&back);
+        edits(&back, &port)(vec![put(5, 3, "11")]).unwrap();
+        let line = read(&back);
+        println!("Include blank E2: {wide}. After changing C5, D5 shows {line:?}");
+        assert_eq!(read(&reopen_survey(&back)), line);
+        results.push(line);
+    }
+    assert_eq!(results, vec![vec![Some(29.), Some(29.), Some(11.)]; 2]);
+}
