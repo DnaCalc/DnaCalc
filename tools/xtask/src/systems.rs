@@ -503,7 +503,7 @@ impl Programs {
     /// Every public macro of the repository's workbooks, compiled on Intel and AMD, by the interpreter on ARM: the answers are the same.
     fn macros(&mut self) -> Result<(), String> {
         let mut text = String::new();
-        for book in self.books()?.iter().filter(|book| book.ends_with(".xlsm") && !book.contains("excel-calc-probes")) {
+        for book in self.books()?.iter().filter(|book| book.ends_with(".xlsm") && !book.contains("excel-calc-probes") && !BY_THE_CLOCK.iter().any(|name| book.ends_with(name))) {
             let mut command = self.program("dnacalc");
             command.args(["run", book, "--all", "--fixtures", "--json", "--macro-level", "guarded", "--steps", "2000000"]);
             match self.run(&mut command, &[0, 1, 2]) {
@@ -528,6 +528,10 @@ impl Programs {
 
 /// Macros that answer differently each time.
 const CHANCE: [&str; 1] = ["WebHelpers.CreateNonce"];
+
+/// Workbooks whose macro waits by the clock: how many steps that takes, and so whether the limit of steps stops it, depends on the
+/// machine's speed (an Intel Mac finished it, 2 January 2027).
+const BY_THE_CLOCK: [&str; 1] = ["/macro-slow.xlsm"];
 /// The folders whose workbooks `pages` prints.
 const PRINTED: [&str; 3] = ["crates/calc-doc/tests/fixtures/drawing/", "crates/calc-host/tests/fixtures/ui", "apps/dna-calc-preview/tests/fixtures/"];
 
