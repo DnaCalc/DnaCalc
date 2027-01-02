@@ -30,8 +30,9 @@ See the measurements and reproduction commands for
 [reading blanks near array formulas](REACH.md),
 [forecasts over shared history](FIT.md),
 [choosing among alternatives](CHOICES.md),
-[spill placement and line scans](LINES.md) and
-[occupied ranges beside a dynamic array](OCCUPANCY.md).
+[spill placement and line scans](LINES.md),
+[occupied ranges beside a dynamic array](OCCUPANCY.md) and
+[dynamic reads beside fixed references](FOOTPRINT.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -1803,3 +1804,48 @@ places four SEQUENCEs starting at D258 next to 256 columns of ones.
 
 Use 4–4,096 readers and 2–131,072 slots. K is 1–256, W is 1–1,024
 and must divide M. N × M × K cannot exceed 33,554,432.
+
+## Dynamic reads beside fixed references
+
+[Measurements and commands](FOOTPRINT.md) · [Generator](footprint.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Footprint -Readers '64,4096' -Inputs '1,1024' -Runs 3 -Excel -Out target/footprint
+```
+
+One formula in B1 spills N rows. It combines a calculation over D and E
+with a separate term mentioning M cells in C. C contains ones. D holds
+the row number and E holds that number plus one. Every B result must be
+its row number plus A1 through the changes 1 → 2 → 1 → 2.
+
+Use comma-separated shapes of the form
+`method-list[-extra][-swap][-kK]`. For example,
+`offset-cells-before-swap-k64` cycles through 64 rows using OFFSET,
+switches columns when A1 changes and mentions D and E before the list.
+
+* `offset`, `indirect` and `index` use MAP on SEQUENCE(N) to read
+  one value per call. `fold` and `reduce` use REDUCE with OFFSET
+  and INDIRECT respectively. They add the total to SEQUENCE(N) and
+  subtract N × (N+1)/2. `identity` maps the row number to itself.
+  `direct` uses the entire D range at once.
+* `cells` puts C1 through CM as individual SUM arguments inside an
+  untaken IF branch, in groups of up to 128. `repeat` repeats C1
+  M times, `values` uses M ones and `band` uses one range. `sum`
+  and `total` evaluate the list and the range respectively and
+  subtract M.
+* `before` and `after` mention the full D and E rectangle in an
+  untaken SUM before or after the expression. `read` and `late`
+  actually sum it and subtract the known total. `beside` and
+  `wrong` use the empty F and G rectangle first, in the untaken
+  branch and the evaluated SUM respectively.
+* With `cells`, `atP` inserts D1 through EN as a single range argument
+  in the inactive list after P cell arguments, from 0 through M.
+  `headH` uses the same expression as `before` but stops the range at
+  row H, from 1 through N.
+* `-swap` reads D at A1 = 1 and E at A1 = 2, removing the extra one
+  before the final addition of A1. `-kK` cycles through the first
+  K rows, adjusting the result back to the running row number.
+  Neither option applies to `direct` or `identity`.
+
+N (`-Readers`) is 4–32,768. M (`-Inputs`) is 1–1,280. K is 1–N.
+N × M cannot exceed 33,554,432.
