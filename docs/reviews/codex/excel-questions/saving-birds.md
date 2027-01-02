@@ -7,3 +7,7 @@ Record the Windows Excel build, region and calculation settings. Use separate lo
 3. Compare with a completed save and one where C1 changed to 13 before the name edit. Inspect the name, saved results and flags in the copies. If every calculation finished first, leave the early-save question open.
 
 [The earlier recording](../../../../crates/calc-doc/tests/fixtures/d1/excel-open.json#L21-L51) tests a wrong value and a missing value in a different worksheet.
+
+## Does Excel recalculate the filtered subtotal on opening?
+
+Try the [separate filter example](../saving-birds.md#a-filter-saves-40-for-the-visible-29) in Automatic. Confirm that only Wren is selected, row 2 is hidden and the saved totals are 40, absent or 29 before opening. In each copy record B1 and B65 on opening, after Calculate Now and after full calculation. Does Excel show 40 at any point? In a fresh Excel copy, try saving just after filtering. Record whether Excel waits and which totals and calculation flags it saves. Keep a completed save for comparison.

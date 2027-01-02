@@ -4129,6 +4129,16 @@ fn name_qualifier() {
 // Saving a change to Birds while its readers wait must not resurrect their old file results.
 #[test]
 fn saving_birds() {
+    saving_counts(false);
+}
+
+// A filter changes the answer without changing any of the source cells either.
+#[test]
+fn saving_subtotals() {
+    saving_counts(true);
+}
+
+fn saving_counts(filter: bool) {
     use calc_host::{CalcMode, ProjectedValue, ProjectionRequest, SpreadsheetFormat};
 
     let classic = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
@@ -4138,12 +4148,22 @@ fn saving_birds() {
     let put = |r, c, text: &str| Change::Model(ModelChange::Enter {
         at: Key(s.0, s.1, r, c), text: text.into(), over: false,
     });
-    edit(vec![put(1, 1, "11"), put(2, 1, "29"), put(1, 3, "7")]).unwrap();
-    edit(vec![Change::Model(ModelChange::Name {
-        scope: NameScope::Workbook,
-        change: NameChange::Define { name: "Birds".into(), formula: "=Sheet1!$A$1".into(), comment: None },
-    })]).unwrap();
-    edit((1..=65).map(|r| put(r, 2, "=Birds")).collect()).unwrap();
+    let (formula, before) = if filter {
+        edit(vec![put(1, 3, "7"), put(1, 4, "Bird"), put(1, 5, "Seen"), put(2, 4, "Robin"),
+            put(2, 5, "11"), put(3, 4, "Wren"), put(3, 5, "29")]).unwrap();
+        edit(vec![Change::Model(ModelChange::ToggleAutoFilter {
+            selected: Area(Key(s.0, s.1, 1, 4), Key(s.0, s.1, 3, 5)),
+        })]).unwrap();
+        ("=SUBTOTAL(9,E$2:E$3)", 40.)
+    } else {
+        edit(vec![put(1, 1, "11"), put(2, 1, "29"), put(1, 3, "7")]).unwrap();
+        edit(vec![Change::Model(ModelChange::Name {
+            scope: NameScope::Workbook,
+            change: NameChange::Define { name: "Birds".into(), formula: "=Sheet1!$A$1".into(), comment: None },
+        })]).unwrap();
+        ("=Birds", 11.)
+    };
+    edit((1..=65).map(|r| put(r, 2, formula)).collect()).unwrap();
     let mut base = Vec::new();
     start.with_session(SelectionCause::Open, |b| b.save_copy(&Default::default(), &mut base).unwrap());
 
@@ -4161,25 +4181,32 @@ fn saving_birds() {
         settle(&window);
         let sheet = host.read_session(|b| b.host().sheets()[0].id()).unwrap();
         let cells = (1..=65).map(|r| CellKey::new(sheet, r, 2).unwrap()).collect::<Vec<_>>();
+        let s = Sheet::of(sheet);
         if extra {
-            let s = Sheet::of(sheet);
             edits(host, &p)(vec![Change::Model(ModelChange::Enter {
                 at: Key(s.0, s.1, 1, 3), text: "13".into(), over: false,
             })]).unwrap();
         }
         host.read_session(|b| {
             assert_eq!(b.calc_mode(), CalcMode::Automatic);
-            for &at in &cells { assert_eq!(calculated(b, at), 11.); }
+            for &at in &cells { assert_eq!(calculated(b, at), before); }
         }).unwrap();
+        let change = if filter {
+            ModelChange::SetColumnFilter {
+                at: Key(s.0, s.1, 1, 4), values: vec!["Wren".into()], blank: false, clear: false,
+            }
+        } else {
+            ModelChange::Name {
+                scope: NameScope::Workbook,
+                change: NameChange::SetFormula { name: "Birds".into(), formula: "=Sheet1!$A$2".into(), comment: None },
+            }
+        };
         let stamp = p.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
         // Do not advance the second calculation turn before Save.
         p.commit(Batch {
             id: "2".into(), workbook: Some(stamp.workbook), base: Some(stamp.model),
             expects: vec![], selection_seq: None, label: None,
-            changes: vec![Change::Model(ModelChange::Name {
-                scope: NameScope::Workbook,
-                change: NameChange::SetFormula { name: "Birds".into(), formula: "=Sheet1!$A$2".into(), comment: None },
-            })],
+            changes: vec![Change::Model(change)],
         }).unwrap();
         assert!(host.has_pending_calculation());
         host.read_session(|b| {

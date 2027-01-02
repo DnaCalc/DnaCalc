@@ -8,16 +8,16 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
-| Open | [F3 lists `été` as A1 but inserts a name that reads A2](pasted-name.md). Paste List replaces a formula on the next row and a total reopens as 0 instead of 76 | DNA Calc fc47beb6d |
-| Open | [Changing `Robins` to `ROBINS` and back removes `Sheet1!` from a formula](name-qualifier.md). A name added on Sheet2 then makes it save 47 instead of 11 | DNA Calc 9d5166eb3 |
-| Open | [Typing `Aether` in the Name Box creates a workbook name](name-box.md) instead of going to the sheet's `Æther`. Another sheet changes from 0 to 11 without a cell edit | DNA Calc 39a2e473e |
-| Open | [Apply Names replaces A1 with a local 29](applied-name.md) inside LET and LAMBDA. The sum stays at 58 instead of 76 after an edit. [Even `=A1`](applied-name.md#a-plain-reference-can-also-change) can stop following A1 when the sheet defines `Æther` and the workbook defines `Aether` | DNA Calc 4f0116bda |
-| Open | [Copy Sheet replaces the local definition of `Æther`](copied-local-name.md) when `Aether` refers to the source sheet. Editing the copy saves 94 instead of 58 even when the initial totals agree | DNA Calc c8f390707 |
-| Open | [Save during calculation keeps 65 old counts after a name edit](saving-birds.md). The file stores 11 while the sheet finishes at 29 and reports no unsaved changes. Saving again then writes 29 | DNA Calc 4c5e411b3 |
+| Open | [Save during calculation keeps 65 old counts after a name edit](saving-birds.md). [Filter or Hide Rows can do the same](saving-birds.md#a-filter-saves-40-for-the-visible-29). The file stores 11 or 40 while the sheet finishes at 29 and reports no unsaved changes. Saving again then writes 29 | DNA Calc 4c5e411b3, 6bdd55688 |
+| Repaired [252a3e103][names] | [F3 lists `été` as A1 but inserts a name that reads A2](pasted-name.md). Paste List replaces a formula on the next row and a total reopens as 0 instead of 76 | DNA Calc fc47beb6d |
+| Repaired [252a3e103][names] | [Changing `Robins` to `ROBINS` and back removes `Sheet1!` from a formula](name-qualifier.md). A name added on Sheet2 then makes it save 47 instead of 11 | DNA Calc 9d5166eb3 |
+| Repaired [252a3e103][names] | [Typing `Aether` in the Name Box creates a workbook name](name-box.md) instead of going to the sheet's `Æther`. Another sheet changes from 0 to 11 without a cell edit | DNA Calc 39a2e473e |
+| Repaired [252a3e103][names] | [Apply Names replaces A1 with a local 29](applied-name.md) inside LET and LAMBDA. The sum stays at 58 instead of 76 after an edit. [Even `=A1`](applied-name.md#a-plain-reference-can-also-change) can stop following A1 when the sheet defines `Æther` and the workbook defines `Aether` | DNA Calc 4f0116bda |
+| Repaired [252a3e103][names] | [Copy Sheet replaces the local definition of `Æther`](copied-local-name.md) when `Aether` refers to the source sheet. Editing the copy saves 94 instead of 58 even when the initial totals agree | DNA Calc c8f390707 |
 | Repaired [b8e43959d][second] | [Renaming a tab and naming it back rewrites a formula](two-site-tabs.md). With `Kır` and `Kir` the sum becomes 22 instead of 40. [Copying and deleting `Kır`](two-site-tabs.md#copying-and-deleting-the-other-sheet-leaves-two-wrong-formulas) saves 1 and 8 instead of two 54s | DNA Calc 601581c5e |
 | Repaired [b8e43959d][second] | [Calculate Sheet can displace the only Calculate Now](calculate-other-sheet.md). The other sheet still shows 40 instead of 52 after both runs finish. Paste Values saves 40 | DNA Calc b75e48f14 |
-| Open follow-up to [b8e43959d][second] | [F9 substitutes 47 for 11](selected-name.md#f9-reads-47-instead-of-the-local-11) when you type `ÉTÉ` in `LET(été,11,ÉTÉ)` and press F9 before Enter. Using the displayed `été` gives 11 | DNA Calc 09f552d05 |
-| Open follow-up to [b8e43959d][second] | [Function Arguments quotes STRASSE](previewed-argument.md#the-dialog-quotes-strasse) after a preview. The name `Straße` still points at 29, but COUNT gives 0 instead of 1. The original subtraction stays intact | DNA Calc 9433c0ba3 |
+| Repaired [252a3e103][names] | [F9 substitutes 47 for 11](selected-name.md#f9-reads-47-instead-of-the-local-11) when you type `ÉTÉ` in `LET(été,11,ÉTÉ)` and press F9 before Enter. Using the displayed `été` gives 11 | DNA Calc 09f552d05 |
+| Repaired [252a3e103][names] | [Function Arguments quotes STRASSE](previewed-argument.md#the-dialog-quotes-strasse) after a preview. The name `Straße` still points at 29, but COUNT gives 0 instead of 1. The original subtraction stays intact | DNA Calc 9433c0ba3 |
 | Open | [Retrying Restore drops the workbook that just came back](recovery-retry.md) when the second file was temporarily unavailable | DNA Calc 8016095dc |
 | Repaired [f580643eb][evening] | [Shifting cells erases a new entry where a formula once spilled](shifted-bird-count.md). Create Table above the counts also saves 11 instead of 40, even across a blank row | DNA Calc 76681e5c6 |
 | Repaired [19a9f2394][night] | [Remove Duplicates clears only half a record](duplicate-bird-counts.md). The site disappears but its 38 birds stay in the saved total of 67 instead of 29 | DNA Calc 34206e4b0 |
@@ -189,6 +189,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 [evening]: https://github.com/DnaCalc/DnaCalc/commit/f580643ebf865068d6eea6a7ed7e1891b1838888
 [night]: https://github.com/DnaCalc/DnaCalc/commit/19a9f2394aaf637b15cd93aec986d7f4d7a8116c
 [second]: https://github.com/DnaCalc/DnaCalc/commit/b8e43959d2b44070d57189fbcd13fd0b304af484
+[names]: https://github.com/DnaCalc/DnaCalc/commit/252a3e103807b6b8b2d397467149f9c188ca8bcc
 
 ## Calculation progress and parallel results
 
@@ -202,16 +203,16 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | Question | What we checked |
 |---|---|
-| Can Save keep results the workbook knows are stale? | [TLA+](cases/NameSave.tla) predicted all [112 save states](saving-birds.md#tlc-found-a-two-command-counterexample). Ordinary Save and Save Copy both kept the old 11 in 40 states. Half of those needed no cancellation. |
-| Which sheet does a reference search after a rename? | [TLA+](cases/NameQualifier.tla) predicted all [240 command orders and starting conditions](name-qualifier.md#two-actions-suffice). In 160 the reference switched sheets. Equal counts hid 30 of those changes until the next cell edit. |
-| Can navigation change the workbook? | [TLA+](cases/NameBox.tla) predicted all [512 four-command histories](name-box.md#a-zero-hides-the-new-reference). In 175 the Name Box added a definition. In 45 the first change of value came only after editing a zero. |
-| How many rows will Paste List replace? | [Lean](cases/PastedName.lean) predicted the list lengths and totals in [256 trials](pasted-name.md#each-duplicate-takes-one-more-row). Of 3,072 rows, 768 gave a different address from the one a formula read. |
-| Which references still read A1 after Apply Names? | [Lean](cases/ApplyNames.lean) predicted the effect of changing A1 in [2,480 rewritten sums](applied-name.md#equal-opening-values-hide-the-error). Of 1,856 wrong sums, 928 had looked right until the edit. |
-| Can matching totals hide a changed name? | [Lean](cases/CopiedName.lean) proves when the first edit exposes an overwritten definition. In [512 copies](copied-local-name.md), 192 saved the wrong total after the edit. Half of those had looked right at first. |
+| Can Save keep results the workbook knows are stale? | [TLA+](cases/NameSave.tla) predicted all [112 save states](saving-birds.md#tlc-found-a-two-command-counterexample). Ordinary Save and Save Copy both kept the old 11 in 40 states. The same model predicted [100 saves with stale subtotals](saving-birds.md#a-filter-saves-40-for-the-visible-29) without cancellation. |
+| Which sheet does a reference search after a rename? | [TLA+](cases/NameQualifier.tla) predicted all [240 command orders and starting conditions](name-qualifier.md#two-actions-suffice). The reference switched sheets in 160 before the [repair][names] and none after. |
+| Can navigation change the workbook? | [TLA+](cases/NameBox.tla) predicted all [512 four-command histories](name-box.md#a-zero-hides-the-new-reference). The Name Box added a definition in 175 before the [repair][names] and none after. |
+| How many rows will Paste List replace? | [Lean](cases/PastedName.lean) predicted the list lengths and totals in [256 trials](pasted-name.md#each-duplicate-takes-one-more-row). The [repair][names] removed 768 misleading rows. All 2,304 remaining rows agreed with the formulas. |
+| Which references still read A1 after Apply Names? | [Lean](cases/ApplyNames.lean) predicted the effect of changing A1 in [2,480 rewritten sums](applied-name.md#equal-opening-values-hide-the-error). Of 1,856 wrong sums, 928 had looked right until the edit. All 2,480 passed after the [repair][names]. |
+| Can matching totals hide a changed name? | [Lean](cases/CopiedName.lean) proves when the first edit exposes an overwritten definition. In [512 copies](copied-local-name.md), 192 saved the wrong total before the [repair][names] and none after. |
 | Can a formula name the right tab and read the wrong one? | [Lean](cases/TabLookup.lean) predicted which count a first-match lookup would read in [288 trials](two-site-tabs.md). The explicit sum doubled one count in 900 states before the [repair][second] and none after it. |
 | Can a chart save old results after calculation finishes? | [ChartExtent](cases/ChartExtent.tla) matched all 517 [save histories](shortened-chart-counts.md). The file kept 173 stale series before the [repair][second] and none after it. |
-| Can F9 use a name outside the call? | [Lean](cases/SelectedName.lean) identified 60 selections that depended on a parameter in 744 trials. After the [repair][second] F9 refused those 60 and the other 684 kept their answers. [Changing case in `été`](selected-name.md#f9-reads-47-instead-of-the-local-11) can still change the value. |
-| Can waiting for a preview change a formula? | [Preview](cases/Preview.tla) predicted 57 low counts in 62 timing patterns for subtractions with `#NAME?`. After the [repair][second] all 310 COUNT and 80 N trials agreed with direct entry. [A different spelling of a name](previewed-argument.md#the-dialog-quotes-strasse) can still become text. |
+| Can F9 use a name outside the call? | [Lean](cases/SelectedName.lean) identified 60 selections that depended on a parameter in 744 trials. After the [repair][second] F9 refused those 60 and the other 684 kept their answers. The [spelling repair][names] also eliminated 56 wrong [substitutions before Enter](selected-name.md#f9-reads-47-instead-of-the-local-11). |
+| Can waiting for a preview change a formula? | [Preview](cases/Preview.tla) predicted 57 low counts in 62 timing patterns for subtractions with `#NAME?`. After the [repair][second] all 310 COUNT and 80 N trials agreed with direct entry. All 48 [spelling trials](previewed-argument.md#the-dialog-quotes-strasse) passed after the [follow-up repair][names]. |
 | Can a calculation finish with an old table result? | [TrialDelay](cases/TrialDelay.tla) predicted [34 late answers in 120 edit sequences](linked-trial.md#a-name-edit-can-hide-a-later-cell-edit). After the [name repair][night] all 120 first calculations gave the current answer. |
 | Does work finish when a spill needs a later formula? | [ArrayHandoff](cases/ArrayHandoff.tla) checks one chain of four formulas, all 24 orders, worker attempts and a return to the owner. With finite steps it allows one edit or cancellation followed by restart. Assuming enabled work continues to run, all 860 states satisfied freshness, completeness and eventual completion. Four deliberate faults broke those checks. |
 | Can workers skip or double-claim a formula? | [WorkerSlots](cases/WorkerSlots.lean) proves unique coverage of every slot by the [32-cell claims](../../../crates/calc-engine/src/recalc.rs#L3584-L3672), bounds, progress and a sufficient condition for the counter not to wrap. This assumes ordered atomic claims and workers returning from their evaluations. It is a proof about the model, not the Rust program. |
@@ -242,7 +243,7 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
-- [Does Excel use the old count after the name changes?](excel-questions/saving-birds.md)
+- [Does Excel use the old count after the name changes?](excel-questions/saving-birds.md) [What about a filtered subtotal?](excel-questions/saving-birds.md#does-excel-recalculate-the-filtered-subtotal-on-opening)
 - [Does changing a workbook name's case remove a sheet from a formula?](excel-questions/name-qualifier.md)
 - [Does the Name Box go to Æther when you type Aether?](excel-questions/name-box.md)
 - [Which names does F3 offer on a sheet with its own ÉTÉ?](excel-questions/pasted-name.md)
