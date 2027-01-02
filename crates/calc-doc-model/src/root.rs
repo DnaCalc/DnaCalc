@@ -357,7 +357,7 @@ impl ModelRoot {
 
     /// The same authored revision after a successful Save As. File identity is session
     /// context: it invalidates bindings in the host and is never undone with cell edits.
-    pub fn with_file_identity(&self, name: &str, macro_enabled: bool) -> Arc<Self> {
+    pub fn with_file_identity(&self, name: Option<&str>, macro_enabled: bool) -> Arc<Self> {
         Arc::new(Self {
             revision: self.revision,
             sheets: self.sheets.clone(),
@@ -366,7 +366,7 @@ impl ModelRoot {
             view_part: self.view_part.clone(),
             definitions: Arc::new(
                 Definitions::clone(&self.definitions)
-                    .with_workbook_name(Some(name.to_owned()))
+                    .with_workbook_name(name.map(str::to_owned))
                     .with_macro_enabled(macro_enabled),
             ),
             lineage: self.lineage,

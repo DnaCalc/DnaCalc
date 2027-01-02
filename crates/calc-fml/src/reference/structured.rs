@@ -91,7 +91,17 @@ impl TableInfo {
     }
 }
 
-fn column_index(columns: &[String], name: &str) -> Option<usize> {
+/// Which of a table's `columns` the one column that `reference` names is, as in `Birds[Count ]`. `None` where it is no
+/// reference to one column, or to none of these.
+pub fn table_column_of(reference: &str, columns: &[String]) -> Option<usize> {
+    match parse(reference)?.columns.as_slice() {
+        [name] => column_index(columns, name),
+        _ => None,
+    }
+}
+
+/// Which of `columns` a formula means by `name`: the one called exactly so, else the one without the spaces around it.
+pub fn column_index(columns: &[String], name: &str) -> Option<usize> {
     columns
         .iter()
         .position(|column| same_name(column, name))

@@ -116,14 +116,6 @@ pub fn open_over(session: Session, mut target: Target, area: Area) -> Result<(),
 fn quick_sort(session: Session, descending: bool) -> Result<(), String> {
     let mut target = target(session)?;
     let Area(first, last) = target.areas[0];
-    if first != last {
-        if first.2 == last.2 {
-            return Err("Select at least two rows to sort.".into());
-        }
-        session.submit(sort_batch(&target, vec![active_key(&target, descending).into()], false, false));
-        return Ok(());
-    }
-
     // One cell of a list with a filter: the filter's range, and no row under or beside it.
     let listed = match untrack(|| session.worksheet_geometry()) {
         crate::Live::Ready(shown) => shown.body.auto_filter_areas.into_iter().find(|Area(from, to)| {
@@ -131,6 +123,17 @@ fn quick_sort(session: Session, descending: bool) -> Result<(), String> {
         }),
         _ => None,
     };
+    if first != last {
+        if first.2 == last.2 {
+            return Err("Select at least two rows to sort.".into());
+        }
+        // The row with the filter's arrows is the heading of what is selected under it, and stays.
+        if listed.is_some_and(|Area(top, end)| top.2 == first.2 && last.2 <= end.2 && last.3 <= end.3) {
+            return sort_column(session, target, Area(first, last), descending);
+        }
+        session.submit(sort_batch(&target, vec![active_key(&target, descending).into()], false, false));
+        return Ok(());
+    }
     if let Some(area) = listed {
         return sort_column(session, target, area, descending);
     }
