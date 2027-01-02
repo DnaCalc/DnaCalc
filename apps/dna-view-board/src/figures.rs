@@ -6,13 +6,14 @@
 
 use crate::model::{self, Source, constant, quoted};
 use crate::reading::Reading;
-use crate::sources::{Asked, BUDGET, Known};
+use crate::sources::{Asked, BUDGET, Known, Locks};
+use crate::{edits, links};
 use crate::state::State;
 use calc_skin::address::{column_letters, quoted_sheet};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{AnchorId, Interest, SourceRef, TablePart, query};
 use dna_formula_ui::editor::draft_grid_references;
-use dna_kit::changes::told;
+use dna_kit::changes::{enter, submit, told};
 use dna_kit::{Live, Session};
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -42,11 +43,37 @@ pub(crate) enum Piece {
     Text(String),
 }
 
+impl Piece {
+    /// Gives a new reference its anchor.
+    pub(crate) fn bind(&mut self, to: &mut impl FnMut(SourceRef) -> Result<AnchorId, String>) -> Result<(), String> {
+        if let Self::Stands { anchor: anchor @ None, source, .. } = self && let Some(source) = source.take() {
+            *anchor = Some(to(source)?);
+        }
+        Ok(())
+    }
+
+    /// A reference whose cells were deleted reads no others that came in their place.
+    pub(crate) fn lose(&mut self, gone: &impl Fn(AnchorId) -> bool) {
+        if let Self::Stands { anchor: Some(anchor), address, .. } = self && gone(*anchor) {
+            *address = "#REF!".into();
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Figure {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub label: String,
+    /// A document that was written by hand can have the formula as one text.
+    #[serde(deserialize_with = "whole_or_pieces")]
     pub formula: Vec<Piece>,
+}
+
+fn whole_or_pieces<'de, D: serde::Deserializer<'de>>(held: D) -> Result<Vec<Piece>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Held { Whole(String), Pieces(Vec<Piece>) }
+    Ok(match Held::deserialize(held)? { Held::Whole(text) => vec![Piece::Text(text)], Held::Pieces(pieces) => pieces })
 }
 
 impl Figure {
@@ -60,6 +87,8 @@ impl Figure {
 pub(crate) enum At {
     Head,
     Lane,
+    /// A row across the lanes, by the board's second column.
+    Across,
     Card,
 }
 
@@ -71,43 +100,43 @@ pub(crate) struct Figures {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     lanes: Vec<Figure>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    across: Vec<Figure>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     cards: Vec<Figure>,
 }
 
 impl Figures {
     pub(crate) fn is_empty(&self) -> bool {
-        self.head.is_empty() && self.lanes.is_empty() && self.cards.is_empty()
+        [&self.head, &self.lanes, &self.across, &self.cards].into_iter().all(Vec::is_empty)
     }
 
     pub(crate) fn of(&self, at: At) -> &[Figure] {
-        match at { At::Head => &self.head, At::Lane => &self.lanes, At::Card => &self.cards }
+        match at { At::Head => &self.head, At::Lane => &self.lanes, At::Across => &self.across, At::Card => &self.cards }
     }
 
     pub(crate) fn of_mut(&mut self, at: At) -> &mut Vec<Figure> {
-        match at { At::Head => &mut self.head, At::Lane => &mut self.lanes, At::Card => &mut self.cards }
+        match at { At::Head => &mut self.head, At::Lane => &mut self.lanes, At::Across => &mut self.across, At::Card => &mut self.cards }
     }
 
     fn pieces(&mut self) -> impl Iterator<Item = &mut Piece> {
-        [&mut self.head, &mut self.lanes, &mut self.cards].into_iter().flatten().flat_map(|figure| &mut figure.formula)
+        [&mut self.head, &mut self.lanes, &mut self.across, &mut self.cards].into_iter().flatten().flat_map(|figure| &mut figure.formula)
     }
 
-    /// Gives each new reference its anchor.
     pub(crate) fn bind(&mut self, mut to: impl FnMut(SourceRef) -> Result<AnchorId, String>) -> Result<(), String> {
-        for piece in self.pieces() {
-            if let Piece::Stands { anchor: anchor @ None, source, .. } = piece && let Some(source) = source.take() {
-                *anchor = Some(to(source)?);
-            }
-        }
-        Ok(())
+        self.pieces().try_for_each(|piece| piece.bind(&mut to))
     }
 
-    /// A reference whose cells were deleted reads no others that came in their place.
-    pub(crate) fn lose(&mut self, gone: impl Fn(AnchorId) -> bool) {
-        for piece in self.pieces() {
-            if let Piece::Stands { anchor: Some(anchor), address, .. } = piece && gone(*anchor) {
-                *address = "#REF!".into();
+    /// Takes a formula that was written as one text apart, so that its references follow their cells from now on.
+    pub(crate) fn part(&mut self, part: impl Fn(&str) -> Vec<Piece>) {
+        for figure in [&mut self.head, &mut self.lanes, &mut self.across, &mut self.cards].into_iter().flatten() {
+            if let [Piece::Text(text)] = &figure.formula[..] {
+                figure.formula = part(text);
             }
         }
+    }
+
+    pub(crate) fn lose(&mut self, gone: impl Fn(AnchorId) -> bool) {
+        self.pieces().for_each(|piece| piece.lose(&gone));
     }
 }
 
@@ -126,6 +155,13 @@ fn address(sheet: &str, Area(first, last): Area, spill: bool) -> String {
         format!("{}{}:{}{}", a.0, a.1, b.0, b.1)
     };
     format!("{}!{cells}", quoted_sheet(sheet))
+}
+
+/// The cells that a kept reference stands for now.
+pub(crate) fn area(piece: &Piece, sheets: &[(Sheet, String)], known: &Known) -> Option<Area> {
+    let Piece::Stands { address, .. } = piece else { return None };
+    let at = Key(sheets.first()?.0.0, sheets.first()?.0.1, 1, 1);
+    draft_grid_references(&format!("={address}"), at, sheets, &known.tables, &[], None).first()?.1.first().copied()
 }
 
 /// A typed formula with its references apart. One without a worksheet's name is about the worksheet of the list.
@@ -312,6 +348,7 @@ pub(crate) type Answers = Vec<(String, Result<BTreeMap<String, String>, String>)
 #[derive(Clone, Copy)]
 pub(crate) struct Shown {
     pub lanes: Memo<Answers>,
+    pub across: Memo<Answers>,
     pub cards: Memo<Answers>,
 }
 
@@ -350,7 +387,7 @@ fn first_read(session: Session, text: &str, at: Key, known: &Known, source: &Sou
     if own_first { column() } else { read.or_else(name).or_else(column) }
 }
 
-fn sheets(session: Session) -> Vec<(Sheet, String)> {
+pub(crate) fn sheets(session: Session) -> Vec<(Sheet, String)> {
     session.summary().into_iter().flat_map(|book| book.sheets).map(|sheet| (sheet.sheet, sheet.name)).collect()
 }
 
@@ -382,7 +419,7 @@ fn asking(
             let first = first_read(session, &text, at, known, source);
             let format = format(*formats, first);
             let keys: Vec<String> = over.iter().map(|(_, constant)| constant.clone()).collect();
-            let answer = asked.at(format.map(|format| (at, each(&formula, &format, if place == At::Card { ROW } else { "Lane" }, &keys))));
+            let answer = asked.at(format.map(|format| (at, each(&formula, &format, match place { At::Card => ROW, At::Across => "Across", _ => "Lane" }, &keys))));
             made.push((figure.label.clone(), match answer {
                 Live::Ready(answer) => {
                     let values = model::values(&answer);
@@ -413,19 +450,17 @@ fn format(formats: dna_kit::Following<query::CellFormatFor>, at: Option<Key>) ->
 
 /// Follows the figures of the lanes and cards that are on the board, for the parts that are drawn under it.
 pub(crate) fn follow(session: Session, state: State, reading: Reading) -> Shown {
-    let lanes = asking(session, state, reading, At::Lane, move || {
-        reading.drawn.with(|drawn| drawn.as_ref().map(|drawn| {
-            drawn.lanes.iter().filter(|lane| lane.open() && lane.entry.encode_utf16().count() < model::LONG_TEXT)
-                .map(|lane| (lane.entry.clone(), constant(&lane.entry))).collect()
-        })).unwrap_or_default()
-    });
+    let values = |groups: &[model::Group]| groups.iter().filter(|group| group.open() && group.entry.encode_utf16().count() < model::LONG_TEXT)
+        .map(|group| (group.entry.clone(), constant(&group.entry))).collect::<Vec<_>>();
+    let lanes = asking(session, state, reading, At::Lane, move || reading.drawn.with(|drawn| drawn.as_ref().map(|drawn| values(&drawn.lanes))).unwrap_or_default());
+    let across = asking(session, state, reading, At::Across, move || reading.drawn.with(|drawn| drawn.as_ref().map(|drawn| values(&drawn.bands))).unwrap_or_default());
     let cards = asking(session, state, reading, At::Card, move || {
         reading.drawn.with(|drawn| drawn.as_ref().and_then(|drawn| {
             let first = drawn.source.body()?.0.2;
             Some(drawn.cards.keys().map(|row| (row.to_string(), (row - first + 1).to_string())).collect())
         })).unwrap_or_default()
     });
-    Shown { lanes, cards }
+    Shown { lanes, across, cards }
 }
 
 fn line(answers: Memo<Answers>, key: String, place: &'static str) -> impl IntoView {
@@ -448,6 +483,11 @@ pub(crate) fn lane(entry: String) -> Option<impl IntoView> {
     Some(line(use_context::<Shown>()?.lanes, entry, "lane"))
 }
 
+/// The figures of a row across the lanes.
+pub(crate) fn across(entry: String) -> Option<impl IntoView> {
+    Some(line(use_context::<Shown>()?.across, entry, "across"))
+}
+
 /// The figures in the head of a card.
 pub(crate) fn card(row: u32) -> Option<impl IntoView> {
     Some(line(use_context::<Shown>()?.cards, row.to_string(), "card"))
@@ -465,7 +505,8 @@ pub(crate) fn head(session: Session, state: State, reading: Reading) -> impl Int
 
 fn top(session: Session, state: State, reading: Reading, index: usize) -> impl IntoView {
     let (asked, formats, cells) = (Asked::new(session), session.following::<query::CellFormatFor>(), session.following_with_budget::<query::Cells>(BUDGET));
-    let value = Memo::new(move |before: Option<&(String, Result<Vec<Vec<String>>, String>)>| {
+    let locks = Locks::new(session);
+    let value = Memo::new(move |before: Option<&(String, Result<Vec<Vec<Shows>>, String>)>| {
         let held = || before.cloned().unwrap_or_else(|| (String::new(), Ok(Vec::new())));
         let Some((source, figures)) = setting(state, reading) else { return held() };
         let Some(figure) = figures.head.get(index) else { return held() };
@@ -486,7 +527,18 @@ fn top(session: Session, state: State, reading: Reading, index: usize) -> impl I
         if let Some(Area(first, last)) = area {
             return match read {
                 Live::Ready(read) => {
-                    let text = |row, column| read.body.cells.iter().find(|cell| (cell.at.2, cell.at.3) == (row, column)).map(|cell| cell.text.clone()).unwrap_or_default();
+                    let alone = first == last;
+                    let open = edits::writable(session) && !state.setting(&source).fixed.values && !locks.hold(Some(Area(first, last)));
+                    let text = |row, column| {
+                        let cell = read.body.cells.iter().find(|cell| (cell.at.2, cell.at.3) == (row, column));
+                        // A typed number or date can be changed here. A text is more often a label, unless it stands alone.
+                        let value = cell.is_none_or(|cell| !cell.input.starts_with('=') && cell.spill.is_none())
+                            && (alone || cell.is_some_and(|cell| matches!(cell.shown.value, calc_skin::RawValue::Number { .. })));
+                        Shows {
+                            text: cell.map(|cell| cell.text.clone()).unwrap_or_default(),
+                            entry: (open && value).then(|| (Key(first.0, first.1, row, column), cell.map(|cell| cell.input.clone()).unwrap_or_default())),
+                        }
+                    };
                     answer(Ok((first.2..=last.2.min(first.2 + ROWS)).map(|row| (first.3..=last.3.min(first.3 + COLUMNS - 1)).map(|column| text(row, column)).collect()).collect()))
                 }
                 Live::Refused(reason) => answer(Err(dna_kit::refusal_text(reason))),
@@ -494,7 +546,7 @@ fn top(session: Session, state: State, reading: Reading, index: usize) -> impl I
             };
         }
         match asked {
-            Live::Ready(literal) => answer(Ok(rows(&literal))),
+            Live::Ready(literal) => answer(Ok(rows(&literal).into_iter().map(|row| row.into_iter().map(|text| Shows { text, entry: None }).collect()).collect())),
             Live::Refused(reason) => answer(Err(dna_kit::refusal_text(reason))),
             _ => held(),
         }
@@ -504,14 +556,15 @@ fn top(session: Session, state: State, reading: Reading, index: usize) -> impl I
         let name = (!label.is_empty()).then(|| view! { <small>{label}</small> });
         let body = match shown {
             Err(reason) => view! { <b class="dna-board-refused" title=reason.clone()>"Not shown"</b><small>{reason}</small> }.into_any(),
-            Ok(rows) if rows.len() == 1 && rows[0].len() == 1 => view! { <b>{rows[0][0].clone()}</b> }.into_any(),
+            Ok(rows) if rows.len() == 1 && rows[0].len() == 1 => view! { <b>{shows(session, rows[0][0].clone())}</b> }.into_any(),
             Ok(mut rows) => {
                 let more = rows.len() > ROWS as usize;
                 rows.truncate(ROWS as usize);
                 view! {
-                    <div><table><tbody>{rows.into_iter().map(|row| view! { <tr>{row.into_iter().map(|text| {
+                    <div><table><tbody>{rows.into_iter().map(|row| view! { <tr>{row.into_iter().map(|held| {
+                        let text = &held.text;
                         let number = text.chars().any(|mark| mark.is_ascii_digit()) && !text.chars().any(|mark| mark.is_lowercase());
-                        view! { <td class:dna-board-number=number>{text}</td> }
+                        view! { <td class:dna-board-number=number>{shows(session, held)}</td> }
                     }).collect_view()}</tr> }).collect_view()}</tbody></table></div>
                     {more.then(|| view! { <small>{format!("The first {ROWS} rows")}</small> })}
                 }.into_any()
@@ -519,6 +572,42 @@ fn top(session: Session, state: State, reading: Reading, index: usize) -> impl I
         };
         view! { <section data-board-top=index.to_string()>{name}{body}</section> }
     }
+}
+
+/// What stands above the lanes for one cell. `entry` is there when its value can be changed: where it is, and what the cell
+/// would edit.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Shows {
+    text: String,
+    entry: Option<(Key, String)>,
+}
+
+fn shows(session: Session, held: Shows) -> AnyView {
+    let Some((at, input)) = held.entry else { return held.text.into_any() };
+    let (text, shown, before) = (held.text.clone(), held.text, StoredValue::new(input));
+    let set = |event: &leptos::web_sys::FocusEvent, text: &str| event_target::<leptos::web_sys::HtmlInputElement>(event).set_value(text);
+    let wide = text.chars().count().clamp(3, 24) + 1;
+    view! {
+        <input type="text" class="dna-board-entry" data-board-entry=format!("{}{}", column_letters(at.3), at.2) title="Type another value to change the cell"
+            prop:value=text style:width=format!("{wide}ch") spellcheck="false" autocomplete="off"
+            on:focus=move |event| before.with_value(|input| set(&event, input))
+            on:blur=move |event| set(&event, &shown)
+            on:keydown=|event| {
+                event.stop_propagation();
+                let field = event_target::<leptos::web_sys::HtmlInputElement>(&event);
+                match event.key().as_str() {
+                    "Enter" => { let _ = field.blur(); }
+                    "Escape" => { field.set_value(&field.default_value()); let _ = field.blur(); }
+                    _ => {}
+                }
+            }
+            on:change=move |event| {
+                let text = event_target_value(&event);
+                if before.with_value(|input| *input != text) {
+                    told(session, submit(session, "Change a value above the lanes", vec![enter(at, text)], || {}));
+                }
+            } />
+    }.into_any()
 }
 
 /// The cells of a formula that is nothing but cells, or the name of cells. How far a spill goes only the engine knows.
@@ -531,6 +620,31 @@ fn plain_cells(session: Session, text: &str, at: Key, known: &Known) -> Option<A
     let [(span, areas)] = &references[..] else { return None };
     let [area] = areas[..] else { return None };
     (!own.ends_with('#') && span.len == own.encode_utf16().count()).then_some(area)
+}
+
+/// Keeps where the headers of a list stand, so that it is among the lists of the workbook. Gives what it is called.
+pub(crate) fn point_out(session: Session, state: State, reading: Reading, text: &str) -> Result<String, String> {
+    let known = reading.lists.with_untracked(|lists| lists.as_ref().map(|lists| lists.known.clone())).unwrap_or_default();
+    let (sheets, here) = (untrack(|| sheets(session)), untrack(|| session.active_sheet()).ok_or("The workbook has no worksheet.")?);
+    let text = text.trim().trim_start_matches('=');
+    let found = pieces(&format!("={text}"), Key(here.0, here.1, 1, 1), &sheets, &known);
+    let [Piece::Text(sign), piece @ Piece::Stands { .. }] = &found[..] else {
+        return Err("Write the cells of the headers, such as Sheet1!B4:F4.".into());
+    };
+    let area = area(piece, &sheets, &known).filter(|_| sign == "=").ok_or("Write the cells of the headers, such as Sheet1!B4:F4.")?;
+    if area.1.3 == area.0.3 {
+        return Err("A list has two columns or more. Write all cells of its headers, such as Sheet1!B4:F4.".into());
+    }
+    if let Some(list) = reading.lists.with_untracked(|lists| lists.as_ref().and_then(|lists| lists.all.iter().find(|list| model::within(list.area, area.0) && list.kind == model::Kind::Table).cloned())) {
+        return Err(format!("Those cells belong to the table {}, which is among the lists.", list.name));
+    }
+    let (_, sheet) = sheets.iter().find(|(sheet, _)| (sheet.0, sheet.1) == (area.0.0, area.0.1)).ok_or("The workbook has no such worksheet.")?;
+    let name = crate::sources::apart(sheet, area.0);
+    let piece = piece.clone();
+    if !state.heads.with_untracked(|heads| heads.iter().any(|own| matches!((own, &piece), (Piece::Stands { address: own, .. }, Piece::Stands { address, .. }) if own == address))) {
+        state.heads.update(|heads| heads.push(piece));
+    }
+    Ok(name)
 }
 
 /// Sets a figure, adds one after the last, or removes the one that has no formula any more.
@@ -556,26 +670,90 @@ pub(crate) fn change(session: Session, state: State, reading: Reading, place: At
     Ok(())
 }
 
-const PLACES: [(At, &str, &str, &str, &str); 3] = [
+const PLACES: [(At, &str, &str, &str, &str); 4] = [
     (At::Head, "head", "Above the lanes", "Cells, a name or a formula.", "=Overview!A1:B4"),
     (At::Lane, "lane", "On each lane", "Lane stands for the lane's value.", "=SUMIFS(Budget[Amount],Budget[Stage],Lane)"),
+    (At::Across, "across", "On each row across", "Across stands for the value of the row.", "=SUMIFS(Team[Hours],Team[Name],Across)"),
     (At::Card, "card", "On each card", "[@Column] is the card's own row.", "=SUMIFS(Hours[Hours],Hours[Job],[@Job])"),
 ];
 
 /// Where the person chooses what the board shows of the workbook.
 pub(crate) fn menu(session: Session, state: State, reading: Reading) -> impl IntoView {
+    // The rest of the workbook is looked at only while the person chooses.
+    let open = RwSignal::new(false);
+    let bands = Memo::new(move |_| reading.plan.with(|plan| plan.as_ref().is_some_and(|plan| plan.bands.is_some())));
     view! {
-        <details class="dna-board-card-menu dna-board-figure-menu" data-board="figure-menu">
+        <details class="dna-board-card-menu dna-board-figure-menu" data-board="figure-menu" on:toggle=move |event| {
+            open.set(event_target::<leptos::web_sys::HtmlDetailsElement>(&event).open());
+        }>
             <summary title="Cells and formulas of the workbook on this board">"Figures"</summary>
             <div on:keydown=|event| event.stop_propagation()>
-                {PLACES.map(|(place, id, name, note, example)| section(session, state, reading, place, id, name, note, example)).into_iter().collect_view()}
+                {PLACES.map(|(place, id, name, note, example)| move || (place != At::Across || bands.get())
+                    .then(|| section(session, state, reading, open, place, id, name, note, example))).into_iter().collect_view()}
             </div>
         </details>
     }
 }
 
+/// Figures that the workbook already has the lists for. One press adds one.
+fn offers(session: Session, state: State, reading: Reading, place: At, held: Vec<Figure>) -> AnyView {
+    let lists = links::known(reading);
+    let offer = move |note: String, all: Vec<(String, String, String)>| {
+        let all: Vec<_> = all.into_iter().filter(|(_, _, formula)| !held.iter().any(|own| own.text() == *formula)).take(10).collect();
+        (!all.is_empty()).then(|| view! {
+            <p class="dna-board-offers"><span>{note}</span>{all.into_iter().map(|(name, label, formula)| view! {
+                <button type="button" data-board-offer=name.clone() title=formula.clone()
+                    on:click=move |_| told(session, change(session, state, reading, place, MOST, label.clone(), formula.clone()))>{format!("+ {name}")}</button>
+            }).collect_view()}</p>
+        })
+    };
+    match place {
+        At::Head => ().into_any(),
+        At::Lane | At::Across => {
+            let name = if place == At::Lane { "Lane" } else { "Across" };
+            let found = links::of_lanes(session, lists, links::groups(reading, place == At::Across));
+            (move || found.get().into_iter().map(|(list, key)| {
+                let all = (0..list.columns.len()).filter(|column| *column != key).map(|column| {
+                    let (label, formula) = links::lane_figure(&list, key, column, name);
+                    (label.clone(), label, formula)
+                }).collect();
+                offer(format!("{} has a row for each of these:", list.name), all)
+            }).collect_view()).into_any()
+        }
+        At::Card => {
+            let own = Memo::new(move |_| reading.read.with(|read| read.as_ref().map(|read| read.source.clone())));
+            let found = links::numbers(session, links::of_rows(session, lists, own));
+            (move || own.get().map(|source| found.get().into_iter().map(|(link, sums)| {
+                let mut all: Vec<_> = sums.into_iter().map(|column| {
+                    let (label, formula) = links::figure(&source, &link, Some(column));
+                    (format!("Sum of {label}"), label, formula)
+                }).collect();
+                let (label, formula) = links::figure(&source, &link, None);
+                all.push(("Number of rows".into(), label, formula));
+                offer(format!("{} has rows for each {}:", link.list.name, source.columns[link.own]), all)
+            }).collect_view())).into_any()
+        }
+    }
+}
+
+/// Makes a card's figure a column of the table. The card then shows that column.
+fn to_column(session: Session, state: State, reading: Reading, index: usize) -> Result<(), String> {
+    let (source, figures) = untrack(|| setting(state, reading)).ok_or("Choose a list first.")?;
+    let figure = figures.cards.get(index).ok_or("This figure is gone.")?.clone();
+    let plan = reading.plan.get_untracked().ok_or("Choose a list first.")?;
+    let shown: Vec<String> = plan.fields.iter().map(|field| source.columns[*field].clone()).collect();
+    let own = source.clone();
+    let (label, text) = (figure.label.clone(), figure.text());
+    edits::add_column(session, &source, &label, &text, move |column| {
+        state.set(session, &own, |setting| {
+            setting.figures.cards.retain(|held| *held != figure);
+            setting.fields = Some(shown.into_iter().chain([column]).collect());
+        });
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
-fn section(session: Session, state: State, reading: Reading, place: At, id: &'static str, name: &'static str, note: &'static str, example: &'static str) -> impl IntoView {
+fn section(session: Session, state: State, reading: Reading, open: RwSignal<bool>, place: At, id: &'static str, name: &'static str, note: &'static str, example: &'static str) -> impl IntoView {
     let held = Memo::new(move |_| setting(state, reading).map(|(_, figures)| figures.of(place).to_vec()).unwrap_or_default());
     // The workbook's own name Lane is another thing than the lane.
     let taken = move || place == At::Lane && reading.lists.with(|lists| lists.as_ref().is_some_and(|lists| {
@@ -584,6 +762,7 @@ fn section(session: Session, state: State, reading: Reading, place: At, id: &'st
     let row = move |index: usize, figure: Option<Figure>| {
         let (label, formula) = (NodeRef::<leptos::html::Input>::new(), NodeRef::<leptos::html::Input>::new());
         let new = figure.is_none();
+        let column = !new && place == At::Card && reading.read.with_untracked(|read| read.as_ref().is_some_and(|read| read.source.kind == model::Kind::Table));
         let (own_label, own_formula) = figure.map(|figure| (figure.label.clone(), figure.text())).unwrap_or_default();
         let enter = move || {
             let text = |field: NodeRef<leptos::html::Input>| field.get_untracked().map(|field| field.value()).unwrap_or_default();
@@ -595,6 +774,10 @@ fn section(session: Session, state: State, reading: Reading, place: At, id: &'st
                 <input type="text" node_ref=formula data-figure="formula" placeholder=if new { example } else { "" } aria-label=format!("Formula, {}", name.to_lowercase())
                     spellcheck="false" autocomplete="off" prop:value=own_formula />
                 <button type="submit" data-figure="set">{if new { "Add" } else { "Set" }}</button>
+                {column.then(|| view! {
+                    <button type="button" data-figure="column" title="Write this formula in a new column of the table, so that Excel shows it too"
+                        on:click=move |_| told(session, to_column(session, state, reading, index))>"To table"</button>
+                })}
                 {(!new).then(|| view! {
                     <button type="button" data-figure="remove" aria-label="Remove" title="Remove"
                         on:click=move |_| told(session, change(session, state, reading, place, index, String::new(), String::new()))>"×"</button>
@@ -608,8 +791,9 @@ fn section(session: Session, state: State, reading: Reading, place: At, id: &'st
             {move || {
                 let held = held.get();
                 let (count, room) = (held.len(), held.len() < MOST);
+                let all = held.clone();
                 let own = held.into_iter().enumerate().map(|(index, figure)| row(index, Some(figure))).collect_view();
-                view! { {own}{room.then(|| row(count, None))} }
+                view! { {own}{room.then(|| row(count, None))}{move || (room && open.get()).then(|| offers(session, state, reading, place, all.clone()))} }
             }}
         </fieldset>
     }

@@ -33,6 +33,8 @@ mod autofit;
 mod border_pen;
 mod borders;
 mod cell_icons;
+/// The picture of an icon of a conditional format, as a CSS image.
+pub use cell_icons::image as icon_image;
 mod css_text;
 mod autosum;
 mod axis_resize;

@@ -129,6 +129,15 @@ impl AddinLink for StandIn {
                 answer(excel12(serve, XLF_DIALOG_BOX, &[plain(&text("a table"))]));
                 answer(excel12(serve, XL_COMMAND | 141, &[]))
             }
+            "RegistrationInfo_1" => {
+                let mut row = vec![CalcValue::empty(); 11];
+                for (column, own) in [(3, "ECHO"), (4, "[what]"), (9, "Says it again"), (10, "Anything")] {
+                    row[column] = text(own);
+                }
+                let mut head = vec![CalcValue::empty(); 11];
+                (head[0], head[1]) = (text("Tools.wasm"), CalcValue::number(1.));
+                plain(&CalcValue::array(calc_value::CalcArray::from_rows(vec![head, row]).unwrap()))
+            }
             "Alert" => answer(excel12(serve, XL_COMMAND | 118, &[])),
             // GET.CELL(5, the argument), and GET.WORKSPACE with an argument too many.
             "Look" | "LookPlain" => answer(excel12(serve, XLF_GET_CELL, &[plain(&CalcValue::number(5.)), args])),
@@ -249,6 +258,16 @@ fn a_function_is_called_through_a_name_for_it() {
     }
     first.close();
     second.close();
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_add_in_is_asked_what_it_says_of_its_functions() {
+    let (xll, functions) = open(&StandIn::new(&[("Echo", "QQ"), ("RegistrationInfo_1", "QQ")]));
+    let echo = functions.descriptor(None, "ECHO").unwrap();
+    assert_eq!((echo.signature().as_str(), echo.description.as_str()), ("ECHO([what])", "Says it again"));
+    assert_eq!(echo.parameters[0].description, "Anything");
+    assert!(xll.notes().is_empty());
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

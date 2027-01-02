@@ -474,7 +474,8 @@ fn missing() -> AnyView {
     view! { <span class="dna-page-missing">"Source missing"</span> }.into_any()
 }
 
-fn resolve_bound(session: Session, bound: Bound) -> Memo<Live<SourceRef>> {
+/// What a part is bound to, wherever it stands now.
+pub fn resolve_bound(session: Session, bound: Bound) -> Memo<Live<SourceRef>> {
     let source = session.following::<query::ResolveBound>();
     let query = query::ResolveBound { bound };
     Memo::new(move |_| match source.at(Some(query.clone())) {

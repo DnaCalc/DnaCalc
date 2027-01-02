@@ -4,7 +4,7 @@ use crate::wire::{In, Out};
 use crate::{AddinLink, MacroWorkbook, Serve};
 use calc_fml::{CallableProvider, CallableTable};
 use calc_value::{CalcValue, WorksheetErrorCode, fold_workbook_name};
-use calc_xll_values::{AddinRibbon, RegistrationDocs, RibbonText, SheetMap, XllSignature, normalize_return};
+use calc_xll_values::{AddinRibbon, RegistrationDocs, RibbonText, SheetMap, ToldDescriptions, XllSignature, normalize_return};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -12,6 +12,8 @@ use std::rc::Rc;
 /// One loaded add-in. Its functions stay callable until [`PageXll::close`]; after that they are `#NAME?`.
 pub struct PageXll {
     addin: Rc<Addin>,
+    /// What it said of its functions when asked.
+    told: RefCell<ToldDescriptions>,
 }
 
 /// What the add-in's functions and the answers to its calls share.
@@ -102,7 +104,7 @@ impl PageXll {
         match addin.lifecycle("xlAutoOpen")? {
             None => Err("It has no xlAutoOpen, so it is not an Excel add-in.".into()),
             Some(0) => Err(format!("Its xlAutoOpen said that it could not start{}.", because(&addin))),
-            Some(_) => Ok(Self { addin }),
+            Some(_) => Ok(Self { addin, told: RefCell::default() }),
         }
     }
 
@@ -120,7 +122,23 @@ impl PageXll {
                 table.register_provider(CallableProvider::Xll, None, &format!("_xll.{name}"), function, None)?;
             }
         }
+        table.document(&self.ask_for_descriptions());
         Ok(table)
+    }
+
+    /// What the add-in says of its functions beyond `xlfRegister`, where ExcelDna.IntelliSense asks for it too.
+    fn ask_for_descriptions(&self) -> Vec<calc_fml::CallableDocs> {
+        let live = self.live();
+        let mut told = self.told.borrow_mut();
+        for registration in live.iter().filter(|registration| calc_xll_values::is_registration_info(&registration.name)) {
+            let before = self.addin.state.borrow().refusals.len();
+            if let Ok(answer) = crate::function::invoke(&self.addin, registration, &[told.question()], None) {
+                told.take(&answer);
+            }
+            // The person who loads it did not ask this.
+            self.addin.state.borrow_mut().refusals.truncate(before);
+        }
+        told.of(|_| true)
     }
 
     /// The names the add-in shows people: not those of its commands and hidden functions.

@@ -5,6 +5,7 @@ See the measurements and reproduction commands for
 [UNIQUE on mixed keys](UNIQUE.md), [sparse range selection](SLICE.md),
 [shared text lookups](LOOKUP.md), [runs of blank cells](GAPS.md),
 [sliding references between formulas](WINDOW.md),
+[empty columns beside a growing range](PADDING.md),
 [blocked spills and linked arrays](WAVE.md),
 [sorting with calculated keys](RANK.md),
 [shared ranges and changing spills](INTERLEAVE.md),
@@ -21,6 +22,7 @@ See the measurements and reproduction commands for
 [looking up worksheets](TABS.md),
 [working days and holidays](CALENDAR.md),
 [matching text with SEARCH and FIND](TEXTSCAN.md),
+[extracting delimited fields](DELIMITER.md),
 [What-If Analysis data tables](TRIALS.md),
 [structured references in Excel tables](RECORDS.md),
 [extracting characters from shared text](EXTRACT.md),
@@ -370,6 +372,40 @@ Both engines check all M + N values after each change. DNA must publish
 M + N results each time and pass both saved-file checks. The three DNA
 `*_dispatch` timings are included in `edit`, `restore` and `reedit`
 respectively. These cases omit navigation.
+
+## Empty columns beside a growing range
+
+```powershell
+./tools/scale-suite/run.ps1 -Window -Readers 512 -Inputs 512 `
+    -Shapes 'pad-blank-1024-from1025,pad-blank-1025-from1025,pad-blank-1025-from4097' `
+    -Runs 3 -Excel -Out target/padding
+```
+
+See [measurements and commands](PADDING.md). These `-Window` shapes
+place M seed formulas (`-Inputs`) in B followed by N independent readers
+(`-Readers`). Every B result must equal its row number plus A1. All
+other cells except A1 are empty. Each successive reader refers to a
+rectangle one row taller, starting at height M−N+1 and ending at M.
+The rectangle starts at B1 unless specified otherwise.
+
+| Shape | Operation for width W |
+| --- | --- |
+| `pad-rows-W` | Add ROWS of the rectangle and subtract the expected height |
+| `pad-skip-W` | Put SUM of the rectangle in an IF branch that never runs |
+| `pad-first-W`, `pad-last-W` | INDEX the first or last seed in the rectangle and add the row distance |
+| `pad-split-W` | Use separate ROWS calls on B and on the remaining columns |
+| `pad-blank-W` | Start at C1 so ROWS sees only blank cells |
+
+Append `-end` to keep the bottom at row M and move the top. A final
+`-back` reverses the order of heights. Use `-fixed` for height M
+throughout. For blank cases, instead of these suffixes use `-fromK`
+for a different first column (A is 1), `-downK` to move the entire
+rectangle down K rows or `-extraK` to add K rows at the bottom.
+
+Use 4 ≤ N ≤ M ≤ 4,096 and N×M ≤ 4,194,304. W is 1 through 4,096
+(at least 2 for split). K is 1 through 9,999 (at least 3 for from).
+The suite checks all M + N outputs and DNA publication counts through
+the edit cycle and checks the DNA save and reopen results.
 
 ## Blocked spills and linked arrays
 
@@ -1222,6 +1258,44 @@ M + K ≤ 32,766. Keep N × M × K ≤ 33,554,432. For SEARCH with U
 above 122 or with toggle, reverse, spot or stripe keep the product
 ≤ 1,048,576. The suite checks all B values and DNA formula counts.
 Excel must leave the next B cell blank.
+
+## Extracting delimited fields
+
+```powershell
+./tools/scale-suite/run.ps1 -TextScan -Readers '32,256,1024' -Inputs '1,8192' `
+    -Shapes 'before-series-vector-d1,before-fields-vector-d1,after-series-vector-d1,after-fields-vector-d1' `
+    -Runs 3 -Excel -Out target/delimiter
+```
+
+See [results and reproduction commands](DELIMITER.md).
+Use `before-MODE-FORM-dK` for TEXTBEFORE from the left and
+`after-MODE-FORM-dK` for TEXTAFTER from the right. Column B returns
+N integers (`-Readers`), each equal to its row plus A1. The source
+formula in C1 changes with A1 through 1 → 2 → 1 → 2. D1 holds M
+characters (`-Inputs`) beyond the requested fields. The delimiter list
+has K entries starting with a colon. For K > 1 append `-last` to put
+the colon after the unused alternatives z1 through z(K−1).
+
+| Mode | Test |
+| --- | --- |
+| edge | Read A1 as a single digit beside the first or last colon |
+| plain, locate | Omit the instance argument or use LEFT with FIND (before only, except vector) |
+| dense, fold | Fill the rest with colons or enable case-insensitive matching |
+| cut, flip | Take the two relevant characters first, always or only when A1 is 1 |
+| direct | Take the digit with LEFT or RIGHT |
+| vary | Alternate between two adjacent colons and keep the outermost digit |
+| series | Extract N distinct four-digit numbers by requesting successive delimiters |
+| fields | Split the same source once into rows with TEXTSPLIT and take N rows |
+| offset | Read the same numbers by position with MID |
+
+Forms are `cells` (N formulas), `vector` (one array formula), `map`
+(one MAP callback per result) and `once` (one extraction added to
+SEQUENCE). Use vector for fields. Series, offset and vary exclude once.
+Direct, locate and offset use K = 1.
+
+Use 4 ≤ N ≤ 4,096, M ≥ 1 and 1 ≤ K ≤ 64. The text length L is M + 5N
+for series, fields and offset, M + 3 for vary and M + 2 otherwise.
+L must be at most 32,767 and N×L×K at most 16,777,216.
 
 ## What-If Analysis data tables
 
