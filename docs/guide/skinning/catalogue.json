@@ -50,6 +50,7 @@
     {"args":null,"does":"Reads the workbook for cells that are certainly inputs and opens the App builder with a draft page made from them.","enabled_when":"view:app && writable","id":"app.draft-from-file","label":"Draft App from workbook"},
     {"args":{},"does":"Holds a value typed into a page input as a draft. The arguments name the input and the text.","enabled_when":"view:app && writable","id":"app.draft-input","label":"Draft an input"},
     {"args":{},"does":"Goes to the page of the App whose name is given as the argument.","enabled_when":"view:app","id":"app.go-to-page","label":"Go to a page of the App"},
+    {"args":{},"does":"Makes a page of the workbook's App from the argument: a title, and parts that are a text, a value, an input or a table with its cells. Makes the App if there is none. One undo step.","enabled_when":"!editing && writable","id":"app.keep-page","label":"Keep a page in the App"},
     {"args":null,"does":"Saves the App page that is tried on into the workbook.","enabled_when":"view:app && !editing && writable","id":"app.keep-preview","label":"Keep the App page for file"},
     {"args":null,"chords":[{"chord":"Ctrl+PageDown","layer":"view","when":"view:app && !editing"}],"does":"Goes to the next page of an App that has several.","enabled_when":"view:app && !editing","id":"app.next-page","label":"Next page of the App"},
     {"args":null,"does":"Shows only the App again, in a workbook that opens as its App.","enabled_when":"!editing","id":"app.only","label":"Show only the App"},
@@ -1144,7 +1145,7 @@
     {"args":null,"chords":[{"chord":"3","layer":"view","when":"block:what-if"}],"does":"Goes to the question of What-if that finds the input value for a target.","enabled_when":"block:what-if","id":"what-if.takes","label":"What does it take?"},
     {"args":null,"chords":[{"chord":"Alt+Shift+F11","layer":"view","when":"!editing && !mode:key-tips"}],"does":"Opens the Workshop over the window: what the person writes macros, .NET, Python, Java and JavaScript add-ins in, and their projects.","enabled_when":"!editing && !mode:key-tips","id":"workshop.open","label":"Workshop: editors for macros, Python and add-in projects"}
   ],
-  "contract": "1.125",
+  "contract": "1.126",
   "examples": [
     {"file":"examples/calm-review.dnaskin.json","schema":"dna.skin/1"},
     {"file":"examples/classic-and-app.dnaarrangement.json","schema":"dna.arrangement/1"},

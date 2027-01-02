@@ -4,9 +4,9 @@ use calc_func::UserFunction;
 use calc_func::value::CalcValue;
 use calc_host::{CallableProvider, CallableTable, HostOptions, HostSession, MemorySource, OpenPolicy, blank_package};
 use calc_skin::grid::Key;
-use calc_skin::query::{AgentChatOf, Query};
+use calc_skin::query::{AgentChatOf, AgentPageOf, Query};
 use calc_skin::{
-    AgentAccess, AgentChat, AgentDoor, AgentRules, Batch, Budget, Change, Envelope, Message, ModelChange, Operation, Origin, Packet, PreviewDepth, ProposalStatus, Refusal,
+    AgentAccess, AgentChat, AgentDoor, AgentPage, AgentPartBody, AgentRules, Batch, Budget, Change, Envelope, Message, ModelChange, Operation, Origin, Packet, PreviewDepth, ProposalStatus, Refusal,
     SelectionCause, ViewId, WorkbookPort, WorkbookReply, WorkbookRequest, WritePolicy,
 };
 use calc_skin_host::{AgentMessage, AgentReply, Connection, SkinHost};
@@ -555,7 +555,7 @@ fn dc_uzzx8__a_page_shows_cells_and_what_they_would_show() {
 
     let parts = json!([{ "text": "Rent" }, { "input": "Sheet1!A1", "label": "Rate", "min": 0, "max": 0.1 }, { "value": "Sheet1!A2", "label": "Costs" },
         { "table": "Sheet1!A4:B6" }, { "chart": "Sheet1!A4:B6", "as": "bar" }]);
-    let shown = tool(&host, "show_page", json!({ "title": "Rent", "parts": parts })).unwrap();
+    let shown = tool(&host, "show_page", json!({ "window": "yours", "title": "Rent", "parts": parts })).unwrap();
     assert_eq!(shown["parts"][1], json!({ "kind": "input", "at": "Sheet1!A1", "label": "Rate", "shows": "4%", "number": 0.04, "min": 0.0, "max": 0.1 }));
     assert_eq!(shown["parts"][2]["shows"], "40");
     assert_eq!(shown["parts"][3]["rows"], json!([["Year", "Cost"], [{ "n": "2027" }, { "n": "40" }], [{ "n": "2028" }, { "n": "80" }]]));
@@ -563,12 +563,12 @@ fn dc_uzzx8__a_page_shows_cells_and_what_they_would_show() {
 
     // What a person types on the page is read as the workbook would, and nothing is written.
     for set in [json!({ "Sheet1!A1": "5%" }), json!({ "Sheet1!A1": 0.05 })] {
-        let tried = tool(&host, "show_page", json!({ "title": "Rent", "parts": parts, "set": set })).unwrap();
+        let tried = tool(&host, "show_page", json!({ "window": "yours", "title": "Rent", "parts": parts, "set": set })).unwrap();
         assert_eq!((&tried["trying"], &tried["parts"][1]["shows"], &tried["parts"][2]["shows"]), (&json!(true), &json!("5%"), &json!("50")), "{tried}");
         assert_eq!(tried["parts"][4]["lines"][0]["points"], json!([50.0, 100.0]));
     }
     assert_eq!(tool(&host, "read_cells", json!({ "range": "Sheet1!A2" })).unwrap()["cells"][0]["shows"], "40");
-    let refused = |parts: Value, set: Value| tool(&host, "show_page", json!({ "title": "x", "parts": parts, "set": set })).unwrap_err();
+    let refused = |parts: Value, set: Value| tool(&host, "show_page", json!({ "window": "yours", "title": "x", "parts": parts, "set": set })).unwrap_err();
     assert!(refused(json!([{ "input": "Sheet1!A2" }]), json!({})).contains("holds a formula"));
     assert!(refused(json!([{ "value": "Sheet1!A2" }]), json!({ "Sheet1!A1": "=1+1" })).contains("not a formula"));
     assert!(refused(json!([{ "chart": "Sheet1!A4:A4" }]), json!({})).contains("no numbers"));
@@ -579,4 +579,46 @@ fn dc_uzzx8__a_page_shows_cells_and_what_they_would_show() {
     assert_eq!(offered["results"][0]["after"], "50", "{offered}");
     let_read(&person, AgentAccess::Sheets { sheets: Vec::new() });
     assert!(refused(json!([{ "value": "Sheet1!A2" }]), json!({})).contains("There is no range"));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_uzzx8__a_page_beside_the_workbook_shows_the_person_what_the_agent_may_not_read() {
+    let (host, person) = workbook();
+    doors(&host);
+    enter(&host, &person, 1, &[(1, 1, "4%"), (1, 2, "1000"), (2, 1, "=A1*B1")]);
+    person.run(Operation::AdmitAgent { admit: true }).unwrap();
+    let page = |tried: Option<Vec<(String, String)>>| AgentPageOf::decode(person.ask(AgentPageOf { tried }.request(), BUDGET).unwrap()).unwrap().body;
+    assert_eq!(page(None), None);
+    let parts = json!([{ "input": "Sheet1!A1", "label": "Rate" }, { "value": "Sheet1!A2" }, { "input": "Sheet1!A2" }, { "value": "Nowhere!A1" }]);
+    let heard = tool(&host, "show_page", json!({ "title": "Rent", "window": "yours", "parts": parts })).unwrap();
+    assert_eq!(heard, json!({ "title": "Rent", "beside_the_workbook": true }));
+    assert!(chat(&person).sent.is_empty());
+
+    let entries = |page: &AgentPage| page.tried.iter().map(|one| (one.place.clone(), one.entry.clone())).collect::<Vec<_>>();
+    let shown = page(None).unwrap();
+    let number = shown.number;
+    let text = |page: &AgentPage, at: usize| match &page.parts[at].body {
+        AgentPartBody::Value { cell } | AgentPartBody::Input { cell, .. } => cell.text.clone(),
+        AgentPartBody::Missing { reason } => reason.clone(),
+        other => format!("{other:?}"),
+    };
+    assert_eq!((text(&shown, 0), text(&shown, 1)), ("4%".into(), "40".into()));
+    assert!(text(&shown, 2).contains("holds a formula") && text(&shown, 3).contains("There is no range"));
+    let tried = vec![("Sheet1!A1".to_owned(), "5%".to_owned())];
+    let other = page(Some(tried.clone())).unwrap();
+    assert_eq!((text(&other, 1), entries(&other), other.trouble), ("50".into(), tried, None));
+    assert!(page(Some(vec![("Sheet1!A1".into(), "=1+1".into())])).unwrap().trouble.unwrap().contains("not a formula"));
+
+    // It follows the workbook, and an agent that may read hears what it shows.
+    enter(&host, &person, 2, &[(1, 2, "2000")]);
+    assert_eq!(text(&page(None).unwrap(), 1), "80");
+    let_read(&person, AgentAccess::Workbook);
+    assert!(tool(&host, "show_page", json!({ "title": "Rent", "parts": parts })).unwrap_err().contains("holds a formula"));
+    tool(&host, "show_page", json!({ "title": "Rent", "parts": [{ "value": "Sheet1!A2" }], "set": { "Sheet1!A1": 0.1 } })).unwrap();
+    let began = page(None).unwrap();
+    assert!(began.number > number);
+    assert_eq!((text(&began, 0), entries(&began)), ("200".into(), vec![("Sheet1!A1".into(), "0.1".into())]));
+    person.run(Operation::CloseAgentPage).unwrap();
+    assert_eq!(page(None), None);
 }

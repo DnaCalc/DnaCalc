@@ -2,6 +2,7 @@
 
 pub mod addin_menus;
 pub mod agent_mark;
+pub mod agent_page;
 pub mod addin_ribbon;
 pub mod arrange;
 pub mod array_text;

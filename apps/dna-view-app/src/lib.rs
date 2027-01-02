@@ -117,6 +117,10 @@ impl View for Surface {
                     state.try_page(invocation)
                 })
             .args(dna_kit::commands::Args::Any).when("!editing"),
+                ViewCommand::global(dna_kit::agent_page::KEEP, "Keep a page in the App", &[], move |invocation| {
+                    state.keep_page(&invocation.args)
+                })
+            .args(dna_kit::commands::Args::Any).when("!editing && writable"),
                 ViewCommand::new(&id, KEEP_PREVIEW, "Keep the App page for file", &[], move |_| {
                     state.keep_preview()
                 }).when("!editing && writable"),
@@ -490,6 +494,74 @@ impl State {
         preview_state(self.session).set(None);
     }
 
+    /// A page put together elsewhere becomes the App, or a page more of the App that is there. One step of the history.
+    fn keep_page(self, args: &serde_json::Value) -> Result<(), String> {
+        #[derive(serde::Deserialize)]
+        struct Kept {
+            title: String,
+            parts: Vec<KeptPart>,
+        }
+        #[derive(serde::Deserialize)]
+        struct KeptPart {
+            r#as: String,
+            #[serde(default)]
+            label: String,
+            #[serde(default)]
+            text: String,
+            at: Option<Area>,
+        }
+        let kept: Kept = serde_json::from_value(args.clone()).map_err(|_| "This is no page that an App can hold.".to_owned())?;
+        let (stamp, current) = self.snapshot()?;
+        let current = match current {
+            Some(doc) => Some((doc.id, decode(&doc)?)),
+            None => None,
+        };
+        let mut known = Vec::new();
+        if let Some((_, page)) = &current {
+            page.root.for_each_part(&mut |id, _, _| known.push(id.to_owned()));
+        }
+        let mut ids = (known.len()..).map(|number| format!("cell-{number}")).filter(|id| !known.contains(id));
+        let Live::Ready(facts) = self.session.view_part() else { return Err("Reading workbook pages…".into()) };
+        let mut anchors = unused_anchors(&facts.body);
+        let (mut children, mut changes) = (Vec::new(), Vec::new());
+        for part in kept.parts {
+            let id = ids.next().expect("fewer controls than usize identifiers");
+            let (component, slot) = match part.r#as.as_str() {
+                "text" => {
+                    children.push(PageNode::Part {
+                        id,
+                        component: "rich-prose".into(),
+                        bind: BTreeMap::new(),
+                        // A brace with an equals sign would stand for a cell.
+                        props: BTreeMap::from([("label".into(), "Text".into()), ("text".into(), part.text.replace("{=", "{ =").into())]),
+                    });
+                    continue;
+                }
+                "table" => ("data-frame", "rows"),
+                "input" => ("input", "value"),
+                "value" => ("value", "value"),
+                other => return Err(format!("An App has no part {other}.")),
+            };
+            let area = part.at.ok_or("Every part but a text needs its cells.")?;
+            let source = SourceRef::Cells { sheet: Sheet(area.0.0, area.0.1), areas: vec![area] };
+            let address = source_address(self.session, &source).ok_or("The source worksheet is unavailable")?;
+            let anchor = anchors.next().expect("fewer anchors than u128 identifiers");
+            children.push(bound_part(id, component, slot, Bound { anchor, address }, part.label));
+            changes.push(PresentationChange::Bind { anchor, source });
+        }
+        if children.is_empty() {
+            return Err("Nothing of this page can stand in an App yet.".into());
+        }
+        let label = format!("Keep the page {}", kept.title);
+        let Some((doc, mut page)) = current else {
+            let page = Page { schema: PageSchema::V1, title: kept.title, input: InputPolicy::Live, root: PageNode::Stack { children } };
+            return self.create_document(stamp, &label, &page, changes);
+        };
+        pages::add_with(&mut page, &kept.title, children)?;
+        changes.push(PresentationChange::PatchDoc { doc, expect_view_rev: stamp.view, body: encode(&page)? });
+        self.submit(stamp, &label, changes)
+    }
+
     fn create(self) -> Result<(), String> {
         let stamp = self.unauthored()?;
         self.create_page(stamp, "Create App page", Vec::new(), Vec::new())
@@ -509,7 +581,7 @@ impl State {
         stamp: Stamp,
         label: &str,
         children: Vec<PageNode>,
-        mut changes: Vec<PresentationChange>,
+        changes: Vec<PresentationChange>,
     ) -> Result<(), String> {
         let document = Page {
             schema: PageSchema::V1,
@@ -517,6 +589,10 @@ impl State {
             input: InputPolicy::Live,
             root: PageNode::Stack { children },
         };
+        self.create_document(stamp, label, &document, changes)
+    }
+
+    fn create_document(self, stamp: Stamp, label: &str, document: &Page, mut changes: Vec<PresentationChange>) -> Result<(), String> {
         // The workbook-level App has a reserved document ID.
         changes.push(PresentationChange::CreateDoc {
             doc: APP_DOC,
@@ -524,7 +600,7 @@ impl State {
             view: ViewId(APP.into()),
             sheet: None,
             schema: 1,
-            body: encode(&document)?,
+            body: encode(document)?,
         });
         self.submit(stamp, label, changes)
     }

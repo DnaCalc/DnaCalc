@@ -701,6 +701,7 @@ pub(crate) fn invalidated(
         WorkbookQuery::Summary => authored || presentation || recalculated,
         WorkbookQuery::CloseSummary | WorkbookQuery::History => authored || presentation,
         WorkbookQuery::Proposals | WorkbookQuery::AgentChat => false,
+        WorkbookQuery::AgentPage { .. } => authored || presentation || recalculated || rtd_changed,
         WorkbookQuery::Census { .. } | WorkbookQuery::Issues { .. } => {
             recalculated || rtd_changed || (authored && (scope_touched() || pending()))
         }
@@ -2490,6 +2491,11 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             let chat = crate::agent::facts(state);
             meter.charge_bytes(&chat)?;
             query::AgentChatOf::encode(&chat)?
+        }
+        WorkbookQuery::AgentPage { tried } => {
+            let page = crate::agent::page_beside(state, tried.as_deref());
+            meter.charge_bytes(&page)?;
+            query::AgentPageOf::encode(&page)?
         }
         WorkbookQuery::Resolve { address } => {
             let source = SourceRef::parse(address, Notation::A1, &address_book(state))

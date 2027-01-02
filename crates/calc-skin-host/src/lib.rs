@@ -2129,6 +2129,10 @@ impl WorkbookPort for Connection {
                 agent::set_rules(&mut state, &self.origin, rules)?;
                 return Ok(before);
             }
+            Operation::CloseAgentPage => {
+                agent::close_page(&mut state, &self.origin)?;
+                return Ok(before);
+            }
             Operation::TryOn { expected, look } => {
                 let Origin::Agent { agent, proposal } = &self.origin else {
                     return Err(Refusal::PolicyRefused);
@@ -2602,7 +2606,7 @@ impl WorkbookPort for Connection {
                 && !completed_snapshot
                 && !((chart_changed || macro_changed || keys_changed) && matches!(slot.query, WorkbookQuery::Summary))
                 && !(saved && matches!(slot.query, WorkbookQuery::Summary | WorkbookQuery::CloseSummary))
-                && !(proposals_changed && matches!(slot.query, WorkbookQuery::Proposals | WorkbookQuery::AgentChat | WorkbookQuery::Summary))
+                && !(proposals_changed && matches!(slot.query, WorkbookQuery::Proposals | WorkbookQuery::AgentChat | WorkbookQuery::AgentPage { .. } | WorkbookQuery::Summary))
                 && !(controls_changed && matches!(slot.query, WorkbookQuery::Objects { .. }))
                 && !(addins_changed && matches!(slot.query, WorkbookQuery::Addins))
                 && !((functions_changed || macro_changed) && matches!(slot.query, WorkbookQuery::Functions))
