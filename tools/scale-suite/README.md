@@ -8,12 +8,14 @@ See the measurements and reproduction commands for
 [empty columns beside a growing range](PADDING.md),
 [blocked spills and linked arrays](WAVE.md),
 [sorting with calculated keys](RANK.md),
+[filtering wide records](SCREEN.md),
 [shared ranges and changing spills](INTERLEAVE.md),
 [whole-row and whole-column dependencies](SPAN.md),
 [conditional aggregation](CRITERIA.md),
 [sparse SUMPRODUCT](PRODUCT.md),
 [GROUPBY and PIVOTBY](GROUPING.md),
 [repeated use of defined names](NAMES.md),
+[names read through INDIRECT](TRACE.md),
 [many searches in one spill](GATHER.md),
 [histograms and bin counts](HISTOGRAM.md),
 [shared ranges in single-cell arrays](ROLES.md),
@@ -455,6 +457,49 @@ formulas per row each time and pass the saved-file checks. These cases
 use the same edit cycle and timing conventions as the window tests.
 See [the measurements and full commands](WAVE.md).
 
+## Filtering wide records
+
+```powershell
+./tools/scale-suite/run.ps1 -Rank -Readers '8,16,32,64' -Inputs 128 -Shapes 'screen-rows-fields-spill1,screen-rows-none-spill1,screen-rows-memo-spill1,screen-rows-pulse-spill1' -Runs 3 -Excel
+```
+
+Use `screen-<axis>-<method>-<source>`. The N fields (`-Readers`) of each
+of M records (`-Inputs`) run across a row for `rows` or down a column
+for `cols`. The first record has IDs 1 to N. Each subsequent record
+adds N. The mask has 1 at the start, 2 at the end and blanks in between.
+B1 spills N checked values, each its row plus A1 throughout 1 → 2 → 1 → 2.
+
+| Source | Data in the rectangle starting at D2 |
+| --- | --- |
+| ends | Only the first and last records |
+| fillP | Both ends plus the next P records after the first, 1 ≤ P < M − 2 |
+| full | All M records as numbers |
+| away | Same as ends with the interior records moved outside the reference. The used extent is unchanged |
+| spillK | K equal SEQUENCE spills, each generating M/K records with A1 already added |
+
+For literal sources the output formula adds A1. The spill sources change
+with A1 and supply the addition themselves.
+
+| Method | How the first record is obtained |
+| --- | --- |
+| first, last, flip | FILTER for mask value 1, 2 or A1. Subtract the last record's offset when needed |
+| miss | FILTER for absent value 3, returning the first record via the fallback argument |
+| copy, hash, sort | Like first, with zero added to the source, a spill reference, or a final ascending SORT |
+| index, direct | INDEX of the first record or a direct reference to that record |
+| fields, none | MAP over field numbers, using INDEX on first or miss inside each call |
+| pulse, reverse | Alternate fields and none according to A1. Pulse matches on 1 and reverse matches on 2 |
+| memo, narrow | Bind the filtered result once in LET, or use INDEX to narrow the input to one field before filtering |
+| points, project | MAP with INDEX directly on the data, or INDEX on one filtered result with a vector of positions |
+| via, plus | Like fields, with a spill reference or zero added to the source inside MAP |
+| bind, hold | Like fields, with LET binding the entire reference or the reference plus zero outside MAP |
+| fresh, built | Reconstruct the source from D2 with SEQUENCE inside MAP or once in LET before MAP |
+
+Use `spill1` for hash, via, fresh and built. K must divide M and be
+at most 128. Use N and M from 4 to 4,096. Limit N × M to 262,144
+for ends and spills or 65,536 otherwise. For methods using MAP and
+for project, also limit N × N × M to 524,288.
+See [results and commands](SCREEN.md).
+
 ## Sorting with calculated keys
 
 ```powershell
@@ -748,6 +793,40 @@ first cell below the spill.
 | vector | Once alongside SEQUENCE |
 | map | Inside the MAP lambda on each element |
 | capture | Once in LET, then the MAP lambda uses the bound value |
+
+## Tracking names read through INDIRECT
+
+```powershell
+./tools/scale-suite/run.ps1 -Names -Readers '256,1024,2048,4096' -Inputs 4096 -Shapes 'trace-empty,trace-empty-b128,trace-keys,trace-miss,trace-address' -Runs 3 -Excel
+```
+
+For `trace-*`, N (`-Readers`) counts outputs and M (`-Inputs`) counts
+possible keys. Column C holds 1 through M. Workbook names start at
+Key_10001 and refer to the corresponding cells in order. Bad_ names
+are absent. The usual key number cycles from 1 through M. Each
+lookup subtracts its expected value, using −1 for a caught error.
+The result in B must be its row number plus A1 through 1 → 2 → 1 → 2.
+
+| After `trace-` | What each output looks up |
+| --- | --- |
+| keys, alias | Key_ names via INDIRECT. For alias all names point to C1 |
+| address, index | The corresponding C cells via INDIRECT or INDEX |
+| miss, empty | Bad_ names with IFERROR. Empty removes all definitions and C cells |
+| early, late | As miss, but after one pass repeat key 1 or M |
+| flip, flop | As early or late, reversing just the first M lookups when A1 is 2 |
+| found | As flip with Key_ names and no error handling |
+| pulse, reverse | As miss when A1 is 1 or 2 respectively. Otherwise repeat the first missing name |
+| switch | Look up Key_ names at 1 and Bad_ names at 2 |
+| rotate | As keys, starting one position later when A1 is 2 |
+| first, last | Always ask INDIRECT for the first or last defined name |
+| direct, bare | Directly reference the last defined name or C1 |
+
+The default is a single MAP spill. Append `-rows` for N separate
+scalar formulas. For keys, alias, address, miss and empty, append
+`-bK` to split the same N lookups into spills of up to K rows.
+Use K = 2, 8, 32, 128, 512, 2048 or 4096. N must be 4–8192 and
+M must be 1–8192. K cannot exceed N. Use at most 256 spills.
+See [measurements and reproduction commands](TRACE.md).
 
 ## Many searches in one spill
 
