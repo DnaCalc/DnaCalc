@@ -1,0 +1,3 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"fuzz-20270102T1436-3 0000":{"names":{},"sheets":[{"cells":{"B1":"=#N/A"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=COVARIANCE.S(B1,IFERROR(#N/A,C1))","function":"COVARIANCE.S","id":"fuzz-20270102T1436-3 0000","layout":"fuzz-20270102T1436-3 0000","layout_sha":"383198a9dc8cf36814718bf649f48c061d430820c385b2c1a0a7c67697346445"}
+]}

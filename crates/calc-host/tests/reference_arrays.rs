@@ -1091,7 +1091,8 @@ fn indirect_reads_two_dots_as_a_range() {
 
 /// What Excel 16.0.20729 answered to findings of the function fuzzer (docs/reviews/smart-fuzzer/ on branch
 /// codex/smart-fuzzer-findings: group-blank-first, group-tied-amounts, short-time, system-sections, table-labels, earlier-error, let-names,
-/// prepend-symbol, switch-default, join-missing-flag, options-from-cells, prob-gaps, split-first-error and two-fields-one-flag).
+/// prepend-symbol, switch-default, join-missing-flag, options-from-cells, prob-gaps, split-first-error, two-fields-one-flag,
+/// text-target and two-blanks).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn function_fuzzer_findings_give_excels_answers() {
@@ -1147,6 +1148,14 @@ fn function_fuzzer_findings_give_excels_answers() {
         ("=TEXTSPLIT(\"a,b\",{#N/A,\"\"})", "NA"),
         ("=SUM(GROUPBY({\"East\",\"Box\";\"West\",\"Bag\"},H1:H2,SUM,0,0,,TRUE))", "Value"),
         ("=SUM(GROUPBY({\"East\";\"West\"},H1:H2,SUM,0,0,,TRUE))", "40"),
+        // text-target and two-blanks
+        ("=FORECAST(\"x\",J1,+K1)", "Value"),
+        ("=FORECAST.LINEAR(4,J1,IFERROR(K1,0))", "NA"),
+        ("=FORECAST.LINEAR(\"x\",#N/A,+K1)", "Value"),
+        ("=FORECAST.LINEAR(+K1,1/0,+K2)", "Div0"),
+        ("=FORECAST(+K1,#N/A,+K2)", "NA"),
+        ("=FORECAST.LINEAR(+K1,+K2,#N/A)", "Value"),
+        ("=FORECAST.LINEAR(+K1,1,+K2)", "Value"),
         // prepend-symbol
         ("=COLUMNS(REGEXEXTRACT(UNICHAR(1536)&\"©\",\"\\X\",1))", "2"),
         ("=REGEXTEST(UNICHAR(1536)&\"😀\",\"^\\X$\")", "false"),
