@@ -31,8 +31,9 @@ See the measurements and reproduction commands for
 [forecasts over shared history](FIT.md),
 [choosing among alternatives](CHOICES.md),
 [spill placement and line scans](LINES.md),
-[occupied ranges beside a dynamic array](OCCUPANCY.md) and
-[dynamic reads beside fixed references](FOOTPRINT.md).
+[occupied ranges beside a dynamic array](OCCUPANCY.md),
+[dynamic reads beside fixed references](FOOTPRINT.md) and
+[discovering a link in a chain](LINKS.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -1849,3 +1850,47 @@ switches columns when A1 changes and mentions D and E before the list.
 
 N (`-Readers`) is 4–32,768. M (`-Inputs`) is 1–1,280. K is 1–N.
 N × M cannot exceed 33,554,432.
+
+## Discovering a link in a chain
+
+[Measurements and commands](LINKS.md) · [Generator](links.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Branches -Depth '512,1024,2048' -Chains 1 -Shapes 'link-wake-up-one1,link-skip-up-one1,link-wake-down-one1' -Threads 1 -Runs 3 -Excel -Out target/link-edit
+```
+
+Each chain has D formulas including one source `=ROW()+$A$1`. Its other
+formulas read the previous result and add the signed distance in rows.
+Every result in B must equal its row number plus A1 through 1 → 2 → 1 → 2.
+
+Use comma-separated shapes of the form
+`link-method-direction[-stride][-selection][-padP]`.
+
+* `up` starts at the bottom of each chain. `down` starts at the top.
+  `flip` starts at the top when A1 is 1 and at the bottom when A1 is
+  2. `back` reverses that choice. `-stride` interleaves the chains.
+* The selection chooses which links use the method. Count from 1 just
+  after the source, in the selected direction. Use `oneK` for position
+  K, `firstK` or `lastK` for a group at one end or `everyK` for
+  multiples of K. Other links use direct references. Omit the selection
+  to apply the method to every link.
+* `padP` adds P independent `=ROW()+$A$1` formulas after the chains.
+  They neither read the chains nor feed them.
+
+For a link to B8 the following methods obtain the number 8 + A1 before
+adding the signed distance.
+
+| Method | How it gets the number |
+| --- | --- |
+| direct, indirect, address | B8, INDIRECT of the text B8, or INDIRECT of ADDRESS(8,2) |
+| offset, anchor | OFFSET from A1 to B8 or OFFSET from B8 with zero displacement |
+| hint, decoy | INDIRECT, with B8 or C8 respectively in an IF branch taken only at A1 = 3 |
+| unused, same | Direct B8, with INDIRECT or B8 in that unused branch |
+| wake, sleep | Calculate 8 + A1 directly at A1 = 1 or 2 respectively. Otherwise use INDIRECT |
+| skip | Like wake with direct B8 in place of INDIRECT |
+| marked, beside | Like wake with B8 or C8 in an outer branch taken only at A1 = 3 |
+| route, switch | Change the target from A1 to B8 using INDIRECT or OFFSET. Add 8 when reading A1 |
+
+Use D (`-Depth`) from 2 to 8,192 and `-Chains` from 1 to 4,096.
+The chains must contain 4–16,384 formulas in total and stay at or below
+16,384 after padding. K is 1 to D−1. P is 1 to 9,999.

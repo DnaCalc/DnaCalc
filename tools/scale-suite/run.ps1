@@ -285,7 +285,8 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
             throw "Unknown area shape $shape"
         }
     }elseif($Branches){
-        if($shape -cnotin $BranchShapes -and $shape -cnotin $JoinShapes){throw "Unknown branch shape $shape"}
+        if($shape -clike 'link-*'){Test-LinkShape $shape}
+        elseif($shape -cnotin $BranchShapes -and $shape -cnotin $JoinShapes){throw "Unknown branch shape $shape"}
     }elseif($Window){
         if($shape -cnotin $WindowShapes){throw "Unknown window shape $shape"}
     }elseif($Lookup){
@@ -418,6 +419,7 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
                     throw "Invalid area sizes, $n readers and $c inputs"
                 }
             }elseif($Branches){
+                if($shape -clike 'link-*'){Test-LinkDepth $shape $n $c}
                 if($shape -cin $JoinShapes){
                     if($shape -match '-span([0-9]+)$' -and [int]$Matches[1] -gt $c){throw 'Span exceeds summary count'}
                     if($c -lt 1 -or $c -gt 4096 -or $n -lt 3 -or $n -gt 8192 -or [long]$n*$c -gt 1048576 -or
@@ -677,6 +679,7 @@ foreach($sample in 1..$Runs){
         if($Branches){
             $job.branches=$true
             if($point.shape -cin $JoinShapes){$job.outputs+=$point.cols}else{$job.outputs*=$point.cols}
+            if($point.shape -clike 'link-*'){$job.outputs+=Get-LinkPadding $point.shape}
         }
         if($Window){$job.window=$true;$job.outputs+=$point.cols}
         if($Wave){$job.wave=$true;$job.outputs*=$point.cols}
