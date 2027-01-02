@@ -375,7 +375,8 @@ fn parse_structures(package: &Package, part: &str) -> Result<Vec<Structure>, Loa
 
 /// The worksheet error of a rich value `_error` structure's `errorType`, which is `ERROR.TYPE`
 /// minus 1: 0 `#NULL!` to 6 `#N/A`, 7 `#GETTING_DATA`, 8 `#SPILL!`, 9 `#CONNECT!`, 10 `#BLOCKED!`,
-/// 11 `#UNKNOWN!` (which the model does not hold), 12 `#FIELD!` and 13 `#CALC!`.
+/// 11 `#UNKNOWN!` (which the model does not hold), 12 `#FIELD!`, 13 `#CALC!` and 15 `#BUSY!` (typed in Excel for Mac
+/// 16.118).
 pub(crate) fn error_of_type(error_type: u32) -> Option<WorksheetErrorCode> {
     use WorksheetErrorCode::*;
     Some(match error_type {
@@ -392,6 +393,7 @@ pub(crate) fn error_of_type(error_type: u32) -> Option<WorksheetErrorCode> {
         10 => Blocked,
         12 => Field,
         13 => Calc,
+        15 => Busy,
         _ => return None,
     })
 }

@@ -833,6 +833,7 @@ pub(super) fn plan(
                     continue;
                 }
                 if let CachedValue::Error(code) = value
+                    && !array_metadata::left_to_excel(*code)
                     && !errors.contains(code)
                 {
                     errors.push(*code);
@@ -870,8 +871,7 @@ pub(super) fn plan(
                 .and_then(|values| values.get(&at))
                 .is_some_and(|value| {
                     !matches!(value, CachedValue::Error(code)
-                        if !crate::edit::error_constant_writable(*code)
-                            && array_metadata::rich_error_type(*code).is_none())
+                        if array_metadata::left_to_excel(*code))
                 })
         };
         array_without_value = model.definitions().arrays().any(|array| {

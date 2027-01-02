@@ -430,7 +430,7 @@ fn every_type_of_value_is_tried_as_a_cell_would_hold_it() {
     use calc_host::value::{ExcelText, WorksheetErrorCode};
     let text = |text: &str| CalcValue::text(ExcelText::from_interop_assignment(text));
     let mut values = vec![number(5.), number(-0.), number(1e-310), number(f64::MAX), text("5"), text("yes"), text(""), CalcValue::logical(true), CalcValue::empty()];
-    values.extend(WorksheetErrorCode::all().into_iter().filter(|code| *code != WorksheetErrorCode::Busy).map(CalcValue::error));
+    values.extend(WorksheetErrorCode::all().into_iter().map(CalcValue::error));
     let formulas = [
         ("B1", "=A1"), ("B2", "=TYPE(A1)"), ("B3", "=ISBLANK(A1)"), ("B4", "=A1&\"x\""), ("B5", "=IFERROR(1/A1,\"none\")"), ("B6", "=A1=5"),
         ("B7", "=SUM(A1:A2)"), ("B8", "=COUNTA(A1:A2)"), ("B9", "=IF(ISERROR(A1),ERROR.TYPE(A1),0)"),
@@ -464,7 +464,7 @@ fn every_type_of_value_is_tried_as_a_cell_would_hold_it() {
     let book = typed(&[("A1", "1"), ("B1", "=A1")]);
     let (a1, b1) = (at(&book, "A1"), at(&book, "B1"));
     let long = CalcValue::text(ExcelText::from_utf16_code_units(vec![97; 32_768]));
-    for value in [number(f64::INFINITY), number(f64::NAN), CalcValue::missing(), CalcValue::error(WorksheetErrorCode::Busy), long] {
+    for value in [number(f64::INFINITY), number(f64::NAN), CalcValue::missing(), long] {
         let refused = trial(&book, &[(a1, value.clone())], &[b1]).remove(0).unwrap_err();
         assert!(matches!(refused.why, Why::NotAnInput(_)) && refused.at == a1, "{value:?} {refused:?}");
     }

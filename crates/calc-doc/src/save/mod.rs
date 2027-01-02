@@ -1202,8 +1202,8 @@ pub struct SaveReceipt {
     /// calculate when it opens the package (measured: Excel 16.0.20430 calculates an ordinary
     /// formula cell without `<v>` on open, and an array formula without one only under
     /// `fullCalcOnLoad`, which the save then sets, tests/fixtures/d1/excel-open.json): those the
-    /// caller gave no value for (a formula it refused) and those whose value is #BUSY!, whose
-    /// value metadata is not written.
+    /// caller gave no value for (a formula it refused) and those whose value is #BUSY!, which
+    /// may still wait for one.
     pub values_left_to_excel: usize,
     /// The bytes of the opened package that lie before its central directory in no entry's
     /// stored bytes (before the first entry, between entries or after the last), which the save
