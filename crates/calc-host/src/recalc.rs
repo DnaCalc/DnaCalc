@@ -420,8 +420,18 @@ impl HostState {
             if let calc_engine::CalcEvent::Completed(receipt) = event {
                 self.last_calculation_completion = Some(receipt.clone());
             }
+            if let calc_engine::CalcEvent::Admitted(receipt) = event {
+                self.last_calculation_admission = Some(receipt.clone());
+            }
         }
+        self.keep_calc_events(events);
+    }
+    /// Keeps them for [`HostState::take_calculation_events`]. DNA Calc never asks, so the oldest go.
+    pub(crate) fn keep_calc_events(&mut self, events: impl IntoIterator<Item = calc_engine::CalcEvent>) {
         self.calc_events.extend(events);
+        if self.calc_events.len() >= 2 * MOST_CALC_EVENTS {
+            self.calc_events.drain(..self.calc_events.len() - MOST_CALC_EVENTS);
+        }
     }
     /// Whether a calculation waits for a JavaScript function's Promise.
     pub(crate) fn awaits_promise(&self) -> bool {
@@ -457,11 +467,7 @@ impl HostState {
         let disposition =
             self.async_records
                 .deliver(&self.engine, &self.model, self.work.as_mut(), token, value);
-        self.calc_events
-            .push(calc_engine::CalcEvent::AsyncReturned {
-                token: token.id,
-                disposition,
-            });
+        self.keep_calc_events([calc_engine::CalcEvent::AsyncReturned { token: token.id, disposition }]);
         disposition
     }
 }
@@ -667,7 +673,9 @@ pub struct RtdAdmission {
 }
 
 /// The most admissions kept for an owner that has not asked for them.
-pub(crate) const MOST_ADMISSIONS: usize = 1 << 16;
+pub(crate) const MOST_ADMISSIONS: usize = 1 << 12;
+/// The latest calculation events that stay when nobody asks for them, at least.
+pub(crate) const MOST_CALC_EVENTS: usize = 1 << 12;
 
 /// Admissions observed by the workbook owner for one subscription lease.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

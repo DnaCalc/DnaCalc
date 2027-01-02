@@ -322,6 +322,8 @@ pub struct HostRuntime {
     pub(crate) book_state: RefCell<std::collections::HashMap<u64, super::BookState>>,
     /// Which workbook identity each session's scopes share, and how many scopes hold it.
     scopes: RefCell<Vec<ScopeSet>>,
+    /// The workbooks whose adopted session counts as one scope, until the session is released.
+    pub(crate) adopted: RefCell<std::collections::BTreeSet<u64>>,
     /// The change feed's subscribers (HOST_LAYERS 5.6).
     pub(crate) feed: RefCell<Vec<std::rc::Weak<crate::runtime::feed::Subscription>>>,
     pub(super) application_event_observers:
@@ -386,6 +388,7 @@ impl HostRuntime {
             leases: Default::default(),
             book_state: Default::default(),
             scopes: Default::default(),
+            adopted: Default::default(),
             feed: Default::default(),
             registered_macros: Default::default(),
             application_event_observers: Default::default(),
@@ -1097,7 +1100,7 @@ impl HostRuntime {
         }
     }
     /// A scope of workbook `id` is gone; the last one takes the workbook's leases and record with it.
-    pub(super) fn leave_scope(&self, id: u64) {
+    pub(crate) fn leave_scope(&self, id: u64) {
         let last = {
             let mut scopes = self.scopes.borrow_mut();
             match scopes.iter_mut().find(|set| set.id == id) {

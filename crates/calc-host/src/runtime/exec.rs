@@ -125,6 +125,11 @@ impl HostRuntime {
     /// and view cells become window 1's, and its application cells the runtime's, at adoption.
     pub fn adopt(&self, session: Rc<RefCell<crate::HostSession>>) -> u64 {
         let id = self.join_scope(&session.borrow().events_identity());
+        // However often a session is adopted, it is one scope, which `release_session` gives back.
+        let first = self.adopted.borrow_mut().insert(id);
+        if !first {
+            self.leave_scope(id);
+        }
         self.bind_session(id, session);
         id
     }
@@ -423,6 +428,11 @@ impl HostRuntime {
         let _ = self.domain.borrow_mut().remove(crate::DomainWorkbookId::of_book(workbook));
         // The workbook's window, selection and view records leave with its session (dc-svebc).
         self.windows.forget(workbook);
+        // Its record, which holds the whole document, goes with the last scope (dc-9v55h).
+        let adopted = self.adopted.borrow_mut().remove(&workbook);
+        if adopted {
+            self.leave_scope(workbook);
+        }
         if self.domain.borrow().workbook_ids().next().is_none() {
             self.app.last_calculation.set(self.app.calculation.take());
         }
