@@ -167,7 +167,7 @@ fn go_or_name(session: Session, text: String) {
         }
         session.ask_once(query::Inventory { kinds: vec![InventoryKind::Names] }, session.before_next_input(move |answer: Result<calc_skin::Answer<Vec<InventoryItem>>, _>| {
             let taken = answer.is_ok_and(|answer| answer.body.iter().any(|item| {
-                matches!(item, InventoryItem::Name { name, .. } if name.eq_ignore_ascii_case(&text))
+                matches!(item, InventoryItem::Name { name, .. } if calc_skin::names::defined_names_equal(name, &text))
             }));
             let sheet = session.summary().and_then(|book| {
                 book.sheets.into_iter().find(|sheet| sheet.sheet == target.sheet && sheet.worksheet).map(|sheet| sheet.name)

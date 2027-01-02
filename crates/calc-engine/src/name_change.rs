@@ -445,6 +445,18 @@ impl EngineState {
                 request.name
             ),
         };
+        // A name that stays in its scope keeps the worksheet written before it, or none: that says where the lookup
+        // starts, also when another name of that spelling comes later. Only a worksheet that has the new name already
+        // has to go.
+        let stays = selected.definition().scope == request.scope;
+        let taken = |sheet: &str| {
+            let sheet = sheet.trim_matches('\'').replace("''", "'");
+            let sheet = model.sheets().iter().find(|own| calc_value::workbook_names_equal(&own.name().text().to_string_lossy(), &sheet));
+            sheet.is_some_and(|sheet| {
+                let held = table.lookup(NameScope::Sheet(sheet.id()), &request.name);
+                held.is_some_and(|held| held.id() != request.id)
+            })
+        };
         let mut rewrites = BTreeMap::new();
         for (source, sites) in occurrences {
             let mut text: Vec<u16> = format!(
@@ -465,7 +477,13 @@ impl EngineState {
                         "A nested name occurrence binds different identities in different caller scopes; qualify it before renaming",
                     ));
                 }
-                text.splice(start..end, replacement.encode_utf16());
+                let written = String::from_utf16_lossy(&text[start..end]);
+                let kept = written.rfind('!').map_or("", |at| &written[..=at]);
+                if stays && !taken(kept.trim_end_matches('!')) {
+                    text.splice(start..end, format!("{kept}{}", request.name).encode_utf16());
+                } else {
+                    text.splice(start..end, replacement.encode_utf16());
+                }
                 changed = true;
             }
             if changed {
@@ -593,13 +611,9 @@ impl EngineState {
         let texts = drawn_texts(&candidate);
         for check in checked {
             let after = analyze(&candidate, &texts, check.source, check.anchor, &mut cache)?;
+            // Each place by itself: two places that were written differently can have the same text now.
             let ids = |analysis: &NameAnalysis| {
-                analysis
-                    .plan
-                    .name_bindings()
-                    .iter()
-                    .map(|proof| proof.resolved.map(|name| name.id))
-                    .collect::<Vec<_>>()
+                analysis.uses.iter().map(|usage| usage.resolved.map(|name| name.id)).collect::<Vec<_>>()
             };
             if ids(&check.before) != ids(&after) {
                 return Err(Error::NotModelled(

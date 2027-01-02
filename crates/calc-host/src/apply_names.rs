@@ -4,14 +4,10 @@ use crate::{CellEdit, HostState};
 use calc_doc_model::value::{ExcelText, NameScope};
 use calc_doc_model::{CellInput, FormulaText};
 use calc_fml::reference::{FormulaAnchor, apply_names, named_area};
-use calc_value::{CellKey, GridArea, SheetId};
-
-fn same(one: &str, other: &str) -> bool {
-    calc_doc_model::value::workbook_names_equal(one, other)
-}
+use calc_value::{CellKey, GridArea, SheetId, defined_names_equal as same};
 
 fn sheet_named(host: &HostState, name: &str) -> Option<SheetId> {
-    host.model().sheets().iter().find(|sheet| same(&sheet.name().text().to_string_lossy(), name)).map(|sheet| sheet.id())
+    host.model().sheets().iter().find(|sheet| calc_value::workbook_names_equal(&sheet.name().text().to_string_lossy(), name)).map(|sheet| sheet.id())
 }
 
 /// The defined name that stands for exactly the cell `at`, if there is one: one of its worksheet before one of the workbook.

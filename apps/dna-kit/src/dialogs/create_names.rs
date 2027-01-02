@@ -238,7 +238,7 @@ fn stage(session: Session, state: &State) -> Result<(), Refusal> {
         let Some(name) = header_name(&cell.value)? else {
             continue;
         };
-        if !names.insert(name.to_lowercase()) {
+        if !names.insert(calc_skin::names::fold_defined_name(&name)) {
             return Err(invalid("Use a distinct name for each header."));
         }
         let mut formula = format!("={sheet}!{}", address(first));
