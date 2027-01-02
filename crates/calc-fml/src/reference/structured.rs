@@ -196,11 +196,12 @@ pub fn display_table_references(text: &str, own_table: Option<&str>) -> Option<S
     if !text.contains('[') {
         return None;
     }
-    respell(text, &mut |token| {
+    respell(text, &mut |token, _| {
         let mut parsed = parse(token)?;
         let this_row = parsed.sections == [Section::ThisRow];
         if parsed.sections.is_empty() && parsed.columns.is_empty() {
-            return parsed.table;
+            // Without its brackets the table K3 would read as the cell.
+            return parsed.table.filter(|table| !super::notation::a1_cell(table));
         }
         let own = parsed.table.as_deref().zip(own_table).is_some_and(|(a, b)| same_name(a, b));
         if own && parsed.columns.len() == 1 && (this_row || parsed.sections.is_empty()) {
@@ -230,9 +231,9 @@ pub fn stored_table_references(
     own_table: Option<&str>,
     is_table: &dyn Fn(&str) -> bool,
 ) -> Option<String> {
-    respell(text, &mut |token| {
+    respell(text, &mut |token, _| {
         if !token.contains('[') {
-            return is_table(token).then(|| format!("{token}[]"));
+            return (!super::notation::a1_cell(token) && is_table(token)).then(|| format!("{token}[]"));
         }
         let mut parsed = parse(token)?;
         let short = parsed.sections == [Section::ThisRow] && token.contains("[@");
@@ -249,21 +250,29 @@ pub fn stored_table_references(
 /// LAMBDA parameter with the table's name. `None` when nothing changes; a selector with a workbook or sheet before the
 /// table's name is refused.
 pub fn rename_table(text: &str, old: &str, new: &str) -> Result<Option<String>, &'static str> {
-    let named = |token: &str| {
-        let end = token.find('[').unwrap_or(token.len());
-        same_name(&token[..end], old).then(|| format!("{new}{}", &token[end..]))
-    };
+    let named = |token: &str| names_table(token, old).map(|rest| format!("{new}{rest}"));
     qualified_table(text, &|token| named(token).is_some())?;
-    Ok(respell(text, &mut |token| named(token)))
+    Ok(respell(text, &mut |token, parameters| {
+        let written = named(token)?;
+        // Beside a parameter with the new name only the brackets say that the table is meant.
+        let hidden = parameters.iter().any(|name| {
+            calc_func::value::parameter_names_equal(calc_catalogue::strip_ascii_prefix(name, calc_catalogue::PARAMETER_PREFIX).unwrap_or(name), new)
+        });
+        Some(if hidden && !written.contains('[') { format!("{written}[]") } else { written })
+    }))
 }
 
 /// `text` with each reference to the table `name` lost, as its formulas say after the table's worksheet is deleted:
 /// `SUM(Stock[Qty])` becomes `SUM(#REF!)` (Excel 16.0.20625, dc-v3ikr.44). `None` when nothing changes.
 pub fn lose_table(text: &str, name: &str) -> Option<String> {
-    respell(text, &mut |token| {
-        let end = token.find('[').unwrap_or(token.len());
-        same_name(&token[..end], name).then(|| "#REF!".to_owned())
-    })
+    respell(text, &mut |token, _| names_table(token, name).map(|_| "#REF!".to_owned()))
+}
+
+/// What follows the name of the table `name` in `token`, which refers to it. A word alone that is the address of a cell
+/// is the cell: a file can hold a table called K3.
+fn names_table<'a>(token: &'a str, name: &str) -> Option<&'a str> {
+    let (own, rest) = token.split_at(token.find('[').unwrap_or(token.len()));
+    (same_name(own, name) && !(rest.is_empty() && super::notation::a1_cell(own))).then_some(rest)
 }
 
 /// `text` after columns of `table` got another name or left it. `now` gives a column's new name, `Some(None)` where it is
@@ -291,7 +300,7 @@ pub fn change_table_columns(
         Some(spelling(&parsed))
     };
     qualified_table(text, &|token| changed(token).is_some())?;
-    Ok(respell(text, &mut |token| changed(token)))
+    Ok(respell(text, &mut |token, _| changed(token)))
 }
 
 /// `text` with each reference to `table` written as the absolute cells it stands for, as its formulas say after Convert
@@ -301,14 +310,14 @@ pub fn table_as_range(text: &str, table: &TableInfo, at: Option<CellKey>, sheet:
     let inside = at.is_some_and(|at| table.area.contains(at));
     let ours = |token: &str| {
         if !token.contains('[') {
-            return same_name(token, &table.name).then(|| Parsed { table: None, sections: Vec::new(), columns: Vec::new() });
+            return names_table(token, &table.name).map(|_| Parsed { table: None, sections: Vec::new(), columns: Vec::new() });
         }
         let parsed = parse(token)?;
         parsed.table.as_deref().map_or(inside, |name| same_name(name, &table.name)).then_some(parsed)
     };
     qualified_table(text, &|token| ours(token).is_some())?;
     let mut refused = None;
-    let next = respell(text, &mut |token| {
+    let next = respell(text, &mut |token, _| {
         let parsed = ours(token)?;
         let written = cells(&parsed, table, at).map(|cells| format!("{sheet}{cells}"));
         written.map_err(|reason| refused = Some(reason)).ok()
@@ -372,22 +381,34 @@ pub(crate) fn structured_axes(text: &str) -> Option<(bool, bool)> {
     Some((!one_row, !same_name(first, last)))
 }
 
-/// `text` with each unqualified identifier and bracket group replaced by what `change` gives.
-/// The parameters a LET or LAMBDA declares, and their uses, are not offered to it.
-fn respell(text: &str, change: &mut dyn FnMut(&str) -> Option<String>) -> Option<String> {
+/// `text` with each unqualified identifier and bracket group replaced by what `change` gives, which also hears the
+/// parameters in scope there. The parameters a LET or LAMBDA declares, and their uses, are not offered to it. A name of a
+/// LET comes into scope after its own value: in `LET(Birds,SUM(Birds),Birds)` the sum takes the table.
+fn respell(text: &str, change: &mut dyn FnMut(&str, &[String]) -> Option<String>) -> Option<String> {
     use crate::syntax::{SyntaxChild, SyntaxKind};
+    use std::rc::Rc;
     let tree = crate::parse_formula(text);
     if !tree.diagnostics().is_empty() {
         return None;
     }
-    let mut parameters: Vec<String> = Vec::new();
-    let mut found = Vec::new();
-    let mut pending = vec![tree.root()];
-    while let Some(node) = pending.pop() {
+    let declared_in = |scope: &[String], name: &str| scope.iter().any(|own| calc_func::value::parameter_names_equal(own, name));
+    let mut changes = Vec::new();
+    let mut pending = vec![(tree.root(), Rc::new(Vec::<String>::new()))];
+    while let Some((node, scope)) = pending.pop() {
         match node.kind() {
             SyntaxKind::QualifiedReferenceExpr | SyntaxKind::SheetSpan3DReferenceExpr => continue,
             SyntaxKind::IdentifierExpr => {
-                found.extend(node.tokens().into_iter().map(|token| (token.span(), token.text().to_owned())));
+                for token in node.tokens().into_iter().filter(|token| !declared_in(&scope, token.text())) {
+                    // `Orders[]` beside a parameter Orders shows as Orders, and entered again it is the parameter (Excel
+                    // 16.0.20729, engine case tableparam-enter). A column beside an optional parameter `[Qty]` keeps its
+                    // table's name.
+                    if let Some(new) = change(token.text(), &scope)
+                        && new != token.text()
+                        && !(new.starts_with('[') && declared_in(&scope, &new))
+                    {
+                        changes.push((token.span(), new));
+                    }
+                }
                 continue;
             }
             SyntaxKind::CallExpr => {
@@ -399,26 +420,28 @@ fn respell(text: &str, change: &mut dyn FnMut(&str) -> Option<String>) -> Option
                 {
                     let arguments: Vec<_> = arguments.child_nodes().collect();
                     let step = if form == calc_catalogue::BindingForm::Lambda { 1 } else { 2 };
-                    let declared = arguments.len().saturating_sub(1);
-                    for argument in arguments[..declared].iter().step_by(step) {
-                        let name = argument.text().trim().to_owned();
-                        parameters.push(name.trim_start_matches('[').trim_end_matches(']').to_owned());
-                        parameters.push(name);
+                    let last = arguments.len().saturating_sub(1);
+                    let mut scope = scope;
+                    let mut coming: Option<Vec<String>> = None;
+                    for (at, argument) in arguments.into_iter().enumerate() {
+                        if at == last || at % step != 0 {
+                            pending.push((argument, scope.clone()));
+                        } else {
+                            let name = argument.text().trim().to_owned();
+                            let plain = name.trim_start_matches('[').trim_end_matches(']').to_owned();
+                            coming = Some(vec![plain, name]);
+                        }
+                        if at % step == step - 1 && let Some(names) = coming.take() {
+                            Rc::make_mut(&mut scope).extend(names);
+                        }
                     }
+                    continue;
                 }
             }
             _ => {}
         }
-        pending.extend(node.child_nodes());
+        pending.extend(node.child_nodes().map(|node| (node, scope.clone())));
     }
-    let mut changes: Vec<_> = found
-        .into_iter()
-        .filter(|(_, token)| !parameters.iter().any(|name| same_name(name, token)))
-        .filter_map(|(span, token)| change(&token).filter(|new| *new != token).map(|new| (span, new)))
-        // `Orders[]` beside a parameter Orders shows as Orders, and entered again it is the parameter (Excel 16.0.20729,
-        // engine case tableparam-enter). A column beside an optional parameter `[Qty]` keeps its table's name.
-        .filter(|(_, new)| !new.starts_with('[') || !parameters.iter().any(|name| same_name(name, new)))
-        .collect();
     if changes.is_empty() {
         return None;
     }
@@ -915,6 +938,33 @@ fn section(text: &str) -> Option<Section> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A name of a LET comes into scope after its own value, and a word that is a cell's address is the cell.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_table_is_told_from_a_parameter_and_from_a_cell() {
+        let table = |name: &str| same_name(name, "Birds") || same_name(name, "K3");
+        for (entered, stored) in [
+            ("=LET(Finch,11,Birds,SUM(Birds),Birds+Finch)", Some("=LET(Finch,11,Birds,SUM(Birds[]),Birds+Finch)")),
+            ("=LET(Birds,1,Birds+1)+SUM(Birds)", Some("=LET(Birds,1,Birds+1)+SUM(Birds[])")),
+            ("=LAMBDA(Birds,Birds+1)(SUM(Birds))", Some("=LAMBDA(Birds,Birds+1)(SUM(Birds[]))")),
+            ("=LAMBDA(n,[Birds],LET(m,Birds,SUM(Birds)))(1)", None),
+            ("=LET(Birds,1,LAMBDA(x,x+Birds)(2))", None),
+            ("=K3+SUM(K3[Qty])", None),
+        ] {
+            assert_eq!(stored_table_references(entered, None, &table).as_deref(), stored, "{entered}");
+        }
+        for (before, after) in [
+            ("=LET(_xlpm.Finch,11,_xlpm.Birds,SUM(Birds),_xlpm.Birds+_xlpm.Finch)",
+                "=LET(_xlpm.Finch,11,_xlpm.Birds,SUM(Finch[]),_xlpm.Birds+_xlpm.Finch)"),
+            ("=LET(_xlpm.Finch,ROWS(Birds),SUM(Birds[Qty]))", "=LET(_xlpm.Finch,ROWS(Finch),SUM(Finch[Qty]))"),
+        ] {
+            assert_eq!(rename_table(before, "Birds", "Finch").unwrap().as_deref(), Some(after));
+        }
+        assert_eq!(rename_table("=K3+SUM(K3[])", "K3", "Finch").unwrap().as_deref(), Some("=K3+SUM(Finch[])"));
+        assert_eq!(lose_table("=K3+SUM(K3[])", "K3").as_deref(), Some("=K3+SUM(#REF!)"));
+        assert_eq!(display_table_references("=SUM(K3[])", None), None);
+    }
 
     /// Table Design's Table Name: the formulas of the workbook follow (dc-sei2d).
     #[cfg_attr(not(target_arch = "wasm32"), test)]

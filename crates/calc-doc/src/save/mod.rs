@@ -138,6 +138,8 @@ pub(crate) struct Edited {
     /// The formula cells the next calculation takes ([`DocumentSnapshot::with_calculated_again`]); `None` keeps the
     /// marks the file has.
     again: Option<BTreeSet<CellKey>>,
+    /// The formula cells left without a value ([`DocumentSnapshot::with_values_left_out`]).
+    left_out: BTreeSet<CellKey>,
     /// The numbers among the names of charts, as their cells show them ([`DocumentSnapshot::with_shown_chart_names`]).
     shown_names: BTreeMap<CellKey, String>,
     /// `calcPr` settings an edit changed: (calcOnSave, fullPrecision), each `None` where the file's stands.
@@ -245,6 +247,7 @@ impl DocumentSnapshot {
                 sheet_rewriter: None,
                 cache_state: None,
                 again: None,
+                left_out: BTreeSet::new(),
                 shown_names: BTreeMap::new(),
                 calc_overrides: (None, None),
                 pivot_outputs: Default::default(),
@@ -322,6 +325,15 @@ impl DocumentSnapshot {
     pub fn with_calculated_again(mut self, cells: BTreeSet<CellKey>) -> Self {
         if let Some(edit) = self.edit.as_mut() {
             edit.again = Some(cells);
+        }
+        self
+    }
+
+    /// The formula cells whose value doesn't stand and isn't supplied. A value that the file has there goes, also where
+    /// no cell changed: another definition of a name or a hidden row can be all that did.
+    pub fn with_values_left_out(mut self, cells: BTreeSet<CellKey>) -> Self {
+        if let Some(edit) = self.edit.as_mut() {
+            edit.left_out = cells;
         }
         self
     }
