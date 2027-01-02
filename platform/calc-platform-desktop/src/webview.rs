@@ -81,7 +81,8 @@ pub struct WebView {
     loading: Rc<Cell<Option<Instant>>>,
     look: StartLook,
     view: ICoreWebView2,
-    controller: ICoreWebView2Controller,
+    /// A handler holds it weakly: the browser keeps its handlers, and the two would keep each other after the window.
+    controller: Rc<ICoreWebView2Controller>,
     environment: Rc<Environment>,
     /// The scripts of [`Self::add_script`] that the browser has not confirmed, and the first error it gave.
     scripts: Rc<RefCell<(usize, Option<String>)>>,
@@ -355,7 +356,7 @@ impl WebView {
             loading: Rc::default(),
             look,
             view,
-            controller,
+            controller: Rc::new(controller),
             environment,
             scripts: Rc::default(),
             characters: Rc::default(),
@@ -403,7 +404,7 @@ impl WebView {
     /// Lets the browser draw beside the window's visible part, and shows it over the window's own picture once its page
     /// has drawn something. A browser that is not visible to itself draws nothing, and would be empty at first.
     fn show_once_painted(&self) -> Result<(), String> {
-        let (covered, controller, parent) = (self.covered.clone(), self.controller.clone(), self.parent as usize);
+        let (covered, controller, parent) = (self.covered.clone(), Rc::downgrade(&self.controller), self.parent as usize);
         let begun = self.loading.clone();
         let hears = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
             let Some(args) = args else { return Ok(()) };
@@ -419,7 +420,9 @@ impl WebView {
                 && covered.take().is_some()
             {
                 note("the page is drawn");
-                if let Some((width, height)) = shell::client_size(parent as HWND) {
+                if let Some((width, height)) = shell::client_size(parent as HWND)
+                    && let Some(controller) = controller.upgrade()
+                {
                     unsafe { controller.SetBounds(bounds_at(0, width, height)) }?;
                 }
             }

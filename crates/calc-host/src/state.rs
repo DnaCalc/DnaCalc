@@ -344,7 +344,9 @@ pub struct HostState {
     pub(crate) observe_requested_calculation: bool,
     pub(crate) calculation_source: Option<calc_engine::contract::CommandId>,
     pub(crate) calculation_cancelled: bool,
+    /// The latest [`crate::recalc::MOST_CALC_EVENTS`] at least, and no more than twice as many.
     pub(crate) calc_events: Vec<calc_engine::CalcEvent>,
+    pub(crate) last_calculation_admission: Option<calc_engine::contract::AdmissionReceipt>,
     pub(crate) called_values: std::cell::RefCell<crate::conditional::CalledValues>,
     /// What `Worksheet.EnableSelection` keeps a person from selecting while a sheet is protected: locked cells, and
     /// unlocked ones. No file keeps it. The last says that it was set while the sheet was protected.
@@ -995,6 +997,7 @@ impl HostState {
             mode_followed: None,
             resume_requested: false,
             calc_events: Vec::new(),
+            last_calculation_admission: None,
             called_values: Default::default(),
             unselectable: Default::default(),
             published: None,
@@ -1396,7 +1399,7 @@ impl HostState {
             0
         }
     }
-    /// Drains the recorded calculation event stream.
+    /// Takes the calculation events since the last call. An owner that seldom asks finds the latest ones.
     pub fn take_calculation_events(&mut self) -> Vec<calc_engine::CalcEvent> {
         std::mem::take(&mut self.calc_events)
     }

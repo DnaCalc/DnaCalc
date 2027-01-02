@@ -73,7 +73,7 @@ function New-AggregateBook($Job){
     }
 }
 
-function Write-FanBook($Job,[scriptblock]$WriteRows,[string]$DefinedNames='',$ExtraSheets=@(),$SpillTemplate=$null){
+function Write-FanBook($Job,[scriptblock]$WriteRows,[string]$DefinedNames='',$ExtraSheets=@(),$SpillTemplate=$null,$TableParts=@()){
     $rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships'
     $ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'
     function Write-Part($Name,$Content){
@@ -99,6 +99,17 @@ function Write-FanBook($Job,[scriptblock]$WriteRows,[string]$DefinedNames='',$Ex
             $types='<Override PartName="/xl/metadata.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml"/>'
             $links='<Relationship Id="rMeta" Type="'+$rel+'/sheetMetadata" Target="metadata.xml"/>'
         }
+        $tableTail=''
+        if($TableParts.Count){
+            $refs=for($part=1;$part -le $TableParts.Count;$part++){
+                Write-Part "xl/tables/table$part.xml" $TableParts[$part-1]
+                $types+='<Override PartName="/xl/tables/table'+$part+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>'
+                '<Relationship Id="rId'+$part+'" Type="'+$rel+'/table" Target="../tables/table'+$part+'.xml"/>'
+            }
+            Write-Part 'xl/worksheets/_rels/sheet1.xml.rels' ('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+($refs -join '')+'</Relationships>')
+            $list=foreach($part in 1..$TableParts.Count){'<tablePart r:id="rId'+$part+'"/>'}
+            $tableTail='<tableParts xmlns:r="'+$rel+'" count="'+$TableParts.Count+'">'+($list -join '')+'</tableParts>'
+        }
         $id=1
         foreach($tab in $ExtraSheets){
             $id++
@@ -119,7 +130,7 @@ function Write-FanBook($Job,[scriptblock]$WriteRows,[string]$DefinedNames='',$Ex
             '<Relationship Id="rId1" Type="'+$rel+'/worksheet" Target="worksheets/sheet1.xml"/>'+$links+'</Relationships>')
         $xml=[Text.StringBuilder]::new('<worksheet xmlns="'+$ns+'"><sheetData>')
         & $WriteRows $xml
-        Write-Part 'xl/worksheets/sheet1.xml' $xml.Append('</sheetData></worksheet>').ToString()
+        Write-Part 'xl/worksheets/sheet1.xml' $xml.Append('</sheetData>'+$tableTail+'</worksheet>').ToString()
     } finally {$zip.Dispose()}
 }
 
@@ -139,18 +150,19 @@ function Read-FanPoint($Job,[string]$Line,$Threads){
         if($phase -ne 'save'){$phases[$phase+'_published']=$r.($phase+'_published')}
     }
     # The fan oracle counts checked B cells. Spill cases also publish their C anchors.
-    if($Job.textScan -or $Job.calendar -or $Job.sheetRefs -or $Job.areas -or $Job.branches -or $Job.window -or $Job.wave -or $Job.rank -or $Job.interleave -or $Job.span -or $Job.orderStats -or $Job.roles -or $Job.criteria -or $Job.histogram -or $Job.gather -or $Job.grouping -or $Job.names){
+    if($Job.levelGrid -or $Job.implicit -or $Job.extract -or $Job.records -or $Job.trials -or $Job.textScan -or $Job.calendar -or $Job.sheetRefs -or $Job.areas -or $Job.branches -or $Job.window -or $Job.wave -or $Job.rank -or $Job.interleave -or $Job.span -or $Job.orderStats -or $Job.roles -or $Job.criteria -or $Job.histogram -or $Job.gather -or $Job.grouping -or $Job.names){
         $expected=if($Job.wave -or $Job.span){2*$Job.outputs}
             elseif($Job.histogram -or $Job.gather -or $Job.grouping -or $Job.nameSpill){1}
             elseif($Job.names -and ($Job.shape -in 'split','shared' -or $Job.shape.StartsWith('at'))){$Job.outputs+1}
             elseif($Job.names -and $Job.shape.StartsWith('cells')){$Job.outputs+$Job.cols+1}
-            elseif($Job.textScan -or $Job.calendar -or $Job.sheetRefs -or $Job.rank -or $Job.interleave -or $Job.orderStats){$Job.anchors}
+            elseif($Job.levelGrid -or $Job.implicit -or $Job.extract -or $Job.records -or $Job.trials -or $Job.textScan -or $Job.calendar -or $Job.sheetRefs -or $Job.rank -or $Job.interleave -or $Job.orderStats){$Job.anchors}
             else{$Job.outputs}
         foreach($phase in 'edit','restore','reedit'){
             $seconds=$r.($phase+'_s')
             $sent=$r.($phase+'_dispatch_s')
             if($null -eq $seconds -or $null -eq $sent -or $sent -lt 0 -or $sent -gt $seconds -or
-                $r.($phase+'_published') -ne $expected){throw "Invalid edit cycle result for $phase"}
+                $r.($phase+'_published') -lt $expected -or
+                $r.($phase+'_published') -gt ($expected+[int]$Job.optional)){throw "Invalid edit cycle result for $phase"}
             $phases[$phase]=1e6*$seconds
             $phases[$phase+'_published']=$r.($phase+'_published')
             $phases[$phase+'_dispatch']=1e6*$sent
@@ -159,7 +171,10 @@ function Read-FanPoint($Job,[string]$Line,$Threads){
     if($Job.span -and ($r.first_published -ne (2*$Job.rows+$Job.cols) -or $r.full_published -ne (2*$Job.rows+$Job.cols))){
         throw 'Expected all active and passive formulas in full calculation'
     }
-    if(($Job.textScan -or $Job.calendar -or $Job.sheetRefs -or $Job.orderStats -or $Job.names -or $Job.rank -or $Job.interleave) -and ($r.first_published -ne $expected -or $r.full_published -ne $expected)){
+    if($Job.implicit -or $Job.trials){
+        $expected+=$Job.helpers
+    }
+    if(($Job.levelGrid -or $Job.implicit -or $Job.extract -or $Job.records -or $Job.trials -or $Job.textScan -or $Job.calendar -or $Job.sheetRefs -or $Job.orderStats -or $Job.names -or $Job.rank -or $Job.interleave) -and ($r.first_published -ne $expected -or $r.full_published -ne $expected)){
         throw 'Unexpected published formula count in full calculation'
     }
     if($Job.wave -and ($r.first_published -ne $expected -or $r.full_published -ne $expected)){

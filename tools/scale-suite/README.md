@@ -19,8 +19,13 @@ See the measurements and reproduction commands for
 [conditional chains and totals](BRANCHES.md),
 [unions and intersections](AREAS.md),
 [looking up worksheets](TABS.md),
-[working days and holidays](CALENDAR.md) and
-[matching text with SEARCH and FIND](TEXTSCAN.md).
+[working days and holidays](CALENDAR.md),
+[matching text with SEARCH and FIND](TEXTSCAN.md),
+[What-If Analysis data tables](TRIALS.md),
+[structured references in Excel tables](RECORDS.md),
+[extracting characters from shared text](EXTRACT.md),
+[implicit intersection and recalculation](IMPLICIT.md) and
+[dependency levels around array formulas](LEVELS.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -1207,3 +1212,291 @@ M + K ≤ 32,766. Keep N × M × K ≤ 33,554,432. For SEARCH with U
 above 122 or with toggle, reverse, spot or stripe keep the product
 ≤ 1,048,576. The suite checks all B values and DNA formula counts.
 Excel must leave the next B cell blank.
+
+## What-If Analysis data tables
+
+[Results and commands](TRIALS.md) · [Generator](trials.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Trials -Shapes 'stack,separate,plain,plain-separate' -Readers 64 -Inputs '1,8,64' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -Trials -Shapes 'column,row,both,copy-column,copy-row,copy-both' -Readers 64 -Inputs '1,8,64' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -Trials -Shapes 'column-sum32,column-one32,row-sum32,row-one32' -Readers 64 -Inputs '1,8,64' -Runs 3 -Excel
+```
+
+N (`-Readers`) counts result cells across all tables. Each cell in
+B reads one result starting in column E, in row order from left to
+right. A1 is an ordinary input to the model. It changes from 1 to 2,
+back to 1 and then to 2 again. Each B result must equal its row plus
+A1 at each step. The file stores zero in every data table result
+before calculation. A cached zero can never pass.
+
+### Splitting a table
+
+M (`-Inputs`) counts vertically stacked tables of N/M trials each.
+Each substitutes the values in column D into an input cell in C.
+
+* `stack` uses C1 for every table. `separate` uses a different cell in column C for each table.
+  The model adds A1 to the substituted input.
+* `plain` and `plain-separate` use ordinary formulas at the same
+  positions. Each result adds its row's trial value to its header.
+  Every input in C holds zero outside the trial.
+* `link` adds one formula in G1 between A1 and every header.
+  `quiet` moves the addition of A1 into B so the edit reaches no
+  table. `touch` keeps the addition in just the first header.
+  `frontK` or `backK` keep it in the first or last K headers.
+  The other rows add A1 in B. K can be a power of two from 1 to
+  256 and cannot exceed M.
+
+### Changing the shape of a table
+
+M is the width of one grid of N/M rows. `column` substitutes a
+different value into C1 for each row and reads M formulas across
+the top. `row` substitutes a different value for each column and
+reads one formula per row on the left. `both` substitutes into C1
+and C2 and reads one corner formula, C1 × M + C2 + A1. Prefix any
+of the three with `copy-` for ordinary arithmetic in the same grid.
+
+Append `-sumH` or `-oneH` to a grid case for H equal to 1, 8, 32 or
+128. H helper formulas in UB each read C1. UA1 either sums all H
+results and divides by H or reads the first result only. The model
+uses UA1 in place of C1. This keeps the number of output cells and
+the size of the model fixed while changing how much of it is needed.
+
+### Changing which formulas contribute
+
+Here M counts extra formulas in G alongside one vertical table.
+For `idle` they read an unrelated zero in C2. For `fan` they all
+read C1. In `chain` each reads its predecessor starting from C1.
+None of these three models uses G. For `head` and `tail` the model
+uses the first or last result of the fan. For `total` it takes the
+sum divided by M. For `walk` it uses the last result of the chain.
+
+Use N from 4 to 4,096 and M from 1 to 2,048. M must divide N for
+stacks and grids. For stacks keep N × M at most 262,144.
+Limit grids to 512 columns and N × H to 65,536.
+For the extra formulas in G keep N × M at most 131,072.
+
+## Structured references in Excel tables
+
+[Results and commands](RECORDS.md) · [Generator](records.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Records -Shapes 'field-last-wide,text-last-wide,map-last-wide,once-last-wide' -Readers '16,128' -Inputs '8,512' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -Records -Shapes 'field-last-wide-p1,field-last-wide-p128,field-last-solo-p128,address-last-wide-p128' -Readers 128 -Inputs '16,1024' -Runs 3 -Excel
+```
+
+Use `method-position-layout` and optionally append `-id` or `-pK`.
+N (`-Readers`) is the number of B results. M (`-Inputs`) is the
+number of field headings, starting in C1. A1 goes from 1 to 2, back
+to 1 and then to 2. Every B result must equal its row plus A1.
+
+### Layout and position
+
+* `wide` puts all M fields in one Excel table named Ledger.
+  Headers are Key0001, Key0002 and so on. Row 2 holds 1 through M.
+  `early` and `late` pad the names with 96 copies of `x` after or
+  before the digits, keeping their length constant.
+* `solo` includes only the selected column in Ledger. All other
+  headings and values stay in place, outside the table. `split`
+  creates M adjacent one-column tables named Ledger_0001 and so on.
+* `first`, `middle` and `last` read field 1, the midpoint rounded up
+  or field M. The formula subtracts the field number and adds the row
+  and A1. `live` changes the last value to a formula adding A1 to M.
+  The result must then follow A1 solely through this cell.
+* `flip` and `reverse` switch between the first and last fields on
+  each edit. `cycle` advances each reader one field on edit and wraps
+  around. Use these with text, map, local or whole and at least two
+  fields for flip and reverse. They require a layout other than solo.
+
+### Methods
+
+| Method | Formula under test |
+| --- | --- |
+| field, span | SUM of the field or a range with that field at both ends |
+| pick, whole | INDEX of the field or of the table's #Data section. For a changing position across split tables, whole uses the ordinary row range |
+| address | SUM with a direct A1-style cell reference |
+| text, local | SUM of INDIRECT using the structured name or an A1-style address |
+| map | One spill evaluating the structured INDIRECT inside MAP over SEQUENCE |
+| once, let | One spill adding SEQUENCE to a single lookup, optionally bound with LET |
+| row, line, point | INDEX by row in one field, the #Data section or an ordinary column range |
+| this | A structured #This Row reference alongside the table |
+
+The last four methods extend the table through row N. The selected
+field holds the field number plus the row number. Other columns are
+empty below row 2. B1 checks A1 directly because it sits beside
+the headings. Use first, middle or last for these methods.
+
+For individual formulas, `-id` replaces ROW() with its integer value
+except for this, which has no ROW(). `-pK` cycles through K formula
+texts that add and subtract the same five-digit number. Choose K
+between 1 and the number of data readers. Both options preserve the
+answers. Spill methods take neither suffix.
+
+Use 4–8,192 results and 1–4,096 headings. Limit split to 256 headings.
+Keep N × M at most 1,048,576 or 262,144 for early and late.
+
+## Extracting characters from shared text
+
+[Results and commands](EXTRACT.md) · [Generator](extract.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Extract -Shapes 'head-vector-v2,tail-vector-v2,tail-vector-v1,tail-once-v2' -Readers '16,256' -Inputs '512,16384' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -Extract -Shapes 'walk-vector-v2,back-vector-v2,walk-cells-v2' -Readers '64,512' -Inputs '1024,8192' -Runs 3 -Excel
+```
+
+Use `operation-form-version` with an optional suffix. N (`-Readers`)
+counts B results and M (`-Inputs`) counts UTF-16 units in C1. Use
+4–16,384 results and 8–32,767 units. Keep N × M at most 33,554,432.
+A1 goes from 1 to 2, back to 1 and again to 2. Each result must
+equal its row plus A1. The default text starts with AB and ends
+with BA so that CODE of the selected letter minus 64 returns A1.
+
+| Operation | What changes |
+| --- | --- |
+| head, tail | MID reads one character at A1 from the start or end |
+| left, right | Take A1 characters, then read the innermost letter |
+| short | LEN of the last A1 − 1 characters, plus one |
+| empty, past | MID takes zero characters near the end or one beyond it. Require length zero |
+| len | Subtract the known length from LEN and add A1 |
+| midb, rightb, lenb | ASCII controls using the B variants of tail, right and len |
+| atK | MID at A1 plus the nearest even offset at or below K percent of M − 2. Use integer K from 0 through 100 |
+| walk, back | MID moves forward or backward by one position per row, wrapping after M − 1 positions |
+
+The last three position selectors use alternating AB. For walk and back,
+the formula adjusts for the parity of the offset. `cells` uses individual
+formulas with ROW(). `map` uses one MAP over SEQUENCE. `vector` passes
+an array of positions or counts to the function by adding zero times
+SEQUENCE to A1. `once` evaluates one scalar expression and adds SEQUENCE.
+Use walk and back without once, and len and lenb without vector.
+
+`v1` omits the workbook version extension. `v2` sets CompatibilityVersion
+2. The Excel run checks the opened version. Optional suffixes change C1.
+
+* `wide`, `single` and `pair` replace the ASCII padding with U+4E2D,
+  one U+1F600 plus ASCII, or as many U+1F600 as fit plus any leftover
+  ASCII. Each supplementary character takes two UTF-16 units. Adjust
+  LEN and MID expectations for the workbook version.
+* `live` makes C1 a formula that changes both end letters with A1.
+  B reads only C1. Use with head, tail, left or right and omit vector.
+
+Use the B variants, atK, walk and back without suffixes.
+
+## Implicit intersection and recalculation
+
+[Results and commands](IMPLICIT.md) · [Generator](implicit.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Implicit -Shapes 'at-outside-right-chain16,at-outside-right-table-chain16,at-outside-right-extra-chain16,point-outside-right-chain16' -Readers '16,128' -Inputs '2,64' -Runs 3 -Excel
+```
+
+Use `method-source-place`, then an optional range modifier, then an
+optional helper suffix. N (`-Readers`) is the number of rows starting
+at row 2. M (`-Inputs`) counts extra source rows below them. The
+full reference covers N + M rows. Each reader should select just
+its own row. A1 goes from 1 to 2, back to 1 and again to 2. Every B
+value including the extra check in B1 must equal its row plus A1.
+
+| Method | Read in row i |
+| --- | --- |
+| point | The same row of the source column |
+| legacy, abs | An ordinary range in arithmetic or inside ABS |
+| at, marked | Explicit @ on the range, stored as SINGLE. Only marked uses a one-cell dynamic array for the reader |
+| index | INDEX at ROW() minus one |
+| name | A workbook name for the range in arithmetic |
+| column | The entire column in arithmetic |
+| this, field | Ledger's Amount field with #This Row or with legacy intersection |
+| anchor, hash | Explicit @ on a spill reference or INDEX into that spill |
+
+Use `right` for C, `left` for A, or `other` for column C of a separate
+sheet. Exclude left for column and other for spill. Use anchor and hash
+only with spill. Source values start at 2. A changing source cell adds
+A1 to its row number. Where the selected source is fixed, B adds A1.
+
+| Source | Contents |
+| --- | --- |
+| outside, last | Only the first or last extra row changes. Other rows are literals |
+| inside | Only the last selected row changes. Other rows are literals |
+| live | Every source row changes |
+| head, tail | Only the first N or the last M change. The rest calculate ROW() |
+| pad | The first N are literals and the last M change |
+| cold, values | All ROW() formulas or all literals |
+| blank | N literals followed by M blanks |
+| spill | One changing SEQUENCE fills all N + M rows |
+
+### Range modifiers
+
+* `trim` drops the M extra rows from the reference. `uK` cycles
+  through K endpoints, shortening by zero through K minus one rows.
+  K cannot exceed N or M + 1. Omit uK with name.
+* `table` adds an Excel table exactly covering the source and its
+  heading. `minus` or `extra` ends the table one row earlier or later.
+  `under` or `over` instead ends the reference one row earlier or later.
+  These five options require right and exclude blank and spill.
+* Use this and field with table. The only modifier for point is table.
+  Omit modifiers for column, anchor and hash.
+
+### Following the selected value through other formulas
+
+By default B reads the source directly. Append `-chainK` to put
+the reader in D, then K minus one formulas to its right, each adding
+one to the previous cell. B reads the last cell and subtracts K minus
+one. Alternatively `-viaK` puts one reader in D and adds the sum of
+SEQUENCE(K) minus its known total. Use via0 for no added work.
+
+The suite checks the exact first and full publication counts. On
+each edit it checks that all required results are published and
+allows additional publications only up to the number of unchanged
+helpers potentially reached through the input ranges. Actual counts
+are in the DNA samples. This allows subsequent engines to avoid
+unnecessary work without failing the test.
+
+Use N from 4 to 4,096 and M from 1 to 16,384. Limit N to 1,024 for
+marked and keep N × (N + M) at most 8,388,608. For chains use K from
+1 to 128 and N × K at most 16,384. For via use K from 0 to 4,096 and
+N × K at most 1,048,576.
+
+## Dependency levels around array formulas
+
+Vary the number of rows N (`-Readers`) and length of a chain M (`-Inputs`)
+independently. Compare a long dependency path with a one-formula change
+that keeps all values and formula counts intact. See [results](LEVELS.md).
+
+```powershell
+./tools/scale-suite/run.ps1 -LevelGrid -Shapes 'mix-array,mix-array-cut1,mix-plain,deep-array' -Readers '64,256' -Inputs '256,2048' -Threads 4 -Runs 3 -Excel -Out target/levels
+./tools/scale-suite/run.ps1 -LevelGrid -Shapes 'mix-array,mix-array-cut1,mix-plain,deep-array' -Readers '64,256' -Inputs '256,2048' -Threads 1 -Runs 3 -Out target/levels-serial
+```
+
+Use `layout-kind[-strideK|-packK|-frontK][-cutL][-workW]`. Replace the
+capital letters with positive integers. B1 starts at 1 + A1, then each B
+through row M adds one to the previous value. With `cutL` just the first
+of the last L formulas restarts at ROW() + A1. Both chains still change.
+
+In the next N rows, C, D and E each return the row number plus A1, either
+directly or via the last seed in B (subtracting M).
+
+| Layout | Columns using the last seed |
+| --- | --- |
+| `mix` | C |
+| `swap` | D |
+| `flat` | None |
+| `deep` | C, D and E |
+| `climb` | First C, then each subsequent C adds one to the previous C |
+
+* `plain` uses ordinary formulas. `array` stores exactly the same E
+  expression as a one-cell dynamic array. `cse` uses an array formula
+  without dynamic array metadata. `one` and `spill` use SEQUENCE with
+  the same starting value and one or two columns respectively.
+* By default all E cells in those rows use the specified kind. For any
+  kind except `plain`, `strideK` selects every Kth row starting at the
+  first. `packK` and `frontK` select the same count together at the end
+  or start. Unselected cells use ordinary formulas.
+* `workW` adds SUM(SEQUENCE(W)) to each C and subtracts W(W+1)/2.
+
+Each new B returns C if C, D and E agree and any spill child F equals
+C + 1. Otherwise it returns zero. The suite checks all M + N values in B
+against row number plus A1, including the edit cycle 1 → 2 → 1 → 2.
+There are M + 4N formula anchors.
+
+Use 4–4,096 rows, 1–16,384 seeds, K ≤ N, L < M, W ≤ 4,096 and
+N × W ≤ 1,048,576. N × M (N × (M + N) for `climb`) must be at most
+33,554,432.

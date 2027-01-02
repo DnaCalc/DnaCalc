@@ -1698,9 +1698,7 @@ fn stage_slice<T>(
         host.transformed_calculation_scope = transformed_scope;
     }
     host.calculation_cancelled = false;
-    host.calc_events.push(calc_engine::CalcEvent::Committed {
-        revision: host.model.revision(),
-    });
+    host.keep_calc_events([calc_engine::CalcEvent::Committed { revision: host.model.revision() }]);
     let superseded_recalc = host.work.as_ref().map(|work| work.tick());
     if changes_inputs
         || batch.operations.iter().any(|op| matches!(op, WorkbookOp::RetargetExternalBook { .. }))
@@ -1869,9 +1867,7 @@ fn restore_inner(
     }
     host.engine = engine.into();
     host.calculation_cancelled = false;
-    host.calc_events.push(calc_engine::CalcEvent::Committed {
-        revision: host.model.revision(),
-    });
+    host.keep_calc_events([calc_engine::CalcEvent::Committed { revision: host.model.revision() }]);
     let superseded_recalc = host.work.as_ref().map(|work| work.tick());
     host.inputs_changed_since_open = true;
     host.axis_edits = axis_edits;

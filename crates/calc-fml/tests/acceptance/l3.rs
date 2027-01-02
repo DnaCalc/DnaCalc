@@ -389,6 +389,11 @@ fn three_d_references_reach_the_functions_that_take_them() {
             ("=MAX(Ja:Ma!A:A)", "B45", n(3.0)),
             ("=VARP(Ja:Ma!A1)", "B46", n(0.666666666666667)),
             ("=STDEVA(Ja:Ma!A1:B1)", "B47", n(7.72010362624751)),
+            // A branch that hands the reference on to a function that takes none (family three-d, 129 to 132).
+            ("=ISERROR(IF(FALSE,1,Ja:Ma!A1))", "B53", b(true)),
+            ("=ERROR.TYPE(IF(FALSE,1,Ja:Ma!A1))", "B54", n(3.0)),
+            ("=ERROR.TYPE(IFERROR(NA(),Ja:Ma!A1))", "B55", n(3.0)),
+            ("=ERROR.TYPE(CHOOSE(2,1,Ja:Ma!A1))", "B56", n(3.0)),
             // dc-10y, measured on 2026-10-25 (compile.rs, THREE_D_TAKEN).
             ("=SMALL(Ja:Ma!A1,1)", "B48", n(1.0)),
             ("=GEOMEAN(Ja:Ma!A1)", "B49", n(1.8171205928321397)),
