@@ -39,31 +39,36 @@ for menu in "DNA Calc" File Edit View Window Help; do
 done
 
 # The page's bar: it takes the window along, a double click makes the window larger and smaller, and its buttons answer.
-ours 'set position of window 1 to {40, 60}' >/dev/null
-ours 'set size of window 1 to {1000, 640}' >/dev/null
+# `at` gives a place in the window. The free part of the bar is left of the views.
+at() { local x y; read -r x y < <(ours 'get position of window 1' | tr -d ,); echo "$((x + $1)) $((y + $2))"; }
+free() { at 640 20; }
+ours 'set position of window 1 to {20, 40}' >/dev/null
+ours 'set size of window 1 to {1000, 540}' >/dev/null
 sleep 2
-"$mouse" drag 560 80 620 120
+picture 3-smaller 1
+read -r x y < <(free)
+"$mouse" drag "$x" "$y" $((x - 60)) $((y + 40))
 sleep 2
-is "the bar takes the window along" "$(frame)" "100, 100, 1000, 640"
-"$mouse" double 620 120
-sleep 3
-[ "$(frame)" != "100, 100, 1000, 640" ] && say ok "a double click makes the window larger" || say WRONG "a double click did nothing"
-picture 3-zoomed 1
 read -r x y < <(ours 'get position of window 1' | tr -d ,)
-"$mouse" double $((x + 620)) $((y + 20))
+# The window starts to move after a few pixels.
+if [ "$x" -ge -46 ] && [ "$x" -le -34 ] && [ "$y" -ge 74 ] && [ "$y" -le 86 ]; then say ok "the bar takes the window along"; else say WRONG "the bar took the window to $x, $y, and not to about -40, 80"; fi
+ours 'set position of window 1 to {20, 40}' >/dev/null
+sleep 1
+small=$(frame)
+"$mouse" double $(free)
 sleep 3
-is "another one gives it its size back" "$(frame)" "100, 100, 1000, 640"
-"$mouse" click 560 400
-"$mouse" key 53
-picture 4-before-click 1
-# File is the first button after the program's name.
-"$mouse" click 300 120
-picture 5-file-button 2
+[ "$(frame)" != "$small" ] && say ok "a double click makes the window larger" || say WRONG "a double click did nothing"
+picture 3-zoomed 1
+"$mouse" double $(free)
+sleep 3
+is "another one gives it its size back" "$(frame)" "$small"
+"$mouse" click $(at 757 20)
+picture 4-views 2
 "$mouse" key 53
 sleep 1
 
 # A change puts a dot in the red button, and closing asks on the window itself.
-"$mouse" click 560 420
+"$mouse" click $(at 540 360)
 is "no dot before a change" "$(edited)" false
 "$mouse" type 42
 "$mouse" key 36
@@ -82,7 +87,7 @@ is "Escape keeps the workbook open" "$(ours 'get count of sheets of window 1'), 
 picture 8-full-screen 5
 "$mouse" key 3 cmd,ctrl
 sleep 5
-is "the size is the same after full screen" "$(frame)" "100, 100, 1000, 640"
+is "the size is the same after full screen" "$(frame)" "$small"
 osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'
 picture 9-dark 4
 osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to false'
@@ -90,7 +95,7 @@ osascript -e 'tell application "System Events" to tell appearance preferences to
 # Quit, Don't Save, and the next start has the window where it was.
 "$mouse" key 12 cmd
 sleep 3
-ours 'click button 3 of sheet 1 of window 1' >/dev/null
+ours 'click (first button of sheet 1 of window 1 whose title begins with "Don")'
 sleep 5
 if pgrep -f "$app/Contents/MacOS" >/dev/null; then
   say WRONG "Quit and Don't Save ended the program"
@@ -101,7 +106,7 @@ else
   say ok "Quit and Don't Save end the program"
 fi
 start
-is "the next start has the same place and size" "$(frame)" "100, 100, 1000, 640"
+is "the next start has the same place and size" "$(frame)" "$small"
 ours 'set frontmost to true' >/dev/null
 picture 11-second-start 1
 ours 'click menu item "Open Recent" of menu 1 of menu bar item "File" of menu bar 1' >/dev/null
