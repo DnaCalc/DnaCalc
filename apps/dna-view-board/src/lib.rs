@@ -4,6 +4,7 @@
 //! that places the block. Moving a card enters one value in the row's own cell, like typing it there.
 
 mod edits;
+mod figures;
 mod lanes;
 mod model;
 mod overview;
@@ -122,6 +123,7 @@ fn board(part: PartContext) -> impl IntoView {
         }
     };
     let reading = reading::follow(session, state);
+    provide_context(figures::follow(session, state, reading));
     let empty = Memo::new(move |_| reading.lists.with(|lists| lists.as_ref().map(|lists| lists.all.is_empty())));
     let making = Memo::new(move |_| empty.get() == Some(true) || state.source.with(|name| name.as_deref() == Some("")));
     let over = Memo::new(move |_| reading.gone.with(Option::is_none) && (state.overview.get() || reading.plan.with(Option::is_none)));
@@ -141,6 +143,7 @@ fn board(part: PartContext) -> impl IntoView {
                 _ => view! {
                     {tools::bar(session, state, reading)}
                     {move || waits.get().then(|| view! { <p class="dna-board-waits" data-board="waits" role="status">"This workbook calculates when you press F9, and it changed since. Until then the lanes and totals can be old."</p> })}
+                    {figures::head(session, state, reading)}
                     {move || match (ready.get(), over.get()) {
                         (false, _) => reading_note("Reading the list"),
                         (_, true) => overview::page(session, state, reading).into_any(),
@@ -161,3 +164,5 @@ fn reading_note(text: &'static str) -> AnyView {
 mod page;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod reviewed;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod figured;

@@ -1262,11 +1262,16 @@ pub(crate) fn pivots_follow(host: &HostState, table: &Table, name: Option<&str>)
     Ok(changed.then(|| CellEdit::Pivots(std::sync::Arc::new(pivots))))
 }
 /// What the copy `id` of the table `name` is called: `Table1` gives `Table13` and then `Table14` (Excel 16.0.20729). A name
-/// that would be a cell's address gets what a new table's would: `K` gives `K3_`.
+/// that would be a cell's address gets a `_` before its number: `K` gives `K_3` and then `K_4`, and `K_` gives `K__3`
+/// (16.0.20729, set 33 of 2 January 2027).
 pub(crate) fn name_of_copy(host: &HostState, tables: &[Table], id: u32, name: &str) -> String {
     let plain = calc_doc_model::table_display_name(name, |_| false) == name;
-    (id + 1..).map(|number| format!("{name}{number}"))
-        .map(|name| if plain { calc_doc_model::table_display_name(&name, |_| false) } else { name })
+    // `K_3` is no address, so the one underline that K_ has doesn't count.
+    let address = |number: u32| {
+        let name = format!("{}{number}", name.strip_suffix('_').unwrap_or(name));
+        plain && calc_doc_model::table_display_name(&name, |_| false) != name
+    };
+    (id + 1..).map(|number| format!("{name}{}{number}", if address(number) { "_" } else { "" }))
         .find(|name| !tables.iter().any(|table| table_has_name(table, name)) && !crate::sheet_copy::names_hold(host, name))
         .expect("a free name")
 }

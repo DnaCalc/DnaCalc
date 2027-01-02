@@ -80,6 +80,7 @@ fn head(state: State, drawn: &Drawn, at: usize, lane: Option<&Group>) -> impl In
     let total = drawn.plan.total.and(place).map(|place| place.total.clone());
     let of = drawn.plan.total.map(|column| format!("Total of {}", drawn.source.columns[column]));
     let every = lane.is_none().then(|| drawn.other.len() + drawn.lanes.len() <= 60);
+    let figures = lane.map(|lane| crate::figures::lane(lane.entry.clone()));
     view! {
         <header>
             <strong>{lane_name(drawn, lane)}</strong>
@@ -89,6 +90,7 @@ fn head(state: State, drawn: &Drawn, at: usize, lane: Option<&Group>) -> impl In
                 <button type="button" class="dna-board-quiet" data-board="every" on:click=move |_| state.every.set(true)>"Show each"</button>
             })}
         </header>
+        {figures}
     }
 }
 
@@ -318,6 +320,7 @@ fn card(session: Session, state: State, drawn: &Arc<Drawn>, at: usize, band: Opt
                 event.stop_propagation();
             }>
             <h3>{heading}</h3>
+            {crate::figures::card(row)}
             <dl>{fields}</dl>
         </article>
     }

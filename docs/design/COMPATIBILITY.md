@@ -60,6 +60,7 @@ WEBSERVICE and IMAGE fetch from the network, and macro security has a say in tha
 | An answer that depends on chance, or on what Excel calculated before | We keep one steady answer, or decline (owner, 1 January 2027). No workbook can rely on Excel's. Each kind, with the version of Excel, an example and both answers, is on the page for users, [steady answers](../user/steady-answers.md); the test workbooks are in [`known-differences.tsv`](../../crates/calc-host/tests/fixtures/engine/known-differences.tsv). A new kind goes into both |
 | An answer that depends on one computer | We decline: the short month name in a few calendars that a number in the format chooses |
 | Apply Names where a LET or LAMBDA name has the same spelling | The reference stays as it is. Excel writes the name there too, which changes the result without a message ([set 32](../reviews/codex-answers.md)) |
+| A name of the workbook where a tab has the file's own name and a name of its own with that spelling | The formula bar and macros show `=[0]!Robins`. Excel shows `=Birds.xlsx!Robins` for both, and Enter without typing then changes the result without a message ([set 33](../reviews/codex-answers.md)). FORMULATEXT gives Excel's text, as it is a result |
 | RANDARRAY with a bound that is an overflow | We decline. Excel's numbers lie outside the bounds |
 | Near ties in FORECAST.ETS and its seasons | Left as they are, where the choice hangs on the last digits of the history |
 

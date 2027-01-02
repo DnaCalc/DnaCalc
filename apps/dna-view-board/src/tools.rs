@@ -86,6 +86,7 @@ pub(crate) fn bar(session: Session, state: State, reading: Reading) -> impl Into
             <span class="dna-board-more" data-board="rows" role="status">{count}</span>
             <span class="dna-board-gap"></span>
             {move || read.get().map(|_| fields(session, state, reading))}
+            {(!state.own).then(|| move || read.get().map(|_| crate::figures::menu(session, state, reading)))}
             <button type="button" data-board="columns" aria-pressed=move || state.overview.get().to_string()
                 title="What each column holds, and what could make lanes" on:click=move |_| state.overview.update(|overview| *overview = !*overview)>"Columns"</button>
             <button type="button" data-board="row-panel" aria-pressed=move || row::shown(session).to_string()
