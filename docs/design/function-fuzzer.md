@@ -159,8 +159,10 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    whose visit got no answer at all is set aside for six hours. A question the service bars, because it missed a
    deadline within the hour, is left out. When the service itself has trouble the run waits three minutes, at most
    three times.
-6. **A new kind of difference is made simple** by cutting it down against Excel, 64 cuts at a time, and asked once more
-   in a workbook of its own. Only then is it a finding.
+6. **A new kind of difference is made simple** by cutting it down against Excel, up to 64 cuts at a time.
+   During that search the fuzzer tries each formula with the same cells only once. Asking to type an
+   argument can leave the question unchanged, for example when it is a range. The final question
+   is asked again in a workbook of its own. Only then is it a finding.
 
 ## What it leaves
 

@@ -154,7 +154,12 @@ impl Reduce for Simpler<'_> {
     }
 
     fn name(&self, case: &Case) -> u64 {
-        case.key()
+        // Typing an argument can leave the very same question on the sheet.
+        // A range still occupies cells and an array is already in the formula.
+        match case.alone() {
+            Ok((cells, formula)) => smart_fuzz::hash64(format!("{formula}|{}", Value::Object(cells)).as_bytes()),
+            Err(_) => case.key(),
+        }
     }
 }
 
@@ -174,6 +179,40 @@ fn put(arg: &mut Value, rows: Vec<Vec<Value>>) {
 mod tests {
     use super::*;
     use crate::fuzz::domain::DomainSpec;
+
+    #[test]
+    fn a_cut_changes_the_question_only_if_it_changes_the_formula_or_the_cells() {
+        let spec = DomainSpec::for_function("SUM").unwrap();
+        let simpler = Simpler { spec: &spec.merged };
+        let mut case = Case {
+            function: "SUM".to_owned(),
+            args: vec![json!({"range": [[hex_f64(5.0)]]}), json!([[hex_f64(3.0)]]), hex_f64(2.0)],
+            typed: 0,
+            edge: false,
+        };
+        let initial = simpler.name(&case);
+        case.typed = 0b011;
+        assert_eq!(simpler.name(&case), initial);
+        case.typed = 0b111;
+        assert_ne!(simpler.name(&case), initial);
+        case.typed = 0;
+        case.args[0]["range"][0][0] = hex_f64(6.0);
+        assert_ne!(simpler.name(&case), initial);
+
+        // INDIRECT can spell the address in a cell or in the formula.
+        let spec = DomainSpec::for_function("INDIRECT").unwrap();
+        let simpler = Simpler { spec: &spec.merged };
+        let target = Case {
+            function: "INDIRECT".into(),
+            args: vec![json!({"range": [[hex_f64(5.0)]], "join": ":"})],
+            typed: 0,
+            edge: false,
+        };
+        let entered = simpler.apply(&target, &Cut::Typed).unwrap();
+        assert_ne!(simpler.name(&target), simpler.name(&entered));
+        assert_eq!(target.alone().unwrap().1, "=INDIRECT(C1)");
+        assert_eq!(entered.alone().unwrap().1, "=INDIRECT(\"B1:B1\")");
+    }
 
     #[test]
     fn a_long_case_comes_down_to_what_makes_it_fail() {
