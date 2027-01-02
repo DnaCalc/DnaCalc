@@ -297,11 +297,11 @@ fn error_literal(text: &str) -> Option<Entry> {
     Some(Entry::Error(code))
 }
 
-/// The newer error that a person's `text` is, in any case of its letters (Excel 16.0.20729: `#CALC!`, `#calc!`, `#SPILL!`
-/// and `#FIELD!`). `#BUSY!` is one in Excel too; it stays text, because how a file holds it is not known.
+/// The newer error that a person's `text` is, in any case of its letters (Excel 16.0.20729: `#CALC!`, `#calc!`, `#SPILL!`,
+/// `#FIELD!` and `#BUSY!`).
 pub fn newer_error(text: &str) -> Option<WorksheetErrorCode> {
     use WorksheetErrorCode::*;
-    [Calc, Spill, Field, Blocked, Connect].into_iter().find(|code| code.excel_spelling().eq_ignore_ascii_case(text))
+    [Calc, Spill, Field, Blocked, Connect, Busy].into_iter().find(|code| code.excel_spelling().eq_ignore_ascii_case(text))
 }
 
 /// Whether `text` is a plain decimal number: an optional sign, digits with at most one point

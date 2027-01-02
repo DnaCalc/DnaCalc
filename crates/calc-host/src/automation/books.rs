@@ -2298,7 +2298,7 @@ impl WorkbookAutomation {
 }
 
 /// SaveChanges and Filename of `Workbook.Close(SaveChanges, Filename, RouteWorkbook)`.
-fn close_arguments(call: &Call<'_>) -> Result<(Option<bool>, Option<String>), AutoError> {
+pub(super) fn close_arguments(call: &Call<'_>) -> Result<(Option<bool>, Option<String>), AutoError> {
     if call.args.len() > 3 {
         return Err(geometry::bad_count());
     }

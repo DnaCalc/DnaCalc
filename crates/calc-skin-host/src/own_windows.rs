@@ -201,7 +201,10 @@ impl SkinHost {
         let options = state.session().host().options().regional();
         let session = calc_host::HostSession::open_named(source, &calc_host::OpenPolicy::default(), options, &name)
             .map_err(|why| Refusal::Excel { reason: format!("{why:?}") })?;
-        let id = state.runtime.adopt(Rc::new(RefCell::new(session)));
+        let session = Rc::new(RefCell::new(session));
+        let id = state.runtime.adopt(session.clone());
+        // Macros and add-ins reach it, and can close it, as any other.
+        state.scope_of_opened(id, &session);
         windows.empty.borrow_mut().push(id);
         Ok(id)
     }

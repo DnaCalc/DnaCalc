@@ -859,3 +859,36 @@ fn dc_p1ef1__only_the_totals_of_a_new_total_row_get_a_number_format() {
         assert_eq!(seen(&book)[1], shown, "{function}");
     }
 }
+
+/// Excel 16.0.20729, engine case list-rows-all-deleted: all rows but one go, and what reads the table still shows that one
+/// after it is emptied, until the next calculation. Undo and Redo take it as one step.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_table_that_loses_all_its_rows_shows_the_one_that_stays_until_the_next_calculation() {
+    let (mut book, sheet, _) = sales();
+    enter(&mut book, at(sheet, "D1"), "=SUM(Sales[Amount])");
+    enter(&mut book, at(sheet, "A6"), "below");
+    let seen = |book: &HostSession| {
+        let shown = value(book.host(), at(sheet, "D1")).shown().and_then(|value| value.as_number());
+        (shown, cells(book, &["A2", "B2", "A4", "A5", "A6"]))
+    };
+    let held = |cells: [&str; 5]| cells.map(str::to_owned).to_vec();
+    let before = (Some(14.0), held(["x", "5", "", "", "below"]));
+    assert_eq!(seen(&book), before);
+    done(book.dispatch(SkinIntent::EditAxis(AxisEdit::new(sheet, Axis::Rows, AxisChange::Delete, 2, 2).unwrap())));
+    assert_eq!(seen(&book), (Some(5.0), held(["", "", "", "below", ""])), "the row that stays is empty, the sum not calculated");
+    assert_eq!(book.host().calculation_state(), 2);
+    done(book.dispatch(SkinIntent::Undo));
+    assert_eq!(seen(&book), before, "undone in one step");
+    done(book.dispatch(SkinIntent::Redo));
+    done(book.dispatch(SkinIntent::Recalculate));
+    assert_eq!(seen(&book), (Some(0.0), held(["", "", "", "below", ""])), "calculated");
+    assert_eq!(book.host().calculation_state(), 0);
+
+    // With formulas in its rows, what reads it is calculated at once.
+    done(book.dispatch(SkinIntent::Undo));
+    enter(&mut book, at(sheet, "B2"), "=2+3");
+    done(book.dispatch(SkinIntent::EditAxis(AxisEdit::new(sheet, Axis::Rows, AxisChange::Delete, 2, 2).unwrap())));
+    assert_eq!(seen(&book).0, Some(0.0));
+    assert_eq!(book.host().calculation_state(), 0);
+}
