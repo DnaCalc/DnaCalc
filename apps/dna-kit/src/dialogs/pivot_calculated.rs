@@ -119,7 +119,7 @@ pub static ITEM: Family = Family {
     poll: |session, target, state| {
         let Some(watch) = session.local::<Reading>().0.get() else { return Live::Loading };
         match session.read(watch) {
-            Live::Ready(answer) if answer.stamp.model == target.revision => match answer.body {
+            Live::Ready(answer) if target.opens_on(answer.stamp) => match answer.body {
                 Some(held) if held.field.is_some() => {
                     fill_items(&held, state);
                     Live::Ready(())

@@ -845,10 +845,14 @@ impl Addins {
 
 const BUSY: &str = "DNA Calc is busy with another add-in. Try again.";
 
-/// Let the topics go that no formula of `session` reads any more, as after a formula was cleared.
-pub(crate) fn release_unread(rtd: &RtdClient, session: &HostSession) -> Result<(), String> {
+/// Let the topics go that no formula of `session` reads any more, as after a formula was cleared. Their server hears it at the
+/// next poll, and the next call forgets them.
+pub(crate) fn release_unread(rtd: &RtdClient, session: &mut HostSession) -> Result<(), String> {
     if session.has_pending_calculation() || !session.host().pending_async().is_empty() || rtd.has_pending_inputs() {
         return Ok(());
+    }
+    for (topic, lease) in rtd.take_unread(&|topic, lease| session.host().reads_rtd_topic(topic, lease)) {
+        session.retire_rtd(topic, lease);
     }
     let cells = rtd.callers().into_iter().collect();
     let page = calc_host::project(session.host(), &ProjectionRequest { cells }).map_err(|why| why.to_string())?;

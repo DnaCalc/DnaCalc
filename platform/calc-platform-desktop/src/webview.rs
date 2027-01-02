@@ -82,7 +82,7 @@ pub struct WebView {
     look: StartLook,
     view: ICoreWebView2,
     controller: ICoreWebView2Controller,
-    environment: ICoreWebView2Environment,
+    environment: Rc<Environment>,
     /// The scripts of [`Self::add_script`] that the browser has not confirmed, and the first error it gave.
     scripts: Rc<RefCell<(usize, Option<String>)>>,
     /// The address of the page that [`Self::navigate`] loaded. The view stays on its origin, and only it is heard.
@@ -195,7 +195,24 @@ fn in_software(args: &str) -> String {
 /// The two steps to a browser in a window, each of which WebView2 announces in a message to this thread.
 struct Opening(Rc<RefCell<Option<Opened>>>);
 
-type Opened = Result<(ICoreWebView2Environment, ICoreWebView2Controller), String>;
+type Opened = Result<(Rc<Environment>, ICoreWebView2Controller), String>;
+
+/// A browser environment, which all views of the thread with the same profile and switches share. Each one that is made
+/// keeps a handle of the browser's process for as long as the program runs, also after its view is gone (dc-9v55h).
+struct Environment {
+    user_data: PathBuf,
+    args: String,
+    made: ICoreWebView2Environment,
+}
+
+thread_local! {
+    /// The views own it. It must not outlive them, because the thread leaves COM after its last window.
+    static ENVIRONMENT: RefCell<std::rc::Weak<Environment>> = RefCell::default();
+}
+
+fn failed(what: &str, why: String) -> String {
+    format!("WebView2 {what}: {why}")
+}
 
 impl Opening {
     fn start(parent: HWND, user_data: &Path, args: &str) -> Self {
@@ -207,35 +224,29 @@ impl Opening {
     }
 
     fn ask(parent: usize, user_data: &Path, args: &str, opened: Rc<RefCell<Option<Opened>>>) -> Result<(), String> {
-        let failed = |what: &str, why: String| format!("WebView2 {what}: {why}");
+        let shared = ENVIRONMENT.with_borrow(|held| held.upgrade()).filter(|held| held.user_data == user_data && held.args == args);
+        match shared {
+            // An environment whose browser process has ended makes no more views: then a new one.
+            Some(shared) => Self::view(parent, shared, opened.clone(), true).or_else(|_| Self::make(parent, user_data, args, opened)),
+            None => Self::make(parent, user_data, args, opened),
+        }
+    }
+
+    /// The first step: an environment of its own.
+    fn make(parent: usize, user_data: &Path, args: &str, opened: Rc<RefCell<Option<Opened>>>) -> Result<(), String> {
         let options = CoreWebView2EnvironmentOptions::default();
         unsafe { options.set_additional_browser_arguments(args.to_owned()) };
         let options: ICoreWebView2EnvironmentOptions = options.into();
         let folder = CoTaskMemPWSTR::from(user_data.to_string_lossy().as_ref());
+        let (user_data, args) = (user_data.to_owned(), args.to_owned());
         let made = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |code, environment| {
             note("browser environment");
             let asked = code.map_err(|e| e.to_string()).and_then(|()| environment.ok_or("none came".to_owned()))
                 .map_err(|why| failed("environment", why))
-                .and_then(|environment| {
-                    // The person may have closed the window meanwhile.
-                    if unsafe { IsWindow(parent as HWND) } == 0 {
-                        return Err("WebView2 parent closed during startup".to_owned());
-                    }
-                    let (held, opened) = (environment.clone(), opened.clone());
-                    let made = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |code, controller| {
-                        note("browser view");
-                        let controller = code.map_err(|e| e.to_string())
-                            .and_then(|()| controller.ok_or("none came".to_owned()))
-                            .map_err(|why| failed("controller", why));
-                        // The window shows its own picture until the page has one (`WebView::reveal`).
-                        if let Ok(controller) = &controller {
-                            let _ = unsafe { controller.SetIsVisible(false) };
-                        }
-                        *opened.borrow_mut() = Some(controller.map(|controller| (held.clone(), controller)));
-                        Ok(())
-                    }));
-                    unsafe { environment.CreateCoreWebView2Controller(WinHwnd(parent as *mut _), &made) }
-                        .map_err(|e| failed("controller", e.to_string()))
+                .and_then(|made| {
+                    let shared = Rc::new(Environment { user_data: user_data.clone(), args: args.clone(), made });
+                    ENVIRONMENT.set(Rc::downgrade(&shared));
+                    Self::view(parent, shared, opened.clone(), false)
                 });
             if let Err(why) = asked {
                 *opened.borrow_mut() = Some(Err(why));
@@ -244,6 +255,36 @@ impl Opening {
         }));
         unsafe { CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), *folder.as_ref().as_pcwstr(), &options, &made) }
             .map_err(|e| failed("environment", e.to_string()))
+    }
+
+    /// The second step: a browser of `shared` in the window. `again`: when that fails, with a new environment.
+    fn view(parent: usize, shared: Rc<Environment>, opened: Rc<RefCell<Option<Opened>>>, again: bool) -> Result<(), String> {
+        // The person may have closed the window meanwhile.
+        if unsafe { IsWindow(parent as HWND) } == 0 {
+            return Err("WebView2 parent closed during startup".to_owned());
+        }
+        let held = shared.clone();
+        let made = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |code, controller| {
+            note("browser view");
+            let controller = code.map_err(|e| e.to_string())
+                .and_then(|()| controller.ok_or("none came".to_owned()))
+                .map_err(|why| failed("controller", why));
+            if again && let Err(why) = &controller {
+                eprintln!("{why}; trying with a new environment");
+                if let Err(why) = Self::make(parent, &held.user_data, &held.args, opened.clone()) {
+                    *opened.borrow_mut() = Some(Err(why));
+                }
+                return Ok(());
+            }
+            // The window shows its own picture until the page has one (`WebView::reveal`).
+            if let Ok(controller) = &controller {
+                let _ = unsafe { controller.SetIsVisible(false) };
+            }
+            *opened.borrow_mut() = Some(controller.map(|controller| (held.clone(), controller)));
+            Ok(())
+        }));
+        unsafe { shared.made.CreateCoreWebView2Controller(WinHwnd(parent as *mut _), &made) }
+            .map_err(|e| failed("controller", e.to_string()))
     }
 
     fn wait(self, parent: HWND, look: StartLook) -> Result<WebView, String> {
@@ -294,7 +335,7 @@ impl WebView {
 
     fn over(
         parent: HWND,
-        environment: ICoreWebView2Environment,
+        environment: Rc<Environment>,
         controller: ICoreWebView2Controller,
         look: StartLook,
     ) -> Result<Self, String> {
@@ -329,7 +370,7 @@ impl WebView {
         this.update_parent()?;
         this.show_once_painted()?;
         let mut version = PWSTR::null();
-        let version = unsafe { this.environment.BrowserVersionString(&mut version) }
+        let version = unsafe { this.environment.made.BrowserVersionString(&mut version) }
             .map(|()| take_pwstr(version))
             .unwrap_or_else(|_| "unknown".to_owned());
         let dpi = unsafe { GetDpiForWindow(parent) };
@@ -461,6 +502,7 @@ impl WebView {
     fn watch_browser_exit(&self) -> Result<BrowserExit, String> {
         let environment = self
             .environment
+            .made
             .cast::<ICoreWebView2Environment5>()
             .map_err(|e| e.to_string())?;
         let exited = Rc::new(Cell::new(false));
@@ -585,7 +627,7 @@ impl WebView {
             )
         }
         .map_err(|e| e.to_string())?;
-        let environment = self.environment.clone();
+        let environment = self.environment.made.clone();
         let prefix = format!("https://{host}");
         let characters = self.characters.clone();
         let mut token = 0i64;

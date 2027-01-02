@@ -696,17 +696,9 @@ impl HostState {
         connected_by: Option<&calc_engine::RecalcWork>,
     ) -> RtdDisposition {
         let admitted_value = value.clone();
-        let (next, disposition) = calc_fml::rtd::admit(
-            &self.rtd_inputs,
-            calc_fml::rtd::RtdEvent::Update {
-                topic: topic.clone(),
-                lease,
-                sequence,
-                value,
-            },
-        );
+        let event = calc_fml::rtd::RtdEvent::Update { topic: topic.clone(), lease, sequence, value };
+        let disposition = std::rc::Rc::make_mut(&mut self.rtd_inputs).admit(event);
         if disposition == RtdDisposition::Accepted {
-            self.rtd_inputs = std::rc::Rc::new(next);
             self.engine
                 .invalidate_rtd_topic(&self.model, &topic, lease, sequence, connected_by);
             self.published = None;
@@ -750,15 +742,9 @@ impl HostState {
         topic: calc_fml::TopicKey,
         lease: calc_fml::RtdLease,
     ) -> RtdDisposition {
-        let (next, disposition) = calc_fml::rtd::admit(
-            &self.rtd_inputs,
-            calc_fml::rtd::RtdEvent::Retire {
-                topic: topic.clone(),
-                lease,
-            },
-        );
+        let event = calc_fml::rtd::RtdEvent::Retire { topic: topic.clone(), lease };
+        let disposition = std::rc::Rc::make_mut(&mut self.rtd_inputs).admit(event);
         if disposition == RtdDisposition::Accepted {
-            self.rtd_inputs = std::rc::Rc::new(next);
             if self
                 .rtd_receipts
                 .get(&topic)

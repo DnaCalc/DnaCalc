@@ -118,7 +118,7 @@ function Read-FanPoint($Job,[string]$Line,$Threads){
         if($phase -ne 'save'){$phases[$phase+'_published']=$r.($phase+'_published')}
     }
     # The fan oracle counts checked B cells. Spill cases also publish their C anchors.
-    if($Job.window -or $Job.wave -or $Job.rank -or $Job.interleave -or $Job.span -or $Job.orderStats -or $Job.roles -or $Job.criteria -or $Job.histogram -or $Job.gather -or $Job.grouping -or $Job.names){
+    if($Job.branches -or $Job.window -or $Job.wave -or $Job.rank -or $Job.interleave -or $Job.span -or $Job.orderStats -or $Job.roles -or $Job.criteria -or $Job.histogram -or $Job.gather -or $Job.grouping -or $Job.names){
         $expected=if($Job.wave -or $Job.span){2*$Job.outputs}
             elseif($Job.histogram -or $Job.gather -or $Job.grouping -or $Job.nameSpill){1}
             elseif($Job.names -and ($Job.shape -in 'split','shared' -or $Job.shape.StartsWith('at'))){$Job.outputs+1}
@@ -144,7 +144,7 @@ function Read-FanPoint($Job,[string]$Line,$Threads){
     if($Job.wave -and ($r.first_published -ne $expected -or $r.full_published -ne $expected)){
         throw 'Expected two formulas per spill row'
     }
-    if(($Job.window -or $Job.roles -or $Job.criteria -or $Job.lookup -or ($Job.aggregate -and $Job.shape -cin $GapShapes)) -and
+    if(($Job.branches -or $Job.window -or $Job.roles -or $Job.criteria -or $Job.lookup -or ($Job.aggregate -and $Job.shape -cin $GapShapes)) -and
         ($r.first_published -ne $Job.outputs -or $r.full_published -ne $Job.outputs -or $r.edit_published -ne $Job.outputs)){
         throw 'Expected one published result per formula per phase'
     }

@@ -140,6 +140,25 @@ fn replacement_connects_before_retired_transport_disconnects() {
     );
     RtdService::close(&client).unwrap();
 }
+/// Native-only: the client and its server set run on the owner's thread. dc-9v55h: a topic stayed after its last reader had gone.
+#[test]
+fn a_disconnected_topic_goes_once_no_value_rests_on_it() {
+    let (client, _) = fixture_client();
+    let caller = cell(1);
+    let lease = client.subscribe(caller, &fixture_topic("price")).unwrap();
+    client.poll().unwrap();
+    let unread = |_: &TopicKey, _| false;
+    assert!(client.take_unread(&unread).is_empty(), "it is connected");
+    client.keep_reads(caller, &BTreeSet::new(), &BTreeSet::new()).unwrap();
+    assert!(client.take_unread(&unread).is_empty(), "its server has not heard yet");
+    client.poll().unwrap();
+    assert_eq!(client.connected_topics(), 0);
+    assert!(client.take_unread(&|_, _| true).is_empty(), "a value still rests on it");
+    assert_eq!(client.take_unread(&unread), vec![(fixture_topic("price"), lease)]);
+    assert_eq!(client.subscriptions(), 0);
+    assert_ne!(client.subscribe(caller, &fixture_topic("price")).unwrap(), lease, "a new connection");
+    RtdService::close(&client).unwrap();
+}
 /// Native-only: checks native transport ownership shared by two callers during replacement.
 #[test]
 fn replacement_preserves_another_callers_topic_lease() {

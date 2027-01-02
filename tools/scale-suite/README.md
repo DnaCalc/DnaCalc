@@ -14,8 +14,9 @@ See the measurements and reproduction commands for
 [repeated use of defined names](NAMES.md),
 [many searches in one spill](GATHER.md),
 [histograms and bin counts](HISTOGRAM.md),
-[shared ranges in single-cell arrays](ROLES.md) and
-[order statistics in a spill](ORDER.md).
+[shared ranges in single-cell arrays](ROLES.md),
+[order statistics in a spill](ORDER.md) and
+[conditional chains and totals](BRANCHES.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -847,3 +848,76 @@ The last three variants exclude the rank methods, binary and index.
 Binary also excludes map and cells. Each workbook has
 one formula unless the variant is cells, which publishes N results
 from N formulas.
+
+## Conditional chains and totals
+
+```powershell
+./tools/scale-suite/run.ps1 -Branches -Depth '128,512,1024' -Chains 1 -Shapes 'sum-before-forward,sum-before-straight,sum-after-forward' -Excel
+./tools/scale-suite/run.ps1 -Branches -Depth '64,256' -Chains '1,4' -Shapes 'line-up,loop-up,flip-down,flip-up' -Excel
+```
+
+[Results and controls](BRANCHES.md) · [Workbook generator](branches.ps1)
+
+The fixtures contain ordinary formulas in B. A1 starts at 1, changes
+to 2, returns to 1 and changes to 2 again. Every B row i must equal
+i + A1 after each calculation. This includes the totals, which subtract
+known offsets. All selected paths are acyclic throughout these edits.
+Some unused paths refer back to the total or to the opposite neighbor.
+The suite checks values and publication counts, saved results in DNA
+and the first blank below the outputs in Excel.
+
+### Totals and source rows
+
+For `operation-position-link`, depth D counts source rows and chains
+N counts summaries. There are D + N formulas. Use 3–8,192 sources and
+1–4,096 summaries, subject to D × N ≤ 1,048,576 and D² × N ≤ 8,388,608.
+Use `before` to put the summaries above the sources and `after` to put
+them below.
+
+| Operation | Read from the source range |
+| --- | --- |
+| sum, average, max | SUM, AVERAGE or MAX |
+| count | COUNTIF of the initial minimum, which disappears on edit |
+| first, last | INDEX of the first or last cell |
+| point, size | Direct reference to the last cell, or ROWS with A1 added separately |
+
+The default source is `IF($A$1=3,unused,ROW()+$A$1)`.
+The link chooses the unused expression and any chain between sources.
+
+| Link | What changes |
+| --- | --- |
+| open | All sources independent. Unused expression is zero |
+| all, one, edge | Reference the sum of the summaries in all sources, just the first, or just the last |
+| star, early, late, even | Reference the first summary in every source, the first half rounded up, the remaining half, or the even-numbered sources |
+| straight, reverse | Start at the first or last source and get each subsequent result from the previous result. No reference to a summary |
+| forward, backward | Same chains, with an unused reference to the first summary at the starting end |
+| switch, switchback | Change direction on each edit. Start with a downward or upward chain respectively. The first source has an unused reference to the first summary |
+| switchopen | Like switch with that reference replaced by zero |
+
+For straight, reverse, forward and backward, append `-plain` to drop
+all IFs except the starting one. For forward, append `-mid` or `-end`
+to move the unused link to the middle or last source. Alternatively
+use `-constant`, `-choose`, `-iferror` or `-indirect` for IF with a
+literal zero condition, CHOOSE with a fixed index, an unused IFERROR
+fallback or an unselected INDIRECT.
+
+The `forward-span` variant uses plain steps and gives just the
+first source an unused SUM of all N summaries. Use `forward-span1`,
+`forward-span2`, `forward-span4`, `forward-span8`, `forward-span16`,
+`forward-span32` or `forward-span64` to reference that many summaries
+from the start. The number cannot exceed N.
+
+### Chains without totals
+
+Use `kind-down` or `kind-up` for N chains of depth D starting at the
+top or bottom. D is 2–8,192, N is 1–4,096 and D × N is 4–16,384.
+Append `-stride` to interleave the chains one row at a time.
+
+| Kind | Structure |
+| --- | --- |
+| line, guard | One-way chain, plain or with an unused fallback independent of B |
+| ring | The starting cell has an unused reference to the final cell |
+| loop | Each unused branch points to the opposite neighbor where present |
+| pair, split | Like loop with every other return link removed, or just the middle one removed |
+| flip | Like loop with the other direction selected when A1 is 2 |
+| flat | Keep the unused neighbor but calculate every selected result directly from A1 and ROW |

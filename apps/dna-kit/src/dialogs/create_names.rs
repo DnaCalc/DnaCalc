@@ -200,8 +200,7 @@ fn stage(session: Session, state: &State) -> Result<(), Refusal> {
         return Err(invalid("The headers are unavailable."));
     };
     if answer.coverage != Coverage::Complete
-        || answer.stamp.workbook != target.workbook
-        || answer.stamp.model != target.revision
+        || target.changed_by(answer.stamp)
     {
         return Err(invalid(
             "The worksheet changed. Reopen Create Names from Selection.",

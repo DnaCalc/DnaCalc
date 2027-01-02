@@ -176,8 +176,7 @@ fn paste_list(session: Session) -> Result<(), String> {
         return Err("The defined names are unavailable.".into());
     };
     if answer.coverage != Coverage::Complete
-        || answer.stamp.workbook != target.workbook
-        || answer.stamp.model != target.revision
+        || target.changed_by(answer.stamp)
     {
         return Err("The full list of names is unavailable. Reopen Paste Name.".into());
     }
