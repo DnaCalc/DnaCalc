@@ -3940,3 +3940,54 @@ fn shortened_chart_labels() {
     assert_eq!(counts, [37., 0.]);
     assert_eq!(labels, [Some("Robin".into()), None]);
 }
+
+// Renaming the first site must not redirect a reference to the second site's exact name.
+#[test]
+fn two_site_tabs() {
+    let results = ["Kïr", "Kır"].map(|name| {
+        let (host, first) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&host, &port);
+        edit(vec![Change::Model(ModelChange::InsertWorksheetAfter { after: first })]).unwrap();
+        let other = host.read_session(|b| Sheet::of(b.host().sheets()[1].id())).unwrap();
+        let rename = |sheet, text: &str| Change::Model(ModelChange::RenameSheet { sheet, name: text.into() });
+        let put = |s: Sheet, c, text: &str| Change::Model(ModelChange::Enter {
+            at: Key(s.0, s.1, 1, c), text: text.into(), over: false,
+        });
+        edit(vec![rename(other, "Kir")]).unwrap();
+        edit(vec![put(first, 1, "11"), put(other, 1, "29")]).unwrap();
+        edit(vec![put(first, 2, "=A1+Kir!A1")]).unwrap();
+        let read = |h: &SkinHost, label: &str| h.read_session(|b| {
+            let tabs = b.host().sheets();
+            for (tab, text, count) in [(&tabs[0], label, "11"), (&tabs[1], "Kir", "29")] {
+                assert_eq!(tab.name().text().to_string_lossy(), text);
+                let key = CellKey::new(tab.id(), 1, 1).unwrap();
+                assert_eq!(b.host().model().cell(key).cloned(), calc_host::interpret_entry(count).unwrap());
+            }
+            let total = CellKey::new(tabs[0].id(), 1, 2).unwrap();
+            (b.host().shown_formula(total).unwrap(), calculated(b, total))
+        }).unwrap();
+        let original = read(&host, "Sheet1");
+        assert_eq!(original, ("=A1+Kir!A1".into(), 40.));
+        edit(vec![rename(first, name)]).unwrap();
+        let renamed = read(&host, name);
+        let run = |op| { port.run(op).unwrap(); while host.advance() {} };
+        run(Operation::Undo);
+        assert_eq!(read(&host, "Sheet1"), original);
+        run(Operation::Redo);
+        assert_eq!(read(&host, name), renamed);
+        run(Operation::CalculateFull);
+        assert_eq!(read(&host, name), renamed);
+        assert_eq!(read(&reopen_survey(&host), name), renamed);
+        // Restore the original spelling by hand instead of undoing the rename.
+        edit(vec![rename(first, "Sheet1")]).unwrap();
+        let restored = read(&host, "Sheet1");
+        assert_eq!(read(&reopen_survey(&host), "Sheet1"), restored);
+        println!("{name} and Kir: after rename {renamed:?}, after restoring Sheet1 {restored:?}");
+        (original, renamed, restored)
+    });
+    for (original, renamed, restored) in results {
+        assert_eq!(restored, original);
+        assert_eq!(renamed, original);
+    }
+}

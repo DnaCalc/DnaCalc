@@ -8,6 +8,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
+| Open | [Renaming a tab and naming it back rewrites a formula](two-site-tabs.md). DNA Calc accepts `Kır` and `Kir` as separate sheets, then adds 11 twice and saves 22 instead of 40 | DNA Calc 601581c5e |
 | Open | [Calculate Sheet can displace the only Calculate Now](calculate-other-sheet.md). The other sheet still shows 40 instead of 52 after both runs finish. Paste Values saves 40 | DNA Calc b75e48f14 |
 | Open | [F9 can replace 11 with an unrelated 29](selected-name.md) when a LET name depends on a LAMBDA parameter. Enter saves the change. In MAP a total of 24 becomes 58 | DNA Calc 39161c37a |
 | Open | [Function Arguments can save a subtraction or a defined name as text](previewed-argument.md). After correcting A1, the same two entries count as 0, 1 or 2 depending on when the previews arrived | DNA Calc f46b6d427 |
@@ -194,6 +195,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | Question | What we checked |
 |---|---|
+| Can a formula name the right tab and read the wrong one? | [Lean](cases/TabLookup.lean) predicted which count a first-match lookup would read in [288 trials](two-site-tabs.md). The explicit sum doubled one count in 900 states. The sum across the same tabs stayed right. |
 | Can a chart save old results after calculation finishes? | [ChartExtent](cases/ChartExtent.tla) matched all 517 [save histories](shortened-chart-counts.md), including 173 stale series. The live chart agreed with the sheet throughout. |
 | Can F9 use a name outside the call? | [Lean](cases/SelectedName.lean) predicted when the selected name would still depend on a LAMBDA parameter. [All 744 trials](selected-name.md) matched, including 40 wrong numbers and 20 errors. |
 | Can waiting for a preview change a formula? | [Preview](cases/Preview.tla) predicted all 62 timing patterns for one to five subtractions in [Function Arguments](previewed-argument.md). With an input showing `#NAME?`, 57 gave a low count after correction. |
@@ -227,6 +229,7 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [Can Kir and Kır be separate worksheets?](excel-questions/two-site-tabs.md)
 - [Does F9 evaluate a name that depends on a LAMBDA parameter?](excel-questions/selected-name.md)
 - [Does Function Arguments quote a subtraction or a defined name when A1 shows #NAME?](excel-questions/previewed-argument.md)
 - [Can a sheet command displace a workbook calculation?](excel-questions/calculate-both-copies.md#can-a-sheet-command-displace-a-workbook-calculation)
