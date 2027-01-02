@@ -115,4 +115,11 @@ Repaired: a calculation of one sheet that is asked for while one of the workbook
 
 ## two-site-tabs.md
 
-Repaired: a reference finds the sheet of its very name first, and otherwise one that differs in case only, by the same rule that tells two sheets' names apart. So `Kır` and `Kir` are two sheets everywhere. Whether Excel takes both is asked in set 31.
+Repaired: a reference finds the sheet of its very name first, and otherwise one that differs in case only, by the same rule that tells two sheets' names apart. So `Kır` and `Kir` are two sheets everywhere, as in Excel (16.0.20729, 2 January 2027), which takes both in either order, keeps each formula with its sheet, also after saving, and refuses `KIR` beside `Kir`.
+
+## selected-name.md and previewed-argument.md: different from Excel on purpose
+
+Excel 16.0.20729, asked on 2 January 2027.
+
+- F9 on a name of a LET or a LAMBDA: Excel puts `#NAME?` in its place without a message, also for `nests` in `=LET(nests,29,nests)`. Enter then keeps the damaged formula. DNA Calc gives the value where there is one, and refuses with the reason where a LAMBDA's parameter has none yet.
+- Function Arguments: in UPPER and in the second box of IF, Excel puts quotation marks around all that gives `#NAME?`, even `A1`, `A1-1` and a defined name whose cell shows that error, so the formula doesn't read the cell any more. In COUNT it puts none, also not around `north-west`. DNA Calc has one rule for every function: words that the workbook doesn't know get them, and what reads a cell or a known name never does.
