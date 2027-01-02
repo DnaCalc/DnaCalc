@@ -8,6 +8,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
+| Open | [Pointing at B2 makes a formula read A2](point-column.md) when the headings differ by a space. Both rows can be wrong while their sum stays 40. Changing only A2 makes the sum 58 after reopening | DNA Calc 14a46e444, e69fefc87 |
 | Open | [Add one for 007 gives the visit to 7](card-visits.md). A formula supplies the text but the Board stores a number. Adding two visits this way can hide the list from other cards | DNA Calc d7d1814c2 |
 | Open | [To table changes which cells a card reads](card-column.md). Every card uses `$F$1`, but the second worksheet row reads F2. Changing F1 leaves 32 instead of 36 after reopening | DNA Calc d7d1814c2 |
 | Open | [Ctrl+Enter can leave a row reading the previous count](enter-rows.md). An existing formula makes a fill total 32 instead of 50. Changing the second count leaves 32 instead of 68 after reopening | DNA Calc 92c2d5a0f |
@@ -235,6 +236,7 @@ The [native replay](cases/handoff/revisions.rs) takes 1,443 distinct command seq
 
 | Question | What we checked |
 |---|---|
+| Can two wrong rows still give the right sum? | Reading the editor suggested a lost space. [TLC](cases/PointColumn.tla) chose [two counts that trade places](point-column.md#two-wrong-rows-can-still-add-up) and an edit that exposes the error when all counts start equal. [Lean](cases/PointColumn.lean) predicted missed and multiplied edits across several columns. All 308 trials agreed. |
 | Can one blank change which site shows a fall? | Code inspection suggested testing Skip blanks. [TLC](cases/SkipLine.tla) chose a paste that looks right until an edit. [Lean](cases/SkipLine.lean) predicted which two charts would disagree while their endpoints still add up. All [119 affected pastes and 357 controls](skip-line.md#what-the-models-predicted) agreed. |
 | Does converting a figure preserve the cells it reads? | [TLC](cases/CardColumn.tla) found a later edit to an unused cell that exposed a moving row. [Native replay](card-column.md#what-the-model-caught-and-what-it-missed) also exposed a shift the model had missed. Even a fully fixed reference changed. |
 | Can adding a row hide existing rows on another card? | Code inspection suggested [a conversion from text to number](card-visits.md). [TLC](cases/AddVisit.tla) predicted visits with no matching card. [Lean](cases/AddVisit.lean) checked the threshold at which two such additions hide even Owl's list. Undo brought it back. |
@@ -304,14 +306,11 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [What does pointing at the second Count insert?](excel-questions/resized-count.md#what-does-pointing-at-the-second-count-insert)
+- [Does repeating a paste in B1 remove B2's link?](excel-questions/link-copies.md)
 - [Does Skip blanks change the sparkline beside a blank?](excel-questions/skip-line.md)
 - [Does Ctrl+Enter move a reference when the destination already shows the draft?](excel-questions/enter-rows.md)
-- [What does a filtered-out destination keep on Paste?](excel-questions/filtered-rules.md)
-- [Which result accompanies a formula copied across a gap?](excel-questions/pending-copy.md)
-- [Does Sort A to Z keep the filter heading and the new direction?](excel-questions/filter-heading.md)
-- [Does a visible total follow the same heading as a hidden one?](excel-questions/resized-count.md#does-a-visible-total-follow-the-same-heading-as-a-hidden-one)
-- [Does Excel keep the extra space in `Birds[Count ]` before Resize Table?](excel-questions/resized-count.md)
-- [Which file name does Save As leave in the saved results?](excel-questions/formula-bar-text.md#which-file-name-does-save-as-leave-in-the-saved-results)
+- [Does Paste Values on the ribbon overwrite filtered-out rows?](excel-questions/filtered-rules.md) The recorded `Range.PasteSpecial` does. The ribbon question remains open in set 36.
 - [Does Excel recalculate the filtered subtotal on opening?](excel-questions/saving-birds.md#does-excel-recalculate-the-filtered-subtotal-on-opening)
 - [Does F9 keep the local name when `été` becomes `ÉTÉ`?](excel-questions/selected-name.md#does-f9-keep-the-local-name-when-its-case-changes)
 - [Can a sheet command displace a workbook calculation?](excel-questions/calculate-both-copies.md#can-a-sheet-command-displace-a-workbook-calculation)
@@ -326,6 +325,7 @@ The named OFFSET and linked table recordings answer part of each question. Of th
 
 ## Answered by Excel
 
+- [Sets 34 and 35](../codex-answers.md#copied-tables-filters-headings-and-save-as-answered-on-2-january-2027-sets-34-and-35): [Paste across a gap](pending-copy.md) brings values. Paste Formulas brings formulas. Excel confirms the repairs to [filtered Paste](filtered-rules.md), [sorting a filtered list](filter-heading.md), [pasting two tables' headings](paired-headings.md), [copied table names](copied-table-address.md) and [totals](total-heading.md). With both headings present Excel writes `Birds[[Count ]]` for [the second column](resized-count.md). With only `Count` it refuses `Birds[Count ]`. DNA Calc accepts it. On [Save As](saved-file-name.md) Excel keeps the old name in the saved results until a change or recalculation. DNA Calc deliberately saves the new one.
 - [Set 33](../codex-answers.md#names-copied-tables-and-saving-answered-on-2-january-2027-set-33): Excel changes 11 to 29 on [unchanged Enter](excel-questions/bar-name.md) when a tab and the file share a name. DNA Calc deliberately protects the reference while [FORMULATEXT](excel-questions/formula-bar-text.md) gives Excel's text. Excel also confirms the repairs to [copied tables](excel-questions/copied-table-address.md), [table renames](excel-questions/table-scope.md), [LET](excel-questions/let-workbook-name.md) and [Reapply](excel-questions/filter-blank.md). In [Manual](excel-questions/saving-birds.md) both programs mark old results. In Automatic Excel finished before saving in every recorded trial.
 - [Set 32](../codex-answers.md#names-that-differ-in-case-only-answered-on-2-january-2027-set-32): Excel keeps the [workbook reference](excel-questions/name-qualifier.md) from entry. [Copy Sheet](copied-local-name.md), [Name Box](name-box.md), [F3](pasted-name.md) and [STRASSE in Function Arguments](excel-questions/previewed-argument.md) agree with the repairs. [Apply Names](applied-name.md) changes 40 to 58 inside LET in Excel. DNA Calc deliberately keeps 40.
 - [Excel accepts `Kir` and `Kır` as separate worksheets](excel-questions/two-site-tabs.md) and keeps the references separate after saving.

@@ -18,3 +18,14 @@ Start a separate workbook. Put `Count` followed by one ordinary space in A1, `Ro
 Change B1 to `Count` without a space. Record the actual headings including spaces and any numbering. Type `Robin` back in B1, change B2 to 47, calculate in full, save and reopen. Repeat with Total Row off just for the first change to B1. Turn it back on before typing `Robin` again.
 
 What do A3, B3 and F1 show after each step? Does A's saved `tableColumn` have `totalsRowFunction="custom"` and a formula, or a built-in function? Record any normalization or refusal before trying `+0` after the SUBTOTAL in A3. [DNA Calc results](../total-heading.md)
+
+## What does pointing at the second Count insert?
+
+[Sets 34 and 35](../../codex-answers.md#copied-tables-filters-headings-and-save-as-answered-on-2-january-2027-sets-34-and-35) cover the whole column. This question concerns a single cell in the same table row. Use Excel for Windows with automatic calculation and table names in formulas enabled. Record the build, region, actual heading text and any automatic changes.
+
+1. Make A1:C3 a table named `Birds` with headings `Count`, `Count ` (one trailing space) and `Seen`. Put 11 and 29 down A, 29 and 11 down B. Leave C2:C3 empty.
+2. In C2 type `=`, press Left once and accept. Which reference appears before and after Enter? Does C3 fill? Record C2:C3 individually as well as their sum. In a separate copy point with the mouse.
+3. Change A2 to 29. Undo and redo. Change B2 to 47. Record C2:C3 at each step. Save and reopen. Which heading appears in each saved formula and in the table's `calculatedColumnFormula`?
+4. Repeat with a leading space instead of a trailing space. In fresh copies compare pointing with typing `=[@Count ]`, `=[@[Count ]]` and `=B2` for the trailing-space heading. Record any refusal separately.
+
+[DNA Calc results](../point-column.md)

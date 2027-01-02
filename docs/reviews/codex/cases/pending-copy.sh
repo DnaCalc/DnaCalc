@@ -45,7 +45,10 @@ fn review_pending_copy() {
         assert_eq!(text, "11\t47\r\n");
         let last = 4 + 2 * pairs;
         select(&p, (4, 5), (4, last));
-        paste(&p, &text);
+        // Set 35: an ordinary paste across a gap brings numbers. Ask for the formulas
+        // explicitly to exercise their carried results on both sides of the repair.
+        p.session.command("classic.paste-formulas").unwrap();
+        p.settle();
 
         let read = |row, calculated| {
             let q = Cells { interest: Interest::Area(Area(p.at(row, 5), p.at(row, last))) };

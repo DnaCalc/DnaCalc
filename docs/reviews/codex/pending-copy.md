@@ -1,8 +1,8 @@
 # Copying A and C can bring B's result
 
-**A formula copied from C1 shows 29 from B1 even though the formula is `=47` and the clipboard says 47.** In Manual, F9 corrects the formula. If you use Paste Values first, the 29 becomes a number that survives F9 and reopening. With iterative calculation enabled, even Automatic can keep the wrong answer after a full calculation.
+**Repaired.** [Excel set 35](../codex-answers.md#copied-tables-filters-headings-and-save-as-answered-on-2-january-2027-sets-34-and-35) established that an ordinary paste across a gap brings values. Use **Paste Formulas** to keep the formulas. DNA Calc now does both, and the copied formulas carry their own results. The example below describes the original failure. The [runnable case](cases/pending-copy.sh) now requests formulas explicitly.
 
-**Copy the columns separately** if you need the formulas. If you only need the numbers, use Paste Values straight from the original selection. Selecting A1 and C1 individually and copying both at once still shows the fault.
+On the affected build, a formula copied from C1 showed 29 from B1 even though the formula was `=47` and the clipboard said 47. In Manual, F9 corrected the formula. Using Paste Values first made 29 a number that survived F9 and reopening. With iterative calculation enabled, even Automatic could keep the wrong answer after a full calculation.
 
 ## Changing only the skipped cell changes the copy
 
@@ -41,7 +41,7 @@ The model varies four sets of counts, all 15 nonempty column selections, one or 
 
 On each of two builds I replayed each history six ways: Visible Cells Only or explicit selection, then Paste, Formulas or Transpose. The 1,440 trials included Undo and Redo before continuing. **324** showed incorrect pending values. Of 720 files with Paste Values first, **162** kept 330 incorrect numbers. Of 720 with F9 first, **none** did. The formula results after F9 were correct in all 4,608 positions.
 
-An independent XML check found 12 affected files with the right total. In six of those, even the first pair was right. Every file matched its counterpart from the second build, part for part. These trials check DNA Calc against the prediction. The exact Excel behavior is still open.
+An independent XML check found 12 affected files with the right total. In six of those, even the first pair was right. Every file matched its counterpart from the second build, part for part. These trials check DNA Calc against the prediction. The later Excel recording distinguishes Paste from Paste Formulas.
 
 [Lean](cases/PendingCopy.lean) generalizes the exchange. Alternate 11 and 47 across the source, ending with 47 even when that requires two 47s together. Select only the endpoints. For an odd span of at least three columns, paste across one more cell than the span. Only the last pair reverses. For an even span the answers agree at every position. In 192 worksheet trials over spans 2 through 33, all 96 odd spans reversed just the final pair and all 96 even controls agreed. I checked the 3,648 saved numbers separately. The proof covers the model, not the Rust code.
 
@@ -60,7 +60,7 @@ bash docs/reviews/codex/cases/pending-copy.sh target/pending-copy
 lean docs/reviews/codex/cases/PendingCopy.lean
 ```
 
-The [native case](cases/pending-copy.sh) failed only at its final comparison on two builds of `c51fa6c64791690925efd2bece7a19ef970ef96b`, a fresh build of `910ca1aa6eeba08b69dc7382475dec5889722aa9` and again on clean isolated Linux master `a0fcdf7bf88fbda1474da325aee80142fef07561`. The last two revisions have identical application code. Three Manual and two iterative examples differed. Both equal-count single-pair controls passed. Classic's native page and workbook service handled the commands and clipboard events. No browser or live Excel.
+The original [ordinary Paste case](https://github.com/DnaCalc/DnaCalc/blob/5a87b1bbac223eb25d29642476a765debca8f940/docs/reviews/codex/cases/pending-copy.sh) failed only at its final comparison on two builds of `c51fa6c64791690925efd2bece7a19ef970ef96b`, a fresh build of `910ca1aa6eeba08b69dc7382475dec5889722aa9` and again on clean isolated Linux master `a0fcdf7bf88fbda1474da325aee80142fef07561`. The last two revisions have identical application code. Three Manual and two iterative examples differed. Both equal-count single-pair controls passed. On [e69fefc87](https://github.com/DnaCalc/DnaCalc/commit/e69fefc87edb27c031d8df55d40c812105ff43ee) all seven [Paste Formulas cases](cases/pending-copy.sh) passed. [Classic's own test](../../../apps/dna-shell/tests/system_clipboard.rs#L1533-L1634) passed for both commands. No browser or live Excel.
 
 Run these [TLC 2.19](README.md#calculation-progress-and-parallel-results) checks separately. The first three should fail on `Source`, `Repeat` and `Permanent` respectively. The last checks the comparison rule.
 
