@@ -287,7 +287,13 @@ fn response(
 /// The worksheet's characters: drawn by Windows there, elsewhere from the font files of this computer.
 #[cfg(windows)]
 fn characters(wanted: &calc_glyphs::Wanted) -> Option<calc_glyphs::Set> {
-    calc_platform_desktop::characters::draw(wanted, &calc_chart_render::BROUGHT)
+    use calc_platform_desktop::characters::{StandIns, draw};
+    use calc_skin::CellFace;
+    const STAND_INS: StandIns = StandIns {
+        families: |family, pixels| CellFace { name: family.into(), size: 11. }.stand_ins(pixels),
+        advance: |family, c, pixels, plain| CellFace { name: family.into(), size: 11. }.known_advance(c, pixels, plain),
+    };
+    draw(wanted, &calc_chart_render::BROUGHT, &STAND_INS)
 }
 
 #[cfg(not(windows))]

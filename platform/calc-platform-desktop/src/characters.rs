@@ -9,7 +9,6 @@
 
 use crate::fonts::{self, Brought};
 use calc_glyphs::{Blend, Glyph, Line, Set, Wanted};
-use calc_skin::CellFace;
 use std::collections::BTreeSet;
 use std::os::windows::ffi::OsStrExt;
 use std::ptr::{null, null_mut};
@@ -24,6 +23,15 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     SPI_GETFONTSMOOTHING, SPI_GETFONTSMOOTHINGCONTRAST, SPI_GETFONTSMOOTHINGTYPE, SystemParametersInfoW,
 };
+
+/// What the program knows of faces that a computer may not have. This package knows Windows only, so it is told.
+pub struct StandIns {
+    /// The families to draw this one in where it isn't installed, at so many pixels: first choice first, each with its height.
+    pub families: fn(&str, u16) -> Vec<(String, u16)>,
+    /// The whole pixels that Excel moves on after a character of this family, where that is known. The last says that
+    /// the face is neither bold nor italic.
+    pub advance: fn(&str, char, f64, bool) -> Option<f64>,
+}
 
 /// Whether this computer smooths text in colour (ClearType), and its contrast in thousandths.
 fn smoothing() -> (bool, u16) {
@@ -90,12 +98,11 @@ fn loaded(family: &str, brought: &Brought) -> bool {
 }
 
 /// The face to draw in: its family and height, and whether it stands in for the one asked for.
-fn found(wanted: &Wanted, brought: &Brought) -> (Wanted, bool) {
+fn found(wanted: &Wanted, brought: &Brought, stand_ins: &StandIns) -> (Wanted, bool) {
     if !wanted.stand_in && loaded(&wanted.family, brought) {
         return (wanted.clone(), false);
     }
-    let face = CellFace { name: wanted.family.clone(), size: 11. };
-    match face.stand_ins(wanted.pixels).into_iter().find(|(family, _)| loaded(family, brought)) {
+    match (stand_ins.families)(&wanted.family, wanted.pixels).into_iter().find(|(family, _)| loaded(family, brought)) {
         Some((family, pixels)) => (Wanted { family, pixels, ..wanted.clone() }, true),
         None => (wanted.clone(), false),
     }
@@ -209,9 +216,9 @@ impl Drop for Canvas {
 }
 
 /// The characters asked for, as Excel would show them on this computer. `brought` are the fonts that the program has with it.
-pub fn draw(asked: &Wanted, brought: &Brought) -> Option<Set> {
+pub fn draw(asked: &Wanted, brought: &Brought, stand_ins: &StandIns) -> Option<Set> {
     let (colour, contrast) = smoothing();
-    let (wanted, stands_in) = found(asked, brought);
+    let (wanted, stands_in) = found(asked, brought, stand_ins);
     let wanted = &wanted;
     let em = usize::from(wanted.pixels);
     let canvas = Canvas::new(em * 5 + 24, em * 4 + 24, wanted, if colour { CLEARTYPE_QUALITY } else { ANTIALIASED_QUALITY }.into())?;
@@ -220,9 +227,8 @@ pub fn draw(asked: &Wanted, brought: &Brought) -> Option<Set> {
     let (underline, strike) = canvas.lines(wanted.pixels);
     let mut set = Set { contrast, underline, strike, glyphs: wanted.characters.iter().map(|&c| (c, canvas.glyph(c, &steps))).collect() };
     if stands_in {
-        let face = CellFace { name: asked.family.clone(), size: 11. };
         for (&c, glyph) in &mut set.glyphs {
-            if let Some(known) = face.known_advance(c, f64::from(asked.pixels), !asked.bold && !asked.italic) {
+            if let Some(known) = (stand_ins.advance)(&asked.family, c, f64::from(asked.pixels), !asked.bold && !asked.italic) {
                 glyph.advance = known as i16;
             }
         }
@@ -233,12 +239,18 @@ pub fn draw(asked: &Wanted, brought: &Brought) -> Option<Set> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use calc_skin::CellFace;
+
+    const STAND_INS: StandIns = StandIns {
+        families: |family, pixels| CellFace { name: family.into(), size: 11. }.stand_ins(pixels),
+        advance: |family, c, pixels, plain| CellFace { name: family.into(), size: 11. }.known_advance(c, pixels, plain),
+    };
 
     /// Native-only: asks Windows. Arial is on every Windows computer.
     #[test]
     fn dc_bh2hz_windows_draws_the_characters_asked_for() {
         let wanted = Wanted { family: "Arial".into(), pixels: 13, bold: false, italic: false, characters: vec!['1', ' ', 'l'], stand_in: false };
-        let set = draw(&wanted, &[]).unwrap();
+        let set = draw(&wanted, &[], &STAND_INS).unwrap();
         assert_eq!(set.glyphs[&' '].width, 0);
         assert_eq!(set.glyphs[&'1'].advance, 7);
         // Its outline is 1466 of 2048 units high, 9.3 pixels here. Which whole number that becomes is for Windows to say.
@@ -254,14 +266,14 @@ mod tests {
         const BROUGHT: [(&str, &[&[u8]]); 1] = [("Morrow Sans Narrow", &MORROW)];
         let wanted = |family: &str, stand_in| Wanted { family: family.into(), pixels: 15, bold: false, italic: false, characters: vec!['1', 'a', '/'], stand_in };
         let shapes = |set: &Set| set.glyphs.values().map(|glyph| (glyph.width, glyph.levels.clone())).collect::<Vec<_>>();
-        let aptos = draw(&wanted("Aptos Narrow", true), &BROUGHT).unwrap();
-        let arial = draw(&wanted("Arial", false), &BROUGHT).unwrap();
-        let morrow = draw(&wanted("Morrow Sans Narrow", false), &BROUGHT).unwrap();
+        let aptos = draw(&wanted("Aptos Narrow", true), &BROUGHT, &STAND_INS).unwrap();
+        let arial = draw(&wanted("Arial", false), &BROUGHT, &STAND_INS).unwrap();
+        let morrow = draw(&wanted("Morrow Sans Narrow", false), &BROUGHT, &STAND_INS).unwrap();
         assert_eq!(shapes(&aptos), shapes(&morrow));
         assert_ne!(shapes(&aptos), shapes(&arial));
         // Excel's own steps in Aptos Narrow 11.
         assert_eq!(['1', 'a', '/'].map(|c| aptos.glyphs[&c].advance), [7, 8, 5]);
         assert!(!here("No Such Font At All"));
-        assert_ne!(shapes(&draw(&wanted("No Such Font At All", false), &BROUGHT).unwrap()), shapes(&arial));
+        assert_ne!(shapes(&draw(&wanted("No Such Font At All", false), &BROUGHT, &STAND_INS).unwrap()), shapes(&arial));
     }
 }
