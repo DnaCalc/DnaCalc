@@ -38,6 +38,8 @@ pub struct AddinHost {
     stands_for: BTreeMap<PathBuf, PathBuf>,
     /// What the `.intellisense.xml` file beside an XLL says of its functions, by the XLL's own path.
     docs: BTreeMap<PathBuf, Vec<calc_fml::CallableDocs>>,
+    /// What the XLLs said of their functions when asked, by the id of the function that says it.
+    told: std::cell::RefCell<BTreeMap<u64, calc_xll_values::ToldDescriptions>>,
     vba: Vec<(String, CallableTable)>,
     js: Vec<(String, calc_js_host::JsAddin)>,
     /// VBA add-ins (.xlam): each file's project, compiled with its references (dc-0f1k.4).
@@ -163,6 +165,7 @@ impl AddinHost {
             xlls: Vec::new(),
             stands_for: BTreeMap::new(),
             docs: BTreeMap::new(),
+            told: Default::default(),
             vba: Vec::new(),
             js: Vec::new(),
             vba_addins: Vec::new(),
@@ -197,6 +200,7 @@ impl AddinHost {
             xlls: Vec::new(),
             stands_for: BTreeMap::new(),
             docs: BTreeMap::new(),
+            told: Default::default(),
             vba: Vec::new(),
             js: Vec::new(),
             vba_addins: Vec::new(),
@@ -220,6 +224,7 @@ impl AddinHost {
         self.xlls.clear();
         self.stands_for.clear();
         self.docs.clear();
+        self.told.take();
         self.workbook.replace(document.workbook.to_owned());
         Ok(())
     }
@@ -622,6 +627,30 @@ impl AddinHost {
         self.collect_callables(MacroSecurity::Unguarded, early_execution)
     }
 
+    /// Lays over `table` what the XLLs say of their functions beyond `xlfRegister`, where ExcelDna.IntelliSense asks for it
+    /// too. This runs the add-ins' code. One that fails or has no such function costs nothing but the descriptions.
+    fn ask_for_descriptions(&self, table: &mut CallableTable) {
+        let active: Vec<_> = self.registrations().into_iter().filter(|info| info.use_count > 0).collect();
+        let asked: Vec<_> = active
+            .iter()
+            .filter(|info| {
+                calc_xll_values::is_registration_info(&info.name)
+                    && self.active_registration_id(&info.name) == Some(info.id)
+            })
+            .collect();
+        self.told.borrow_mut().retain(|id, _| asked.iter().any(|info| info.id == *id));
+        for info in asked {
+            let mut told = self.told.borrow().get(&info.id).cloned().unwrap_or_default();
+            if let Ok(answer) = self.native.run(&info.name, &[told.question()]) {
+                told.take(&answer);
+            }
+            let own: std::collections::BTreeSet<_> =
+                active.iter().filter(|other| other.origin == info.origin).map(|other| other.id).collect();
+            table.document(&told.of(|name| self.active_registration_id(name).is_some_and(|id| own.contains(&id))));
+            self.told.borrow_mut().insert(info.id, told);
+        }
+    }
+
     fn collect_callables(
         &self,
         level: MacroSecurity,
@@ -635,6 +664,7 @@ impl AddinHost {
             table = self
                 .native
                 .functions_with_early_execution(early_execution)?;
+            self.ask_for_descriptions(&mut table);
             for docs in self.docs.values() {
                 table.document(docs);
             }
