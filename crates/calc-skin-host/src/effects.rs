@@ -35,7 +35,7 @@ pub(crate) fn append(
         Ok((effects, edited_only)) => {
             preview.effects = effects;
             if edited_only {
-                preview.warnings.push("Calculated effects are scoped to the edited formulas.".into());
+                preview.warnings.push("Only the results of the formulas this writes are known. Others may change too.".into());
             }
         }
         Err(refusal) => preview.refusal = Some(refusal),
@@ -73,6 +73,10 @@ fn compare(
                 .iter()
                 .any(|model| matches!(model.cell(*at), Some(CellInput::Formula(_))))
         });
+        // Only inputs are written, and what reads them can't be told: an empty answer would say that nothing changes.
+        if edited_only && cells.is_empty() {
+            return Err(unavailable(reason));
+        }
         (
             before.restrict(&cells, &mut visit).map_err(trial_refusal)?,
             after.restrict(&cells, &mut visit).map_err(trial_refusal)?,

@@ -30,8 +30,11 @@ See the measurements and reproduction commands for
 [reading blanks near array formulas](REACH.md),
 [forecasts over shared history](FIT.md),
 [choosing among alternatives](CHOICES.md),
-[spill placement and line scans](LINES.md) and
-[occupied ranges beside a dynamic array](OCCUPANCY.md).
+[spill placement and line scans](LINES.md),
+[occupied ranges beside a dynamic array](OCCUPANCY.md),
+[dynamic reads beside fixed references](FOOTPRINT.md),
+[discovering a link in a chain](LINKS.md) and
+[repeated array queries](CARRY.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -1803,3 +1806,130 @@ places four SEQUENCEs starting at D258 next to 256 columns of ones.
 
 Use 4–4,096 readers and 2–131,072 slots. K is 1–256, W is 1–1,024
 and must divide M. N × M × K cannot exceed 33,554,432.
+
+## Dynamic reads beside fixed references
+
+[Measurements and commands](FOOTPRINT.md) · [Generator](footprint.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Footprint -Readers '64,4096' -Inputs '1,1024' -Runs 3 -Excel -Out target/footprint
+```
+
+One formula in B1 spills N rows. It combines a calculation over D and E
+with a separate term mentioning M cells in C. C contains ones. D holds
+the row number and E holds that number plus one. Every B result must be
+its row number plus A1 through the changes 1 → 2 → 1 → 2.
+
+Use comma-separated shapes of the form
+`method-list[-extra][-swap][-kK]`. For example,
+`offset-cells-before-swap-k64` cycles through 64 rows using OFFSET,
+switches columns when A1 changes and mentions D and E before the list.
+
+* `offset`, `indirect` and `index` use MAP on SEQUENCE(N) to read
+  one value per call. `fold` and `reduce` use REDUCE with OFFSET
+  and INDIRECT respectively. They add the total to SEQUENCE(N) and
+  subtract N × (N+1)/2. `identity` maps the row number to itself.
+  `direct` uses the entire D range at once.
+* `cells` puts C1 through CM as individual SUM arguments inside an
+  untaken IF branch, in groups of up to 128. `repeat` repeats C1
+  M times, `values` uses M ones and `band` uses one range. `sum`
+  and `total` evaluate the list and the range respectively and
+  subtract M.
+* `before` and `after` mention the full D and E rectangle in an
+  untaken SUM before or after the expression. `read` and `late`
+  actually sum it and subtract the known total. `beside` and
+  `wrong` use the empty F and G rectangle first, in the untaken
+  branch and the evaluated SUM respectively.
+* With `cells`, `atP` inserts D1 through EN as a single range argument
+  in the inactive list after P cell arguments, from 0 through M.
+  `headH` uses the same expression as `before` but stops the range at
+  row H, from 1 through N.
+* `-swap` reads D at A1 = 1 and E at A1 = 2, removing the extra one
+  before the final addition of A1. `-kK` cycles through the first
+  K rows, adjusting the result back to the running row number.
+  Neither option applies to `direct` or `identity`.
+
+N (`-Readers`) is 4–32,768. M (`-Inputs`) is 1–1,280. K is 1–N.
+N × M cannot exceed 33,554,432.
+
+## Discovering a link in a chain
+
+[Measurements and commands](LINKS.md) · [Generator](links.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Branches -Depth '512,1024,2048' -Chains 1 -Shapes 'link-wake-up-one1,link-skip-up-one1,link-wake-down-one1' -Threads 1 -Runs 3 -Excel -Out target/link-edit
+```
+
+Each chain has D formulas including one source `=ROW()+$A$1`. Its other
+formulas read the previous result and add the signed distance in rows.
+Every result in B must equal its row number plus A1 through 1 → 2 → 1 → 2.
+
+Use comma-separated shapes of the form
+`link-method-direction[-stride][-selection][-padP]`.
+
+* `up` starts at the bottom of each chain. `down` starts at the top.
+  `flip` starts at the top when A1 is 1 and at the bottom when A1 is
+  2. `back` reverses that choice. `-stride` interleaves the chains.
+* The selection chooses which links use the method. Count from 1 just
+  after the source, in the selected direction. Use `oneK` for position
+  K, `firstK` or `lastK` for a group at one end or `everyK` for
+  multiples of K. Other links use direct references. Omit the selection
+  to apply the method to every link.
+* `padP` adds P independent `=ROW()+$A$1` formulas after the chains.
+  They neither read the chains nor feed them.
+
+For a link to B8 the following methods obtain the number 8 + A1 before
+adding the signed distance.
+
+| Method | How it gets the number |
+| --- | --- |
+| direct, indirect, address | B8, INDIRECT of the text B8, or INDIRECT of ADDRESS(8,2) |
+| offset, anchor | OFFSET from A1 to B8 or OFFSET from B8 with zero displacement |
+| hint, decoy | INDIRECT, with B8 or C8 respectively in an IF branch taken only at A1 = 3 |
+| unused, same | Direct B8, with INDIRECT or B8 in that unused branch |
+| wake, sleep | Calculate 8 + A1 directly at A1 = 1 or 2 respectively. Otherwise use INDIRECT |
+| skip | Like wake with direct B8 in place of INDIRECT |
+| marked, beside | Like wake with B8 or C8 in an outer branch taken only at A1 = 3 |
+| route, switch | Change the target from A1 to B8 using INDIRECT or OFFSET. Add 8 when reading A1 |
+
+Use D (`-Depth`) from 2 to 8,192 and `-Chains` from 1 to 4,096.
+The chains must contain 4–16,384 formulas in total and stay at or below
+16,384 after padding. K is 1 to D−1. P is 1 to 9,999.
+
+## Repeated array queries
+
+```powershell
+./tools/scale-suite/run.ps1 -Carry -Readers '256,2048' -Inputs '2048,16384' `
+    -Shapes 'fold-size,fold-cached,fold-first,fold-once' -Runs 3 -Excel -Out target/carry
+```
+
+Cross N uses (`-Readers`) with M values (`-Inputs`). Each workbook has
+one formula in B1. The expected spill is row number plus A1, including
+after the restore and repeat edit. See [measurements and commands](CARRY.md).
+
+* `fold` sums N zero differences with REDUCE, `map` adds one difference
+  to each of N numbers and `many` writes N terms directly inside SUM.
+  LET binds the vector once. Both `fold` and `many` return four rows.
+* `carry` passes the M values through REDUCE. Compare `carry-pass` with
+  `carry-guard` (always true IF), `carry-copy` (add zero) or `carry-trim`
+  (append one value then remove it).
+* For fold, map or carry, use `-size` for ROWS, `-first`, `-last` or
+  `-pick` for INDEX at a fixed or cycling position, `-take`, `-drop` or
+  `-select` for a one-value slice and `-count` for COUNT. Append `-flip`
+  to skip the query when A1 is 1. Fold and map also support `-plain`
+  (add zero), `-cached` (bind the dimension difference once) and
+  `-once` (bind the first value difference once).
+* `many` supports size, first, cached and once. For those four operations
+  on many, fold or map, append `-fn2` or `-num2` to place a LAMBDA or
+  number at interior position 2 (replace 2 with any index from 2 to M−1).
+  Alternatively use `-ref` or `-array` for the same sparse column D with
+  or without conversion to an array by adding zero (`-array` converts).
+* `grow-append` and `grow-front` join N blocks of M values in N−1 steps.
+  `grow-flat` uses one SEQUENCE for all N×M outputs. Except for sheet
+  sources, a final `-row` uses a horizontal vector, with TRANSPOSE for
+  carry and grow so the published spill stays vertical.
+
+Use N from 4 to 32,768 (128 for many), M from 4 to 65,536 (1 to
+65,536 for grow), N×M at most 67,108,864. Carry copy and
+trim cap N×M at 1,048,576. Grow caps N×M at 65,536 and N×M×(N+1) at
+16,777,216. Horizontal vectors are limited to 16,384 columns.
