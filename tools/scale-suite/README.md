@@ -16,8 +16,9 @@ See the measurements and reproduction commands for
 [histograms and bin counts](HISTOGRAM.md),
 [shared ranges in single-cell arrays](ROLES.md),
 [order statistics in a spill](ORDER.md),
-[conditional chains and totals](BRANCHES.md) and
-[unions and intersections](AREAS.md).
+[conditional chains and totals](BRANCHES.md),
+[unions and intersections](AREAS.md) and
+[looking up worksheets](TABS.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -997,3 +998,72 @@ retain the first M, rounded-up half, one or zero bands for `all`,
   for K > 0. For zero bands check the same error as above.
 
 Use 4–2,048 readers, 2–64 bands and N × M⁴ ≤ 67,108,864.
+
+## Looking up worksheets
+
+[Results and commands](TABS.md) · [Workbook generator](tabs.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -SheetRefs -Readers 128 -Tabs '8,32' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -SheetRefs -Readers '64,256' -Tabs 64 -Shapes 'map-indirect-switch-tail,map-indirect-back-tail,once-indirect-switch-tail' -Runs 3 -Excel
+```
+
+Use 4–8,192 results N in column B on Sheet1 and 2–192 data sheets M
+with N × M ≤ 262,144. Each data sheet contains just A1. The initial
+value on data sheet i is i. Change Sheet1!A1 from 1 to 2 to 1 to 2.
+Column B adjusts for the expected lookup result so that each value
+must equal its row number plus Sheet1!A1. Both engines check each
+result after calculation and each write. DNA checks how many formulas
+published and verifies the saved workbook. Excel checks for a blank
+below the last result.
+
+### Reference and name comparisons
+
+Start with `method-target-style`, for example `indirect-last-tail`.
+
+| Method | Result before adjustment |
+| --- | --- |
+| direct, indirect | The target's A1 by address or by INDIRECT of its name joined to !A1 |
+| ref, text | The target's sheet number from SHEET with a reference or a text argument, minus one for Sheet1 |
+
+Target `first`, `middle` (rounded up), `last`, or `cycle` through
+the sheets in order. Use `switch` to change from first to last when
+the edit changes from 1 to 2, or `back` for the opposite direction.
+For direct and indirect, `live` reads the last sheet, where A1 now
+depends on Sheet1!A1. Only this dependency transmits the edit.
+
+* The styles `short`, `front` and `tail` give names like D_001,
+  D_001_Company_Expense_Report and D_Company_Expense_Report_001.
+* For last, `others`, `early` and `late` keep the final name in
+  tail style. They put the other sheets' numbers immediately after D,
+  Company and Expense respectively. `alone` uses front on the last
+  sheet and tail everywhere else.
+* For direct, indirect and map-indirect with last-tail, append
+  `-atP` to swap the target into data position P. Use 1, 2, 4, 8,
+  16, 32, 48, 64, 80, 96, 112 or 128 up to M. Both the formula
+  and the target's contents stay fixed.
+
+For short, front and tail, prefix the shape with `shared-` to put the
+expression in C1 once and reference it in N formulas. Exclude cycle.
+Alternatively, `map-` calls indirect or text inside MAP over SEQUENCE(N).
+The cycle variant generates the three digits using RIGHT. The
+`once-` prefix performs one lookup outside SEQUENCE and adds the result.
+Both return one spill. Exclude middle from both and cycle from once.
+Use length in place of text to check the name length without a lookup.
+The four mixed styles also work with map-indirect and map-text for last.
+
+### Sheet counts and totals
+
+For the three basic styles, use `local-style` for Sheet1!A1 alone,
+`total-style` for SHEETS() or `absent-style` to check for #N/A from
+SHEET of the missing name numbered M + 1. Use `sum-target-style` or
+`sheets-target-style` with a 3D reference. Choose `all`, `early` or
+`late` for all data sheets, the first two or the last two.
+Both methods also accept the shared prefix.
+
+With sum, five additional targets use all M sheets. The total alone
+transmits the edit. For `start` or `finish` just the first or last
+sheet reads the edit. For `parallel` all sheets read it directly.
+For `chain` or `reverse` each successive sheet adds one to the
+previous value or subtracts one from the next. The three cases
+where every sheet changes normalize the sum by M.

@@ -3,7 +3,7 @@
 param(
     [string]$Shapes='grid,spill,strips,resize,direct,index,hash',
     [Alias('Readers','Distinct','Length','Depth','Active','Bins')][string]$Rows='256,1024,4096',
-    [Alias('Inputs','Copies','Width','Chains','Group','Passive','Extra','Levels')][string]$Columns='4',
+    [Alias('Inputs','Tabs','Copies','Width','Chains','Group','Passive','Extra','Levels')][string]$Columns='4',
     [ValidateRange(1,64)][int]$Threads=1,
     [ValidateRange(1,30)][int]$Runs=3,
     [ValidateRange(1,600)][int]$Seconds=45,
@@ -13,6 +13,7 @@ param(
     [switch]$Excel,
     [switch]$Aggregate,
     [switch]$Lookup,
+    [switch]$SheetRefs,
     [switch]$Areas,
     [switch]$Branches,
     [switch]$Window,
@@ -35,7 +36,7 @@ if (!$IsWindows -or !(Test-Path tools/excel-session/submit.ps1)) {throw 'Use Win
 $exe=(Resolve-Path -LiteralPath $Runner).Path
 $Out=[IO.Path]::GetFullPath($Out)
 if(Test-Path -LiteralPath $Out){throw 'Choose a new output folder.'}
-$families=@($Aggregate,$Unique,$Slice,$Lookup,$Areas,$Branches,$Window,$Wave,$Rank,$Interleave,$Roles,$Histogram,$OrderStats,$Gather,$Names,$Grouping,$Criteria,$WholeAxis|Where-Object {$_})
+$families=@($Aggregate,$Unique,$Slice,$Lookup,$SheetRefs,$Areas,$Branches,$Window,$Wave,$Rank,$Interleave,$Roles,$Histogram,$OrderStats,$Gather,$Names,$Grouping,$Criteria,$WholeAxis|Where-Object {$_})
 if($families.Count -gt 1){throw 'Choose one benchmark family.'}
 if($families.Count){
     . "$PSScriptRoot/aggregate.ps1"
@@ -96,6 +97,11 @@ if($Roles){
     if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='independent,anchor,tail,tail-up,blocked-tail'}
     if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='8,32,64'}
     if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='1,4'}
+}elseif($SheetRefs){
+    . "$PSScriptRoot/tabs.ps1"
+    if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='direct-last-tail,indirect-first-tail,indirect-last-tail,text-last-tail,ref-last-tail'}
+    if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='16,256'}
+    if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='4,32'}
 }elseif($Areas){
     . "$PSScriptRoot/areas.ps1"
     if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='range-inline,list-inline,same-inline,one-inline,edge-inline'}
@@ -157,6 +163,8 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
         if($shape -cnotin $RankShapes){throw "Unknown rank shape $shape"}
     }elseif($Wave){
         if($shape -cnotin $WaveShapes){throw "Unknown wave shape $shape"}
+    }elseif($SheetRefs){
+        if($shape -cnotin $TabShapes){throw "Unknown sheet reference shape $shape"}
     }elseif($Areas){
         if($shape -cnotin $AreaShapes -and $shape -cnotin $BandShapes -and
             $shape -cnotmatch '^(list|areas|first|idle)-(inline|named)-k[1-9][0-9]{0,3}$' -and
@@ -237,6 +245,11 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
                     $n*$c -gt 4096 -or $n*$n*$c -gt 131072){
                     throw "Invalid wave sizes, $c chains of depth $n"
                 }
+            }elseif($SheetRefs){
+                if($shape -match '-at([0-9]+)$' -and [int]$Matches[1] -gt $c){throw "Position exceeds $c data sheets"}
+                if($n -lt 4 -or $n -gt 8192 -or $c -lt 2 -or $c -gt 192 -or [long]$n*$c -gt 262144){
+                    throw "Invalid sheet reference sizes, $n readers and $c data sheets"
+                }
             }elseif($Areas){
                 if($shape -cin $BandShapes -and ($c -gt 64 -or $n*[math]::Pow($c,4) -gt 67108864)){
                     throw "Too many pairs of areas, $n readers and $c bands"
@@ -309,7 +322,7 @@ $null=New-Item -ItemType Directory -Path $Out
 $meta=[ordered]@{revision=(git rev-parse HEAD);exe_sha256=(Get-FileHash -LiteralPath $exe).Hash
     started=[datetime]::UtcNow.ToString('O');shapes=$Shapes;rows=$Rows;columns=$Columns
     threads=$Threads;runs=$Runs;seconds=$Seconds;private_mib=$PrivateMiB;excel=[bool]$Excel;aggregate=[bool]$Aggregate;unique=[bool]$Unique;slice=[bool]$Slice
-    lookup=[bool]$Lookup;areas=[bool]$Areas;branches=[bool]$Branches;window=[bool]$Window;wave=[bool]$Wave;rank=[bool]$Rank;interleave=[bool]$Interleave;span=[bool]$WholeAxis;roles=[bool]$Roles;criteria=[bool]$Criteria;grouping=[bool]$Grouping;histogram=[bool]$Histogram;orderStats=[bool]$OrderStats;gather=[bool]$Gather;names=[bool]$Names;cpu=$env:PROCESSOR_IDENTIFIER;logical_cores=[Environment]::ProcessorCount;units='microseconds'}
+    lookup=[bool]$Lookup;sheetRefs=[bool]$SheetRefs;areas=[bool]$Areas;branches=[bool]$Branches;window=[bool]$Window;wave=[bool]$Wave;rank=[bool]$Rank;interleave=[bool]$Interleave;span=[bool]$WholeAxis;roles=[bool]$Roles;criteria=[bool]$Criteria;grouping=[bool]$Grouping;histogram=[bool]$Histogram;orderStats=[bool]$OrderStats;gather=[bool]$Gather;names=[bool]$Names;cpu=$env:PROCESSOR_IDENTIFIER;logical_cores=[Environment]::ProcessorCount;units='microseconds'}
 $meta|ConvertTo-Json|Set-Content -LiteralPath "$Out/meta.json"
 $jobs=[Collections.Generic.List[object]]::new()
 $blocked=@{}
@@ -331,6 +344,7 @@ function Invoke-ScalePoint($Job){
         elseif($Job.interleave){New-InterleaveBook $Job $template}
         elseif($Job.rank){New-RankBook $Job $template}
         elseif($Job.wave){New-WaveBook $Job $template}
+        elseif($Job.sheetRefs){New-TabBook $Job $template}
         elseif($Job.areas){New-AreaBook $Job}
         elseif($Job.branches){New-BranchBook $Job}
         elseif($Job.window){New-WindowBook $Job}
@@ -340,7 +354,7 @@ function Invoke-ScalePoint($Job){
         elseif($Job.shape -cin $GapShapes){New-GapBook $Job}
         else{New-AggregateBook $Job}
         $arguments='bench','--one-growth','--fixture',$Job.path,'--shape','fan','--rung',$Job.outputs,'--threads',$Threads
-        if($Job.areas -or $Job.branches -or $Job.window -or $Job.wave -or $Job.rank -or $Job.interleave -or $Job.span -or $Job.roles -or $Job.criteria -or $Job.grouping -or $Job.histogram -or $Job.orderStats -or $Job.gather -or $Job.names){$arguments+='--edit-cycle'}
+        if($Job.sheetRefs -or $Job.areas -or $Job.branches -or $Job.window -or $Job.wave -or $Job.rank -or $Job.interleave -or $Job.span -or $Job.roles -or $Job.criteria -or $Job.grouping -or $Job.histogram -or $Job.orderStats -or $Job.gather -or $Job.names){$arguments+='--edit-cycle'}
     }else{
         $arguments='bench','--surface',$Job.shape,$Job.rows,$Job.cols,$Threads,$Job.path
     }
@@ -371,7 +385,8 @@ function Invoke-ScalePoint($Job){
     }
 }
 $spillNames=$Names -and ($points.shape|Where-Object {$_ -in $NameArrayShapes})
-if($spillNames -or $Roles -or $Histogram -or $OrderStats -or $Gather -or $Grouping -or $Unique -or $Slice -or $Wave -or $Rank -or $Interleave){
+$spillTabs=$SheetRefs -and ($points.shape|Where-Object {$_ -match '^(map|once)-'})
+if($spillNames -or $spillTabs -or $Roles -or $Histogram -or $OrderStats -or $Gather -or $Grouping -or $Unique -or $Slice -or $Wave -or $Rank -or $Interleave){
     $template=Join-Path $Out 'template.xlsx'
     $null=Invoke-ScalePoint @{shape='spill';rows=4;cols=1;path=$template}
 }
@@ -385,6 +400,13 @@ foreach($sample in 1..$Runs){
         if($Lookup){$job.lookup=$true}
         if($families.Count){$job.outputs=$point.rows}
         if($WholeAxis){$job.span=$true}
+        if($SheetRefs){
+            $job.sheetRefs=$true
+            $job.anchors=if($point.shape.StartsWith('shared-')){$point.rows+1}
+                elseif($point.shape -match '^(map|once)-'){1}else{$point.rows}
+            if($point.shape -match '-(live|start|finish)-'){$job.anchors++}
+            if($point.shape -match '-(parallel|chain|reverse)-'){$job.anchors+=$point.cols}
+        }
         if($Areas){$job.areas=$true}
         if($Roles){$job.roles=$true}
         if($Criteria){$job.criteria=$true}
