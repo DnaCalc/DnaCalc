@@ -9,7 +9,7 @@ use crate::formula_bar::FormulaBar;
 use crate::{Live, Session};
 use calc_catalogue::named;
 use calc_formula_kernel::{TextSpan, assist, display::parse_address, parse_formula};
-use calc_skin::{Batch, FunctionFacts, FunctionList, ModelChange, grid::Key, query};
+use calc_skin::{Batch, Coverage, FunctionFacts, FunctionList, InventoryItem, InventoryKind, ModelChange, TableInfo, grid::Key, query};
 use dna_skin_runtime::client::{DRAWING_BUDGET, Watch};
 use leptos::prelude::*;
 use std::collections::BTreeMap;
@@ -30,6 +30,8 @@ const AFTER: FieldId = "function-arguments.after";
 const GIVEN: FieldId = "function-arguments.given";
 const TOP: FieldId = "function-arguments.top";
 const TYPED: FieldId = "function-arguments.typed";
+/// Never shown either: the names and tables of the workbook, a line for each, or `*` where they are not all known.
+const NAMES: FieldId = "function-arguments.names";
 
 /// How many boxes stand under each other. The others come when the last or the first of them is reached.
 const ROWS: usize = 6;
@@ -53,6 +55,9 @@ struct Held(RwSignal<Option<(Key, Call, Option<String>)>>);
 
 #[derive(Clone, Copy, Default)]
 struct Asked(RwSignal<Option<Watch<query::FunctionsOf>>>);
+
+#[derive(Clone, Copy, Default)]
+struct Named(RwSignal<Option<Watch<query::Inventory>>>);
 
 /// What parts of formulas have come to, or why the workbook gives no value for them.
 #[derive(Clone, Copy, Default)]
@@ -83,12 +88,25 @@ pub static FAMILY: Family = Family {
     },
     begin: |session, _| {
         session.local::<Values>().0.set(BTreeMap::new());
+        let kinds = vec![InventoryKind::Names, InventoryKind::Tables];
+        session.local::<Named>().0.set(Some(session.watch(query::Inventory { kinds })));
         let own = session.local::<Held>().0.with_untracked(|held| held.as_ref().is_some_and(|(_, call, _)| named(&call.name).is_none()));
         if own {
             session.local::<Asked>().0.set(Some(session.watch_with_budget(query::FunctionsOf {}, DRAWING_BUDGET)));
         }
     },
     poll: |session, _, state| {
+        let names = match session.local::<Named>().0.get_untracked().map(|watch| session.read(watch)) {
+            Some(Live::Loading | Live::Idle) => return Live::Loading,
+            Some(Live::Ready(answer)) if answer.coverage == Coverage::Complete => {
+                let names = answer.body.iter().filter_map(|item| match item {
+                    InventoryItem::Name { name, .. } | InventoryItem::Table(TableInfo { name, .. }) => Some(name.to_lowercase()),
+                    _ => None,
+                });
+                names.collect::<Vec<_>>().join("\n")
+            }
+            _ => "*".into(),
+        };
         let own = match session.local::<Asked>().0.get_untracked().map(|watch| session.read(watch)) {
             Some(Live::Loading | Live::Idle) => return Live::Loading,
             Some(Live::Ready(answer)) => answer.body,
@@ -96,12 +114,16 @@ pub static FAMILY: Family = Family {
         };
         if let Some((_, call, typed)) = session.local::<Held>().0.get_untracked() {
             fill(state, &call, typed.is_some(), &own);
+            state.set_text(NAMES, names);
         }
         Live::Ready(())
     },
     end: |session| {
         session.local::<Held>().0.set(None);
         session.local::<FormulaBar>().set_building(None);
+        if let Some(watch) = session.local::<Named>().0.try_update(Option::take).flatten() {
+            session.unwatch(watch);
+        }
         if let Some(watch) = session.local::<Asked>().0.try_update(Option::take).flatten() {
             session.unwatch(watch);
         }
@@ -268,7 +290,7 @@ fn fields(facts: &FunctionFacts, count: usize) -> Vec<Field> {
     fields.push(Field::new(PART, "", Kind::Own(&OWN)));
     fields.push(Field::new(HELP, "&Help on this function", Kind::Button));
     fields.push(Field::new(CALLS, "", Kind::Own(&BAR)));
-    fields.extend([NAME, FACTS, BEFORE, AFTER, GIVEN, TOP, TYPED].map(|id| Field::new(id, "", Kind::Edit { max_length: 0 })));
+    fields.extend([NAME, FACTS, BEFORE, AFTER, GIVEN, TOP, TYPED, NAMES].map(|id| Field::new(id, "", Kind::Edit { max_length: 0 })));
     fields
 }
 
@@ -327,8 +349,10 @@ fn meant(state: &State, at: usize) -> String {
         return rest.to_owned();
     }
     let words = text.chars().all(|letter| letter.is_alphanumeric() || " _.-'".contains(letter));
-    // A cell can hold #NAME? itself.
-    let unknown = words && state.text(value_id(at)) == NO_NAME && parse_address(text).is_none() && !within_names(state);
+    // A cell or a name can hold #NAME? itself: then `A1-1` and `Birds` are formulas all the same.
+    let names = state.text(NAMES);
+    let known = |word: &str| parse_address(word).is_some() || names == "*" || names.lines().any(|name| name == word.to_lowercase());
+    let unknown = words && state.text(value_id(at)) == NO_NAME && !text.split([' ', '-', '\'']).any(known) && !within_names(state);
     if unknown || text.starts_with(['<', '>', '=', '*', '?', '~']) && !reads(text) { format!("\"{text}\"") } else { text.to_owned() }
 }
 

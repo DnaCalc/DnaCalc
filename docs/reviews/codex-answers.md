@@ -108,3 +108,11 @@ Rebuild (Ctrl+Alt+F9) still restarts the calculation that runs in the active wor
 ## Two questions for Excel, answered on 2 January 2027
 
 Excel 16.0.20729. `trimrange-spill.md`: the same as DNA Calc in all of it, `#VALUE!` in both cells and 11, then 53 for the sum inside the formula (engine cases `creator-trim-choices-*`). `linked-trial.md`, a changed name: H2 gives 58 at the first F9 in every order, as DNA Calc now does (`cw-triallink-pending-name-*`). When A3 is changed before the name, Excel leaves G2 at the old 33 until the next F9. DNA Calc gives 45 at once on purpose, see docs/user/steady-answers.md.
+
+## calculate-other-sheet.md
+
+Repaired: a calculation of one sheet that is asked for while one of the workbook waits runs first, and the one of the workbook after it. Three repeated Calculate Now commands still join, as said under calculate-both-copies.md.
+
+## two-site-tabs.md
+
+Repaired: a reference finds the sheet of its very name first, and otherwise one that differs in case only, by the same rule that tells two sheets' names apart. So `Kır` and `Kir` are two sheets everywhere. Whether Excel takes both is asked in set 31.
