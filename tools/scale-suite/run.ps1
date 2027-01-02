@@ -280,7 +280,8 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
     }elseif($Records){
         Test-RecordShape $shape
     }elseif($Trials){
-        if($shape -cnotin $TrialShapes){throw "Unknown trial shape $shape"}
+        if($shape -clike 'isolated-*'){Test-IsolatedShape $shape}
+        elseif($shape -cnotin $TrialShapes){throw "Unknown trial shape $shape"}
     }elseif($TextScan){
         Test-TextScanShape $shape
     }elseif($Calendar){
@@ -524,6 +525,7 @@ function Invoke-ScalePoint($Job){
         elseif($Job.implicit){New-ImplicitBook $Job $template}
         elseif($Job.extract){New-ExtractBook $Job $template}
         elseif($Job.records){New-RecordBook $Job $template}
+        elseif($Job.trials -and $Job.shape -clike 'isolated-*'){New-IsolatedBook $Job $template}
         elseif($Job.trials){New-TrialBook $Job}
         elseif($Job.textScan){New-TextScanBook $Job $template}
         elseif($Job.calendar){New-CalendarBook $Job $template}
@@ -575,7 +577,7 @@ $spillCalendar=$Calendar -and ($points.shape|Where-Object {$_ -notmatch '-cells'
 $spillReach=$ArrayReach -and ($points.shape|Where-Object {$_ -match '-(array|one|stack|tile[0-9]+|lower)-|-spill[0-9]'})
 $spillImplicit=$Implicit -and ($points.shape|Where-Object {$_ -match "^(marked-|[a-z]+-spill-)"})
 $spillLevels=$LevelGrid -and ($points.shape|Where-Object {$_ -match "-(array|one|spill)(-|$)"})
-if($Occupancy -or $LineScan -or $Choices -or $Fit -or $spillReach -or $spillLevels -or $spillImplicit -or $spillRecords -or $spillText -or $spillCalendar -or $spillNames -or $spillTabs -or $Roles -or $Histogram -or $OrderStats -or $Captures -or $Footprint -or $Carry -or $Gather -or $Grouping -or $Unique -or $Slice -or $Wave -or $Rank -or $Interleave){
+if(($Trials -and ($points.shape -clike 'isolated-*')) -or $Occupancy -or $LineScan -or $Choices -or $Fit -or $spillReach -or $spillLevels -or $spillImplicit -or $spillRecords -or $spillText -or $spillCalendar -or $spillNames -or $spillTabs -or $Roles -or $Histogram -or $OrderStats -or $Captures -or $Footprint -or $Carry -or $Gather -or $Grouping -or $Unique -or $Slice -or $Wave -or $Rank -or $Interleave){
     $template=Join-Path $Out 'template.xlsx'
     $null=Invoke-ScalePoint @{shape='spill';rows=4;cols=1;path=$template}
 }
@@ -647,7 +649,12 @@ foreach($sample in 1..$Runs){
             $job.anchors=if($point.shape.Split('-')[0] -in $RecordSpill){1}else{$point.rows}
             if($point.shape -match '-live-'){$job.anchors++}
         }
-        if($Trials){
+        if($Trials -and $point.shape -clike 'isolated-*'){
+            $job.trials=$true
+            $job.outputs=(Get-IsolatedRows $point.shape $point.rows)+$point.cols
+            $job.anchors=1+$point.cols+[int]($point.shape -match '-spill-')
+            $job.helpers=$point.cols+(Get-IsolatedHeaders $point.shape $point.cols)
+        }elseif($Trials){
             $job.trials=$true
             $layout=Get-TrialLayout $point.shape
             $depth=Get-TrialDepth $point.shape
