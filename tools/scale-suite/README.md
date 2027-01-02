@@ -15,6 +15,7 @@ See the measurements and reproduction commands for
 [sparse SUMPRODUCT](PRODUCT.md),
 [GROUPBY and PIVOTBY](GROUPING.md),
 [repeated use of defined names](NAMES.md),
+[names read through INDIRECT](TRACE.md),
 [many searches in one spill](GATHER.md),
 [histograms and bin counts](HISTOGRAM.md),
 [shared ranges in single-cell arrays](ROLES.md),
@@ -792,6 +793,40 @@ first cell below the spill.
 | vector | Once alongside SEQUENCE |
 | map | Inside the MAP lambda on each element |
 | capture | Once in LET, then the MAP lambda uses the bound value |
+
+## Tracking names read through INDIRECT
+
+```powershell
+./tools/scale-suite/run.ps1 -Names -Readers '256,1024,2048,4096' -Inputs 4096 -Shapes 'trace-empty,trace-empty-b128,trace-keys,trace-miss,trace-address' -Runs 3 -Excel
+```
+
+For `trace-*`, N (`-Readers`) counts outputs and M (`-Inputs`) counts
+possible keys. Column C holds 1 through M. Workbook names start at
+Key_10001 and refer to the corresponding cells in order. Bad_ names
+are absent. The usual key number cycles from 1 through M. Each
+lookup subtracts its expected value, using −1 for a caught error.
+The result in B must be its row number plus A1 through 1 → 2 → 1 → 2.
+
+| After `trace-` | What each output looks up |
+| --- | --- |
+| keys, alias | Key_ names via INDIRECT. For alias all names point to C1 |
+| address, index | The corresponding C cells via INDIRECT or INDEX |
+| miss, empty | Bad_ names with IFERROR. Empty removes all definitions and C cells |
+| early, late | As miss, but after one pass repeat key 1 or M |
+| flip, flop | As early or late, reversing just the first M lookups when A1 is 2 |
+| found | As flip with Key_ names and no error handling |
+| pulse, reverse | As miss when A1 is 1 or 2 respectively. Otherwise repeat the first missing name |
+| switch | Look up Key_ names at 1 and Bad_ names at 2 |
+| rotate | As keys, starting one position later when A1 is 2 |
+| first, last | Always ask INDIRECT for the first or last defined name |
+| direct, bare | Directly reference the last defined name or C1 |
+
+The default is a single MAP spill. Append `-rows` for N separate
+scalar formulas. For keys, alias, address, miss and empty, append
+`-bK` to split the same N lookups into spills of up to K rows.
+Use K = 2, 8, 32, 128, 512, 2048 or 4096. N must be 4–8192 and
+M must be 1–8192. K cannot exceed N. Use at most 256 spills.
+See [measurements and reproduction commands](TRACE.md).
 
 ## Many searches in one spill
 

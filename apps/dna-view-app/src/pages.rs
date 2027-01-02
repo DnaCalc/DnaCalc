@@ -108,6 +108,15 @@ fn add(page: &mut Page, name: Option<&str>) -> Result<usize, String> {
     Ok(tabs.len() - 1)
 }
 
+/// A page with these parts under this name, or the name with a number where the App has one of that name. An App without parts becomes it.
+pub(super) fn add_with(page: &mut Page, name: &str, parts: Vec<PageNode>) -> Result<usize, String> {
+    let name = std::iter::once(name.to_owned()).chain((2..).map(|number| format!("{name} {number}")))
+        .find(|name| named(page, name).is_none()).expect("a free page name");
+    let at = add(page, Some(&name))?;
+    tabs_mut(page)?[at].body = PageNode::Stack { children: parts };
+    Ok(at)
+}
+
 fn rename(page: &mut Page, at: usize, name: &str) -> Result<(), String> {
     let name = name.trim();
     if name.is_empty() {
@@ -323,6 +332,15 @@ mod tests {
         assert_eq!(remove(&mut page, 1), Ok(0));
         assert_eq!(page, one);
         assert!(shift(&mut page, 0, 1).is_err());
+    }
+
+    #[test]
+    fn a_kept_page_gets_a_free_name_and_leaves_the_others() {
+        let mut page = app(PageNode::Stack { children: vec![part("a")] });
+        assert_eq!(add_with(&mut page, "Rent", vec![part("b")]), Ok(1));
+        assert_eq!(add_with(&mut page, "Rent", vec![part("c")]), Ok(2));
+        assert_eq!(names(&page), ["Page 1", "Rent", "Rent 2"]);
+        assert_eq!(tabs(&page)[1].body, PageNode::Stack { children: vec![part("b")] });
     }
 
     #[test]

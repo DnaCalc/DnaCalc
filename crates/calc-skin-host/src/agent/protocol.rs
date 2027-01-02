@@ -23,7 +23,7 @@ fn capabilities() -> Value {
 const INSTRUCTIONS: &str = "One spreadsheet workbook that a person has open in DNA Calc. Begin with look_at_workbook: it \
 says what the person lets you see, which can be everything, some sheets or nothing, and can change while you work. Read with \
 read_cells. find_functions knows the functions of the person's add-ins, and try_values tries numbers and formulas without \
-writing. show_page shows the person results, a table, a chart or values to try in your own window. Never assume you can write: propose_changes puts a card in front of the person, who accepts or rejects it. \
+writing. show_page shows the person results, a table, a chart or values to try, in your own window or beside the workbook. Never assume you can write: propose_changes puts a card in front of the person, who accepts or rejects it. \
 Offer small proposals, one idea each. The person writes to you in the workbook's own chat: call wait_for_message to \
 hear them and to hear what they decided, answer with say, and call wait_for_message again until they say they are done. \
 read_macros \
@@ -71,6 +71,9 @@ pub(super) fn answer(host: Option<&SkinHost>, message: &AgentMessage, last: bool
     }
     let params = &request["params"];
     let meta = &params["_meta"];
+    let shows_pages = |client: &Value| if let Some(host) = host {
+        host.state.borrow_mut().chat.pages = client["extensions"].get(PAGES).is_some();
+    };
     let named_by = |name: &str| if let Some(host) = host { host.agent_named(name) };
     let modern = meta.get(VERSION).is_some() || message.version.as_deref() == Some(CURRENT);
     if modern {
@@ -93,6 +96,7 @@ pub(super) fn answer(host: Option<&SkinHost>, message: &AgentMessage, last: bool
             supported.extend(EARLIER);
             return failed(400, &id, -32022, "Unsupported protocol version", Some(json!({ "supported": supported, "requested": version })));
         }
+        shows_pages(&meta[CAPABILITIES]);
         if let Some(name) = meta[CLIENT]["title"].as_str().or(meta[CLIENT]["name"].as_str()) {
             named_by(name);
         }
@@ -100,6 +104,7 @@ pub(super) fn answer(host: Option<&SkinHost>, message: &AgentMessage, last: bool
     let result = match method {
         "initialize" if !modern => {
             let client = &params["clientInfo"];
+            shows_pages(&params["capabilities"]);
             named_by(client["title"].as_str().or(client["name"].as_str()).unwrap_or("Agent"));
             let asked = params["protocolVersion"].as_str().unwrap_or_default();
             json!({

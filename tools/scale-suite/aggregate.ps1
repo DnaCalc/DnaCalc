@@ -152,6 +152,7 @@ function Read-FanPoint($Job,[string]$Line,$Threads){
     # The fan oracle counts checked B cells. Spill cases also publish their C anchors.
     if($Job.levelGrid -or $Job.choices -or $Job.lineScan -or $Job.occupancy -or $Job.fit -or $Job.arrayReach -or $Job.implicit -or $Job.extract -or $Job.records -or $Job.trials -or $Job.textScan -or $Job.calendar -or $Job.sheetRefs -or $Job.areas -or $Job.branches -or $Job.window -or $Job.wave -or $Job.rank -or $Job.interleave -or $Job.span -or $Job.orderStats -or $Job.roles -or $Job.criteria -or $Job.histogram -or $Job.captures -or $Job.footprint -or $Job.carry -or $Job.gather -or $Job.grouping -or $Job.names){
         $expected=if($Job.wave -or $Job.span){2*$Job.outputs}
+            elseif($Job.names -and $Job.shape -clike 'trace-*'){$Job.anchors}
             elseif($Job.histogram -or $Job.captures -or $Job.footprint -or $Job.carry -or $Job.gather -or $Job.grouping -or $Job.nameSpill){1}
             elseif($Job.names -and ($Job.shape -in 'split','shared' -or $Job.shape.StartsWith('at'))){$Job.outputs+1}
             elseif($Job.names -and $Job.shape.StartsWith('cells')){$Job.outputs+$Job.cols+1}
