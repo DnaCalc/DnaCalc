@@ -174,6 +174,32 @@ fn an_empty_iteration_ends_a_repeat_and_a_line_starts_at_the_end() {
     assert_eq!(first("\n", "(?m)(?!^)"), Ok(None));
 }
 
+/// Where a shortcut of PCRE2's misses a match, Excel misses it too (16.0.20729, 2 January 2027,
+/// functions-regex-pcre2-oddities, -2; the last three as PCRE2 10.45 answers).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_match_that_pcre2_misses_is_missed() {
+    let found = |text: &str, pattern: &str| first(text, pattern).map(|found| found.is_some());
+    for (text, pattern) in [
+        ("c", "c*(a)?+c"),
+        ("c", "c*(?:a)?+c"),
+        ("a", "a*(?>|c)a"),
+        ("ab", "(a{2}|b\\1*|ac$)"),
+        ("b", "(a|\\1{0,2}?)."),
+        ("a", "(.*(?1)a)aa"),
+        ("aabbcb", "a(\\w(?1)?+)b"),
+        ("bA", "(a|^b){0}A"),
+        ("ac", "(|^){0}(c)"),
+        ("bb", "b+($)?+b"),
+        ("a", "(a*)(|b){2}+a"),
+    ] {
+        assert_eq!(found(text, pattern), Ok(false), "{pattern} in {text}");
+    }
+    for (text, pattern) in [("c", "c*(a)*+c"), ("c", "c*(a)?c"), ("bb", "(a|\\1{0,2}?)."), ("A", "(a|^b){0}A"), ("c", "(*NO_AUTO_POSSESS)c*(a)?+c")] {
+        assert_eq!(found(text, pattern), Ok(true), "{pattern} in {text}");
+    }
+}
+
 /// PCRE2's two shortcuts, the known first character and the required unit, save work and never change an answer: each
 /// small random pattern gives the same matches with them and without. From 20 December 2026 to 2 January 2027 the
 /// required unit was looked for one place too far on, so `a*a` found nothing in "a". A search that runs into endless

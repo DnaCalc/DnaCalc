@@ -54,7 +54,7 @@
    "licence": "Sun fdlibm notice: 'Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved'",
    "notice": "the Sun notice"
   },
-  "pcre2": {"name": "PCRE2 10.45 and 10.46 (github.com/PCRE2Project/pcre2): pcre2_compile.c, pcre2_compile_class.c", "licence": "BSD-3-Clause WITH PCRE2-exception", "notice": "the copyright lines of the basic library functions, the three conditions and the disclaimer (deploy/notices/ported.txt)"},
+  "pcre2": {"name": "PCRE2 10.45 and 10.46 (github.com/PCRE2Project/pcre2): pcre2_compile.c, pcre2_compile_class.c, pcre2_auto_possess.c, pcre2_study.c", "licence": "BSD-3-Clause WITH PCRE2-exception", "notice": "the copyright lines of the basic library functions, the three conditions and the disclaimer (deploy/notices/ported.txt)"},
   "unicode": {
    "name": "Unicode Character Database 15.0.0 CaseFolding.txt",
    "licence": "Unicode License V3",
@@ -684,8 +684,8 @@
   {
    "path": "crates/calc-func/src/ported/regex/compile.rs",
    "class": "permissive-third-party",
-   "reason": "The REGEX functions' pattern compiler is our own code; required_unit and the functions it uses (Unit, Branch, alternatives, merge, branch_item, literal) follow PCRE2's own rules step by step (dc-gev3i, 20 December 2026). Notice in deploy/notices/ported.txt.",
-   "parts": [{"class": "permissive-third-party", "source": "pcre2", "what": "rules for the first and last required code unit, written in Rust after compile_branch and compile_regex", "shipped": "yes"}]
+   "reason": "The REGEX functions' pattern compiler is our own code; the rules by which PCRE2 cuts a search short follow its source: required_unit and what it uses, never_starts, Least, first_item, Starts and asserted_first (dc-gev3i, dc-gev3i.4). Notice in deploy/notices/ported.txt.",
+   "parts": [{"class": "permissive-third-party", "source": "pcre2", "what": "rules for required characters, possessive repeats, least length and anchoring, written in Rust after compile_branch, compile_regex, compare_opcodes, find_minlength, is_anchored, is_startline and find_firstassertedcu", "shipped": "yes"}]
   },
   {
    "path": "crates/calc-func/src/ported/regex/size.rs",

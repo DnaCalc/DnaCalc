@@ -693,8 +693,9 @@ impl<'a> Vm<'a> {
                     }
                 }
                 Inst::AtomicStart(reg) => {
-                    self.stack.push(Frame::Reg { reg: *reg, old: self.regs[*reg] });
-                    self.regs[*reg] = self.stack.len();
+                    // The stack with the register's own frame on it. A call has registers of its own: a possessive repeat of
+                    // one holds all it took (Excel: REGEXTEST("aabbcb","a(\w(?1)?+)b") is FALSE).
+                    self.set_reg(*reg, self.stack.len() + 1);
                     pc += 1;
                 }
                 Inst::AtomicEnd { reg, hold } => {
