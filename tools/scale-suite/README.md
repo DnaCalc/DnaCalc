@@ -19,8 +19,10 @@ See the measurements and reproduction commands for
 [conditional chains and totals](BRANCHES.md),
 [unions and intersections](AREAS.md),
 [looking up worksheets](TABS.md),
-[working days and holidays](CALENDAR.md) and
-[matching text with SEARCH and FIND](TEXTSCAN.md).
+[working days and holidays](CALENDAR.md),
+[matching text with SEARCH and FIND](TEXTSCAN.md),
+[What-If Analysis data tables](TRIALS.md) and
+[structured references in Excel tables](RECORDS.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -1207,3 +1209,125 @@ M + K ≤ 32,766. Keep N × M × K ≤ 33,554,432. For SEARCH with U
 above 122 or with toggle, reverse, spot or stripe keep the product
 ≤ 1,048,576. The suite checks all B values and DNA formula counts.
 Excel must leave the next B cell blank.
+
+## What-If Analysis data tables
+
+[Results and commands](TRIALS.md) · [Generator](trials.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Trials -Shapes 'stack,separate,plain,plain-separate' -Readers 64 -Inputs '1,8,64' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -Trials -Shapes 'column,row,both,copy-column,copy-row,copy-both' -Readers 64 -Inputs '1,8,64' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -Trials -Shapes 'column-sum32,column-one32,row-sum32,row-one32' -Readers 64 -Inputs '1,8,64' -Runs 3 -Excel
+```
+
+N (`-Readers`) counts result cells across all tables. Each cell in
+B reads one result starting in column E, in row order from left to
+right. A1 is an ordinary input to the model. It changes from 1 to 2,
+back to 1 and then to 2 again. Each B result must equal its row plus
+A1 at each step. The file stores zero in every data table result
+before calculation. A cached zero can never pass.
+
+### Splitting a table
+
+M (`-Inputs`) counts vertically stacked tables of N/M trials each.
+Each substitutes the values in column D into an input cell in C.
+
+* `stack` uses C1 for every table. `separate` uses a different cell in column C for each table.
+  The model adds A1 to the substituted input.
+* `plain` and `plain-separate` use ordinary formulas at the same
+  positions. Each result adds its row's trial value to its header.
+  Every input in C holds zero outside the trial.
+* `link` adds one formula in G1 between A1 and every header.
+  `quiet` moves the addition of A1 into B so the edit reaches no
+  table. `touch` keeps the addition in just the first header.
+  `frontK` or `backK` keep it in the first or last K headers.
+  The other rows add A1 in B. K can be a power of two from 1 to
+  256 and cannot exceed M.
+
+### Changing the shape of a table
+
+M is the width of one grid of N/M rows. `column` substitutes a
+different value into C1 for each row and reads M formulas across
+the top. `row` substitutes a different value for each column and
+reads one formula per row on the left. `both` substitutes into C1
+and C2 and reads one corner formula, C1 × M + C2 + A1. Prefix any
+of the three with `copy-` for ordinary arithmetic in the same grid.
+
+Append `-sumH` or `-oneH` to a grid case for H equal to 1, 8, 32 or
+128. H helper formulas in UB each read C1. UA1 either sums all H
+results and divides by H or reads the first result only. The model
+uses UA1 in place of C1. This keeps the number of output cells and
+the size of the model fixed while changing how much of it is needed.
+
+### Changing which formulas contribute
+
+Here M counts extra formulas in G alongside one vertical table.
+For `idle` they read an unrelated zero in C2. For `fan` they all
+read C1. In `chain` each reads its predecessor starting from C1.
+None of these three models uses G. For `head` and `tail` the model
+uses the first or last result of the fan. For `total` it takes the
+sum divided by M. For `walk` it uses the last result of the chain.
+
+Use N from 4 to 4,096 and M from 1 to 2,048. M must divide N for
+stacks and grids. For stacks keep N × M at most 262,144.
+Limit grids to 512 columns and N × H to 65,536.
+For the extra formulas in G keep N × M at most 131,072.
+
+## Structured references in Excel tables
+
+[Results and commands](RECORDS.md) · [Generator](records.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Records -Shapes 'field-last-wide,text-last-wide,map-last-wide,once-last-wide' -Readers '16,128' -Inputs '8,512' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -Records -Shapes 'field-last-wide-p1,field-last-wide-p128,field-last-solo-p128,address-last-wide-p128' -Readers 128 -Inputs '16,1024' -Runs 3 -Excel
+```
+
+Use `method-position-layout` and optionally append `-id` or `-pK`.
+N (`-Readers`) is the number of B results. M (`-Inputs`) is the
+number of field headings, starting in C1. A1 goes from 1 to 2, back
+to 1 and then to 2. Every B result must equal its row plus A1.
+
+### Layout and position
+
+* `wide` puts all M fields in one Excel table named Ledger.
+  Headers are Key0001, Key0002 and so on. Row 2 holds 1 through M.
+  `early` and `late` pad the names with 96 copies of `x` after or
+  before the digits, keeping their length constant.
+* `solo` includes only the selected column in Ledger. All other
+  headings and values stay in place, outside the table. `split`
+  creates M adjacent one-column tables named Ledger_0001 and so on.
+* `first`, `middle` and `last` read field 1, the midpoint rounded up
+  or field M. The formula subtracts the field number and adds the row
+  and A1. `live` changes the last value to a formula adding A1 to M.
+  The result must then follow A1 solely through this cell.
+* `flip` and `reverse` switch between the first and last fields on
+  each edit. `cycle` advances each reader one field on edit and wraps
+  around. Use these with text, map, local or whole and at least two
+  fields for flip and reverse. They require a layout other than solo.
+
+### Methods
+
+| Method | Formula under test |
+| --- | --- |
+| field, span | SUM of the field or a range with that field at both ends |
+| pick, whole | INDEX of the field or of the table's #Data section. For a changing position across split tables, whole uses the ordinary row range |
+| address | SUM with a direct A1-style cell reference |
+| text, local | SUM of INDIRECT using the structured name or an A1-style address |
+| map | One spill evaluating the structured INDIRECT inside MAP over SEQUENCE |
+| once, let | One spill adding SEQUENCE to a single lookup, optionally bound with LET |
+| row, line, point | INDEX by row in one field, the #Data section or an ordinary column range |
+| this | A structured #This Row reference alongside the table |
+
+The last four methods extend the table through row N. The selected
+field holds the field number plus the row number. Other columns are
+empty below row 2. B1 checks A1 directly because it sits beside
+the headings. Use first, middle or last for these methods.
+
+For individual formulas, `-id` replaces ROW() with its integer value
+except for this, which has no ROW(). `-pK` cycles through K formula
+texts that add and subtract the same five-digit number. Choose K
+between 1 and the number of data readers. Both options preserve the
+answers. Spill methods take neither suffix.
+
+Use 4–8,192 results and 1–4,096 headings. Limit split to 256 headings.
+Keep N × M at most 1,048,576 or 262,144 for early and late.
