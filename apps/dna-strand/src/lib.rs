@@ -13,6 +13,12 @@
 //! Nothing here is final: the hex values are the current best answer, held to the contrast law,
 //! not frozen constants.
 
+/// DNA Calc's sign: the application's icon.
+pub const SIGN_SVG: &str = include_str!("../icons/dna-calc.svg");
+/// DNA Calc's name in the lettering of the DNA Kode logo, to stand beside the sign (STRAND.md 4.2). "Calc" takes the
+/// color of the text around it; a style may give "DNA" (`.dna-name-dna`) another.
+pub const NAME_SVG: &str = include_str!("../icons/dna-calc-name.svg");
+
 pub mod contrast;
 pub mod css;
 pub mod desktop;

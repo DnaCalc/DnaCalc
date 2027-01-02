@@ -3021,6 +3021,7 @@ dependencies = [
  "dna-grid",
  "dna-kit",
  "dna-skin-runtime",
+ "dna-strand",
  "dna-view-app",
  "dna-view-board",
  "dna-view-classic",

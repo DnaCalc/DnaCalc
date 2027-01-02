@@ -12,10 +12,14 @@ body.site { margin:0; background:var(--dna-bg); color:var(--dna-ink); font:1rem/
 .site-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.6rem 2rem; padding-block:1rem }
 .site-brand { display:inline-flex; gap:.6rem; align-items:center; font-size:1.08rem; font-weight:750; white-space:nowrap; text-decoration:none }
 .site .site-brand { color:var(--dna-ink) }
-.site-mark { display:grid; grid-template-columns:repeat(2,1fr); gap:2px; width:1.2rem; height:1.2rem; transform:rotate(-8deg) }
-.site-mark i { background:var(--dna-accent); border-radius:2px }
-.site-mark i:nth-child(2) { background:var(--dna-amber) }
-.site-mark i:nth-child(3) { opacity:.5 }
+.site-brand svg { display:block; width:auto; height:1.9rem }
+.site-brand svg + svg { height:1.15rem }
+/* The front page shows the sign and the name large, with the menu on a line of its own. */
+.site-home .site-bar { padding-block:1.6rem 1rem; row-gap:1.3rem }
+.site-home .site-brand { gap:clamp(.8rem,2vw,1.3rem) }
+.site-home .site-brand svg { height:clamp(3.4rem,9vw,5.5rem) }
+.site-home .site-brand svg + svg { height:clamp(2rem,5.4vw,3.3rem) }
+.site-home .site-nav { width:100% }
 .site-nav { display:flex; flex-wrap:wrap; gap:.35rem clamp(.7rem,1.5vw,1.15rem); font-size:.84rem }
 .site .site-nav a { color:var(--dna-ink-2); text-decoration:none }
 .site .site-nav a:hover, .site .site-nav a[aria-current="page"] { color:var(--dna-accent-ink); text-decoration:underline }

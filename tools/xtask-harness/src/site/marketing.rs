@@ -377,6 +377,8 @@ impl Layout<'_> {
         } else {
             ""
         };
+        let home = if route == "/" { " site-home" } else { "" };
+        let logo = logo();
         // The Explorer's page skips straight to the formula (fxi1 pick 22).
         let skip = if route == "/onecalc/" {
             r##"<a class="site-skip" href="#formula">Skip to the formula</a>"##
@@ -392,10 +394,10 @@ impl Layout<'_> {
 <link rel="icon" href="{prefix}/favicon.ico">
 {explorer}<link rel="stylesheet" href="{prefix}/site.css">{discovery}{extra}
 </head>
-<body class="site"{standalone}>
+<body class="site{home}"{standalone}>
 {skip}
 <header class="site-header"><div class="site-bar">
-<a class="site-brand" href="/"><span class="site-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>DNA Calc</a>
+<a class="site-brand" href="/" aria-label="DNA Calc">{logo}</a>
 <nav class="site-nav" aria-label="Main navigation">{links}</nav>
 </div></header>
 <main class="site-main" id="main">{contents}</main>
@@ -407,6 +409,15 @@ impl Layout<'_> {
 "##
         )
     }
+}
+
+/// The sign and the name as drawings in the page (STRAND.md 4.2). The link around them carries the name as text.
+fn logo() -> String {
+    let sign = dna_strand::SIGN_SVG;
+    // The master's note and title are for who edits it.
+    let (open, rest) = sign.split_once("<!--").expect("the sign has a note");
+    let blocks = rest.split_once("</title>").expect("the sign has a title").1;
+    format!("{open}{blocks}{}", dna_strand::NAME_SVG).replace("<svg ", r#"<svg aria-hidden="true" "#)
 }
 
 pub(super) fn stage_assets(ws: &Workspace, staging: &Path) -> Result<(), String> {

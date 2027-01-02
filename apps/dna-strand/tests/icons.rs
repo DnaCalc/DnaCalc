@@ -99,3 +99,10 @@ fn each_hinted_form_draws_its_masters_blocks_in_the_same_colours() {
     // The two applications differ in their tile, so they tell apart on one taskbar.
     assert_ne!(fills(ICONS[0].1[0].1)[0], fills(ICONS[1].1[0].1)[0]);
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_name_has_one_strand_colour_and_takes_the_other_from_the_text() {
+    assert_eq!(fills(dna_strand::NAME_SVG), [TEAL_400_HEX, "CURRENTCOLOR"]);
+    assert!(dna_strand::NAME_SVG.contains(r#"class="dna-name-dna""#));
+}

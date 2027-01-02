@@ -131,6 +131,14 @@ the site's);
 `--check` compares them with a fresh render, `--exe X.exe --ico Y.ico` checks a built executable.
 Fills must be `palette.rs` colours; the script refuses others.
 
+### 4.2 The name
+
+"DNA Calc" in the lettering of the DNA Kode logo (owner, 2027-01-02): D, N and A as that logo draws them, "Calc" in
+Montserrat ExtraBold (SIL Open Font License), kept as outlines in `apps/dna-strand/icons/dna-calc-name.svg`. "Calc" is
+written small, never CALC. The application icon stands at its left, not the two loose blocks of the DNA Kode logo. It
+stands on the website's pages, large on the front page, and in the app's title bar. A fork with a name of its own
+shows that name as plain text.
+
 ## 5. Motion & density
 
 - Durations 120–160 ms, standard decel curve; `prefers-reduced-motion` honored everywhere.

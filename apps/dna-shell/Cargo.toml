@@ -17,6 +17,7 @@ serde_json = "=1.0.154"
 calc-skin = { path = "../../crates/calc-skin" }
 leptos = { version = "=0.8.19", default-features = false, features = ["csr"] }
 dna-forms = { path = "../dna-forms" }
+dna-strand = { path = "../dna-strand" }
 dna-formula-ui = { path = "../dna-formula-ui" }
 dna-kit = { path = "../dna-kit" }
 # DomRect: the sheet tab menu's keyboard anchor (dc-s2xup).
