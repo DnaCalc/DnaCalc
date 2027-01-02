@@ -319,8 +319,6 @@ impl PastePlan {
                 CellEdit::SetFormat { at, .. } => !blanks.iter().any(|area| area.contains(*at)),
                 _ => true,
             });
-            // The cell of a sparkline is most often a blank one.
-            self.edits.retain(|edit| blanks.is_empty() || !matches!(edit, CellEdit::Sparklines { .. }));
             crate::copy_metadata::keep_attached(host, self.target, &blanks, &mut self.edits)
                 .map_err(|_| PasteOptionsRefusal::NotModelled("A rule of the skipped cells cannot be kept"))?;
         }
@@ -787,7 +785,9 @@ pub fn prepare_fill(host: &HostState, selected: GridArea, down: bool, back: bool
         plan => plan,
     }?;
     leave_rows(&mut plan.edits, &hidden);
-    // The rules, notes and links of hidden cells stay too.
+    // A fill takes links along but no notes, and leaves those that are there (Excel 16.0.20729, set 35 of 2 January 2027).
+    plan.edits.retain(|edit| !matches!(edit, CellEdit::ReviewNotes { .. }));
+    // The rules, notes, links and sparklines of hidden cells stay too.
     crate::copy_metadata::keep_attached(host, to, &in_rows(to, &hidden), &mut plan.edits).map_err(|why| why.to_string())?;
     Ok(Some(plan))
 }

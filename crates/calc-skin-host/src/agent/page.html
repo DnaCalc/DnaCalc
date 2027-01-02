@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DNA Calc</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --paper: var(--color-background-primary, light-dark(#fff, #191919));
+  --soft: var(--color-background-secondary, light-dark(#f3f5f5, #262626));
+  --ink: var(--color-text-primary, light-dark(#191919, #efefef));
+  --ink-2: var(--color-text-secondary, light-dark(#5a6468, #a8a8a8));
+  --line: var(--color-border-primary, light-dark(#d5dcde, #3d3d3d));
+  --accent: light-dark(#1b6670, #62b6c1);
+  --on-accent: light-dark(#fff, #10282c);
+  --amber: #ffb301;
+  --s0: light-dark(#257de0, #338ced); --s1: light-dark(#f47230, #e76624); --s2: light-dark(#00b894, #00a888);
+  --s3: light-dark(#f2a600, #d28e05); --s4: light-dark(#ee7fac, #e24d8b); --s5: light-dark(#008a17, #0aac23);
+  font: 14px/1.45 var(--font-sans, "Segoe UI", system-ui, sans-serif);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); }
+main { display: grid; gap: 14px; max-width: 760px; margin: 0 auto; padding: 16px; }
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+h1 { margin: 0; font-size: 17px; font-weight: 600; text-wrap: balance; }
+p { margin: 0; max-width: 65ch; }
+button { font: inherit; padding: 5px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); color: var(--ink); cursor: pointer; }
+button:hover { background: var(--soft); }
+button.main { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.quiet { border: 0; padding: 2px 6px; color: var(--ink-2); font-size: 13px; }
+.values, .inputs { display: grid; gap: 14px 28px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.value .name, .input .name { color: var(--ink-2); font-size: 13px; }
+.value .shows { font-size: 26px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.value .long { font-size: 14px; font-weight: 400; }
+.value .was { color: var(--ink-2); font-size: 12px; min-height: 1.45em; }
+.inputs { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); padding: 12px; background: var(--soft); border-radius: 6px; }
+.input { display: grid; grid-template-columns: 1fr 104px; gap: 4px 10px; align-items: center; }
+.input input[type=text] { width: 100%; font: inherit; font-variant-numeric: tabular-nums; text-align: right; padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); color: var(--ink); }
+.input.tried input[type=text] { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber); }
+.input input[type=range] { grid-column: 1 / -1; width: 100%; margin: 2px 0; accent-color: var(--accent); }
+.scroll { overflow: auto; max-height: 420px; border: 1px solid var(--line); border-radius: 4px; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { padding: 5px 10px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+th { position: sticky; top: 0; background: var(--soft); font-weight: 600; }
+.number { text-align: right; }
+h2 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 4px; color: var(--ink-2); font-size: 13px; }
+.legend i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; }
+.chart { position: relative; }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { fill: var(--ink-2); font-size: 12px; }
+.grid { stroke: var(--line); stroke-width: 1; }
+.tip { position: absolute; top: 0; pointer-events: none; padding: 6px 9px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); box-shadow: 0 2px 8px rgb(0 0 0 / .18); font-size: 13px; white-space: nowrap; }
+.tip b { display: block; font-weight: 600; }
+details { margin-top: 4px; font-size: 13px; }
+summary { color: var(--ink-2); cursor: pointer; }
+details .scroll { margin-top: 6px; max-height: 260px; }
+footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 13px; }
+footer span { flex: 1 1 200px; }
+.fault { padding: 8px 12px; border-left: 3px solid var(--amber); background: var(--soft); }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1 id="title">DNA Calc</h1><button class="quiet" id="again" title="Read the workbook again" hidden>Refresh</button></header>
+  <p id="wait">Reading the workbook…</p>
+  <p class="fault" id="fault" role="alert" hidden></p>
+  <div id="parts" style="display:grid;gap:16px"></div>
+  <footer id="foot" hidden><span id="state" role="status"></span><button id="back">Put back</button><button class="main" id="propose">Propose to the workbook</button></footer>
+</main>
+<script>
+"use strict";
+// Everything from the workbook is put in as text, never as markup.
+const $ = id => document.getElementById(id);
+const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const draw = (tag, facts) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in facts) e.setAttribute(k, facts[k]); return e; };
+
+// The host, by the messages of MCP Apps.
+let last = 0;
+const asked = new Map();
+function ask(method, params) {
+  const id = ++last;
+  return new Promise((done, failed) => { asked.set(id, [done, failed]); parent.postMessage({ jsonrpc: "2.0", id, method, params }, "*"); });
+}
+const tell = (method, params) => parent.postMessage({ jsonrpc: "2.0", method, params }, "*");
+
+let args = null, base = null, set = {}, turn = 0, updates = [], locale;
+
+addEventListener("message", event => {
+  if (event.source !== parent) return;
+  const m = event.data || {};
+  if (m.method === undefined && asked.has(m.id)) {
+    const [done, failed] = asked.get(m.id); asked.delete(m.id);
+    return m.error ? failed(new Error(m.error.message || "The agent's program refused this.")) : done(m.result);
+  }
+  const p = m.params || {};
+  if (m.method === "ui/notifications/tool-input") { args = p.arguments || {}; if (args.set) set = { ...args.set }; }
+  else if (m.method === "ui/notifications/tool-result") take(p, true);
+  else if (m.method === "ui/notifications/tool-cancelled") fault("This page was called off.");
+  else if (m.method === "ui/notifications/host-context-changed") context(p);
+  else if (m.id !== undefined && m.method) parent.postMessage({ jsonrpc: "2.0", id: m.id, result: {} }, "*");
+});
+
+function context(c) {
+  if (!c) return;
+  if (c.theme) document.documentElement.style.colorScheme = c.theme;
+  const all = c.styles && c.styles.variables || {};
+  for (const name in all) if (name.startsWith("--") && all[name]) document.documentElement.style.setProperty(name, all[name]);
+  if (c.locale) locale = c.locale;
+}
+
+function fault(text) { $("fault").textContent = text || ""; $("fault").hidden = !text; $("wait").hidden = true; }
+const said = r => (r.content || []).filter(c => c.type === "text").map(c => c.text).join("\n");
+
+function take(result, first) {
+  const page = result.structuredContent;
+  if (!result.isError && page && page.beside_the_workbook) {
+    $("title").textContent = page.title;
+    return fault("This page stands beside the workbook in DNA Calc.");
+  }
+  if (result.isError || !page || !page.parts) return fault(said(result) || "DNA Calc gave no page.");
+  fault("");
+  if (first || !updates.length || page.parts.length !== updates.length) build(page);
+  if (!page.trying) base = page;
+  page.parts.forEach((part, at) => updates[at](part, page.trying && base ? base.parts[at] : null));
+  $("again").hidden = !args;
+  const any = Object.keys(set).length > 0;
+  $("foot").hidden = !any;
+  if (any) { $("state").textContent = "You are trying values. The workbook hasn’t changed."; $("propose").disabled = false; }
+}
+
+async function read() {
+  const mine = ++turn;
+  try {
+    const result = await ask("tools/call", { name: "show_page", arguments: { ...args, window: "yours", set } });
+    if (mine !== turn) return;
+    take(result);
+    if (!result.isError && Object.keys(set).length) {
+      ask("ui/update-model-context", { content: [{ type: "text", text: "On the page the person is trying values: " + JSON.stringify(set) + "\n" + said(result) }] }).catch(() => {});
+    }
+  } catch (error) { if (mine === turn) fault(error.message); }
+}
+let soon;
+function attempt(at, value) { set[at] = value; clearTimeout(soon); soon = setTimeout(read, 120); }
+
+// One function for each part, which takes its facts anew.
+function build(page) {
+  $("title").textContent = page.title;
+  const all = $("parts"); all.replaceChildren(); updates = [];
+  let group = null, kind = null;
+  for (const part of page.parts) {
+    // Values that follow each other stand side by side, and so do inputs.
+    let into = all;
+    if (part.kind === "value" || part.kind === "input") {
+      if (kind !== part.kind) { group = make("div", part.kind + "s"); all.append(group); }
+      into = group;
+    }
+    kind = part.kind;
+    updates.push(({ text, value, input, table, chart })[part.kind](into, part));
+  }
+}
+
+function text(into, part) { const p = make("p", "", part.text); into.append(p); return now => { p.textContent = now.text; }; }
+
+function value(into, part) {
+  const box = make("div", "value"), shows = make("div", "shows"), was = make("div", "was");
+  box.title = part.at; box.append(make("div", "name", part.label), shows, was); into.append(box);
+  return (now, before) => {
+    shows.textContent = now.shows || "(empty)"; shows.classList.toggle("long", now.shows.length > 24);
+    was.textContent = before && before.shows !== now.shows ? "In the workbook: " + (before.shows || "(empty)") : "";
+  };
+}
+
+function input(into, part) {
+  const box = make("div", "input"), name = make("label", "name", part.label), field = make("input");
+  const id = "i" + updates.length; name.htmlFor = field.id = id; field.type = "text"; field.title = part.at; field.autocomplete = "off";
+  box.append(name, field); into.append(box);
+  let slider = null, shown = "";
+  if (part.min !== undefined && part.max !== undefined && part.max > part.min) {
+    slider = make("input"); slider.type = "range"; slider.min = part.min; slider.max = part.max;
+    slider.step = part.step > 0 ? part.step : (part.max - part.min) / 100; slider.setAttribute("aria-label", part.label);
+    slider.oninput = () => attempt(part.at, Number(slider.value)); box.append(slider);
+  }
+  field.onchange = () => { if (field.value !== shown) attempt(part.at, field.value); };
+  field.onkeydown = event => { if (event.key === "Escape") { field.value = shown; field.blur(); } };
+  return now => {
+    shown = now.shows;
+    if (document.activeElement !== field || field.value === set[part.at]) field.value = shown;
+    if (slider && document.activeElement !== slider && now.number !== null) slider.value = now.number;
+    if (slider) slider.setAttribute("aria-valuetext", shown);
+    box.classList.toggle("tried", part.at in set);
+  };
+}
+
+function grid(rows, head) {
+  const scroll = make("div", "scroll"), t = make("table");
+  scroll.tabIndex = 0;
+  rows.forEach((row, at) => {
+    const tr = make("tr");
+    row.forEach((cell, column) => {
+      const number = cell !== null && typeof cell === "object";
+      const right = number || at === 0 && rows[1] && typeof rows[1][column] === "object";
+      tr.append(make(at === 0 && head ? "th" : "td", right ? "number" : "", number ? cell.n : cell));
+    });
+    t.append(tr);
+  });
+  scroll.append(t); return scroll;
+}
+
+function table(into, part) {
+  const box = make("section"); into.append(box);
+  return now => {
+    box.replaceChildren();
+    if (now.label !== now.at) box.append(make("h2", "", now.label));
+    const t = grid(now.rows, true); t.setAttribute("aria-label", now.label); box.append(t);
+    if (now.more) box.append(make("p", "name", "More rows follow in the workbook."));
+  };
+}
+
+function chart(into, part) {
+  const box = make("section"); into.append(box);
+  let open = false;
+  return now => {
+    box.replaceChildren();
+    if (now.label !== now.at) box.append(make("h2", "", now.label));
+    if (now.lines.length > 1) {
+      const legend = make("div", "legend");
+      now.lines.forEach((line, at) => { const one = make("span"), mark = make("i"); mark.style.background = `var(--s${at})`; one.append(mark, line.name); legend.append(one); });
+      box.append(legend);
+    }
+    box.append(plot(now));
+    const more = make("details"); more.open = open; more.ontoggle = () => { open = more.open; size(); };
+    more.append(make("summary", "", "Show the numbers"), grid([["", ...now.lines.map(l => l.name)],
+      ...now.labels.map((label, at) => [label, ...now.lines.map(l => ({ n: l.texts[at] }))])], true));
+    box.append(more);
+  };
+}
+
+function plot(now) {
+  const bar = now.as === "bar", numbers = now.lines.flatMap(l => l.points).filter(n => n !== null);
+  let low = Math.min(...numbers), high = Math.max(...numbers);
+  if (bar || low > 0 && low < high * .5) low = Math.min(0, low);
+  if (bar) high = Math.max(0, high);
+  if (low === high) { low -= 1; high += 1; }
+  const rough = (high - low) / 4, ten = 10 ** Math.floor(Math.log10(rough)), step = [1, 2, 2.5, 5, 10].map(n => n * ten).find(n => n >= rough);
+  const from = Math.floor(low / step) * step, ticks = [];
+  for (let n = 0; n < 9; n++) { ticks.push(from + n * step); if (from + n * step >= high - step * 1e-9) break; }
+  const to = ticks[ticks.length - 1], W = 720, H = 260, shape = new Intl.NumberFormat(locale, { notation: to >= 1e5 ? "compact" : "standard", maximumFractionDigits: step < 1 ? Math.min(8, Math.ceil(-Math.log10(step)) + 1) : 1 });
+  const names = ticks.map(n => shape.format(n)), left = 14 + 7 * Math.max(...names.map(n => n.length)), top = 10, bottom = 26, right = 10;
+  const count = now.labels.length, wide = (W - left - right) / (bar ? count : Math.max(1, count - 1));
+  const x = at => left + (bar ? (at + .5) * wide : count === 1 ? (W - left - right) / 2 : at * wide);
+  const y = n => top + (to - n) / (to - from) * (H - top - bottom);
+  const svg = draw("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": now.label });
+  ticks.forEach((n, at) => {
+    svg.append(draw("line", { class: "grid", x1: left, x2: W - right, y1: y(n), y2: y(n) }));
+    const t = draw("text", { x: left - 8, y: y(n) + 4, "text-anchor": "end" }); t.textContent = names[at]; svg.append(t);
+  });
+  const longest = Math.max(...now.labels.map(l => l.length)) * 7 + 14, every = Math.max(1, Math.ceil(longest * count / (W - left - right)));
+  now.labels.forEach((label, at) => {
+    if (at % every) return;
+    const t = draw("text", { x: x(at), y: H - 6, "text-anchor": !bar && at === 0 && count > 1 ? "start" : !bar && at === count - 1 && count > 1 ? "end" : "middle" }); t.textContent = label; svg.append(t);
+  });
+  now.lines.forEach((line, nth) => {
+    const color = `var(--s${nth})`;
+    if (bar) {
+      const each = Math.min(48, wide * .76 / now.lines.length);
+      line.points.forEach((n, at) => {
+        if (n === null) return;
+        const w = Math.max(1, each - 2), x0 = x(at) - each * now.lines.length / 2 + nth * each + 1, h = Math.abs(y(n) - y(0)), r = Math.min(4, w / 2, h);
+        const d = n >= 0 ? `M${x0},${y(0)}V${y(n) + r}q0,${-r} ${r},${-r}H${x0 + w - r}q${r},0 ${r},${r}V${y(0)}Z` : `M${x0},${y(0)}V${y(n) - r}q0,${r} ${r},${r}H${x0 + w - r}q${r},0 ${r},${-r}V${y(0)}Z`;
+        svg.append(draw("path", { d, fill: color }));
+      });
+    } else {
+      let d = "", pen = false;
+      line.points.forEach((n, at) => { if (n === null) { pen = false; return; } d += `${pen ? "L" : "M"}${x(at)},${y(n)}`; pen = true; });
+      svg.append(draw("path", { d, fill: "none", stroke: color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+      if (count <= 24) line.points.forEach((n, at) => { if (n !== null) svg.append(draw("circle", { cx: x(at), cy: y(n), r: 4, fill: color, stroke: "var(--paper)", "stroke-width": 2 })); });
+    }
+  });
+  const box = make("div", "chart"), tip = make("div", "tip"), hair = draw("line", { class: "grid", y1: top, y2: H - bottom, visibility: "hidden" });
+  tip.hidden = true; svg.append(hair); box.append(svg, tip);
+  box.onpointermove = event => {
+    const space = svg.getBoundingClientRect(), at = Math.max(0, Math.min(count - 1, Math.round(((event.clientX - space.left) * W / space.width - left) / wide - (bar ? .5 : 0))));
+    hair.setAttribute("x1", x(at)); hair.setAttribute("x2", x(at)); hair.setAttribute("visibility", bar ? "hidden" : "visible");
+    tip.replaceChildren(make("b", "", now.labels[at]), ...now.lines.map(l => make("div", "", (now.lines.length > 1 ? l.name + ": " : "") + (l.texts[at] || "(empty)"))));
+    tip.hidden = false;
+    const px = x(at) * space.width / W;
+    tip.style.left = (px > space.width / 2 ? px - tip.offsetWidth - 12 : px + 12) + "px";
+  };
+  box.onpointerleave = () => { tip.hidden = true; hair.setAttribute("visibility", "hidden"); };
+  return box;
+}
+
+$("again").onclick = read;
+$("back").onclick = () => { set = {}; if (document.activeElement) document.activeElement.blur(); read(); };
+$("propose").onclick = async () => {
+  $("propose").disabled = true;
+  const named = at => (base && base.parts.find(p => p.at === at) || { label: at }).label;
+  const changes = Object.entries(set).map(([range, value]) => value === "" || value === null ? { range, clear: true } : { range, enter: value });
+  try {
+    const result = await ask("tools/call", { name: "propose_changes", arguments: { why: "Tried on the page “" + $("title").textContent + "”: " + Object.keys(set).map(named).join(", "), changes } });
+    if (result.isError) { $("propose").disabled = false; return fault(said(result)); }
+    $("state").textContent = "Proposed. Accept it in DNA Calc’s own window, then press Refresh here.";
+    set = {};
+  } catch (error) { $("propose").disabled = false; fault(error.message); }
+};
+
+let high = 0;
+function size() {
+  const height = Math.ceil(document.querySelector("main").getBoundingClientRect().height);
+  if (height !== high) { high = height; tell("ui/notifications/size-changed", { width: document.documentElement.clientWidth, height }); }
+}
+new ResizeObserver(size).observe(document.querySelector("main"));
+
+ask("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "DNA Calc", version: "1" }, clientInfo: { name: "DNA Calc", version: "1" }, appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] } })
+  .then(result => { context(result && result.hostContext); tell("ui/notifications/initialized", {}); size(); })
+  .catch(error => fault(error.message));
+</script>
+</body>
+</html>

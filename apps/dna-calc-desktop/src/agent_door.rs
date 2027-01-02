@@ -3,6 +3,7 @@
 //! are `calc_skin_host`'s, as with `dnacalc serve`. Compiled and tested on Linux too, like the carrier that serves it.
 #![cfg_attr(not(windows), allow(dead_code))]
 
+use calc_platform_desktop::doors;
 use calc_platform_desktop::loopback::{Asked, LoopbackDoor, Posted, secret};
 use calc_skin_host::{AgentMessage, AgentReply, WireSession};
 use std::cell::RefCell;
@@ -39,6 +40,8 @@ impl AgentDoors {
             let (send, knocks) = mpsc::channel();
             let listener = LoopbackDoor::open(move |post, asked| knock(&send, post, asked))?;
             let address = format!("{}{PATH}{}", listener.origin(), secret()?);
+            // So that `dnacalc mcp` finds it. Without that the person can still give the address to their agent.
+            let _ = doors::announce(&doors::place(), &address);
             *place.borrow_mut() = Some(Open { address: address.clone(), listener, knocks });
             Ok(address)
         }));
@@ -49,6 +52,7 @@ impl AgentDoors {
         let mut place = self.0.borrow_mut();
         let Some(open) = place.as_ref() else { return };
         let Some(host) = primary.map(WireSession::host).filter(|host| host.agent_door().as_ref() == Some(&open.address)) else {
+            doors::withdraw(&doors::place(), &open.address);
             // Whoever still waits for an answer gets none.
             *place = None;
             return;
@@ -87,7 +91,7 @@ fn knock(send: &mpsc::Sender<Knock>, post: &calc_platform_desktop::loopback::Pos
 #[cfg(test)]
 mod tests {
     use crate::carrier::{SkinCarrier, regional_options};
-    use calc_skin::{AgentChat, AgentDoor, Envelope, Message, Operation, WorkbookQuery, WorkbookReply, WorkbookRequest, decode};
+    use calc_skin::{AgentAccess, AgentChat, AgentDoor, AgentRules, Envelope, Message, Operation, WorkbookQuery, WorkbookReply, WorkbookRequest, decode};
     use calc_skin_host::WireSession;
     use std::io::{Read, Write};
     use std::net::TcpStream;
@@ -162,6 +166,7 @@ mod tests {
         assert_eq!(chat(&mut carrier).door, AgentDoor::Closed);
 
         run(&mut carrier, Operation::AdmitAgent { admit: true });
+        run(&mut carrier, Operation::SetAgentRules { rules: AgentRules { access: AgentAccess::Workbook, calls: false } });
         let (host, path) = door(&mut carrier);
         assert!(path.starts_with(super::PATH) && path.len() == super::PATH.len() + 64);
         let look = sent(&carrier, &host, call(&host, &path, "look_at_workbook", serde_json::json!({})));

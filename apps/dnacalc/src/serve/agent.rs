@@ -55,7 +55,7 @@ mod tests {
     use super::super::{connection as serve, tests::runner, STACK};
     use super::*;
     use std::io::{Read, Write};
-    use calc_skin::{AgentChat, AgentDoor, Envelope, Message, Operation, Packet, WorkbookQuery, WorkbookReply, WorkbookRequest, decode};
+    use calc_skin::{AgentAccess, AgentChat, AgentDoor, AgentRules, Envelope, Message, Operation, Packet, WorkbookQuery, WorkbookReply, WorkbookRequest, decode};
     use tungstenite::client::IntoClientRequest;
 
     fn sent(at: std::net::SocketAddr, request: &str) -> String {
@@ -114,6 +114,8 @@ mod tests {
         };
         assert_eq!(chat(&mut ask).door, AgentDoor::Closed);
         run(&mut ask, Operation::AdmitAgent { admit: true });
+        // Until the person says more, it learns nothing of what is in the workbook.
+        run(&mut ask, Operation::SetAgentRules { rules: AgentRules { access: AgentAccess::Workbook, calls: false } });
         let AgentDoor::Open { address } = chat(&mut ask).door else { panic!("the door is open") };
         let path = address.strip_prefix(&format!("http://{authority}")).unwrap().to_owned();
         assert!(path.starts_with(PATH) && path.len() == PATH.len() + 64 && !path.contains(&page_secret));

@@ -257,7 +257,8 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
     }elseif($Interleave){
         if($shape -cnotin $InterleaveShapes){throw "Unknown interleave shape $shape"}
     }elseif($Rank){
-        if($shape -cnotin $RankShapes){throw "Unknown rank shape $shape"}
+        if($shape -clike 'screen-*'){Test-ScreenShape $shape}
+        elseif($shape -cnotin $RankShapes){throw "Unknown rank shape $shape"}
     }elseif($Wave){
         if($shape -cnotin $WaveShapes){throw "Unknown wave shape $shape"}
     }elseif($LevelGrid){
@@ -342,7 +343,8 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
                     throw "Invalid gather sizes, $n lookups in $c table rows"
                 }
             }elseif($Names){
-                if($n -lt 4 -or $n -gt 2048 -or $c -lt 1 -or $c -gt 16 -or [long]$n*(1 -shl $c) -gt 262144){
+                if($shape -cin $TraceShapes){Test-TraceSize $shape $n $c}
+                elseif($n -lt 4 -or $n -gt 2048 -or $c -lt 1 -or $c -gt 16 -or [long]$n*(1 -shl $c) -gt 262144){
                     throw "Invalid names sizes, $n readers and $c levels"
                 }
                 if($shape.StartsWith('at') -and [int]$shape.Substring(2) -gt $c){
@@ -367,7 +369,8 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
                 }
             }elseif($Rank){
                 $max=if($shape -cin $ReadShapes -or $shape.EndsWith('-calc')){256}else{16384}
-                if($n -lt 4 -or $n -gt $max -or $c -lt 1 -or $c -gt $n){
+                if($shape -clike 'screen-*'){Test-ScreenSize $shape $n $c}
+                elseif($n -lt 4 -or $n -gt $max -or $c -lt 1 -or $c -gt $n){
                     throw "Invalid rank sizes, $n rows and groups of $c"
                 }
             }elseif($Wave){
@@ -603,7 +606,9 @@ foreach($sample in 1..$Runs){
         }
         if($LineScan){
             $job.lineScan=$true
-            if($point.shape -match '^(probe|chain)-'){
+            if($point.shape -clike 'fact-*'){
+                $job.anchors=Get-FactCount $point.shape $point.rows $point.cols
+            }elseif($point.shape -match '^(probe|chain)-'){
                 $job.helpers=$job.optional=(Get-LineCount $point.shape)+[int]$point.shape.StartsWith('chain-')
                 $job.anchors=$point.rows+1
             }else{
@@ -697,7 +702,13 @@ foreach($sample in 1..$Runs){
         if($Footprint){$job.footprint=$true}
         if($Carry){$job.carry=$true;$job.outputs=Get-CarryOutputs $point.shape $point.rows $point.cols}
         if($Gather){$job.gather=$true}
-        if($Names){$job.names=$true;$job.nameSpill=$point.shape -in $NameArrayShapes}
+        if($Names){
+            $job.names=$true
+            $job.nameSpill=$point.shape -in $NameArrayShapes
+            if($point.shape -cin $TraceShapes){
+                $job.anchors=[int][Math]::Ceiling($point.rows/(Get-TraceBlock $point.shape $point.rows))
+            }
+        }
         if($Branches){
             $job.branches=$true
             if($point.shape -cin $JoinShapes){$job.outputs+=$point.cols}else{$job.outputs*=$point.cols}
@@ -713,6 +724,7 @@ foreach($sample in 1..$Runs){
             $job.rank=$true
             $job.anchors=if($point.shape.EndsWith('-calc') -or $point.shape -eq 'pre-at'){1+$point.rows}
                 elseif($point.shape -match '^(swap|fixed)'){1+2*$point.cols}
+                elseif($point.shape -clike 'screen-*'){1+(Get-ScreenSpills $point.shape)}
                 elseif($point.shape -cin $ReadShapes){1+$point.cols}
                 else{1}
         }

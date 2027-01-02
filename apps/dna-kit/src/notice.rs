@@ -112,7 +112,8 @@ pub(crate) struct Panel {
     by_keys: RwSignal<bool>,
     asked: StoredValue<u32>,
     pressed: StoredValue<f64>,
-    node: NodeRef<leptos::html::Div>,
+    /// The card, once it is drawn.
+    pub node: NodeRef<leptos::html::Div>,
 }
 
 impl Panel {
@@ -121,7 +122,11 @@ impl Panel {
             pressed: StoredValue::new(f64::NEG_INFINITY), node: NodeRef::new() }
     }
 
-    fn stay(self) {
+    pub fn is_open(self) -> bool {
+        self.open.get()
+    }
+
+    pub fn stay(self) {
         self.asked.update_value(|asked| *asked += 1);
         self.open.set(true);
     }
@@ -140,7 +145,7 @@ impl Panel {
         }, Duration::from_millis(250));
     }
 
-    fn close(self) {
+    pub fn close(self) {
         self.open.try_set(false);
         self.by_keys.try_set(false);
     }

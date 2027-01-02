@@ -355,6 +355,7 @@ pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::S
     session.install(update::commands(session));
     session.install(dna_kit::workshop::commands(session));
     session.install(dna_kit::notice::commands(session));
+    session.install(dna_kit::agent_mark::commands(session));
     registry.arrange(session, startup);
     start_check::install(registry, session);
     chrome
@@ -1345,8 +1346,8 @@ pub fn workbook(
                 {move || (!helps_itself.get()).then(|| command_button(session, "shell.help", "Help"))}
                 {chrome.proposals.opener(session)}
                 {chrome.studio.banner(session)}
-                // The place of the one AI icon, beside the window's buttons. Empty, it takes its room all the same.
-                <span class="dna-book-agent" data-dnacalc="agent-place"></span>
+                // The place of the one AI icon, beside the window's buttons. Without it, its room stays.
+                <span class="dna-book-agent" data-dnacalc="agent-place">{dna_kit::agent_mark::view(session)}</span>
             </header>
             {document_chrome::bars(session, chrome.deck_folded, move || key_tip_deck(session, chrome, stage_node))}
             // A view document says what stands around it, and the shell's own commands are not part of that.
@@ -1466,7 +1467,7 @@ pub fn workbook(
                         {shortcut_help(session)}
                     </Show>
                 </div>
-                <div class="dna-book-dock-right">{right_docks}{chrome.studio.dock_pages(session, DockSide::Right)}{dna_kit::office_panes::mount(session)}{dna_kit::form_panes::mount(session)}{dna_kit::addin_dialog::mount(session)}{dna_kit::userform_picks::mount(session)}</div>
+                <div class="dna-book-dock-right">{right_docks}{chrome.studio.dock_pages(session, DockSide::Right)}{dna_kit::agent_page::view(session)}{dna_kit::office_panes::mount(session)}{dna_kit::form_panes::mount(session)}{dna_kit::addin_dialog::mount(session)}{dna_kit::userform_picks::mount(session)}</div>
                 <div class="dna-book-dock-bottom">{bottom_docks}{chrome.studio.dock_pages(session, DockSide::Bottom)}</div>
             </main>
             <Show when=move || tabs.get()>{sheet_tabs::sheet_tabs(session, sheet_tabs::SheetTabs::default())}</Show>

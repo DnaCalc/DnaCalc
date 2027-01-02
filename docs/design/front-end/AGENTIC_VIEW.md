@@ -44,12 +44,32 @@ no AI service itself. The agent program connects to the open workbook, over the
 |---|---|
 | The door, the conversation, the protocol, the tools and the ready-made requests | `crates/calc-skin-host/src/agent.rs` and `agent/`, without a socket |
 | The local address | HTTP: `calc-platform-desktop` `loopback.rs`. `dnacalc serve`: `apps/dnacalc/src/serve/agent.rs`. The Windows app: `apps/dna-calc-desktop/src/agent_door.rs`, which listens only while the door is open |
-| What a view reads and does: `AgentChat`, `Say`, `AdmitAgent` | `crates/calc-skin/src/chat.rs`, contract 1.23 |
+| What a view reads and does: `AgentChat`, `Say`, `AdmitAgent`, and since 1.125 `SetAgentRules` | `crates/calc-skin/src/chat.rs` |
+| What an agent may read | `crates/calc-skin-host/src/agent/reach.rs`, which everything the door gives out asks first |
+| The icon in the title bar and its card | `apps/dna-kit/src/agent_mark.rs` |
+| `dnacalc mcp`, which an agent program starts, and the file it finds doors by | `apps/dnacalc/src/mcp.rs`, `calc-platform-desktop` `doors.rs` |
+| The page in the agent's own window | `crates/calc-skin-host/src/agent/page.rs` and `page.html` |
+| The same page beside the workbook, since 1.126: `AgentPage`, `CloseAgentPage` | `agent/page.rs` reads it, `apps/dna-kit/src/agent_page.rs` draws it |
 
 - **Shut until opened.** The person opens the door for one workbook. Each opening has a new address that nobody can
   guess, and another workbook in the same window shuts it.
 - **It proposes and never writes.** The connection has the `Propose` policy, which the host enforces. Every proposal
   is a line of the conversation with a card, and the same proposal is in the proposal review.
+- **The person chooses what it reads**, for this workbook, in the card of the icon: Build only (at first), Chosen sheets or Whole workbook.
+  With Build only, nothing that depends on the workbook's data goes back: no result, error or count, and not whether a proposal could be
+  prepared, since a refusal is an answer too. With Chosen sheets, a formula that may read anything else is not worked out for the agent.
+  A test compares all answers over two workbooks that differ only in their values.
+- **The icon always tells.** Outlined while no agent can come in, amber while the door is open, filled once the agent can read something. Hidden, it stays
+  hidden, except while the door is open. The card lists what went to the agent.
+- **`dnacalc mcp` opens nothing.** It holds no workbook and listens nowhere. It finds the doors that are open in a file that only the
+  person can read, and passes on what the agent asks. Without an open door it says what the person has to press.
+- **A page in the agent's window is ours.** The agent names cells, and DNA Calc reads and draws them, by
+  [MCP Apps](https://modelcontextprotocol.io/extensions/apps). The page has no address but the agent program's own messages. On it a person can
+  try values and make them a proposal. Accepting stays in DNA Calc's window, because what comes through the agent's program can't be told from the agent.
+- **A page beside the workbook is the person's.** It shows all cells it names, whatever the agent may read, because DNA Calc draws it and
+  the person looks at it. With Build only the agent hears that the page is there, and not whether a part could be drawn. Tried values live in the page
+  and are entered only by the person's press, as one step. Keep writes a page of the App, with anchors. Until then the parts are addresses, which
+  do not follow inserted rows.
 - **It reads macros and does not run or change them.** `read_macros` gives the code of an unlocked project. Whether an agent may do
   more is the owner's choice, still open on 2026-12-25.
 - **It listens by asking.** These protocols have no way to start an agent from outside, so the agent calls

@@ -456,6 +456,11 @@ query!(
     /// What the person and their agent said in this workbook, and whether an agent can come in.
     AgentChatOf {} => crate::AgentChat, |_: &AgentChatOf| WorkbookQuery::AgentChat);
 query!(
+    /// The page the agent shows beside this workbook, with what it shows now. `tried` are entries to try, each with its cell;
+    /// without them, those the agent began with.
+    AgentPageOf { tried: Option<Vec<(String, String)>> } => Option<crate::AgentPage>,
+    |q: &AgentPageOf| WorkbookQuery::AgentPage { tried: q.tried.clone() });
+query!(
     Resolve { address: String } => SourceRef, |q: &Resolve| WorkbookQuery::Resolve { address: q.address.clone() });
 query!(
     /// Resolve both saved identities of a binding against the current workbook.

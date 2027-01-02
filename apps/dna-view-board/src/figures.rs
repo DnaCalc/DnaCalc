@@ -11,7 +11,8 @@ use crate::{edits, links};
 use crate::state::State;
 use calc_skin::address::{column_letters, quoted_sheet};
 use calc_skin::grid::{Area, Key, Sheet};
-use calc_skin::{AnchorId, Interest, SourceRef, TablePart, query};
+use calc_skin::query::ViewPartFacts;
+use calc_skin::{AnchorId, Answer, Interest, SourceRef, TablePart, query};
 use dna_formula_ui::editor::draft_grid_references;
 use dna_kit::changes::{enter, submit, told};
 use dna_kit::{Live, Session};
@@ -140,9 +141,12 @@ impl Figures {
     }
 }
 
-/// An address as it is written in a formula, with whole columns and rows by their letters or numbers.
-fn address(sheet: &str, Area(first, last): Area, spill: bool) -> String {
-    let (a, b) = ((column_letters(first.3), first.2), (column_letters(last.3), last.2));
+/// An address as it is written in a formula, with whole columns and rows by their letters or numbers. `fixed` is one
+/// that stays where it is when the formula is filled down.
+fn address(sheet: &str, Area(first, last): Area, spill: bool, fixed: bool) -> String {
+    let sign = if fixed { "$" } else { "" };
+    let part = |at: Key| (format!("{sign}{}", column_letters(at.3)), format!("{sign}{}", at.2));
+    let (a, b) = (part(first), part(last));
     let cells = if spill {
         format!("{}{}#", a.0, a.1)
     } else if first == last {
@@ -188,7 +192,7 @@ pub(crate) fn pieces(text: &str, at: Key, sheets: &[(Sheet, String)], known: &Kn
             let Some((_, name)) = sheets.iter().find(|(held, _)| *held == sheet) else { continue };
             let spill = own.ends_with('#');
             let source = if spill { SourceRef::Spill { anchor: area.0 } } else { SourceRef::Cells { sheet, areas: vec![area] } };
-            (address(name, area, spill), source)
+            (address(name, area, spill, false), source)
         };
         if start > from {
             made.push(Piece::Text(part(from, start)));
@@ -736,17 +740,41 @@ fn offers(session: Session, state: State, reading: Reading, place: At, held: Vec
     }
 }
 
+/// The formula of a figure for a column of the worksheet. A figure reads the same cells for each card, so its references
+/// stay where they are in each row.
+fn in_column(figure: &Figure, sheets: &[(Sheet, String)], known: &Known, body: Option<Area>) -> String {
+    let parted = match (&figure.formula[..], body) {
+        ([Piece::Text(text)], Some(body)) => pieces(text, body.0, sheets, known),
+        _ => figure.formula.clone(),
+    };
+    parted.iter().map(|piece| match piece {
+        Piece::Text(text) => text.clone(),
+        Piece::Stands { address: own, .. } => (!own.contains('[')).then(|| area(piece, sheets, known)).flatten()
+            .and_then(|area| Some((area, sheets.iter().find(|(sheet, _)| *sheet == Sheet(area.0.0, area.0.1))?)))
+            .filter(|_| own.contains('!'))
+            .map_or_else(|| own.clone(), |(area, (_, name))| address(name, area, own.ends_with('#'), true)),
+    }).collect()
+}
+
 /// Makes a card's figure a column of the table. The card then shows that column.
 fn to_column(session: Session, state: State, reading: Reading, index: usize) -> Result<(), String> {
     let (source, figures) = untrack(|| setting(state, reading)).ok_or("Choose a list first.")?;
     let figure = figures.cards.get(index).ok_or("This figure is gone.")?.clone();
     let plan = reading.plan.get_untracked().ok_or("Choose a list first.")?;
     let shown: Vec<String> = plan.fields.iter().map(|field| source.columns[*field].clone()).collect();
-    let own = source.clone();
-    let (label, text) = (figure.label.clone(), figure.text());
-    edits::add_column(session, &source, &label, &text, move |column| {
+    let (own, list, name) = (source.clone(), source.clone(), figure.label.clone());
+    let known = reading.lists.with_untracked(|lists| lists.as_ref().map(|lists| lists.known.clone())).unwrap_or_default();
+    // The new column can move the cells that the figure reads, so its references are written once the column is there.
+    let text = move |part: Option<&Answer<ViewPartFacts>>| {
+        let held = part.and_then(|part| crate::state::held(session, part, &list.name))
+            .and_then(|setting| setting.figures.cards.get(index).cloned()).filter(|held| held.label == figure.label && held.formula.len() == figure.formula.len());
+        in_column(&held.unwrap_or(figure), &untrack(|| sheets(session)), &known, list.body())
+    };
+    edits::add_column(session, &source, &name.clone(), text, move |column| {
         state.set(session, &own, |setting| {
-            setting.figures.cards.retain(|held| *held != figure);
+            let cards = &mut setting.figures.cards;
+            let at = if cards.get(index).is_some_and(|held| held.label == name) { Some(index) } else { cards.iter().position(|held| held.label == name) };
+            if let Some(at) = at { cards.remove(at); }
             setting.fields = Some(shown.into_iter().chain([column]).collect());
         });
     })
@@ -856,3 +884,10 @@ mod tests {
         assert_eq!(rows("#DIV/0!"), [["#DIV/0!"]]);
     }
 }
+
+#[cfg(test)]
+#[path = "reviewed_tags.rs"]
+mod reviewed_tags;
+#[cfg(test)]
+#[path = "reviewed_column.rs"]
+mod reviewed_column;

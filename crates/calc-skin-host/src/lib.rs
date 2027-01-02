@@ -79,7 +79,7 @@ pub use addins::{
     AddinChoice, AddinDesk, AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, PageAddins, addin_kind, guide_says_it_loads, page_addin_routes,
     vba_addin_features,
 };
-pub use agent::{AgentAddress, AgentMessage, AgentReply};
+pub use agent::{AgentAddress, AgentMessage, AgentReply, agent_outside};
 pub use file::WorkbookFile;
 pub use own_windows::OwnWindows;
 pub use pace::Pace;
@@ -2125,6 +2125,14 @@ impl WorkbookPort for Connection {
                 agent::admit(&mut state, &self.origin, admit)?;
                 return Ok(before);
             }
+            Operation::SetAgentRules { rules } => {
+                agent::set_rules(&mut state, &self.origin, rules)?;
+                return Ok(before);
+            }
+            Operation::CloseAgentPage => {
+                agent::close_page(&mut state, &self.origin)?;
+                return Ok(before);
+            }
             Operation::TryOn { expected, look } => {
                 let Origin::Agent { agent, proposal } = &self.origin else {
                     return Err(Refusal::PolicyRefused);
@@ -2598,7 +2606,7 @@ impl WorkbookPort for Connection {
                 && !completed_snapshot
                 && !((chart_changed || macro_changed || keys_changed) && matches!(slot.query, WorkbookQuery::Summary))
                 && !(saved && matches!(slot.query, WorkbookQuery::Summary | WorkbookQuery::CloseSummary))
-                && !(proposals_changed && matches!(slot.query, WorkbookQuery::Proposals | WorkbookQuery::AgentChat | WorkbookQuery::Summary))
+                && !(proposals_changed && matches!(slot.query, WorkbookQuery::Proposals | WorkbookQuery::AgentChat | WorkbookQuery::AgentPage { .. } | WorkbookQuery::Summary))
                 && !(controls_changed && matches!(slot.query, WorkbookQuery::Objects { .. }))
                 && !(addins_changed && matches!(slot.query, WorkbookQuery::Addins))
                 && !((functions_changed || macro_changed) && matches!(slot.query, WorkbookQuery::Functions))

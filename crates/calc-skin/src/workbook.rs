@@ -507,6 +507,8 @@ pub enum WorkbookQuery {
     Proposals,
     /// What the person and their agent said, and whether an agent can come in.
     AgentChat,
+    /// The page the agent shows beside this workbook, and what follows from the entries the person tries on it. New in 1.126.
+    AgentPage { tried: Option<Vec<(String, String)>> },
     Resolve {
         address: String,
     },
@@ -3700,6 +3702,10 @@ pub enum Operation {
     Say { text: String },
     /// Let an agent of the person's come in to this workbook, or shut it out.
     AdmitAgent { admit: bool },
+    /// How much an agent may read and do in this workbook. It holds at once. New in 1.125.
+    SetAgentRules { rules: crate::AgentRules },
+    /// Take away the page the agent shows beside this workbook. New in 1.126.
+    CloseAgentPage,
     /// Offer a declarative appearance to the workbook operator for temporary preview.
     TryOn { expected: Stamp, look: TryOnPayload },
     Calculate { scope: SourceRef },
@@ -3878,6 +3884,8 @@ impl Operation {
             | Operation::Propose(_)
             | Operation::Say { .. }
             | Operation::AdmitAgent { .. }
+            | Operation::SetAgentRules { .. }
+            | Operation::CloseAgentPage
             | Operation::TryOn { .. }
             | Operation::CancelCalculation
             | Operation::CutCells { .. }

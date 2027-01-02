@@ -29,7 +29,13 @@ in its name, its packaging and its presentation page.
 
 - The theme gives the hues, DNA Calc keeps its contrast rule. A color that does not read on its ground moves towards white or black
   until it does (4.5 to 1, and 7 to 1 for the main text), and no further. `apps/dna-strand/src/desktop.rs` holds the rule, and
-  a test holds all 24 themes that Omarchy ships to it.
+  a test holds all 32 themes that Omarchy ships to it.
+- A window is dark when the theme's text is lighter than its background. The theme's own `mode` is not asked: Omiga Workbench calls
+  itself light and has white text on blue.
+- Omarchy's super-themes (version 4.7, not released on 2 January 2027) are one file, `theme.toml`. Omarchy writes `colors.toml` and
+  `shell.toml` from it when the theme is set ([theming.md](https://github.com/omacom/omarchy/blob/quattro/docs/theming.md#themetoml)),
+  so their colors arrive as any theme's do. Omarchy draws the title bars of floating windows itself. What DNA Calc does not take yet is in
+  `shell.toml`: the font and the borders of controls, menus and panels.
 - The order is: the look of the view, then what the person set under Colors and spacing, then the desktop, then DNA Calc's own.
 - A cell with a fill keeps its colors. On a dark worksheet black text without a fill takes the theme's text color, and another color
   that would not read there its nearest lighter shade (`apps/dna-grid/src/ink.rs`). The file does not change.

@@ -125,7 +125,7 @@ fn lists_that_belong_to_the_cards_and_to_the_lanes_are_found_by_what_they_hold()
     assert_eq!(rows.iter().map(|(link, sums)| (link.list.columns[link.column].as_str(), link.own, sums.clone())).collect::<Vec<_>>(), [("What for", 0, vec![1])]);
     let source = own.get_untracked().unwrap();
     let (label, formula) = crate::links::figure(&source, &rows[0].0, Some(1));
-    assert_eq!((label.as_str(), formula.as_str()), ("Hours", format!("=SUMIFS('{name}'!$G$2:$G$4,'{name}'!$F$2:$F$4,[@Job])").as_str()));
+    assert_eq!((label.as_str(), formula.as_str()), ("Hours", format!("=SUM(FILTER('{name}'!$G$2:$G$4,IFERROR('{name}'!$F$2:$F$4=[@Job],FALSE),0))").as_str()));
     let lanes = lanes.get_untracked();
     assert_eq!(lanes.iter().map(|(list, key)| (list.columns[*key].as_str(), list.rows())).collect::<Vec<_>>(), [("Step", 3)]);
 }

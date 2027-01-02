@@ -161,7 +161,9 @@ pub fn quote_table_column(name: &str) -> String {
 fn spelling(parsed: &Parsed) -> String {
     let table = parsed.table.as_deref().unwrap_or("");
     if parsed.sections.is_empty() && parsed.columns.len() == 1 {
-        return format!("{table}[{}]", quote_table_column(&parsed.columns[0]));
+        let name = quote_table_column(&parsed.columns[0]);
+        // Spaces at the ends count only in brackets of their own: `Birds[[Count ]]` (Excel 16.0.20729, set 35).
+        return if name.trim() == name { format!("{table}[{name}]") } else { format!("{table}[[{name}]]") };
     }
     if let ([Section::ThisRow], []) = (&parsed.sections[..], &parsed.columns[..]) {
         return format!("{table}[#This Row]");

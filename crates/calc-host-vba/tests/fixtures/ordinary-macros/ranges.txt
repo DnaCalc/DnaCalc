@@ -319,7 +319,7 @@ For i = 1 To 3: r = r & Range("K" & i - table).Value & " " & Range("L" & i - tab
 Application.Calculation = xlCalculationAutomatic: If Not table Then r = r & "/ "
 Next
 r = Trim(r)
-# Fill Down under a filter leaves the rules and notes of hidden rows | 5 1 5/0 1/0 1/True False
+# Fill Down under a filter leaves the rules of hidden rows, and takes no note along (Excel 16.0.20729, set 35) | 5 1 5/0 1/0 1/True True
 Range("K1:L5").Value = 1: Range("K3").Value = 2: Range("L2").Value = 5: Range("L2").AddComment "Checked"
 Range("L2").Validation.Add xlValidateWholeNumber, xlValidAlertStop, xlBetween, "1", "9": Range("L2").FormatConditions.Add xlCellValue, xlGreater, "3"
 Range("K1:L5").AutoFilter 1, "1"
