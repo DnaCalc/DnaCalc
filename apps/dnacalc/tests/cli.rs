@@ -3586,3 +3586,42 @@ fn bind_leaves_the_results_and_takes_a_name_of_one_sheet() {
     let (_, code, text) = dnacalc(&["skin", "bind", book, "Rate", "--out", &bound]);
     assert!(code == 2 && text.contains("sheet"), "{text}");
 }
+
+/// A board that an agent wrote as JSON: it is put in, changed under its name, and the cells stay as they were.
+#[test]
+fn view_set_puts_a_board_in_a_workbook_and_changes_it() {
+    let (book, out, file) = (root().join("docs/guide/skinning/examples/Loan.xlsx").to_string_lossy().into_owned(), temp("boards.xlsx"), temp("board.json"));
+    let write = |given: Value| std::fs::write(&file, given.to_string()).unwrap();
+    let board = |by: &str| json!({ "list": "Sheet1", "boards": { "Sheet1": { "lanes": { "column": by } } } });
+    write(json!({ "view": "board", "name": "Jobs", "body": board("Status") }));
+    let (report, code, text) = dnacalc(&["view", "set", &book, &file, "--out", &out, "--json"]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(report["views"][0]["name"], "Jobs", "{text}");
+    write(json!({ "view": "board", "name": "Jobs", "body": board("Owner") }));
+    let (_, code, text) = dnacalc(&["view", "set", &out, &file, "--out", &out]);
+    assert_eq!(code, 0, "{text}");
+    write(json!({ "view": "board", "name": "Others", "body": board("Status") }));
+    let (_, code, text) = dnacalc(&["view", "set", &out, &file, "--out", &out]);
+    assert_eq!(code, 0, "{text}");
+    let (listed, code, text) = dnacalc(&["view", "list", &out, "--json"]);
+    assert_eq!(code, 0, "{text}");
+    let held: Vec<_> = listed["views"].as_array().unwrap().iter().filter(|view| view["view"] == "board")
+        .map(|view| (view["name"].clone(), view["body"]["boards"]["Sheet1"]["lanes"]["column"].clone())).collect();
+    assert_eq!(held, [(json!("Jobs"), json!("Owner")), (json!("Others"), json!("Status"))], "{text}");
+    let cells = |book: &str| dnacalc(&["text", book]).2;
+    assert_eq!(cells(&book), cells(&out));
+
+    for (given, reason) in [
+        (json!({ "view": "notebook", "body": {} }), "must be one of board, map, what-if"),
+        (json!({ "view": "board", "title": "Jobs", "body": {} }), "unknown member \"title\""),
+        (json!({ "view": "board" }), "\"body\" must be an object"),
+    ] {
+        write(given);
+        let (_, code, text) = dnacalc(&["view", "set", &book, &file, "--out", &out]);
+        assert_eq!(code, 2, "{text}");
+        assert!(text.contains(reason), "{text}");
+    }
+    let (_, code, text) = dnacalc(&["view", "set", &book, &file]);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("name it with --out"), "{text}");
+}

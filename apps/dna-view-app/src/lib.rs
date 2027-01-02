@@ -329,6 +329,14 @@ impl View for Surface {
             .args(dna_kit::commands::Args::Any).when("writable"),
             );
             commands.push(
+                ViewCommand::new(&id, "forms.add-board", "Add a board to the App", &[], move |invocation| {
+                    let table = serde_json::from_value(invocation.args.clone())
+                        .map_err(|_| "Choose a worksheet table.".to_owned())?;
+                    state.add_board(table)
+                })
+            .args(dna_kit::commands::Args::Any).when("writable"),
+            );
+            commands.push(
                 ViewCommand::new(&id, "forms.add-chart", "Add chart to App page", &[], move |invocation| {
                     let chart = serde_json::from_value(invocation.args.clone())
                         .map_err(|_| "Choose a worksheet chart.".to_owned())?;
@@ -659,6 +667,11 @@ impl State {
     /// A form that adds a row to the table.
     fn add_entry_form(self, table: TableInfo) -> Result<(), String> {
         self.append_table("Add an entry form to the App", "entry-form", format!("Add to {}", table.name), table)
+    }
+
+    /// The table as cards in lanes, drawn as the Board view of this workbook draws it.
+    fn add_board(self, table: TableInfo) -> Result<(), String> {
+        self.append_table("Add a board to the App", "board", table.name.clone(), table)
     }
 
     /// The part is bound to the table itself, so it has the rows that the table gets later.

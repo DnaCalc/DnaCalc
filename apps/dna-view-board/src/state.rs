@@ -2,9 +2,10 @@
 //! shows and how each list is drawn. A workbook can hold several boards. It says how the list is drawn, never what it calculates; Excel keeps it and doesn't show it.
 
 use crate::ID;
-use crate::figures::Figures;
+use crate::figures::{Figures, Piece};
 use crate::model::{Axis, Only, Source};
-use crate::sources::WORKSHEET;
+use crate::sources::Known;
+use calc_skin::grid::Key;
 use calc_skin::{AnchorId, DocId, SourceRef, WorkbookId};
 use dna_kit::kept::Kept;
 use dna_kit::{Live, Session, changes};
@@ -51,6 +52,29 @@ pub(crate) struct Setting {
     /// What the board shows of the rest of the workbook.
     #[serde(skip_serializing_if = "Figures::is_empty")]
     pub figures: Figures,
+    /// What a person may not change on this board, although the workbook would take it.
+    #[serde(skip_serializing_if = "Fixed::none")]
+    pub fixed: Fixed,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Fixed {
+    /// Cards stay in their lanes.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub cards: bool,
+    /// No new cards and lanes.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub new: bool,
+    /// The values above the lanes are only shown.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub values: bool,
+}
+
+impl Fixed {
+    fn none(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -63,15 +87,17 @@ struct Board {
     /// Where the lists above stand, so that the board stays with a list whose table or worksheet gets another name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     stands: BTreeMap<String, AnchorId>,
+    /// The headers of lists that a person pointed out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    heads: Vec<Piece>,
 }
 
 impl Board {
     /// With each list under the name that it has `now`.
-    fn renamed(mut self, now: impl Fn(AnchorId) -> Option<String>) -> Self {
+    fn renamed(mut self, now: impl Fn(&str, AnchorId) -> Option<String>) -> Self {
         let names: Vec<_> = self.stands.iter()
             .filter_map(|(old, id)| {
-                // The worksheet of a list can have the name of a table; then the list says so.
-                let new = now(*id)? + if old.ends_with(WORKSHEET) { WORKSHEET } else { "" };
+                let new = now(old, *id)?;
                 (new != *old).then(|| (old.clone(), new))
             })
             .collect();
@@ -103,11 +129,18 @@ pub(crate) struct State {
     pub list: RwSignal<Option<String>>,
     /// A board that was added and has no list yet.
     pub unset: RwSignal<bool>,
+    /// The workbook has no board yet, and the person is asked whether they want one.
+    pub asks: RwSignal<bool>,
     pub boards: RwSignal<BTreeMap<String, Setting>>,
     /// The workbook whose settings these are. The window can go to another workbook while the Board isn't shown.
     pub of: RwSignal<Option<WorkbookId>>,
     /// The table or the first cell of each list of the workbook.
     pub places: RwSignal<BTreeMap<String, SourceRef>>,
+    /// The first row's first cell of each list, and what a formula can name.
+    pub firsts: RwSignal<BTreeMap<String, Key>>,
+    pub known: RwSignal<Known>,
+    /// The headers of lists that a person pointed out.
+    pub heads: RwSignal<Vec<Piece>>,
     pub only: RwSignal<Only>,
     /// The overview of the columns is shown in place of the lanes.
     pub overview: RwSignal<bool>,
@@ -139,9 +172,13 @@ impl Default for State {
             source: RwSignal::new(None),
             list: RwSignal::new(None),
             unset: RwSignal::new(false),
+            asks: RwSignal::new(false),
             boards: RwSignal::new(BTreeMap::new()),
             of: RwSignal::new(None),
             places: RwSignal::new(BTreeMap::new()),
+            firsts: RwSignal::new(BTreeMap::new()),
+            known: RwSignal::new(Known::default()),
+            heads: RwSignal::new(Vec::new()),
             only: RwSignal::new(Only::default()),
             overview: RwSignal::new(false),
             every: RwSignal::new(false),
@@ -173,7 +210,7 @@ impl State {
     }
 
     pub(crate) fn keep(self, session: Session) {
-        if !self.own {
+        if !self.own && crate::edits::writable(session) {
             changes::soon(session, move || keep(session, self));
         }
     }
@@ -197,6 +234,14 @@ impl State {
         self.go(Some(name));
     }
 
+    /// Whether the workbook has no board yet, so that a person decides first if they want one. `None` until it is read.
+    pub(crate) fn fresh(self, session: Session) -> Option<bool> {
+        if self.own || self.list.with(Option::is_some) || self.boards.with(|boards| !boards.is_empty()) {
+            return Some(false);
+        }
+        matches!(session.view_part(), Live::Ready(_)).then(|| BOARDS.open(session).is_none())
+    }
+
     /// Leaves the page that makes a new list.
     pub(crate) fn back(self) {
         self.go(self.list.get_untracked());
@@ -204,29 +249,45 @@ impl State {
 }
 
 /// The board that is open. `None` when the workbook has none, or only some of a later version.
-fn kept(session: Session) -> Option<(DocId, Board)> {
-    let doc = BOARDS.open(session)?;
+fn kept(session: Session, state: State) -> Option<(DocId, Board)> {
+    read(session, state, BOARDS.open(session)?)
+}
+
+/// How a board of the workbook draws this list: the open one, or else the first that knows it. A board on a page of an App has it from there.
+pub(crate) fn drawn(session: Session, state: State, list: &str) -> Option<Setting> {
+    BOARDS.open(session).into_iter().chain(BOARDS.documents(session)).find_map(|doc| read(session, state, doc)?.1.boards.remove(list))
+}
+
+fn read(session: Session, state: State, doc: calc_skin::query::ViewDocumentFacts) -> Option<(DocId, Board)> {
     let board: Board = serde_json::from_value(doc.body).ok()?;
-    if board.stands.is_empty() && board.boards.values().all(|setting| setting.figures.is_empty()) {
+    if board.stands.is_empty() && board.heads.is_empty() && board.boards.values().all(|setting| setting.figures.is_empty()) {
         return Some((doc.id, board));
     }
     let Live::Ready(part) = session.view_part() else { return None };
-    let sheets = session.summary()?.sheets;
-    let now = |id: AnchorId| match part.body.anchors.iter().find(|anchor| anchor.id == id)?.source.as_ref()? {
-        SourceRef::Table { name, .. } => Some(name.clone()),
-        SourceRef::Cells { sheet, .. } => sheets.iter().find(|held| held.sheet == *sheet).map(|held| held.name.clone()),
-        _ => None,
+    let now = |old: &str, id: AnchorId| {
+        let source = part.body.anchors.iter().find(|anchor| anchor.id == id)?.source.as_ref()?;
+        // The list that begins there. Two names can stand for the same cells.
+        let known = state.places.with(|places| (places.get(old) != Some(source)).then(|| places.iter().find(|(_, place)| *place == source).map(|(name, _)| name.clone())));
+        match known {
+            None => return Some(old.to_owned()),
+            Some(Some(name)) => return Some(name),
+            Some(None) => {}
+        }
+        // Until the lists are read again only a table says its own name.
+        if let SourceRef::Table { name, .. } = source { Some(name.clone()) } else { None }
     };
     let mut board = board.renamed(now);
+    let gone = |id| !part.body.anchors.iter().any(|anchor| anchor.id == id && anchor.source.is_some());
     for setting in board.boards.values_mut() {
-        setting.figures.lose(|id| !part.body.anchors.iter().any(|anchor| anchor.id == id && anchor.source.is_some()));
+        setting.figures.lose(gone);
     }
+    board.heads.iter_mut().for_each(|piece| piece.lose(&gone));
     Some((doc.id, board))
 }
 
 /// Shows the board that is open, also after Undo.
 pub(crate) fn follow(session: Session, state: State) {
-    let kept = Memo::new(move |_| (session.stamp().map(|stamp| stamp.workbook), kept(session)));
+    let kept = Memo::new(move |_| (session.stamp().map(|stamp| stamp.workbook), kept(session, state)));
     let added = Memo::new(move |_| BOARDS.open(session).is_some_and(|doc| BOARDS.is_added(session, doc.id)));
     Effect::new(move |before: Option<(Option<WorkbookId>, Option<DocId>)>| {
         let (workbook, kept) = kept.get();
@@ -249,6 +310,9 @@ pub(crate) fn follow(session: Session, state: State) {
             state.list.set(board.list);
         }
         state.unset.set(unset);
+        if state.heads.with_untracked(|own| *own != board.heads) {
+            state.heads.set(board.heads);
+        }
         if state.boards.with_untracked(|own| *own != board.boards) {
             state.boards.set(board.boards);
         }
@@ -257,9 +321,9 @@ pub(crate) fn follow(session: Session, state: State) {
 }
 
 fn keep(session: Session, state: State) -> Result<(), String> {
-    let mut board = Board { list: state.list.get_untracked(), boards: state.boards.get_untracked(), stands: BTreeMap::new() };
-    if let Some((_, held)) = untrack(|| kept(session)) {
-        if (&held.list, &held.boards) == (&board.list, &board.boards) {
+    let mut board = Board { list: state.list.get_untracked(), boards: state.boards.get_untracked(), stands: BTreeMap::new(), heads: state.heads.get_untracked() };
+    if let Some((_, held)) = untrack(|| kept(session, state)) {
+        if (&held.list, &held.boards, &held.heads) == (&board.list, &board.boards, &board.heads) {
             return Ok(());
         }
         board.stands = held.stands;
@@ -272,8 +336,15 @@ fn keep(session: Session, state: State) -> Result<(), String> {
                 board.stands.insert(name.clone(), BOARDS.anchor(part, free, place.clone(), &mut changes)?);
             }
         }
-        for setting in board.boards.values_mut() {
+        let sheets = untrack(|| crate::figures::sheets(session));
+        for (name, setting) in &mut board.boards {
+            if let Some(at) = state.firsts.with_untracked(|firsts| firsts.get(name).copied()) {
+                state.known.with_untracked(|known| setting.figures.part(|text| crate::figures::pieces(text, at, &sheets, known)));
+            }
             setting.figures.bind(|source| BOARDS.anchor(part, free, source, &mut changes))?;
+        }
+        for piece in &mut board.heads {
+            piece.bind(&mut |source| BOARDS.anchor(part, free, source, &mut changes))?;
         }
         board.stands.retain(|name, _| board.boards.contains_key(name) || board.list.as_ref() == Some(name));
         Ok((changes, serde_json::to_value(&board).map_err(|error| error.to_string())?))
@@ -291,13 +362,13 @@ mod tests {
         let board = |list: &str, first: &str, second: &str| Board {
             list: Some(list.into()),
             boards: [(first.into(), setting("one")), (second.into(), setting("two")), ("Named".into(), setting("three"))].into(),
-            stands: [(first.into(), id(1)), (second.into(), id(2))].into(),
+            stands: [(first.into(), id(1)), (second.into(), id(2))].into(), heads: Vec::new(),
         };
-        let now = |names: [&'static str; 2]| move |at: AnchorId| Some(names[at.0.get() as usize - 1].to_owned());
+        let now = |names: [&'static str; 2]| move |_: &str, at: AnchorId| Some(names[at.0.get() as usize - 1].to_owned());
         assert_eq!(board("Jobs", "Jobs", "Trips").renamed(now(["Work", "Trips"])), board("Work", "Work", "Trips"));
         assert_eq!(board("Jobs", "Jobs", "Trips").renamed(now(["Trips", "Jobs"])), board("Trips", "Trips", "Jobs"));
-        assert_eq!(board("Jobs (worksheet)", "Jobs (worksheet)", "Jobs").renamed(now(["Work", "Jobs"])), board("Work (worksheet)", "Work (worksheet)", "Jobs"));
+        assert_eq!(board("Jobs (worksheet)", "Jobs (worksheet)", "Jobs").renamed(now(["Work (worksheet)", "Jobs"])), board("Work (worksheet)", "Work (worksheet)", "Jobs"));
         // A list that is gone keeps its settings, which Undo needs.
-        assert_eq!(board("Jobs", "Jobs", "Trips").renamed(|_| None), board("Jobs", "Jobs", "Trips"));
+        assert_eq!(board("Jobs", "Jobs", "Trips").renamed(|_, _| None), board("Jobs", "Jobs", "Trips"));
     }
 }

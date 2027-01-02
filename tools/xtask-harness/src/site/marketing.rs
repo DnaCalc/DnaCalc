@@ -112,6 +112,16 @@ const HELP: &[(&str, &str, &str)] = &[
         "What DNA Calc has that Excel does not, or does otherwise, one short paragraph each.",
     ),
     (
+        "views.md",
+        "/help/views/",
+        "Which view for what: Board, Notebook, Model map, What-if and Apps, when each helps or not, and how to set it up.",
+    ),
+    (
+        "board.md",
+        "/help/board/",
+        "The Board: a list as cards in lanes, from any kind of list, with sums and targets of the workbook; also how an agent makes one.",
+    ),
+    (
         "macros.md",
         "/help/macros/",
         "Macro security: what the levels Off, Guarded and Unguarded allow, and how to choose one.",

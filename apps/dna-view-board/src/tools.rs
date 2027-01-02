@@ -3,7 +3,7 @@
 use crate::model::{self, Fact, Source, grouped};
 use crate::reading::{Read, Reading};
 use crate::row;
-use crate::state::{BOARDS, Named, State};
+use crate::state::{BOARDS, Fixed, Named, State};
 use dna_kit::Session;
 use leptos::prelude::*;
 
@@ -161,7 +161,13 @@ fn choices(session: Session, state: State, reading: Reading) -> impl IntoView {
     })
 }
 
-/// What a card shows.
+fn tick(id: &'static str, text: &'static str, on: Memo<bool>, set: impl Fn(bool) + 'static) -> impl IntoView {
+    view! {
+        <label class="dna-board-check"><input type="checkbox" data-board=id prop:checked=move || on.get() on:change=move |event| set(event_target_checked(&event)) />{text}</label>
+    }
+}
+
+/// What a card shows, and what may be changed on the board.
 fn fields(session: Session, state: State, reading: Reading) -> impl IntoView {
     let Read { source, facts, .. } = now(reading)?;
     let source = StoredValue::new(source);
@@ -188,9 +194,17 @@ fn fields(session: Session, state: State, reading: Reading) -> impl IntoView {
                 set(Box::new(move |setting| setting.fields = Some(names)));
             } />{name}</label>
     }).collect_view();
+    let fixed_of = move |of: fn(&Fixed) -> bool| Memo::new(move |_| plan.with(|plan| plan.as_ref().is_some_and(|plan| of(&plan.fixed))));
+    let set_fixed = move |change: fn(&mut Fixed, bool)| move |on: bool| set(Box::new(move |setting| change(&mut setting.fixed, on)));
+    // What the workbook itself doesn't take no tick can change.
+    let held = Memo::new(move |_| reading.drawn.with(|drawn| {
+        let drawn = drawn.as_ref()?;
+        let hold = crate::edits::hold(session, drawn, drawn.plan.lanes).filter(|hold| *hold != model::Hold::Off)?;
+        Some(hold.told(&drawn.source, drawn.plan.lanes.column))
+    }));
     Some(view! {
         <details class="dna-board-card-menu" data-board="card-menu">
-            <summary>"Card fields"</summary>
+            <summary title="What a card shows, and what can be changed on this board">"Cards"</summary>
             <div>
                 <label>"Title " <select data-board="title" on:change=move |event| {
                     let name = event_target_value(&event);
@@ -203,6 +217,12 @@ fn fields(session: Session, state: State, reading: Reading) -> impl IntoView {
                         let on = event_target_checked(&event);
                         set(Box::new(move |setting| setting.hide_empty = on));
                     } />"Hide lanes without a row"</label>
+                <fieldset><legend>"On this board"</legend>
+                    {tick("move-cards", "Cards can be moved", fixed_of(|fixed| !fixed.cards), set_fixed(|fixed, on| fixed.cards = !on))}
+                    {tick("new-cards", "Cards and lanes can be added", fixed_of(|fixed| !fixed.new), set_fixed(|fixed, on| fixed.new = !on))}
+                    {tick("change-values", "Values above the lanes can be changed", fixed_of(|fixed| !fixed.values), set_fixed(|fixed, on| fixed.values = !on))}
+                    {move || held.get().map(|reason| view! { <p class="dna-board-aside">{reason}</p> })}
+                </fieldset>
             </div>
         </details>
     })

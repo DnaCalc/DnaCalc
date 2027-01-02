@@ -21,8 +21,10 @@ const HELP: &str = "Help";
 const FEW: usize = 4;
 
 /// Help pages on dnacalc.com, each with the words that find it beside its title.
-const GUIDES: [(&str, &str, SitePage); 4] = [
+const GUIDES: [(&str, &str, SitePage); 6] = [
     ("What DNA Calc has that Excel does not", "new features guide help", SitePage::Help),
+    ("Which view for what", "board notebook model map what-if app help", SitePage::ViewsGuide),
+    ("How a board works", "kanban cards lanes help", SitePage::BoardGuide),
     ("Where DNA Calc differs from Excel", "compatibility compare help", SitePage::CompatibilityGuide),
     ("Macros and their security", "vba guarded help", SitePage::MacrosGuide),
     ("Which add-ins load where", "xll com vsto excel-dna help", SitePage::AddinsGuide),

@@ -1,7 +1,7 @@
 //! The lanes and their cards.
 
 use crate::edits;
-use crate::model::{Axis, Card, Group, Kind, Place, grouped};
+use crate::model::{Axis, Card, Field, Group, Place, grouped};
 use crate::reading::{Drawn, OTHER, Reading};
 use crate::state::State;
 use crate::row;
@@ -23,7 +23,7 @@ pub(crate) fn page(session: Session, state: State, reading: Reading) -> impl Int
     view! {
         {move || reading.gone.get().map(|name| view! { <p class="dna-board-note" role="status" data-board="gone">{format!("The list {name} of this board has no rows now, or it is not in the workbook any more. Its cards come back with its rows. You can choose another list above.")}</p> })}
         {move || reading.refused.get().map(|reason| view! { <p class="dna-board-note" role="alert">{reason}</p> })}
-        {move || drawn.with(|drawn| drawn.as_ref().and_then(note)).map(|note| view! { <p class="dna-board-note" role="status">{note}</p> })}
+        {move || drawn.with(|drawn| drawn.as_ref().and_then(|drawn| note(session, drawn))).map(|note| view! { <p class="dna-board-note" role="status" data-board="stays">{note}</p> })}
         <div class="dna-board-lanes" class:dna-board-across=move || across.get() style:--lanes=move || count.get().to_string()
             aria-busy=move || drawn.with(Option::is_none).to_string()>
             {move || reading.gone.with(Option::is_none).then(|| drawn.get()).flatten().map(|drawn| if drawn.plan.bands.is_some() {
@@ -36,21 +36,13 @@ pub(crate) fn page(session: Session, state: State, reading: Reading) -> impl Int
 }
 
 /// Why cards can't be moved, where they can't.
-fn note(drawn: &Drawn) -> Option<String> {
-    let column = &drawn.source.columns[drawn.plan.lanes.column];
-    if drawn.plan.lanes.month {
-        Some(format!("The lanes are the months of {column}. Change a card's date in its row to move it."))
-    } else if let Some(axis) = drawn.plan.bands.filter(|axis| axis.month) {
-        let column = &drawn.source.columns[axis.column];
-        Some(format!("The rows across are the months of {column}. A card comes under a month when its row has a date."))
-    } else if drawn.formula(drawn.plan.lanes) {
-        Some(if drawn.source.kind == Kind::Named {
-            format!("{} comes from a formula, so its cards cannot be moved here.", drawn.source.name)
-        } else {
-            format!("{column} is worked out by a formula, so the cards move by themselves when its inputs change.")
-        })
-    } else {
-        None
+fn note(session: Session, drawn: &Drawn) -> Option<String> {
+    let told = |axis: Axis| edits::hold(session, drawn, axis).map(|hold| hold.told(&drawn.source, axis.column));
+    let Some(bands) = drawn.plan.bands else { return told(drawn.plan.lanes) };
+    let (lanes, across) = (told(drawn.plan.lanes), told(bands));
+    match (lanes, across) {
+        (Some(lanes), None) => Some(format!("{lanes} A card can still go to another row across.")),
+        (lanes, across) => lanes.or(across),
     }
 }
 
@@ -131,7 +123,8 @@ fn bands(session: Session, state: State, drawn: Arc<Drawn>) -> impl IntoView {
             lane_box(session, state, drawn.clone(), lane.cloned(), Some((index, band.cloned())), inside)
         }).collect_view();
         view! {
-            <h2 class="dna-board-band" data-board-band=name.clone()><span>{name.clone()}<small>{grouped(sum.count)}</small>{total.map(|total| view! { <small>{total}</small> })}</span></h2>
+            <h2 class="dna-board-band" data-board-band=name.clone()><span>{name.clone()}<small>{grouped(sum.count)}</small>{total.map(|total| view! { <small>{total}</small> })}</span>
+                {band.map(|band| crate::figures::across(band.entry.clone()))}</h2>
             {places}
         }
     }).collect_view();
@@ -144,11 +137,16 @@ fn lane_box(
 ) -> impl IntoView {
     let name = lane_name(&drawn, lane.as_ref());
     let over = RwSignal::new(false);
-    let open = lane.is_some() && !matches!(band, Some((_, None))) && edits::takes(&drawn, drawn.plan.lanes);
+    let open = lane.is_some() && !matches!(band, Some((_, None)));
+    let lanes_take = edits::hold(session, &drawn, drawn.plan.lanes).is_none();
+    let bands_take = drawn.plan.bands.is_some_and(|axis| edits::hold(session, &drawn, axis).is_none());
+    // Where only one of the two can be changed, a card goes along that one.
+    let here = drawn.places.iter().zip(&drawn.lanes).find(|(_, own)| Some(*own) == lane.as_ref())
+        .map(|(places, _)| places.iter().flat_map(|place| place.rows.iter().copied()).collect::<Vec<u32>>()).unwrap_or_default();
     view! {
         <section class="dna-board-lane" class:dna-board-over=move || over.get() class:dna-board-rest=lane.is_none()
             aria-label=name.clone() data-board-lane=name.clone()
-            on:dragover=move |event| if open && state.dragging.get_untracked().is_some() {
+            on:dragover=move |event| if open && state.dragging.get_untracked().is_some_and(|row| lanes_take || bands_take && here.contains(&row)) {
                 event.prevent_default();
                 over.set(true);
             }
@@ -176,8 +174,7 @@ fn cards(
     let (now, last) = (place.rows.len() as u32, place.rows.last().copied());
     let first = at == 0 && band.is_none_or(|(index, _)| index == 0);
     let room = lane.is_some_and(|lane| edits::adds(drawn.plan.lanes, lane))
-        && band.is_none_or(|(_, band)| band.zip(drawn.plan.bands).is_some_and(|(band, axis)| edits::adds(axis, band))) && drawn.source.kind != Kind::Named
-        && !drawn.plan.lanes.month && edits::writable(session);
+        && band.is_none_or(|(_, band)| band.zip(drawn.plan.bands).is_some_and(|(band, axis)| edits::adds(axis, band))) && edits::grows(session, drawn) && !drawn.plan.lanes.month;
     view! {
         {cards}
         {(rest > 0).then(|| view! {
@@ -242,7 +239,7 @@ fn new_card(session: Session, state: State, drawn: Arc<Drawn>, lane: Group, band
 
 /// The last thing on the board: a new lane.
 fn new_lane(session: Session, state: State, drawn: Arc<Drawn>) -> Option<impl IntoView> {
-    let open = edits::takes(&drawn, drawn.plan.lanes) && drawn.source.kind != Kind::Named && edits::writable(session);
+    let open = edits::takes(&drawn, drawn.plan.lanes) && edits::grows(session, &drawn);
     open.then(|| view! {
         <div class="dna-board-lane dna-board-lane-new">
             {move || if state.naming_lane.get() {
@@ -273,11 +270,32 @@ fn new_lane(session: Session, state: State, drawn: Arc<Drawn>) -> Option<impl In
     })
 }
 
+/// A field with what the worksheet's conditional formatting makes of its cell.
+fn value(field: &Field) -> AnyView {
+    let text = field.text.clone();
+    let Some(rule) = field.rule.as_deref() else { return view! { <dd>{text}</dd> }.into_any() };
+    let color = |[red, green, blue]: [u8; 3]| format!("rgb({red} {green} {blue})");
+    // On a color of the worksheet the text is dark, as it is there, unless the rule says another.
+    let ink = rule.fill.map(|_| rule.ink.map_or_else(|| "#1a1a1a".to_owned(), color));
+    let bar = rule.bar.as_ref().map(|bar| {
+        let (from, wide) = match bar.axis {
+            Some(axis) if bar.negative => ((axis - bar.fraction * axis).max(0.0), bar.fraction * axis),
+            Some(axis) => (axis, bar.fraction * (1.0 - axis)),
+            None => (0.0, bar.fraction),
+        };
+        view! { <i style:left=format!("{:.1}%", from * 100.0) style:width=format!("{:.1}%", wide * 100.0) style:background=color(bar.rgb)></i> }
+    });
+    let icon = rule.icon.as_ref().and_then(dna_grid::icon_image).map(|image| view! { <b style:background-image=image></b> });
+    view! { <dd class="dna-board-rule" style:background=rule.fill.map(color) style:color=ink data-board-rule>{bar}{icon}<span>{(!rule.hides_text).then_some(text)}</span></dd> }.into_any()
+}
+
 fn card(session: Session, state: State, drawn: &Arc<Drawn>, at: usize, band: Option<usize>, card: &Card) -> impl IntoView + use<> {
     let row = card.row;
     let source = &drawn.source;
     let Axis { column, .. } = drawn.plan.lanes;
-    let fixed = !edits::takes(drawn, drawn.plan.lanes) || card.fields[column].formula || !edits::writable(session);
+    let stays = edits::stays(session, drawn, card);
+    // A single card with a formula says so itself. What is so for all of them stands above the lanes.
+    let why = stays.clone().filter(|_| edits::hold(session, drawn, drawn.plan.lanes).is_none());
     // The color the sheet gives the group's cell, by hand or by a rule.
     let fill = card.fields[column].fill.map(|[red, green, blue]| format!("rgb({red} {green} {blue})"));
     let cell = source.cell(row, column);
@@ -286,7 +304,7 @@ fn card(session: Session, state: State, drawn: &Arc<Drawn>, at: usize, band: Opt
         text => text.to_owned(),
     };
     let fields = drawn.plan.fields.iter().filter(|field| !card.fields[**field].text.is_empty())
-        .map(|field| view! { <dt>{source.columns[*field].clone()}</dt><dd>{card.fields[*field].text.clone()}</dd> })
+        .map(|field| view! { <dt>{source.columns[*field].clone()}</dt>{value(&card.fields[*field])} })
         .collect_view();
     let active = Memo::new(move |_| session.active().is_some_and(|own| (own.0, own.1, own.2) == (cell.0, cell.1, cell.2)));
     let element = NodeRef::<leptos::html::Article>::new();
@@ -306,7 +324,7 @@ fn card(session: Session, state: State, drawn: &Arc<Drawn>, at: usize, band: Opt
     let own = drawn.clone();
     view! {
         <article class="dna-board-card" node_ref=element tabindex="0" data-board-card=row
-            draggable=(!fixed).to_string() style:border-inline-start-color=fill aria-current=move || active.get().to_string()
+            draggable=stays.is_none().to_string() title=why style:border-inline-start-color=fill aria-current=move || active.get().to_string()
             on:focus=move |_| {
                 state.here.set(Some(spot.clone()));
                 state.follow.set(Some(row));
@@ -315,7 +333,7 @@ fn card(session: Session, state: State, drawn: &Arc<Drawn>, at: usize, band: Opt
             on:dblclick=move |_| row::open(session)
             on:dragstart=move |_| state.dragging.set(Some(row))
             on:dragend=move |_| state.dragging.set(None)
-            on:keydown=move |event| if keys(session, state, &own, at, band, row, fixed, &event) {
+            on:keydown=move |event| if keys(session, state, &own, at, band, row, stays.as_deref(), &event) {
                 event.prevent_default();
                 event.stop_propagation();
             }>
@@ -328,7 +346,7 @@ fn card(session: Session, state: State, drawn: &Arc<Drawn>, at: usize, band: Opt
 
 /// The keys of a card: arrows go to the next one, and with Ctrl they take it along to the next lane.
 #[allow(clippy::too_many_arguments)]
-fn keys(session: Session, state: State, drawn: &Drawn, at: usize, band: Option<usize>, row: u32, fixed: bool, event: &web_sys::KeyboardEvent) -> bool {
+fn keys(session: Session, state: State, drawn: &Drawn, at: usize, band: Option<usize>, row: u32, stays: Option<&str>, event: &web_sys::KeyboardEvent) -> bool {
     if event.alt_key() || event.meta_key() || event.shift_key() {
         return false;
     }
@@ -336,8 +354,12 @@ fn keys(session: Session, state: State, drawn: &Drawn, at: usize, band: Option<u
     let along = match event.key().as_str() { "ArrowUp" => -1, "ArrowDown" => 1, _ => 0 };
     let own = band.unwrap_or(0);
     if event.ctrl_key() {
-        if fixed || sideways == 0 {
+        if sideways == 0 {
             return false;
+        }
+        if let Some(reason) = stays {
+            told(session, Err(reason.to_owned()));
+            return true;
         }
         if let Some(lane) = at.checked_add_signed(sideways).and_then(|next| drawn.lanes.get(next)) {
             edits::move_card(session, state, drawn, row, lane, None);
