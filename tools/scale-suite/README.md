@@ -19,8 +19,9 @@ See the measurements and reproduction commands for
 [conditional chains and totals](BRANCHES.md),
 [unions and intersections](AREAS.md),
 [looking up worksheets](TABS.md),
-[working days and holidays](CALENDAR.md) and
-[matching text with SEARCH and FIND](TEXTSCAN.md).
+[working days and holidays](CALENDAR.md),
+[matching text with SEARCH and FIND](TEXTSCAN.md) and
+[What-If Analysis data tables](TRIALS.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -1207,3 +1208,66 @@ M + K ≤ 32,766. Keep N × M × K ≤ 33,554,432. For SEARCH with U
 above 122 or with toggle, reverse, spot or stripe keep the product
 ≤ 1,048,576. The suite checks all B values and DNA formula counts.
 Excel must leave the next B cell blank.
+
+## What-If Analysis data tables
+
+[Results and commands](TRIALS.md) · [Generator](trials.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Trials -Shapes 'stack,separate,plain,plain-separate' -Readers 64 -Inputs '1,8,64' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -Trials -Shapes 'column,row,both,copy-column,copy-row,copy-both' -Readers 64 -Inputs '1,8,64' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -Trials -Shapes 'column-sum32,column-one32,row-sum32,row-one32' -Readers 64 -Inputs '1,8,64' -Runs 3 -Excel
+```
+
+N (`-Readers`) counts result cells across all tables. Each cell in
+B reads one result starting in column E, in row order from left to
+right. A1 is an ordinary input to the model. It changes from 1 to 2,
+back to 1 and then to 2 again. Each B result must equal its row plus
+A1 at each step. The file stores zero in every data table result
+before calculation. A cached zero can never pass.
+
+### Splitting a table
+
+M (`-Inputs`) counts vertically stacked tables of N/M trials each.
+Each substitutes the values in column D into an input cell in C.
+
+* `stack` uses C1 for every table. `separate` uses a different cell in column C for each table.
+  The model adds A1 to the substituted input.
+* `plain` and `plain-separate` use ordinary formulas at the same
+  positions. Each result adds its row's trial value to its header.
+  Every input in C holds zero outside the trial.
+* `link` adds one formula in G1 between A1 and every header.
+  `quiet` moves the addition of A1 into B so the edit reaches no
+  table. `touch` keeps the addition in just the first header.
+  `frontK` or `backK` keep it in the first or last K headers.
+  The other rows add A1 in B. K can be a power of two from 1 to
+  256 and cannot exceed M.
+
+### Changing the shape of a table
+
+M is the width of one grid of N/M rows. `column` substitutes a
+different value into C1 for each row and reads M formulas across
+the top. `row` substitutes a different value for each column and
+reads one formula per row on the left. `both` substitutes into C1
+and C2 and reads one corner formula, C1 × M + C2 + A1. Prefix any
+of the three with `copy-` for ordinary arithmetic in the same grid.
+
+Append `-sumH` or `-oneH` to a grid case for H equal to 1, 8, 32 or
+128. H helper formulas in UB each read C1. UA1 either sums all H
+results and divides by H or reads the first result only. The model
+uses UA1 in place of C1. This keeps the number of output cells and
+the size of the model fixed while changing how much of it is needed.
+
+### Changing which formulas contribute
+
+Here M counts extra formulas in G alongside one vertical table.
+For `idle` they read an unrelated zero in C2. For `fan` they all
+read C1. In `chain` each reads its predecessor starting from C1.
+None of these three models uses G. For `head` and `tail` the model
+uses the first or last result of the fan. For `total` it takes the
+sum divided by M. For `walk` it uses the last result of the chain.
+
+Use N from 4 to 4,096 and M from 1 to 2,048. M must divide N for
+stacks and grids. For stacks keep N × M at most 262,144.
+Limit grids to 512 columns and N × H to 65,536.
+For the extra formulas in G keep N × M at most 131,072.
