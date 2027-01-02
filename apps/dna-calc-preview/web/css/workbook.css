@@ -19,7 +19,7 @@
     color: var(--dna-ink);
     font: 0.875rem / 1.4 system-ui, sans-serif;
 }
-.dna-book-mast, .dna-book-deck, .dna-book-bridge, .dna-book-search,
+.dna-book-mast, .dna-book-deck, .dna-book-bridge,
 .dna-book-sheets, .dna-book-strip {
     display: flex;
     align-items: center;
@@ -83,41 +83,47 @@
 .dna-view-menu .dna-bar-menu { inset-inline-start: auto; inset-inline-end: 0; }
 .dna-view-menu .dna-bar-menu .dna-bar-menu { inset-inline: auto 100%; }
 .dna-view-menu [aria-checked="true"]::before { content: "✓"; }
-.dna-book-search { position: relative; }
-.dna-book-search > input { flex: 0 1 28rem; min-width: 0; }
-.dna-book-found {
+/* The box of the search: it lies over what is under the title bar, at the end where its button is, and moves nothing. */
+.dna-book-search {
     position: absolute;
-    z-index: 30;
-    inset-block-start: 100%;
-    inset-inline: var(--dna-gap-3);
-    max-inline-size: 36rem;
-    margin: 0;
-    padding: var(--dna-gap-1);
-    list-style: none;
+    z-index: 40;
+    inset-block-start: 4px;
+    inset-inline-end: calc(var(--dna-window-buttons, 0px) + var(--dna-gap-2));
+    inline-size: min(35rem, calc(100% - 1rem));
+    max-block-size: calc(100% - 1rem);
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    padding: var(--dna-gap-3);
     border: 1px solid var(--dna-line);
     border-radius: var(--dna-radius-card);
     background: var(--dna-paper);
+    box-shadow: 0 14px 40px rgb(0 0 0 / 0.3);
 }
-.dna-book-found:empty { display: none; }
+.dna-book-search > input { flex: none; block-size: 2.25rem; padding-inline: var(--dna-gap-3); }
+.dna-book-found { margin: 0; padding: 0; list-style: none; overflow: auto; }
+.dna-book-found-part, .dna-book-found-none { padding: var(--dna-gap-3) var(--dna-gap-2) var(--dna-gap-1); font-size: 0.75rem; font-weight: 600; color: var(--dna-ink-2); }
 .dna-workbook .dna-book-found button {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     inline-size: 100%;
+    min-block-size: 2rem;
     padding: var(--dna-gap-1) var(--dna-gap-2);
     border-color: transparent;
     background: none;
     text-align: start;
 }
-.dna-workbook .dna-book-found [aria-selected=true] > button { background: var(--dna-accent-soft); }
-.dna-book-found small { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dna-book-found kbd { margin-inline-start: auto; white-space: nowrap; }
-.dna-book-found small, .dna-book-found kbd { margin-inline-start: var(--dna-gap-2); font-size: 0.75rem; color: var(--dna-ink-2); }
+.dna-workbook .dna-book-found button:hover, .dna-workbook .dna-book-found [aria-selected=true] > button { background: var(--dna-accent-soft); }
+.dna-book-found span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dna-book-found small { flex: 1; text-align: end; white-space: nowrap; }
+.dna-book-found kbd { margin-inline-start: auto; font-family: inherit; white-space: nowrap; }
+.dna-book-found small, .dna-book-found kbd { padding-inline-start: var(--dna-gap-3); font-size: 0.75rem; color: var(--dna-ink-2); }
 .dna-book-declined, .dna-book-simplified { padding: var(--dna-gap-3); }
 /* A window that nothing can open in shows the reason and nothing else. */
 .dna-workbook[data-closed] > :not(:has([data-dnacalc=nothing-opens])) { display: none; }
 .dna-book-stage:focus { outline: none; }
 .dna-book-mast kbd { margin-inline-start: var(--dna-gap-2); font-family: inherit; font-size: 0.75rem; }
-.dna-book-deck, .dna-book-bridge, .dna-book-search, .dna-book-sheets {
+.dna-book-deck, .dna-book-bridge, .dna-book-sheets {
     min-height: 2rem;
     border-block-end: 1px solid var(--dna-line);
     background: var(--dna-paper-2);
@@ -1237,7 +1243,7 @@
 .dna-book-deck { grid-row: 2; }
 .dna-book-bridge { grid-row: 3; }
 .dna-book-notices { grid-row: 4; min-inline-size: 0; }
-.dna-book-search { grid-row: 5; }
+.dna-book-search { grid-row: 2 / -1; grid-column: 1; }
 .dna-book-stage { grid-row: 6; }
 .dna-book-sheets { grid-row: 7; }
 .dna-workbook > :is(.dna-book-strip, .dna-steps-card) { grid-row: 8; grid-column: 1; }

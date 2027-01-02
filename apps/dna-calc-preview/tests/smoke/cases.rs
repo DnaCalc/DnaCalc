@@ -20934,6 +20934,40 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("nothing was added to the history", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    // dc-hdmyw: the box behind the magnifier and Alt+Q.
+    Case {
+        name: "The search box has what belongs to the selected cell, finds places and help, and lies over the sheet",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Typed("=SUM(1,2)\u{e007}", 33),
+            Action::Wait(Check::Text("[data-cell=B2]", "3")),
+            Action::Click("[data-cell=B2]"),
+            Action::Click(".dna-book-go"),
+            Action::Wait(Check::Js("the cell and its function come first, no line has the mark, and no view is listed", "(() => {
+                const list = document.querySelector('#dna-book-found');
+                return list.querySelector('.dna-book-found-part').textContent === 'Selected: B2, a formula with SUM'
+                    && list.querySelector('[role=option]').textContent.startsWith('SUM: what it does')
+                    && !list.querySelector('[aria-selected=true]') && !/Model map|Notebook/.test(list.textContent)
+                    && document.activeElement.getAttribute('aria-label') === 'Find a command or cell'; })()")),
+            Action::Wait(Check::Js("the sheet keeps its place under the box", "document.querySelector('.dna-book-search').getBoundingClientRect().bottom > document.querySelector('[data-cell=B2]').getBoundingClientRect().top")),
+            // A press beside it closes it.
+            Action::Click("[data-cell=A9]"),
+            Action::Wait(Check::Rendered(".dna-book-search", false)),
+            Action::Click(".dna-book-go"),
+            Action::Typed("macros secur", 33),
+            Action::Wait(Check::Js("words find a page of help", "[...document.querySelectorAll('#dna-book-found [role=option]')].some(line => line.textContent.startsWith('Macros and their security'))")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::Rendered(".dna-book-search", false)),
+            Action::Click(".dna-book-go"),
+            Action::Typed("c7\u{e007}", 33),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=C7]", "aria-selected", "true"),
+            Check::Rendered(".dna-book-search", false),
+            Check::Js("the keys are in the sheet", "document.activeElement.classList.contains('dna-sheet')"),
+        ],
+    },
     // U0.18, dc-asxai.
     Case {
         name: "Classic's Font group is drawn from the ribbon profile, and Alt H 1, a click and Ctrl+B are one Bold",
@@ -21706,7 +21740,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=A4]"),
             Action::Click("[data-command='shell.search']"),
             Action::Into("[aria-label='Find a command or cell']", "explore formula"),
-            Action::Click("[aria-label=Commands] [data-command='explorer.dock']"),
+            Action::Click("#dna-book-found [data-command='explorer.dock']"),
             Action::Wait(Check::Text("explorer-caller", "Sheet1!A4")),
             Action::Wait(Check::Text("explorer-inputs", "Reads A3 = 3")),
             // A new workbook has no caller for it.
@@ -26676,7 +26710,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Click("[data-node='views']"),
             Action::Wait(Check::Js("the views stand first, a line parts them from the App builder, there are no headings and no keys beside a view",
-                "(() => { const menu = document.querySelector('.dna-view-menu [role=menu]'); \
+                "(() => { const menu = document.querySelector('.dna-view-menu .dna-bar-menu'); \
                  const all = [...menu.querySelectorAll('*')].filter(e => !e.children.length).map(e => e.textContent.trim()).filter(text => text); \
                  const at = text => all.indexOf(text); \
                  return all.filter(text => /Grid|Retro/.test(text)).join() === 'Grid,Retro' && at('Board') === at('Grid') + 1 && at('Retro') > at('Model map') && at('App builder') > at('Model map') \

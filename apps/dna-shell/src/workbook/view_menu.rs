@@ -1,12 +1,12 @@
 //! The menu in the title bar: which view has the input, the views to switch to, a second view beside the
 //! first, the panels, and what the person can do about the views. A line stands between the parts. A window
-//! with nothing to offer shows no menu.
+//! with nothing to offer shows no menu. Each view to switch to has a small picture of itself.
 
 use calc_skin::ViewId;
 use calc_skin::nodes::{CommandNode, NodeKind};
 use dna_kit::arrange::{grid, mini_app};
 use dna_kit::command_bar::{BarKind, command_bar_with};
-use dna_kit::{Session, Slot, dock, session};
+use dna_kit::{Session, Slot, dock, session, view_pictures};
 use dna_skin_runtime::workspace::{grid_look, is_grid};
 use leptos::prelude::*;
 use std::rc::Rc;
@@ -73,7 +73,7 @@ fn groups(session: Session) -> Vec<Vec<CommandNode>> {
         let (apps, views): (Vec<&ViewId>, Vec<&ViewId>) = choices.iter().filter(listed).partition(|id| WORKBOOKS_OWN.contains(&id.0.as_str()));
         for (group, own) in [(views, false), (apps, true)] {
             if !group.is_empty() {
-                let mut entries: Vec<_> = group.into_iter().map(|id| view_node("views.", session, id)).collect();
+                let mut entries: Vec<_> = group.into_iter().map(|id| CommandNode { icon: Some(view_pictures::icon(&id.0)), ..view_node("views.", session, id) }).collect();
                 if own && mini_app::is_one(session) {
                     entries.push(CommandNode::button("views.app-only", "Show only the App", mini_app::APP_ONLY));
                 }

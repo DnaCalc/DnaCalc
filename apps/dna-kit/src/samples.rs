@@ -1,7 +1,7 @@
 //! The pictures of what a menu's entries offer: a color, a line, a shape, a style. Each is an SVG file.
 
 use crate::ribbon_form::PICTURE;
-use crate::{shapes, style_gallery};
+use crate::{shapes, style_gallery, view_pictures};
 use calc_skin::BorderLine;
 use dna_skin_runtime::nodes::CommandNode;
 
@@ -23,6 +23,9 @@ pub(crate) fn of(node: &CommandNode) -> Option<Sample> {
     }
     if let Some(line) = icon.strip_prefix("line-").and_then(BorderLine::named) {
         return Some(Sample { word: "line", size: (80., 9.), svg: line_sample(line) });
+    }
+    if let Some(svg) = view_pictures::of(icon) {
+        return Some(Sample { word: "view", size: view_pictures::SIZE, svg });
     }
     let shape = shapes::picture(icon)?;
     Some(Sample { word: "shape", size: (15., 15.), svg: format!("{PICTURE}>{shape}</svg>") })

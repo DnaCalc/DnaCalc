@@ -151,7 +151,9 @@ line. [What an AI agent can use](agents.md)
 
 ## Small things you may meet
 
-**Find anything.** Alt+Q opens a search box for commands, cells and names.
+**Find anything.** Alt+Q, or the magnifier at the top right, opens a box over the sheet. Before you type, it has what belongs to the selected cell (such
+as the help page of its function), the other sheets and the names, and how the workbook calculates. Type a cell, a name, a command, a
+function or a word such as `macros`. The arrow keys choose, Enter goes there, and Escape closes the box. Help pages open in your browser.
 
 **Help while you type a formula.** A small card under the formula shows the function's arguments, says what the one you are typing is for and
 links to more help. For Excel's own functions the link goes to our [Excel Functions Handbook](https://handbook.dnacalc.com/catalogue/index.html). Functions from add-ins, from VBA and from

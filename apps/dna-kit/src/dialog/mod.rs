@@ -34,7 +34,7 @@ pub(crate) fn first_size(state: &State, placed: &layout::Layout) -> dna_forms::F
 
 /// Opens a web page beside DNA Calc. Call it within the person's own press, because the browser stops a tab that opens by
 /// itself.
-pub(crate) fn open_page(address: &str) {
+pub fn open_page(address: &str) {
     if let Some(window) = leptos::web_sys::window() {
         let _ = window.open_with_url_and_target_and_features(address, "_blank", "noopener,noreferrer");
     }
