@@ -57,7 +57,8 @@ no AI service itself. The agent program connects to the open workbook, over the
 - **No page gets in.** The server refuses any request with an `Origin` or `Sec-Fetch-Site` header, a foreign `Host`,
   or a body that is not JSON. The address holds nothing of the page's own address, which can do everything.
 - **A preview reaches nothing outside.** Results are calculated in an isolated copy, without add-ins, RTD or the web.
-  Where that is not possible the card shows what is written and says that results come after accepting.
+  Where that is not possible, as with a formula that calls an add-in's function, the card shows what is written and
+  says that results come after accepting, and the agent is told the same.
 
 ## Speech
 

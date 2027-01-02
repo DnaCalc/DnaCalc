@@ -1,6 +1,8 @@
 //! A person's own agent at the workbook's door (dc-uzzx8): the protocol, the tools and what stays with the person.
 #![allow(non_snake_case)]
-use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, blank_package};
+use calc_func::UserFunction;
+use calc_func::value::CalcValue;
+use calc_host::{CallableProvider, CallableTable, HostOptions, HostSession, MemorySource, OpenPolicy, blank_package};
 use calc_skin::grid::Key;
 use calc_skin::query::{AgentChatOf, Query};
 use calc_skin::{
@@ -190,6 +192,44 @@ fn dc_uzzx8__an_agent_reads_and_proposes_and_only_the_person_writes() {
         let said = tool(&host, "propose_changes", arguments).unwrap_err();
         assert!(said.contains(words), "{said}");
     }
+}
+
+/// An add-in's function that gives back twice its argument.
+#[derive(Debug)]
+struct Price;
+
+impl UserFunction for Price {
+    fn call(&self, arguments: &[CalcValue]) -> Result<CalcValue, String> {
+        Ok(CalcValue::number(arguments[0].as_number().ok_or("a number")? * 2.0))
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_uzzx8__a_proposal_says_that_results_through_an_add_in_are_not_known() {
+    let (host, person) = workbook();
+    let mut functions = CallableTable::new();
+    functions.register_provider(CallableProvider::Xll, None, "PRICE.JOB", Rc::new(Price), None).unwrap();
+    host.set_external_functions(functions).unwrap();
+    doors(&host);
+    person.run(Operation::AdmitAgent { admit: true }).unwrap();
+    enter(&host, &person, 1, &[
+        (1, 1, "3"), (1, 2, "=PRICE.JOB(A1)"), (1, 3, "=B1+1"), (1, 4, "=IFERROR(B1,0)+A1"),
+        (2, 1, "5"), (2, 2, "=A2*2"),
+    ]);
+    assert_eq!(tool(&host, "read_cells", json!({ "range": "Sheet1!C1:D1" })).unwrap()["cells"][1]["shows"], "9");
+    let offer = |range: &str, text: &str| tool(&host, "propose_changes", json!({
+        "why": "Another input.", "changes": [{ "range": range, "enter": text }],
+    })).unwrap();
+    for (range, text) in [("Sheet1!A1", "4"), ("Sheet1!E1", "=PRICE.JOB(7)"), ("Sheet1!E1", "=SUM(MAP(A1:A2,LAMBDA(x,PRICE.JOB(x))))")] {
+        let offered = offer(range, text);
+        assert_eq!(offered["note"], "The results are known only after the person accepts.", "{offered}");
+        assert_eq!((offered["writes"].as_array().unwrap().len(), &offered["results"]), (1, &json!([])), "{offered}");
+    }
+    // What no add-in calculates is known, and the rest is said to be open.
+    let offered = offer("Sheet1!E2", "=B2*3");
+    assert_eq!((&offered["note"], &offered["results"][0]["after"]), (&Value::Null, &json!("30")), "{offered}");
+    assert!(offered["warnings"][0].as_str().unwrap().contains("Others may change too"), "{offered}");
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

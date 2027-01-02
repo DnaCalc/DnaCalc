@@ -3274,7 +3274,7 @@ fn preview_effects_scope_an_edited_formula_and_reject_an_unread_spill_cell() {
     ).unwrap();
     let scoped = trial("=A1*3");
     assert!(scoped.refusal.is_none(), "{scoped:?}");
-    assert!(scoped.warnings.iter().any(|warning| warning.contains("scoped to the edited formulas")));
+    assert!(scoped.warnings.iter().any(|warning| warning.contains("Others may change too")));
     let [effect] = scoped.effects.as_slice() else { panic!("one observed edited formula") };
     assert_eq!(effect.at, edited);
     assert_eq!(effect.before.value, RawValue::Number { bits: 6f64.to_bits() });
