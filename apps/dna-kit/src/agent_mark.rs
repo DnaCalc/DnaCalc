@@ -35,6 +35,16 @@ fn reads(rules: &AgentRules) -> bool {
     }
 }
 
+/// How the icon looks, or `None` where it isn't there. Hidden, it still shows that an agent can come in.
+fn state(agent: &AgentChat, wanted: bool) -> Option<&'static str> {
+    match agent.door {
+        AgentDoor::Unavailable => None,
+        AgentDoor::Closed => wanted.then_some("none"),
+        AgentDoor::Open { .. } if reads(&agent.rules) => Some("reads"),
+        AgentDoor::Open { .. } => Some("connected"),
+    }
+}
+
 fn who(agent: &AgentChat) -> &str {
     agent.agent.as_deref().unwrap_or("Your agent")
 }
@@ -173,12 +183,7 @@ fn card(session: Session, agent: Memo<AgentChat>, panel: Panel) -> impl IntoView
 pub fn view(session: Session) -> impl IntoView {
     let agent = following(session);
     let panel = Panel::new();
-    let state = Memo::new(move |_| agent.with(|agent| match agent.door {
-        AgentDoor::Unavailable => None,
-        AgentDoor::Closed => notice::shown(ICON).then_some("none"),
-        AgentDoor::Open { .. } if reads(&agent.rules) => Some("reads"),
-        AgentDoor::Open { .. } => Some("connected"),
-    }));
+    let state = Memo::new(move |_| agent.with(|agent| state(agent, notice::shown(ICON))));
     let button = NodeRef::<leptos::html::Button>::new();
     view! {
         <Show when=move || state.with(Option::is_some)>
@@ -233,6 +238,14 @@ mod tests {
         assert!(!reads(&rules(AgentAccess::Sheets { sheets: Vec::new() })));
         assert!(reads(&rules(AgentAccess::BuildOnly { names: true })));
         assert!(reads(&rules(AgentAccess::Workbook)));
+        let at = |door: AgentDoor, access| AgentChat { door, rules: rules(access), ..AgentChat::default() };
+        let open = || AgentDoor::Open { address: "http://127.0.0.1:1/agent/a".into() };
+        for wanted in [true, false] {
+            assert_eq!(state(&at(AgentDoor::Unavailable, AgentAccess::Workbook), wanted), None);
+            assert_eq!(state(&at(AgentDoor::Closed, AgentAccess::Workbook), wanted), wanted.then_some("none"));
+            assert_eq!(state(&at(open(), AgentAccess::default()), wanted), Some("connected"));
+            assert_eq!(state(&at(open(), AgentAccess::Workbook), wanted), Some("reads"));
+        }
         let line = AgentSent { what: "Sheet1!A1:D20".into(), at: Some(46_024.75), times: 2 };
         assert_eq!(sent_line(&line), "18:00  Sheet1!A1:D20, 2 times");
     }

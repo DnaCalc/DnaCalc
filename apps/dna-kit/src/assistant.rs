@@ -555,10 +555,15 @@ pub(crate) fn ways_in(agent: Memo<AgentChat>) -> impl IntoView {
     }));
     move || waiting.get().map(|address| view! {
         <div class="dna-agent-door">
-            <small>"With Claude Code, paste this in a terminal. The last line starts it:"</small>
-            {to_copy("agent-command", "Lines that connect Claude Code", claude_code(&address), 3)}
-            <small>"With another agent program, add this address as an MCP server over HTTP:"</small>
-            {to_copy("agent-address", "Address for your agent", address, 1)}
+            <small>"An agent program that has "<code>"dnacalc mcp"</code>" among its servers finds this workbook by itself. Otherwise:"</small>
+            <details data-dnacalc="agent-by-lines"><summary>"Start Claude Code with it"</summary>
+                <small>"Paste this in a terminal:"</small>
+                {to_copy("agent-command", "Lines that connect Claude Code", claude_code(&address), 3)}
+            </details>
+            <details data-dnacalc="agent-by-address"><summary>"Use an address"</summary>
+                <small>"Add this to your agent program as an MCP server over HTTP:"</small>
+                {to_copy("agent-address", "Address for your agent", address, 1)}
+            </details>
         </div>
     })
 }

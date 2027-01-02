@@ -52,8 +52,8 @@ to other programs. The server is the command `dnacalc mcp`, which is part of DNA
 Then, each time you want the agent in a workbook, press the star in DNA Calc and choose **Connect your agent**. The agent finds the workbook
 by itself. When you connected several workbooks, it works with the last one.
 
-**Or by an address, for one workbook.** When you press **Connect your agent**, the card also shows an address and three lines for Claude Code. They need no
-setting up. The first line takes away the connection of last time, the second makes the new one, and the third starts Claude Code:
+**Or by an address, for one workbook.** When you press **Connect your agent**, the card also offers three lines that start Claude Code with this workbook, and
+an address for other programs. They need no setting up. The first line takes away the connection of last time, the second makes the new one, and the third starts Claude Code:
 
 ```sh
 claude mcp remove dnacalc
