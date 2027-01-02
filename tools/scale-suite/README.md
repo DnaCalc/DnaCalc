@@ -23,8 +23,9 @@ See the measurements and reproduction commands for
 [matching text with SEARCH and FIND](TEXTSCAN.md),
 [What-If Analysis data tables](TRIALS.md),
 [structured references in Excel tables](RECORDS.md),
-[extracting characters from shared text](EXTRACT.md) and
-[implicit intersection and recalculation](IMPLICIT.md).
+[extracting characters from shared text](EXTRACT.md),
+[implicit intersection and recalculation](IMPLICIT.md) and
+[dependency levels around array formulas](LEVELS.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -1453,3 +1454,49 @@ Use N from 4 to 4,096 and M from 1 to 16,384. Limit N to 1,024 for
 marked and keep N × (N + M) at most 8,388,608. For chains use K from
 1 to 128 and N × K at most 16,384. For via use K from 0 to 4,096 and
 N × K at most 1,048,576.
+
+## Dependency levels around array formulas
+
+Vary the number of rows N (`-Readers`) and length of a chain M (`-Inputs`)
+independently. Compare a long dependency path with a one-formula change
+that keeps all values and formula counts intact. See [results](LEVELS.md).
+
+```powershell
+./tools/scale-suite/run.ps1 -LevelGrid -Shapes 'mix-array,mix-array-cut1,mix-plain,deep-array' -Readers '64,256' -Inputs '256,2048' -Threads 4 -Runs 3 -Excel -Out target/levels
+./tools/scale-suite/run.ps1 -LevelGrid -Shapes 'mix-array,mix-array-cut1,mix-plain,deep-array' -Readers '64,256' -Inputs '256,2048' -Threads 1 -Runs 3 -Out target/levels-serial
+```
+
+Use `layout-kind[-strideK|-packK|-frontK][-cutL][-workW]`. Replace the
+capital letters with positive integers. B1 starts at 1 + A1, then each B
+through row M adds one to the previous value. With `cutL` just the first
+of the last L formulas restarts at ROW() + A1. Both chains still change.
+
+In the next N rows, C, D and E each return the row number plus A1, either
+directly or via the last seed in B (subtracting M).
+
+| Layout | Columns using the last seed |
+| --- | --- |
+| `mix` | C |
+| `swap` | D |
+| `flat` | None |
+| `deep` | C, D and E |
+| `climb` | First C, then each subsequent C adds one to the previous C |
+
+* `plain` uses ordinary formulas. `array` stores exactly the same E
+  expression as a one-cell dynamic array. `cse` uses an array formula
+  without dynamic array metadata. `one` and `spill` use SEQUENCE with
+  the same starting value and one or two columns respectively.
+* By default all E cells in those rows use the specified kind. For any
+  kind except `plain`, `strideK` selects every Kth row starting at the
+  first. `packK` and `frontK` select the same count together at the end
+  or start. Unselected cells use ordinary formulas.
+* `workW` adds SUM(SEQUENCE(W)) to each C and subtracts W(W+1)/2.
+
+Each new B returns C if C, D and E agree and any spill child F equals
+C + 1. Otherwise it returns zero. The suite checks all M + N values in B
+against row number plus A1, including the edit cycle 1 → 2 → 1 → 2.
+There are M + 4N formula anchors.
+
+Use 4–4,096 rows, 1–16,384 seeds, K ≤ N, L < M, W ≤ 4,096 and
+N × W ≤ 1,048,576. N × M (N × (M + N) for `climb`) must be at most
+33,554,432.
