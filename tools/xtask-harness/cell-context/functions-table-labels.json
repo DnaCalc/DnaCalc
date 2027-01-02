@@ -1,0 +1,12 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"table-labels":{"names":{},"sheets":[{"cells":{"A1":"text:east","A2":"text:East","B1":"text:Pen","B2":"text:Pad","C1":"0x4024000000000000","C2":"0x4034000000000000"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=GROUPBY(A1:B2,C1:C2,SUM,0,0,,,1)","function":"GROUPBY","id":"table-labels 0000","layout":"table-labels","layout_sha":"38ad4d713a77f6b9fb531f0c14ec0a3cbecf63859bca0b4293bb1119194a8053"},
+{"at":"D!AC1","formula":"=LET(t,GROUPBY(A1:B2,C1:C2,SUM,0,0,,,1),SUM(IF(EXACT(CHOOSECOLS(t,1),\"East\"),CHOOSECOLS(t,3),0)))","function":"LET","id":"table-labels 0001","layout":"table-labels","layout_sha":"49029e488d01540cb58534c9cf61696a8891bdae311e76dd865be247a5f3bb10"},
+{"at":"D!AC1","formula":"=GROUPBY(A1:B2,C1:C2,SUM,0,0)","function":"GROUPBY","id":"table-labels 0002","layout":"table-labels","layout_sha":"fa6c7d716bb8b391cf642e9337807fbe0552da27ad0beee90e6f782ceda989ad"},
+{"at":"D!AC1","formula":"=GROUPBY(A1:B2,C1:C2,SUM,0,0,-2,,1)","function":"GROUPBY","id":"table-labels 0003","layout":"table-labels","layout_sha":"c42ab17f2ddea083b080c251caade391163d41bbf0978b5e75fd2709f259c8ca"},
+{"at":"D!AC1","formula":"=GROUPBY(A1:B2,C1:C2,SUM,0,0,-3,,1)","function":"GROUPBY","id":"table-labels 0004","layout":"table-labels","layout_sha":"626bdd8aea8e24f9ed6b370c1a381962865c1d6d20f9405944c967ba97a52ab4"},
+{"at":"D!AC1","formula":"=GROUPBY(A1:B2,C1:C2,COUNTA,0,0,,,1)","function":"GROUPBY","id":"table-labels 0005","layout":"table-labels","layout_sha":"29a458239cb7df8845b0720885621198144c1b1c9f4c2cd685e565fafdb8b59f"},
+{"at":"D!AC1","formula":"=GROUPBY(A1:B2,C1:C2,MIN,0,1,,,1)","function":"GROUPBY","id":"table-labels 0006","layout":"table-labels","layout_sha":"fc4069dcc4bf50620d38a4585b8a6bf6f170771eeff75c5a4f2f3001e693b8dc"},
+{"at":"D!AC1","formula":"=GROUPBY(A1:A2,C1:C2,SUM,0,0,,,1)","function":"GROUPBY","id":"table-labels 0007","layout":"table-labels","layout_sha":"09ae99b6ba318550370281afec2ebf5c7340eb885f207a4817333d39533e5467"},
+{"at":"D!AC1","formula":"=GROUPBY({\"east\",\"Pad\";\"East\",\"Pen\"},C1:C2,SUM,0,0,,,1)","function":"GROUPBY","id":"table-labels 0008","layout":"table-labels","layout_sha":"402ce78e7090d73da79dd58313a0ef464c52e153b6382bbffad35ef826930f21"},
+{"at":"D!AC1","formula":"=GROUPBY({\"East\",\"Pen\";\"east\",\"Pad\"},C1:C2,SUM,0,0,,,1)","function":"GROUPBY","id":"table-labels 0009","layout":"table-labels","layout_sha":"618064129b4d468081e67a7c1550e0ad61c89188c3682d86b4fa2238ef8d21ad"}
+]}
