@@ -257,7 +257,8 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
     }elseif($Interleave){
         if($shape -cnotin $InterleaveShapes){throw "Unknown interleave shape $shape"}
     }elseif($Rank){
-        if($shape -cnotin $RankShapes){throw "Unknown rank shape $shape"}
+        if($shape -clike 'screen-*'){Test-ScreenShape $shape}
+        elseif($shape -cnotin $RankShapes){throw "Unknown rank shape $shape"}
     }elseif($Wave){
         if($shape -cnotin $WaveShapes){throw "Unknown wave shape $shape"}
     }elseif($LevelGrid){
@@ -367,7 +368,8 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
                 }
             }elseif($Rank){
                 $max=if($shape -cin $ReadShapes -or $shape.EndsWith('-calc')){256}else{16384}
-                if($n -lt 4 -or $n -gt $max -or $c -lt 1 -or $c -gt $n){
+                if($shape -clike 'screen-*'){Test-ScreenSize $shape $n $c}
+                elseif($n -lt 4 -or $n -gt $max -or $c -lt 1 -or $c -gt $n){
                     throw "Invalid rank sizes, $n rows and groups of $c"
                 }
             }elseif($Wave){
@@ -713,6 +715,7 @@ foreach($sample in 1..$Runs){
             $job.rank=$true
             $job.anchors=if($point.shape.EndsWith('-calc') -or $point.shape -eq 'pre-at'){1+$point.rows}
                 elseif($point.shape -match '^(swap|fixed)'){1+2*$point.cols}
+                elseif($point.shape -clike 'screen-*'){1+(Get-ScreenSpills $point.shape)}
                 elseif($point.shape -cin $ReadShapes){1+$point.cols}
                 else{1}
         }
