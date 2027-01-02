@@ -8,6 +8,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
+| Open | [A second Save loses a number or makes the workbook unreadable](released-rows.md). Enter 97 below a shortened spill, save, change another cell and save during calculation. Reopening gives 44 instead of 141. With `=97` the workbook will not open | DNA Calc 0ed078a29, 8b96da2b2 |
 | Open | [Text to Columns overwrites a spill with Replace off](split-guard.md). Writing 29 over a displayed 29 removes 47 from the next row. Writing 76 keeps the sum but drops the count from two to one | DNA Calc 0ed078a29, 27f4a7b22, 8b96da2b2 |
 | Open | [Fill Right changes a sparkline on a filtered-out row](filter-line.md). One Ctrl+R erased 32 charts without changing any numbers. A hidden chart can also switch inputs and show a rise to 47 instead of a fall to 11 | DNA Calc e69fefc87, 0ed078a29 |
 | Open | [Pointing at B2 makes a formula read A2](point-column.md) when the headings differ by a space. Both rows can be wrong while their sum stays 40. Changing only A2 makes the sum 58 after reopening | DNA Calc 14a46e444, e69fefc87 |
@@ -238,6 +239,7 @@ The [native replay](cases/handoff/revisions.rs) takes 1,443 distinct command seq
 
 | Question | What we checked |
 |---|---|
+| Can saving a good file again lose an untouched input? | The first clue was an old spill range in a pending file. [TLC](cases/ReleasedRows.tla) predicted [the second Save](released-rows.md#what-the-model-predicted). It missed 36 calculation timings. After measuring them separately, all 96 new trials agreed. [Lean](cases/ReleasedRows.lean) showed why the sum could stay right even when the average rose from 0.34375 to 22. |
 | Can an overwrite leave both the target and the sum unchanged? | Code inspection suggested a gap and the workbook confirmed the overwrite. [TLC](cases/SplitGuard.tla) found [two ways to miss it](split-guard.md#what-the-models-found). [Lean](cases/SplitGuard.lean) predicted when both checks would miss it. All 132 such trials per build missed the next observation. |
 | Can a fill that changes no numbers still lose data? | Replaying model-generated fills first exposed [the source hyperlink loss](link-copies.md#fill-right-can-remove-the-source-link). Code inspection suggested checking charts. [TLC](cases/FilterLine.tla) chose [a missed edit](filter-line.md#what-the-models-predicted). [Lean](cases/FilterLine.lean) predicted why any split between two visible endpoints would save every hidden chart. All 150 splits did. |
 | Can two wrong rows still give the right sum? | Reading the editor suggested a lost space. [TLC](cases/PointColumn.tla) chose [two counts that trade places](point-column.md#two-wrong-rows-can-still-add-up) and an edit that exposes the error when all counts start equal. [Lean](cases/PointColumn.lean) predicted missed and multiplied edits across several columns. All 308 trials agreed. |
@@ -325,6 +327,7 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [Can Excel recover a number or formula entered below a shortened spill?](excel-questions/saving-birds.md#can-excel-recover-an-entry-below-a-shortened-spill)
 - [Does Text to Columns stop at a spill result?](excel-questions/split-guard.md) Separately, [does Date override an existing Text format?](excel-questions/split-guard.md#does-choosing-date-override-the-old-text-format)
 - [Does Fill Right change a filtered-out sparkline?](excel-questions/filter-line.md)
 - [What does pointing at the second Count insert?](excel-questions/resized-count.md#what-does-pointing-at-the-second-count-insert)

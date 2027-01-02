@@ -13,3 +13,9 @@ Record the Windows Excel build, region and calculation settings. Use separate lo
 ## Does Excel recalculate the filtered subtotal on opening?
 
 Try the [separate filter example](../saving-birds.md#a-filter-saves-40-for-the-visible-29) in Automatic. Confirm that only Wren is selected, row 2 is hidden and the saved totals are 40, absent or 29 before opening. In each copy record B1 and B65 on opening, after Calculate Now and after full calculation. Does Excel show 40 at any point? In a fresh Excel copy, try saving just after filtering. Record whether Excel waits and which totals and calculation flags it saves. Keep a completed save for comparison.
+
+## Can Excel recover an entry below a shortened spill?
+
+Use Excel for Windows in Automatic. Record the build and region. Follow [the two-save case](../released-rows.md#reproduce-with-one-count-and-two-saves) with both `97` and `=97`. Does Excel finish calculating before saving? Compare the saved `ref` of B1 and the contents of B3 with a completed save. If the save waits, record that separately.
+
+Also open copies of the files from DNA Calc. To keep them, in a local copy of [the case](../cases/entry.rs#L4958-L4967) write the bytes of `first` to a new XLSX file for each entry before reopening. Confirm `B1:B4` in the second save although A1 is 2. Compare with the same file changing just that `ref` to `B1:B2`. Does Excel offer a repair, keep B3 as an input or show it as a formula result? Record any repair log, B1:B4 and C1 after opening and after full calculation. With B3 intact the expected total is 141. Keep the originals unchanged.

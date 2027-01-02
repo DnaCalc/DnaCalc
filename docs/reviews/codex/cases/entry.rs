@@ -4901,3 +4901,71 @@ fn split_guard() {
     }
     assert_eq!(results, vec![(true, (76., 2., false)); 4]);
 }
+
+// A second Save must preserve what was typed below a spill that has already shrunk.
+#[test]
+fn released_rows() {
+    use calc_host::{CalcMode, SkinIntent, SpreadsheetFormat};
+    let classic = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let put = |s: Sheet, r, c, text: &str| Change::Model(ModelChange::Enter {
+        at: Key(s.0, s.1, r, c), text: text.into(), over: false,
+    });
+    let (start, s) = blank();
+    let mut entries = vec![put(s, 1, 1, "4"), put(s, 2, 1, "11"),
+        put(s, 1, 2, "=SEQUENCE(A1,1,A2,18)"), put(s, 1, 3, "=SUM(B1:B4)")];
+    entries.extend((1..=63).map(|r| put(s, r, 4, &format!("=A2+{r}"))));
+    edits(&start, &classic(&start))(entries).unwrap();
+    let mut base = Vec::new();
+    start.with_session(SelectionCause::Open, |b| b.save_copy(&Default::default(), &mut base).unwrap());
+    let sum = |b: &HostSession| calculated(b, CellKey::new(b.host().sheets()[0].id(), 1, 3).unwrap());
+    let reopen = |bytes: Vec<u8>| {
+        let mut b = HostSession::open(Arc::new(MemorySource::new(bytes)), &Default::default(), Default::default())
+            .map_err(|e| format!("{e:?}"))?;
+        assert!(b.dispatch(SkinIntent::Rebuild).accepted());
+        while b.has_pending_calculation() { b.advance_calculation(); }
+        Ok::<_, String>(sum(&b))
+    };
+    let early = ["97", "=97"].map(|entry| {
+        let window = WireSession::open_blank(Default::default()).unwrap();
+        let h = window.host();
+        h.follow_active_workbook();
+        let p = classic(h);
+        p.welcome().unwrap();
+        let open = WorkbookRequest::Open { name: "Birds.xlsx".into() };
+        let reply = p.handle(Packet { envelope: Envelope::new(1, Message::WorkbookRequest(open)), bytes: Some(base.clone()) });
+        assert!(matches!(reply.envelope.message, Message::WorkbookReply(WorkbookReply::Stamp(_))));
+        h.set_file_location("Birds.xlsx".into());
+        settle(&window);
+        let s = h.read_session(|b| {
+            assert_eq!(b.calc_mode(), CalcMode::Automatic);
+            assert_eq!(sum(b), 152.);
+            Sheet::of(b.host().sheets()[0].id())
+        }).unwrap();
+        let save = || {
+            let mut bytes = Vec::new();
+            assert!(h.save_as("Birds.xlsx", SpreadsheetFormat::Xlsx, |data| { bytes = data.to_vec(); Ok(()) }).unwrap());
+            bytes
+        };
+        let mut edit = edits(h, &p);
+        edit(vec![put(s, 1, 1, "2")]).unwrap();
+        assert_eq!(h.read_session(sum).unwrap(), 40.);
+        edit(vec![put(s, 3, 2, entry)]).unwrap();
+        assert_eq!(reopen(save()), Ok(137.));
+        let stamp = p.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        p.commit(Batch {
+            id: "3".into(), workbook: Some(stamp.workbook), base: Some(stamp.model),
+            expects: vec![], selection_seq: None, label: None, changes: vec![put(s, 2, 1, "13")],
+        }).unwrap();
+        // Save between calculation turns. Do not finish the calculation until we have the bytes.
+        assert!(h.has_pending_calculation());
+        let first = save();
+        settle(&window);
+        assert_eq!(h.read_session(sum).unwrap(), 141.);
+        assert!(!h.file().unwrap().unsaved);
+        assert_eq!(reopen(save()), Ok(141.));
+        let result = reopen(first);
+        println!("B3 {entry}: first save 137, second save {result:?}, after completion 141");
+        result
+    });
+    assert_eq!(early, [Ok(141.), Ok(141.)]);
+}
