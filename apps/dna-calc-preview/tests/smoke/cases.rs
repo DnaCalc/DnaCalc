@@ -4674,6 +4674,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::Click("[data-command='inspector.overview']"),
             Action::Wait(Check::Attr("[data-command='inspector.atlas']", "aria-expanded", "false")),
+            // The cards above it fill and push it down.
+            Action::Wait(Check::Js(
+                "the atlas has its place",
+                "(() => { const y = document.querySelector(\"[data-command='inspector.atlas']\").getBoundingClientRect().y, now = performance.now(); if (window.__atlas?.y !== y) window.__atlas = { y, now }; return now - window.__atlas.now > 300; })()",
+            )),
             Action::Click("[data-command='inspector.atlas']"),
             // The whole card, so a wait that runs out shows what the card said instead of the counts
             // (Loading, Updating, a budget refusal); the counts line is what the wait looks for.

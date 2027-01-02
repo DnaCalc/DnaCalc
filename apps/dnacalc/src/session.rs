@@ -171,6 +171,10 @@ impl Book {
             let windows = !cfg!(windows) && session.file_location().is_some_and(|place| !place.starts_with('/'));
             let place = windows.then(|| self.files.windows_path(&destination)).flatten();
             session.set_file_identity(&file_name(path), macros);
+            let sheets: Vec<_> = session.host().sheets().iter()
+                .map(|sheet| (sheet.id(), sheet.name().text().to_string_lossy()))
+                .collect();
+            self.addins.rename_workbook(&file_name(path), &sheets);
             session.set_file_location(place.unwrap_or_else(|| destination.to_string_lossy().into_owned()));
             session.dispatch(SkinIntent::Recalculate);
             self.waiting.set(settle(&self.addins, self.wait, session)?);

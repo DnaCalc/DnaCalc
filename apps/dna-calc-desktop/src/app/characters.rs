@@ -2,7 +2,13 @@
 
 #[cfg(windows)]
 pub(super) fn draw(wanted: &calc_glyphs::Wanted) -> Option<calc_glyphs::Set> {
-    calc_platform_desktop::characters::draw(wanted, &calc_chart_render::BROUGHT)
+    use calc_platform_desktop::characters::StandIns;
+    use calc_skin::CellFace;
+    const STAND_INS: StandIns = StandIns {
+        families: |family, pixels| CellFace { name: family.into(), size: 11. }.stand_ins(pixels),
+        advance: |family, c, pixels, plain| CellFace { name: family.into(), size: 11. }.known_advance(c, pixels, plain),
+    };
+    calc_platform_desktop::characters::draw(wanted, &calc_chart_render::BROUGHT, &STAND_INS)
 }
 
 #[cfg(not(windows))]

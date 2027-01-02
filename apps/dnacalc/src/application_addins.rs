@@ -410,6 +410,18 @@ impl ApplicationAddins {
         let _ = sheets;
     }
 
+    /// Tells the native add-ins' C API that the workbook with these sheets is now called `workbook`; the active sheet stays.
+    /// A macro or an add-in's VBA gives addresses with the new name, which the C API has to find.
+    pub(crate) fn rename_workbook(&self, workbook: &str, sheets: &[(calc_host::value::SheetId, String)]) {
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        if let Some(host) = &self.native {
+            for (id, name) in sheets {
+                host.native().set_sheet(*id, format!("[{workbook}]{name}"), false);
+            }
+        }
+        let _ = (workbook, sheets);
+    }
+
     /// Whether the native add-ins' threads queued macros (Excel-DNA's QueueAsMacro).
     pub(crate) fn has_queued_macros(&self) -> bool {
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
