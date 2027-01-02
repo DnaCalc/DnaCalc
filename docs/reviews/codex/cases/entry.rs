@@ -4496,3 +4496,61 @@ fn table_scope_trial(copy: bool) {
     }
     assert_eq!([renamed, edited], [[40., 40.], [48., 48.]]);
 }
+
+// The original G1 already reads cell K3 before any copy exists.
+#[test]
+fn copied_table_address() {
+    let mut results = Vec::new();
+    for name in ["K_", "K"] {
+        for remove in [true, false] {
+            let (h, s) = blank();
+            let p = h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+            let mut edit = edits(&h, &p);
+            let at = |r, c| Key(s.0, s.1, r, c);
+            let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+            let run = |op| { p.run(op).unwrap(); while h.advance() {} };
+            let read = |host: &SkinHost, expected| host.read_session(|b| {
+                let key = |r| CellKey::new(b.host().sheets()[0].id(), r, 7).unwrap();
+                assert_eq!(calculated(b, key(2)), expected);
+                let value = calculated(b, key(1));
+                println!("{name} delete={remove}: {} gives {value}, fixed reference gives {expected}", b.host().shown_formula(key(1)).unwrap());
+                value
+            }).unwrap();
+            edit(vec![put(1, 1, "Count"), put(2, 1, "11"), put(3, 11, "47"),
+                      put(1, 7, "=IFERROR(K3,0)"), put(2, 7, "=IFERROR($K$3,0)")]).unwrap();
+            let from = Area(at(1, 1), at(2, 1));
+            edit(vec![Change::Model(ModelChange::CreateTable {
+                selected: from, headers: true, style: None, name: Some(name.into()),
+            })]).unwrap();
+            assert_eq!(read(&h, 47.), 47.);
+            let change = if remove {
+                edit(vec![Change::Model(ModelChange::CopySheet { sheet: s, before: None })]).unwrap();
+                let copy = h.read_session(|b| Sheet::of(b.host().sheets()[1].id())).unwrap();
+                ModelChange::DeleteSheet { sheet: copy, confirmed: true }
+            } else {
+                let workbook = p.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+                p.run(Operation::CopyCells { workbook, copy: 1, from }).unwrap();
+                edit(vec![Change::Model(ModelChange::PasteCopied {
+                    copy: 1, to: Area(at(1, 4), at(1, 4)),
+                    contents: PasteContents::Special { part: PastePart::All, transpose: false, skip_blanks: false, arithmetic: None },
+                })]).unwrap();
+                ModelChange::ChangeTable { at: at(2, 4), change: TableEdit::Rename("Robins".into()) }
+            };
+            assert_eq!(read(&h, 47.), 47.);
+            edit(vec![Change::Model(change)]).unwrap();
+            let changed = read(&h, 47.);
+            run(Operation::Undo);
+            assert_eq!(read(&h, 47.), 47.);
+            run(Operation::Redo);
+            assert_eq!(read(&h, 47.), changed);
+            if !remove { edit(vec![put(2, 4, "29")]).unwrap(); }
+            let copied = read(&h, 47.);
+            edit(vec![put(3, 11, "53")]).unwrap();
+            run(Operation::CalculateFull);
+            let last = read(&h, 53.);
+            assert_eq!(read(&reopen_survey(&h), 53.), last);
+            results.push([changed, copied, last]);
+        }
+    }
+    assert_eq!(results, [[47., 47., 53.]; 4]);
+}

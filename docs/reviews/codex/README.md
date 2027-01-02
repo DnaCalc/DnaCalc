@@ -8,6 +8,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
+| Open | [Deleting a sheet copy changes 47 to zero on the original](copied-table-address.md). DNA Calc names the copied table `K3`, then rewrites a reference to cell K3. Renaming the copy can redirect the formula to 29 instead of 53 | DNA Calc a419f79f4 |
 | Open | [Renaming a table changes a total from 40 to 22](table-scope.md) without editing the formula. [Copy Sheet can choose the conflicting name itself](table-scope.md#copy-sheet-chooses-the-conflicting-name-itself). After a count changes, the file keeps 22 instead of 48 | DNA Calc 36a1c43a8 |
 | Open | [Enter on an unchanged formula changes 11 to 29](bar-name.md) when a tab shares the file name. After editing the local count, two identical displayed formulas reopen at 47 and 11 | DNA Calc 468eeaaf3 |
 | Open | [A local `Größe` breaks a reference to the workbook's `GRÖSSE`](let-workbook-name.md). Entry gives `#NAME?` instead of Excel's 198. Apply Names or a rename can turn a working 198 into 0 under IFERROR. It reopens as 0 instead of 94 after an edit | DNA Calc 8af206287 |
@@ -208,6 +209,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | Question | What we checked |
 |---|---|
+| Does the original survive deleting a copy? | [TLA+](cases/CopyAddress.tla) found [Copy Sheet followed by Delete Sheet](copied-table-address.md#tlc-found-copy-sheet-followed-by-delete-sheet). Across deletion, rename and conversion, all 344 copies called `K3` broke the original reference. All 344 `K_3` controls preserved it. |
 | Can a table rename change what SUM reads? | [TLA+](cases/TableScope.tla) predicted [480 wrong totals](table-scope.md#tlc-found-a-one-command-failure) in 160 workbooks. In 135 cases the two totals agreed until a count changed. Exchanging the brackets moved the error to the other cells. |
 | Does editing the displayed formula keep the workbook reference? | [TLA+](cases/BarName.tla) predicted [240 wrong counts in 720 histories](bar-name.md#three-commands-redirect-the-reference). In 30 the counts agreed until the next edit. Classic also changed the count on Enter without typing. |
 | Can a blank left by a formula block a filter? | [TLA+](cases/FilterBlank.tla) predicted [Open, Edit, Reapply](filter-blank.md#the-shortest-counterexample-takes-three-commands). All 39 trials ending on a refused Reapply saved 29 beside the current site's 11. |
@@ -251,6 +253,7 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [What name does Excel give the copy of K?](excel-questions/copied-table-address.md)
 - [Can a table rename alone change which value SUM reads?](excel-questions/table-scope.md)
 - [Does Enter keep the workbook name when a tab shares the file name?](excel-questions/bar-name.md)
 - [Does FORMULATEXT give the file name shown in the Formula Bar?](excel-questions/formula-bar-text.md)
