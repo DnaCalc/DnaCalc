@@ -8,13 +8,15 @@ use crate::dialog::{self, Commit, Family, Field, FieldId, Kind, Own, Picks, Spec
 use crate::formula_bar::FormulaBar;
 use crate::{Live, Session};
 use calc_catalogue::named;
-use calc_formula_kernel::{TextSpan, assist, parse_formula};
+use calc_formula_kernel::{TextSpan, assist, display::parse_address, parse_formula};
 use calc_skin::{Batch, FunctionFacts, FunctionList, ModelChange, grid::Key, query};
 use dna_skin_runtime::client::{DRAWING_BUDGET, Watch};
 use leptos::prelude::*;
 use std::collections::BTreeMap;
 
 const ID: &str = "function-arguments";
+/// What stands beside a box whose text is no name that the workbook knows.
+const NO_NAME: &str = "= #NAME?";
 const PART: FieldId = "function-arguments.part";
 const HELP: FieldId = "function-arguments.help";
 /// Never shown: the function, the formula before and after its call, how many arguments the call came with, the first box
@@ -110,6 +112,10 @@ pub static FAMILY: Family = Family {
         None => matches!(field, PART | HELP) || field == CALLS && !functions(&texts(state).whole).is_empty(),
     },
     changed: |state, field| {
+        // That there is no such name was said of the text before: of `Rat`, not of `Rate`.
+        if let Some(value) = place(field).map(value_id).filter(|value| *value != field && state.text(value) == NO_NAME) {
+            state.set_text(value, "");
+        }
         // The box after the last one comes when that has something in it.
         let count = count(state);
         if place(field) == Some(count - 1) && !state.text(field).trim().is_empty() {
@@ -321,7 +327,8 @@ fn meant(state: &State, at: usize) -> String {
         return rest.to_owned();
     }
     let words = text.chars().all(|letter| letter.is_alphanumeric() || " _.-'".contains(letter));
-    let unknown = words && state.text(value_id(at)) == "= #NAME?" && !within_names(state);
+    // A cell can hold #NAME? itself.
+    let unknown = words && state.text(value_id(at)) == NO_NAME && parse_address(text).is_none() && !within_names(state);
     if unknown || text.starts_with(['<', '>', '=', '*', '?', '~']) && !reads(text) { format!("\"{text}\"") } else { text.to_owned() }
 }
 
@@ -701,10 +708,16 @@ mod tests {
         let mut state = dialog("=COUNTIF(A1:A9,Unknown)", None, &none);
         state.set_text(value_id(1), "= #NAME?");
         assert_eq!(formula(&state), "=COUNTIF(A1:A9,Unknown)", "a name that was there stays");
-        for (text, wants) in [("north east", "\"north east\""), (">5", "\">5\""), ("<>", "\"<>\""), ("=B1", "B1"), ("\"x\"", "\"x\""), ("Foo(1)", "Foo(1)")] {
+        for (text, wants) in [("north east", "\"north east\""), ("A1", "A1"), ("$b$2", "$b$2"), (">5", "\">5\""), ("<>", "\"<>\""), ("=B1", "B1"), ("\"x\"", "\"x\""), ("Foo(1)", "Foo(1)")] {
             write(&mut state, 1, text);
+            state.set_text(value_id(1), NO_NAME);
             assert_eq!(formula(&state), format!("=COUNTIF(A1:A9,{wants})"));
         }
+        // What was said of the letters before doesn't count for the whole word.
+        write(&mut state, 1, "Rat");
+        state.set_text(value_id(1), NO_NAME);
+        write(&mut state, 1, "Rate");
+        assert_eq!(formula(&state), "=COUNTIF(A1:A9,Rate)");
         state.set_text(value_id(1), "= 3");
         write(&mut state, 1, "Rate");
         assert_eq!(formula(&state), "=COUNTIF(A1:A9,Rate)");

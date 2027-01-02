@@ -98,7 +98,7 @@ pub(crate) fn current(chart: &Chart, source: &CacheSource<'_>, unknown: &dyn Fn(
             ] {
                 let Some(data) = data else { continue };
                 if let Some(cache) = known_points(source, data, visibility, counted, unknown)
-                    && !same_points(&data.cache, &cache)
+                    && !same_points(&data.cache, &cache, data.numeric)
                 {
                     data.cache = cache;
                     changed = true;
@@ -155,12 +155,14 @@ fn known_points(
     Some(points)
 }
 
-/// Whether two caches hold the same points, however their numbers are written. A read cache ends at its last point.
-fn same_points(old: &[Option<String>], new: &[Option<String>]) -> bool {
+/// Whether two caches hold the same points, however the numbers of a `numeric` one are written: among texts `007` is not `7`.
+/// A read cache ends at its last point.
+fn same_points(old: &[Option<String>], new: &[Option<String>], numeric: bool) -> bool {
     let point = |points: &[Option<String>], at: usize| points.get(at).cloned().flatten();
     (0..old.len().max(new.len())).all(|at| match (point(old, at), point(new, at)) {
         (Some(old), Some(new)) => {
-            old == new || matches!((old.trim().parse::<f64>(), new.parse::<f64>()), (Ok(old), Ok(new)) if old == new)
+            old == new
+                || numeric && matches!((old.trim().parse::<f64>(), new.parse::<f64>()), (Ok(old), Ok(new)) if old == new)
         }
         (old, new) => old == new,
     })

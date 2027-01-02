@@ -1089,7 +1089,17 @@ impl SkinHost {
         let Some(clock) = state.clock.as_ref().filter(|_| !state.runtime.macro_waits()) else {
             return resumed;
         };
-        let updates = clock.advance(elapsed, !state.session().has_unfinished_calculation());
+        let idle = !state.session().has_unfinished_calculation();
+        let over = if idle {
+            let session = state.session();
+            clock.release(elapsed, &|topic, lease| session.host().reads_rtd_topic(topic, lease))
+        } else {
+            Vec::new()
+        };
+        let updates = clock.advance(elapsed, idle);
+        for (topic, lease) in over {
+            state.session_mut().retire_rtd(topic, lease);
+        }
         let mut changed = resumed;
         for update in updates {
             changed |= state.session_mut().update_rtd(
@@ -2496,10 +2506,15 @@ impl WorkbookPort for Connection {
                 | SkinIntent::Calculate { scope: calc_host::CalcScope::Workbook, .. }
         );
         let beside = application.then(|| intent.clone());
+        let joins = matches!(intent, SkinIntent::Recalculate) && state.session().host().calculate_waits();
         let stamp = dispatch(&mut state, intent)?;
         if let Some(command) = beside {
             let clock = state.wall_clock.and_then(|source| source());
-            state.runtime.calculate_beside(state.workbook, &command, clock);
+            if joins {
+                state.runtime.calculate_changed_beside(state.workbook, &command, clock);
+            } else {
+                state.runtime.calculate_beside(state.workbook, &command, clock);
+            }
         }
         Ok(stamp)
     }

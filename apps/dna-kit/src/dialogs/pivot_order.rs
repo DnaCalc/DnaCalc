@@ -47,7 +47,7 @@ pub(super) static ORDER: Family = Family {
     poll: |session, target, state| {
         let Some(watch) = session.local::<Reading>().0.get() else { return Live::Loading };
         match session.read(watch) {
-            Live::Ready(answer) if answer.stamp.model == target.revision => {
+            Live::Ready(answer) if target.opens_on(answer.stamp) => {
                 let order = answer.body.map(|held| held.order).unwrap_or_default();
                 if order.is_empty() {
                     return Live::Refused(Refusal::Invalid { reason: "The PivotTable has no calculated items.".into() });
@@ -152,7 +152,7 @@ pub(super) static PAGES: Family = Family {
         let local = session.local::<Pages>();
         let Some(watch) = local.watch.get() else { return Live::Loading };
         match session.read(watch) {
-            Live::Ready(answer) if answer.stamp.model == target.revision => {
+            Live::Ready(answer) if target.opens_on(answer.stamp) => {
                 let Some(first) = answer.body.first() else {
                     return Live::Refused(Refusal::Invalid { reason: "The PivotTable has no report filter.".into() });
                 };

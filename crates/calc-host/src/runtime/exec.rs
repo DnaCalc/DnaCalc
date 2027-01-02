@@ -219,8 +219,28 @@ impl HostRuntime {
     /// forms (ww22), or `Application.Calculation`. Each is calculated to its end, or until an outside answer is
     /// waited for; one that a running macro holds is left to it. `clock` is the time their formulas read.
     pub fn calculate_beside(&self, id: u64, command: &crate::SkinIntent, clock: Option<f64>) {
+        self.calculate_those_beside(id, command, clock, |_| true);
+    }
+
+    /// [`Self::calculate_beside`] for a Calculate Now that the workbook `id` was asked for while the one before still
+    /// waited there, which makes one calculation of the two. The others have calculated for that one before, and do so
+    /// again only where something changed since, so that all workbooks calculate equally often.
+    pub fn calculate_changed_beside(&self, id: u64, command: &crate::SkinIntent, clock: Option<f64>) {
+        self.calculate_those_beside(id, command, clock, crate::HostState::changed_since_calculation);
+    }
+
+    fn calculate_those_beside(
+        &self,
+        id: u64,
+        command: &crate::SkinIntent,
+        clock: Option<f64>,
+        takes: impl Fn(&crate::HostState) -> bool,
+    ) {
         for session in self.sessions_beside(id) {
             let Ok(mut session) = session.try_borrow_mut() else { continue };
+            if !takes(session.host()) {
+                continue;
+            }
             if clock.is_some() {
                 session.set_clock(clock);
             }
@@ -359,6 +379,36 @@ impl HostRuntime {
     pub fn take_close(&self) -> Option<(u64, bool)> {
         let mut asked = self.app.closes_asked.borrow_mut();
         (!asked.is_empty()).then(|| asked.remove(0))
+    }
+
+    /// This program calls [`crate::automation::WorkbookAutomation::close_for_programs`] between its other work. So an
+    /// add-in or another program can close a workbook while it is in use, as in a handler of the workbook's own event.
+    pub fn close_for_programs_later(&self) {
+        self.app.closes_by_programs.borrow_mut().get_or_insert_default();
+    }
+
+    pub(crate) fn closes_for_programs_later(&self) -> bool {
+        self.app.closes_by_programs.borrow().is_some()
+    }
+
+    /// Whether workbook `id` waits to close.
+    pub(crate) fn closes_when_free(&self, id: u64) -> bool {
+        self.app.closes_by_programs.borrow().as_ref().is_some_and(|closes| closes.contains(&id))
+    }
+
+    /// Workbook `id` closes when nothing uses it any more.
+    pub(crate) fn close_when_free(&self, id: u64) {
+        let mut closes = self.app.closes_by_programs.borrow_mut();
+        let closes = closes.get_or_insert_default();
+        if !closes.contains(&id) {
+            closes.push(id);
+        }
+    }
+
+    /// The workbooks of [`Self::close_when_free`] that are free now.
+    pub(crate) fn take_free_closes(&self) -> Vec<u64> {
+        let free = |id: &mut u64| self.session_of(*id).is_none_or(|session| session.try_borrow_mut().is_ok());
+        self.app.closes_by_programs.borrow_mut().as_mut().map_or_else(Vec::new, |closes| closes.extract_if(.., free).collect())
     }
 
     /// Tell every subscriber that `actor` changed workbook `workbook`'s selection.

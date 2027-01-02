@@ -10,8 +10,13 @@ See the measurements and reproduction commands for
 [shared ranges and changing spills](INTERLEAVE.md),
 [whole-row and whole-column dependencies](SPAN.md),
 [conditional aggregation](CRITERIA.md),
-[GROUPBY and PIVOTBY](GROUPING.md) and
-[repeated use of defined names](NAMES.md).
+[GROUPBY and PIVOTBY](GROUPING.md),
+[repeated use of defined names](NAMES.md),
+[many searches in one spill](GATHER.md),
+[histograms and bin counts](HISTOGRAM.md),
+[shared ranges in single-cell arrays](ROLES.md),
+[order statistics in a spill](ORDER.md) and
+[conditional chains and totals](BRANCHES.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -654,3 +659,265 @@ first cell below the spill.
 | vector | Once alongside SEQUENCE |
 | map | Inside the MAP lambda on each element |
 | capture | Once in LET, then the MAP lambda uses the bound value |
+
+## Many searches in one spill
+
+```powershell
+./tools/scale-suite/run.ps1 -Gather -Length '64,256,1024' -Inputs '256,1024,4096' -Shapes 'match-ref,match-array,binary-ref,binary-array' -Excel
+```
+
+N lookups in one B1 spill search a table of M sorted even numbers
+starting at 2 in C1. Use 4–8192 lookups and 4–32768 inputs, with N × M
+at most 8,388,608. The CSV records N as rows and M as cols. See
+[measurements and reproduction commands](GATHER.md).
+
+Choose a method and a source, then optional suffixes. For example,
+`smaller-range-edge-vector` requests an array of XMATCH results near the
+start of a sheet range using exact or next smaller matching.
+
+| Method | Operation |
+| --- | --- |
+| match, exact | MATCH with match type 1 or 0 |
+| lookup, vertical | LOOKUP or approximate VLOOKUP on the one column |
+| binary, floor | XMATCH with binary search and match mode 0 or −1 |
+| forward, reverse | Exact XMATCH from the start or end |
+| smaller, larger, last | XMATCH with match mode −1, 1 or −1 respectively. Only last searches backwards |
+| switch, mode | Forward XMATCH with match mode 1 − A1, switching between exact and exact or next smaller |
+| gap, gapbinary | Ask for one more than the expected even key, using match mode −1 with forward or binary search |
+| toggle | Forward XMATCH with match mode −1. Ask for the expected key at A1 = 1 and one more at A1 = 2 |
+| return, find, prefer | XLOOKUP returning from the same column. Binary exact, forward exact or forward exact or next smaller |
+| index | INDEX using the expected position |
+
+The `range` source is C1 through CM. The other three bind the table
+once with LET. Use `ref` for that same range, `array` for the range plus
+zero or `generated` for twice SEQUENCE(M). All files keep column C.
+
+* For output i counted from 1, take MOD(i − 1, M − 1) plus A1 as the
+  desired position. Append `-edge` to use a period of two instead.
+  Reverse and last count from the end. Mode, gap, gapbinary and toggle
+  use a fixed 1 in place of A1 for the position.
+* MAP issues one query per item of SEQUENCE(N). Append `-vector`
+  last to pass all queries directly as one array instead.
+* Each result adds the value found (twice the position for MATCH
+  and XMATCH) and subtracts the expected even number. The entire spill
+  must equal i + A1 after calculation and each write (1 → 2 → 1 → 2).
+  DNA checks one published anchor and the saved and reopened results.
+  Excel checks the next cell below the spill is empty.
+
+## Histograms and bin counts
+
+```powershell
+./tools/scale-suite/run.ps1 -Histogram -Bins '128,512,2048' -Inputs '128,512,2048' -Shapes 'cycle,count,cycle-k16,count-k16,first,count-first' -Excel
+```
+
+Use N = 3–32,768 bins and M = 1–65,536 observations. The CSV records
+N as rows and M as cols. Limit N × M to 268,435,456 for FREQUENCY,
+4,194,304 for MAP and 16,777,216 for the other counters below.
+See [measurements and commands](HISTOGRAM.md).
+
+One formula in B1 spills N counts and one overflow count. A holds
+the observations, C the boundaries 1 through N and an extra N + 1
+for the alternative counters. A1 changes from 1 to 2, back to 1,
+then to 2 again. D holds the expected initial counts and E their
+expected changes. The generator counts the integer observations and
+assigns them to the first occurrence of the smallest qualifying boundary.
+Each output adds its row and A1 and subtracts the expected count. Both
+engines check all N + 1 exact results after calculation and each edit.
+DNA checks one published formula and the saved and reopened results.
+Excel also checks the first cell beyond the spill.
+
+| FREQUENCY shape | Observations and boundaries |
+| --- | --- |
+| cycle | Repeat 1 through N, truncating the last block |
+| first, last, above | After A1, fill with 1, N or N + 1 respectively |
+| sorted | Start observation i at 1 + floor((i − 1) × N / M) |
+| fixed | Put the cycle in A2 down, outside the edit |
+| generated | Generate both arrays with SEQUENCE. Changing A1 to 2 raises every observation by one |
+| boundary, move | Swap A and C. Change the first boundary, leaving the rest at 3 through N + 1. Cycle observations from 2 through N + 1 or use all twos |
+| compact | For the same data as cycle-one, run FREQUENCY with only the maximum boundary and insert zeros between its two counts |
+
+For cycle, first, last, above and sorted, append `-down` for descending
+boundaries, `-zigzag` for alternating low and high boundaries,
+`-pairs` for 1, 1, 2, 2, … or `-one` for all ones.
+
+The alternative counters use the cycle with ascending boundaries.
+They count occurrences of each integer including N + 1. Append
+`-first`, `-last`, `-sorted` or `-fixed` for the corresponding inputs.
+
+| Counter | Calculation |
+| --- | --- |
+| count, counts | COUNTIF or COUNTIFS with the entire column of criteria |
+| sequence, array | COUNTIF with SEQUENCE or the criteria range plus zero |
+| map | MAP over the criteria, calling COUNTIF once per item |
+| sum | SUMIF divided by each positive criterion |
+
+For cycle and count, append `-k4`, `-k16`, `-k64`, `-k256`, `-k1024`,
+`-k2048` or `-k4096` to shorten the cycle to that number of distinct
+inputs before the edit. The period cannot exceed N. A series shorter
+than the period ends before all those values appear.
+
+## Shared ranges in single-cell arrays
+
+```powershell
+./tools/scale-suite/run.ps1 -Roles -Readers '16,64,256' -Inputs '256,1024,4096' -Shapes 'twice-plain,twice-marked,reverse-plain,reverse-marked' -Excel
+```
+
+[Measurements and reproductions](ROLES.md) · [Workbook generator](roles.ps1)
+
+Use N readers (4–4,096) and M inputs (4–65,536), with N × M at
+most 4,194,304. Every workbook has N separate formulas in B and
+M numbers in each of A and C. Change A1 from 1 to 2, restore 1
+and repeat the change. Every B row i must equal i + A1 after each
+calculation. DNA checks N publications and saved results. Excel also
+checks that the cell below the last result stays blank.
+
+Pick a method and a suffix. For example, `sum-plain` and `sum-marked`
+have identical formula text. Only the XML tags on the B cells differ.
+
+| Suffix | Formula storage |
+| --- | --- |
+| plain | Ordinary formulas |
+| marked | Every formula has a one-cell array reference and dynamic array metadata |
+| legacy | Same one-cell array references without the metadata index on the cell |
+| one, quarter, half | Mark just the first cell, first quarter or first half. Round down |
+| tail | Mark the cells after the first half |
+
+| Method | Work before adding the row number and adjusting the result to match A1 |
+| --- | --- |
+| point | Direct reference to A1 |
+| sum, average, max | Reduce A, initially all ones. Round the average times M to the nearest integer |
+| sequence | Add SEQUENCE(1) to the sum over A |
+| countif, sumif | Count or sum the twos in A |
+| fixed | Sum C, all ones except for a final 2 |
+| head, match, binary | Find the first 1 or the last cell's 2 with exact MATCH, or use approximate MATCH for 2 |
+| single | Exact MATCH for M in C containing 1 through M |
+| twice, reverse | Exact MATCH for 1 then M on that same table, or swap the two terms |
+| jump, lead | Search for 1 and a key that moves from 1 to M. Normalize the moving position to 0 or 1. Put the moving lookup second or first |
+| back | Like jump, but the key starts at M and moves to 1. Reverse the normalization |
+
+For `twice` and `reverse` with `plain`, `marked` or `legacy`, append
+`-kK` to hold the search positions fixed with K distinct keys, from
+2 through M. For example, `twice-marked-k128` keeps 1 through 127
+at the start and M at the end. It fills the intervening cells with 1.
+
+## Order statistics in a spill
+
+```powershell
+./tools/scale-suite/run.ps1 -OrderStats -Readers '8,32,128' -Inputs '513,2049,8193' -Shapes 'small-shuffled-vector,large-shuffled-vector,sort-shuffled-vector,index-shuffled-vector' -Excel
+```
+
+[Results and controls](ORDER.md) · [Workbook generator](order.ps1)
+
+N requests in B select positions in a list of M numbers in C.
+The default query asks for positions 1 through N, then 2 through
+N + 1 when A1 changes from 1 to 2. It adds one to each selected
+number so B at row i must equal i + A1. Restore 1 and repeat the
+edit. The suite checks every result, including the saved workbook
+on DNA and the first blank below the output in Excel.
+
+Choose 2–4,096 requests, N < M ≤ 65,537 and N × M ≤ 4,200,000.
+For `sort-*-map`, keep N × M at or below 262,144. Use
+`method-order-variant` for each shape.
+
+| Method | How to get position k |
+| --- | --- |
+| small, aggregate | SMALL or AGGREGATE with function 15 and option 4 |
+| large | Subtract the k-th largest from M + 1 |
+| percent, exclusive | PERCENTILE at (k − 1)/(M − 1) or PERCENTILE.EXC at k/(M + 1). Use a power of two for the denominator to make the fraction exact |
+| rank, equal, average | Ascending RANK, RANK.EQ or RANK.AVG of k in the permutation |
+| binary | Exact XMATCH with binary search in SORT(C). The inputs are distinct, so the position equals the ascending rank |
+| sort, index | INDEX into SORT(C) or into D, a copy already in ascending order |
+
+C holds 1 through M in one of six orders. Use `shuffled` for a
+repeatable permutation, `ascending` or `descending` for monotone data,
+`swap` to exchange one adjacent pair in the middle, `pairs` to exchange
+all adjacent pairs or `rotate` to move 1 to the end.
+
+| Variant | What changes |
+| --- | --- |
+| vector | One spill with SEQUENCE as the positions |
+| head, middle, tail | Repeat position 1, floor(M/2) or M − 1 across the vector, then advance by one. Adjust each result for its output row |
+| once, cycle | Ask for the first position once and broadcast the answer, or alternate positions 1 and 2. Both advance by one |
+| cells, map | Separate ordinary formulas or MAP over SEQUENCE. The cells variant excludes sort |
+| cached | For sort, use LET to sort once outside MAP |
+| array | Add zero to C to pass values instead of a reference |
+| shift | Add A1 to every value before selecting fixed positions. Adjust the LARGE complement accordingly |
+| edit | Use A1 and the remaining values 3 through M + 1 in A. Check the changing minimum directly and adjust the other rows by A1 − 1. LARGE uses positions M downwards |
+
+The last three variants exclude the rank methods, binary and index.
+Binary also excludes map and cells. Each workbook has
+one formula unless the variant is cells, which publishes N results
+from N formulas.
+
+## Conditional chains and totals
+
+```powershell
+./tools/scale-suite/run.ps1 -Branches -Depth '128,512,1024' -Chains 1 -Shapes 'sum-before-forward,sum-before-straight,sum-after-forward' -Excel
+./tools/scale-suite/run.ps1 -Branches -Depth '64,256' -Chains '1,4' -Shapes 'line-up,loop-up,flip-down,flip-up' -Excel
+```
+
+[Results and controls](BRANCHES.md) · [Workbook generator](branches.ps1)
+
+The fixtures contain ordinary formulas in B. A1 starts at 1, changes
+to 2, returns to 1 and changes to 2 again. Every B row i must equal
+i + A1 after each calculation. This includes the totals, which subtract
+known offsets. All selected paths are acyclic throughout these edits.
+Some unused paths refer back to the total or to the opposite neighbor.
+The suite checks values and publication counts, saved results in DNA
+and the first blank below the outputs in Excel.
+
+### Totals and source rows
+
+For `operation-position-link`, depth D counts source rows and chains
+N counts summaries. There are D + N formulas. Use 3–8,192 sources and
+1–4,096 summaries, subject to D × N ≤ 1,048,576 and D² × N ≤ 8,388,608.
+Use `before` to put the summaries above the sources and `after` to put
+them below.
+
+| Operation | Read from the source range |
+| --- | --- |
+| sum, average, max | SUM, AVERAGE or MAX |
+| count | COUNTIF of the initial minimum, which disappears on edit |
+| first, last | INDEX of the first or last cell |
+| point, size | Direct reference to the last cell, or ROWS with A1 added separately |
+
+The default source is `IF($A$1=3,unused,ROW()+$A$1)`.
+The link chooses the unused expression and any chain between sources.
+
+| Link | What changes |
+| --- | --- |
+| open | All sources independent. Unused expression is zero |
+| all, one, edge | Reference the sum of the summaries in all sources, just the first, or just the last |
+| star, early, late, even | Reference the first summary in every source, the first half rounded up, the remaining half, or the even-numbered sources |
+| straight, reverse | Start at the first or last source and get each subsequent result from the previous result. No reference to a summary |
+| forward, backward | Same chains, with an unused reference to the first summary at the starting end |
+| switch, switchback | Change direction on each edit. Start with a downward or upward chain respectively. The first source has an unused reference to the first summary |
+| switchopen | Like switch with that reference replaced by zero |
+
+For straight, reverse, forward and backward, append `-plain` to drop
+all IFs except the starting one. For forward, append `-mid` or `-end`
+to move the unused link to the middle or last source. Alternatively
+use `-constant`, `-choose`, `-iferror` or `-indirect` for IF with a
+literal zero condition, CHOOSE with a fixed index, an unused IFERROR
+fallback or an unselected INDIRECT.
+
+The `forward-span` variant uses plain steps and gives just the
+first source an unused SUM of all N summaries. Use `forward-span1`,
+`forward-span2`, `forward-span4`, `forward-span8`, `forward-span16`,
+`forward-span32` or `forward-span64` to reference that many summaries
+from the start. The number cannot exceed N.
+
+### Chains without totals
+
+Use `kind-down` or `kind-up` for N chains of depth D starting at the
+top or bottom. D is 2–8,192, N is 1–4,096 and D × N is 4–16,384.
+Append `-stride` to interleave the chains one row at a time.
+
+| Kind | Structure |
+| --- | --- |
+| line, guard | One-way chain, plain or with an unused fallback independent of B |
+| ring | The starting cell has an unused reference to the final cell |
+| loop | Each unused branch points to the opposite neighbor where present |
+| pair, split | Like loop with every other return link removed, or just the middle one removed |
+| flip | Like loop with the other direction selected when A1 is 2 |
+| flat | Keep the unused neighbor but calculate every selected result directly from A1 and ROW |

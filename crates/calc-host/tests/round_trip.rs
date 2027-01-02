@@ -1022,10 +1022,12 @@ fn d1_round_trip__readers_of_a_removed_array_recalculate() {
     );
 }
 
-/// Opens `bytes` into a session.
+/// Opens `bytes` into a session that keeps its intents.
 fn session(bytes: &[u8]) -> HostSession {
     let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes.to_vec()));
-    HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).expect("it opens")
+    let mut session = HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).expect("it opens");
+    session.record_intents();
+    session
 }
 
 /// Independent sessions can reuse the parsed document without reading it again.

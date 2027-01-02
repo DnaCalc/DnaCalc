@@ -2573,6 +2573,7 @@ fn endless_changes() {
 fn mutable_owner_nested_change_finishes_before_the_outer_write_returns() {
     for backend in backends() {
         let mut session = opened(&calc_host::blank_package(), "owner.xlsx");
+        session.record_intents();
         session.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
         let source = "Private Sub Worksheet_Change(ByVal Target As Excel.Range)\n Dim app As Excel.Application\n Set app = Application\n History = History & CStr(Target.Column) & \">\"\n If Target.Column = 1 Then\n app.Range(\"D1\").Value2 = Target.Value2 + 10\n History = History & \"returned:\" & CStr(app.Range(\"D1\").Value2) & \":\" & CStr(Target.Value2) & \";\"\n End If\n History = History & \"<\" & CStr(Target.Column) & \";\"\nEnd Sub\n";
         let project = mutable_owner(&mut session, source, OWNER_STATE, 10000, backend);

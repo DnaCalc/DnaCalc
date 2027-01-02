@@ -38,7 +38,7 @@
   var dots = Q.append('g').selectAll('circle').data(judged.slice().sort(function (a, b) { return b.calls - a.calls; })).join('circle')
     .attr('cx', function (f) { return x(f.files); }).attr('cy', function (f) { var c = closeness(f); return y(c) + (c === 1 ? jit() : 0); })
     .attr('r', function (f) { return r(f.calls); }).attr('fill-opacity', .72).attr('stroke', K.card).attr('stroke-width', 1).style('cursor', 'pointer')
-    .on('mouseenter', function (e, f) { tip(e, '<b>' + f.name + '</b><br>' + f.fam + '<br>' + fmt(f.files) + ' workbooks · ' + fmt(f.calls) + ' calls<br>bank: ' + fmt(f.matched) + ' / ' + fmt(f.rows) + ' matched (' + (f.matched / f.rows * 100).toFixed(2) + '%)'); d3.select(this).attr('stroke', K.ink).attr('stroke-width', 2); })
+    .on('mouseenter', function (e, f) { tip(e, '<b>' + f.name + '</b><br>' + f.fam + '<br>' + fmt(f.files) + ' workbooks · ' + fmt(f.calls) + ' calls<br>bank: ' + fmt(f.matched) + ' / ' + fmt(f.rows) + ' matched (' + matchShare(f.matched, f.rows) + ')'); d3.select(this).attr('stroke', K.ink).attr('stroke-width', 2); })
     .on('mousemove', move).on('mouseleave', function () { hide(); d3.select(this).attr('stroke', K.card).attr('stroke-width', 1); });
   var labels = Q.append('g').selectAll('text').data(judged.filter(function (f) { return f.files >= 250 || (f.files >= cutX && closeness(f) < .57); })).join('text')
     .attr('x', function (f) { return x(f.files) + r(f.calls) + 3; }).attr('y', function (f) { return y(closeness(f)) + 4; })
@@ -73,7 +73,7 @@
   [1, 100, 1e4, 1e6].forEach(function (t) { T.append('line').attr('x1', tm.l).attr('x2', TW - tm.r).attr('y1', ty(t)).attr('y2', ty(t)).attr('stroke', K.rule); T.append('text').attr('x', tm.l - 6).attr('y', ty(t) + 4).attr('text-anchor', 'end').attr('fill', K.faint).style('font', '400 11px "IBM Plex Mono",monospace').text(d3.format('~s')(t)); });
   T.append('g').selectAll('rect').data(ranked).join('rect').attr('x', function (f) { return tx(f.name); }).attr('width', tx.bandwidth()).attr('y', function (f) { return ty(Math.max(1, f.calls)); }).attr('height', function (f) { return TH - tm.b - ty(Math.max(1, f.calls)); })
     .attr('fill', function (f) { return !f.rows ? K.faint : f.matched === f.rows ? K.exact : f.cls === 'structural' ? K.bad : K.mid; })
-    .on('mouseenter', function (e, f) { tip(e, '<b>' + f.name + '</b><br>' + fmt(f.calls) + ' calls in ' + fmt(f.files) + ' workbooks' + (f.rows ? '<br>bank ' + (f.matched / f.rows * 100).toFixed(2) + '% matched' : '<br>not in the bank (volatile or host)')); }).on('mousemove', move).on('mouseleave', hide);
+    .on('mouseenter', function (e, f) { tip(e, '<b>' + f.name + '</b><br>' + fmt(f.calls) + ' calls in ' + fmt(f.files) + ' workbooks' + (f.rows ? '<br>bank ' + matchShare(f.matched, f.rows) + ' matched' : '<br>not in the bank (volatile or host)')); }).on('mousemove', move).on('mouseleave', hide);
   ranked.slice(0, 22).forEach(function (f) { T.append('text').attr('transform', 'translate(' + (tx(f.name) + tx.bandwidth() / 2) + ',' + (TH - tm.b + 8) + ') rotate(60)').attr('fill', K.muted).style('font', '400 10.5px "IBM Plex Mono",monospace').text(f.name); });
   T.append('text').attr('x', TW - tm.r).attr('y', TH - 12).attr('text-anchor', 'end').attr('fill', K.faint).style('font', '400 11px "IBM Plex Mono",monospace').text(ranked.length + ' functions · green: every bank answer exact · amber: numeric misses · red: misses in kind · grey: not in the bank');
 

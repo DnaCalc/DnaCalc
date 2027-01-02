@@ -1218,13 +1218,28 @@ fn number(n: u64) -> String {
     rendered
 }
 
+/// The share of answers that matched, always rounded down, so that only a full match reads 100%.
+/// From 99.99% on it has a third decimal. `matchShare` in docs/fun/chart-styles.js does the same.
+fn share(matched: u64, total: u64) -> String {
+    if matched == total {
+        return "100%".to_owned();
+    }
+    let thousandths = u128::from(matched) * 100_000 / u128::from(total);
+    let (whole, part) = (thousandths / 1000, thousandths % 1000);
+    if thousandths >= 99_990 {
+        format!("{whole}.{part:03}%")
+    } else {
+        format!("{whole}.{:02}%", part / 10)
+    }
+}
+
 fn metric(title: &str, matched: u64, total: u64, evidence: &str) -> Result<String, String> {
     if total == 0 || matched > total {
         return Err(format!("invalid totals for {title}"));
     }
-    let rate = 100.0 * matched as f64 / total as f64;
+    let rate = share(matched, total);
     Ok(format!(
-        r#"<section class="site-metric"><p class="site-kicker">Preview · {title}</p><strong>{rate:.2}%</strong><p>{} of {} matched · {} failed</p><p class="site-note">{evidence}</p></section>"#,
+        r#"<section class="site-metric"><p class="site-kicker">Preview · {title}</p><strong>{rate}</strong><p>{} of {} matched · {} failed</p><p class="site-note">{evidence}</p></section>"#,
         number(matched),
         number(total),
         number(total - matched)
@@ -1601,6 +1616,17 @@ fn runner_commands(root: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Native-only: xtask-harness is a native package.
+    #[test]
+    fn a_share_reads_100_only_when_every_answer_matched() {
+        assert_eq!(share(4_981_263, 4_981_510), "99.995%");
+        assert_eq!(share(9_999_999, 10_000_000), "99.999%");
+        assert_eq!(share(78_368, 78_392), "99.96%");
+        assert_eq!(share(430_714, 434_400), "99.15%");
+        assert_eq!(share(7, 7), "100%");
+        assert_eq!(share(0, 7), "0.00%");
+    }
 
     /// Native-only: xtask-harness is a native package.
     #[test]

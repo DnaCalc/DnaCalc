@@ -1,4 +1,6 @@
 case	kind
+cw-triallink-pending-name-name-then-cell	change-order
+cw-triallink-pending-name-through-then-name	change-order
 ms-csefit-ordered	row-major-array
 ms-csefit-orderedsub	row-major-array
 ms-csefit-rowmajor	row-major-array

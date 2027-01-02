@@ -392,7 +392,7 @@ fn poll(session: Session, target: &Target, state: &mut State) -> Live<()> {
         return Live::Idle;
     };
     match session.read(watch) {
-        Live::Ready(answer) if answer.stamp.workbook == target.workbook && answer.stamp.model == target.revision => {
+        Live::Ready(answer) if target.opens_on(answer.stamp) => {
             fill(state, &answer.body);
             state.set_text("sheet.use-area", selected_print_area(target));
             selected_titles(state, target);

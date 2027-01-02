@@ -1,0 +1,77 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "cw-triallink-pending-name-name-then-cell",
+ "shape": [
+  "triallink"
+ ],
+ "source": {
+  "author": "Charles Williams",
+  "url": "https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/",
+  "section": "What-if tables",
+  "statement": "A what-if table substitutes trial values to evaluate a model. Test when a second table sees the result of the first."
+ },
+ "description": "Under manual calculation: A change through the first table, one of a name and one of a cell, both used by the second table's formula",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": 7,
+     "A2": 11,
+     "A3": 17,
+     "A4": 0,
+     "D1": "=A1+A3",
+     "C2": 5,
+     "G1": "=D2+A2",
+     "H1": "=A2+A4+Birds",
+     "F2": 11
+    },
+    "data_tables": [
+     [
+      "C1:D2",
+      null,
+      "A1"
+     ],
+     [
+      "F1:H2",
+      null,
+      "A2"
+     ]
+    ]
+   }
+  ],
+  "names": [
+   {
+    "name": "Birds",
+    "refers_to": "=19"
+   }
+  ]
+ },
+ "steps": [
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "set",
+   "Grid!A3",
+   29
+  ],
+  [
+   "name",
+   "Birds",
+   "=47"
+  ],
+  [
+   "set",
+   "Grid!A4",
+   13
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "calculate"
+  ]
+ ]
+}

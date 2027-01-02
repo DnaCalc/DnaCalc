@@ -101,7 +101,8 @@ fn setup() -> (Rc<Host>, Rc<WorkbookAutomation>) {
     .unwrap();
     setup_session(session)
 }
-fn setup_session(session: HostSession) -> (Rc<Host>, Rc<WorkbookAutomation>) {
+fn setup_session(mut session: HostSession) -> (Rc<Host>, Rc<WorkbookAutomation>) {
+    session.record_intents();
     let host = Rc::new(Host {
         session: RefCell::new(session),
         enabled: Cell::new(true),
@@ -27768,4 +27769,37 @@ fn a_shown_formula_with_offset_or_indirect_keeps_its_value_when_written_back() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// `Application.RegisterXLL` asks the program, which decides by the add-in's own macro security. A caller at Guarded does
+/// not reach it (dc-3z08o).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3z08o__register_xll_asks_the_program() {
+    use calc_host::portability::{HostKind, HostProfile};
+    use calc_object_model::policy::{MacroSecurity, PolicyChecker};
+    let (host, _) = setup();
+    let register = |level: MacroSecurity, program: bool, file: &str| {
+        let profile = HostProfile::new(HostKind::Windows);
+        let checker = PolicyChecker::new(move || level, |_| {}).with_provisions(move |need| profile.provision(need));
+        let model = WorkbookAutomation::with_policy(host.clone(), checker);
+        let asked = Rc::new(RefCell::new(Vec::new()));
+        if program {
+            let asked = asked.clone();
+            model.runtime().set_addin_loader(Rc::new(move |path: &str| {
+                asked.borrow_mut().push(path.to_owned());
+                if path == "busy.xll" { Err("DNA Calc is busy.".into()) } else { Ok(path == "good.xll") }
+            }));
+        }
+        let reply = invoke_kind(&model, &model.application(), "RegisterXLL", InvokeKind::Method, vec![AutoValue::text(file)]);
+        let asked = asked.borrow().clone();
+        (reply, asked)
+    };
+    use MacroSecurity::{Guarded, Unguarded};
+    // The first, as all the models of this test share the application.
+    assert!(matches!(register(Unguarded, false, "good.xll"), (Err(AutoError::NotModelled { .. }), _)));
+    assert!(matches!(register(Unguarded, true, "good.xll"), (Ok(AutoValue::Bool(true)), asked) if asked == ["good.xll"]));
+    assert!(matches!(register(Unguarded, true, "held.xll"), (Ok(AutoValue::Bool(false)), asked) if asked == ["held.xll"]));
+    assert!(matches!(register(Unguarded, true, "busy.xll"), (Err(AutoError::Excel { number: 1004, .. }), _)));
+    assert!(matches!(register(Guarded, true, "good.xll"), (Err(AutoError::PolicyDenied { .. }), asked) if asked.is_empty()));
 }

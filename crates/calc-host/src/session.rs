@@ -52,9 +52,14 @@ use std::{cell::{Cell, RefCell}, rc::Rc};
 /// The number of undo steps a session keeps (Excel's default).
 pub const UNDO_LIMIT: usize = 100;
 
+/// The undo steps together keep at most about this many cells, some hundred megabytes: older steps go sooner when they
+/// wrote large ranges (dc-9v55h). The latest step always stays.
+const UNDO_CELLS: usize = 2_000_000;
+
 /// The intent log keeps at least this many of the latest records and at most twice as many, so
 /// the selection and interest moves a skin dispatches as it is used do not grow it without bound
-/// (dc-rif): when it reaches twice this many, the older half is dropped.
+/// (dc-rif): when it reaches twice this many, the older half is dropped. It is kept only when asked for
+/// ([`HostSession::record_intents`]).
 pub const INTENT_LOG_LIMIT: usize = 10_000;
 
 /// What a subscription watches.
@@ -413,6 +418,7 @@ pub struct ReplayOutcome {
 /// owner, never replayed a second time. Counts where the root outcome
 /// differs from the record's. A rejected record must be rejected again for a faithful replay.
 pub fn replay(records: &[IntentRecord], session: &mut HostSession) -> ReplayOutcome {
+    session.record_intents();
     let mut outcome = ReplayOutcome::default();
     let parents: BTreeMap<_, _> = records.iter().map(|r| (r.seq, r.parent)).collect();
     let root = |mut seq| {
@@ -458,7 +464,7 @@ pub fn replay(records: &[IntentRecord], session: &mut HostSession) -> ReplayOutc
             })
             .collect::<Vec<_>>();
         let observed = session
-            .log
+            .intent_log()
             .iter()
             .filter(|r| r.seq >= receipt.seq && r.parent.is_some())
             .map(|r| {
@@ -633,7 +639,8 @@ pub struct HostSession {
     /// that is removed or moved still repaints the cells it covered.
     rule_areas: Vec<GridArea>,
     next_subscription: u64,
-    log: Vec<IntentRecord>,
+    /// `None`: nobody asked for it ([`HostSession::record_intents`]).
+    log: Option<Vec<IntentRecord>>,
     /// The sequence number of the next intent.
     next_seq: u64,
     active_command: Rc<Cell<Option<ActiveCommand>>>,
@@ -675,7 +682,7 @@ impl fmt::Debug for HostSession {
             .field("selection", &self.selection())
             .field("mode", &self.host.calc_mode())
             .field("subscriptions", &self.subscriptions.len())
-            .field("log", &self.log.len())
+            .field("log", &self.log.as_ref().map(Vec::len))
             .finish()
     }
 }
@@ -1074,12 +1081,12 @@ impl HostSession {
             waiting_spills: BTreeSet::new(),
             moved: false,
             host,
-            history: History::new(UNDO_LIMIT),
+            history: History::new(UNDO_LIMIT, UNDO_CELLS),
             view: RefCell::default(),
             subscriptions: BTreeMap::new(),
             rule_areas,
             next_subscription: 1,
-            log: Vec::new(),
+            log: None,
             next_seq: 1,
             active_command: Rc::new(Cell::new(None)),
             program_edited: false,
@@ -1820,8 +1827,17 @@ impl HostSession {
     /// The latest intents dispatched, with their outcomes, in order: every one while fewer than
     /// twice [`INTENT_LOG_LIMIT`] have been dispatched, and never fewer than the last
     /// [`INTENT_LOG_LIMIT`]. A record's `seq` counts every intent the session dispatched.
+    ///
+    /// # Panics
+    /// When [`Self::record_intents`] was not called, so that nobody takes an empty log for one without intents.
     pub fn intent_log(&self) -> &[IntentRecord] {
-        &self.log
+        self.log.as_deref().expect("record_intents was called")
+    }
+
+    /// Keeps the intents from now on, for a [`replay`]. No product asks for it: a record holds every cell that its
+    /// intent writes, so the log of a program that writes large ranges has no bound (dc-9v55h).
+    pub fn record_intents(&mut self) {
+        self.log.get_or_insert_default();
     }
 
     /// Pins the current model and result view without invoking or draining calculation.
@@ -2552,7 +2568,8 @@ impl HostSession {
                 sequence: seq,
             });
         }
-        let outcome = match intent.clone() {
+        let recorded = self.log.is_some().then(|| intent.clone());
+        let outcome = match intent {
             SkinIntent::Command(crate::WorkbookCommand::InsertTemplate {
                 bytes,
                 name,
@@ -3043,17 +3060,19 @@ impl HostSession {
         }
         self.show_entered(plain, parent.is_some(), &mut receipt);
         receipt.revision = self.host.revision();
-        self.log.push(IntentRecord {
-            scope: self.host.command_scope,
-            seq,
-            parent,
-            ingress,
-            intent,
-            accepted: receipt.error.is_none(),
-            revision: receipt.revision,
-        });
-        if self.log.len() >= 2 * INTENT_LOG_LIMIT {
-            self.log.drain(..INTENT_LOG_LIMIT);
+        if let (Some(log), Some(intent)) = (&mut self.log, recorded) {
+            log.push(IntentRecord {
+                scope: self.host.command_scope,
+                seq,
+                parent,
+                ingress,
+                intent,
+                accepted: receipt.error.is_none(),
+                revision: receipt.revision,
+            });
+            if log.len() >= 2 * INTENT_LOG_LIMIT {
+                log.drain(..INTENT_LOG_LIMIT);
+            }
         }
         receipt
     }

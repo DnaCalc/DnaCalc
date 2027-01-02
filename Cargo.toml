@@ -81,6 +81,7 @@ members = [
     "platform/calc-update",
     "tools/calc-verdict",
     "tools/com-descriptor",
+    "tools/long-run",
     "tools/model-drive",
     "tools/small-copy",
     "tools/smart-fuzz",

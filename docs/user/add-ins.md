@@ -165,6 +165,10 @@ file. When the file of an add-in changes, for example because you installed a ne
 at the add-in's own file and not at others beside it, except for an Office Add-in, where it looks at all of them. A COM add-in it knows by
 its registered name.
 
+In the Windows app a macro or another program can load an XLL with `Application.RegisterXLL`. The add-in's own macro security decides
+this too. If DNA Calc would have to ask you, the add-in does not load and the answer is False; the Add-ins window then shows it, and you can
+load it there. DNA Calc does not load it again at the next start. A Guarded macro can never load an XLL.
+
 Started with `--macros`, the app uses that level for all add-ins of the run. An add-in named with `--addin` or `--xll` needs no other
 permission.
 

@@ -25,10 +25,14 @@ pub type CallAddin = Rc<dyn Fn(&str, &[CalcValue]) -> Option<Result<CalcValue, S
 /// The owner of a macro that belongs to no workbook: an add-in's command.
 pub(super) use calc_object_model::command_bars::NO_WORKBOOK;
 
+/// Loads the XLL at a path as far as its macro security allows, and says whether it is loaded.
+pub type LoadAddin = Rc<dyn Fn(&str) -> Result<bool, String>>;
+
 #[derive(Default)]
 pub(super) struct RegisteredMacros {
     commands: RefCell<Option<Rc<dyn AddinCommands>>>,
     call: RefCell<Option<CallAddin>>,
+    load: RefCell<Option<LoadAddin>>,
     after_calculation: RefCell<Vec<AfterCalculation>>,
     /// The macros that wait to run because of what the person did. For a calculation Excel runs one.
     due: RefCell<VecDeque<(Moment, u64, String)>>,
@@ -160,6 +164,15 @@ impl HostRuntime {
     /// Give the way for an add-in's command to call another, or a function, with `Application.Run`.
     pub fn set_addin_calls(&self, call: CallAddin) {
         self.registered_macros.call.replace(Some(call));
+    }
+
+    /// Give the way to load an XLL for `Application.RegisterXLL`.
+    pub fn set_addin_loader(&self, load: LoadAddin) {
+        self.registered_macros.load.replace(Some(load));
+    }
+
+    pub(super) fn addin_loader(&self) -> Option<LoadAddin> {
+        self.registered_macros.load.borrow().clone()
     }
 
     pub(super) fn call_addin(&self, name: &str, arguments: &[CalcValue]) -> Option<Result<CalcValue, String>> {

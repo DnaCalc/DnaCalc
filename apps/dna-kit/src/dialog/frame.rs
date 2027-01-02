@@ -9,7 +9,7 @@ use super::model::{FieldId, Focus, KeyAction, Spec, State, Value};
 use crate::session::DraftInsertion;
 use crate::{Live, Seam, Session, ViewCommand};
 use calc_skin::grid::{Area, Key, Sheet};
-use calc_skin::{Batch, Change, ModelChange, Operation, Revision, SourceRef, WorkbookId};
+use calc_skin::{Batch, Change, ModelChange, Operation, Revision, SourceRef, Stamp, WorkbookId};
 use dna_skin_runtime::commands::KeyInput;
 use leptos::prelude::*;
 
@@ -49,6 +49,18 @@ impl Target {
             areas,
             active,
         })
+    }
+
+    /// Whether an answer fills a dialog that opens on this target. A program, a macro or live data can change the
+    /// workbook between the command and the answer, and the dialog then shows the later state.
+    pub fn opens_on(&self, stamp: Stamp) -> bool {
+        stamp.workbook == self.workbook && stamp.model >= self.revision
+    }
+
+    /// Whether an answer tells of a change after the dialog opened. The workbook sends an answer again only when it
+    /// differs, so an earlier one still holds.
+    pub fn changed_by(&self, stamp: Stamp) -> bool {
+        stamp.workbook != self.workbook || stamp.model > self.revision
     }
 
     /// The active sheet, for what acts on a whole sheet: a worksheet or a chart sheet. It names A1, not the
@@ -362,7 +374,13 @@ pub fn poll(session: Session) {
         }
     });
     match outcome {
-        Live::Ready(()) => host.ready.set(true),
+        Live::Ready(()) => {
+            // The fields show the workbook as it is now, so OK acts on this revision.
+            if let Some(stamp) = untrack(|| session.stamp()).filter(|stamp| target.opens_on(*stamp)) {
+                host.target.set(Some(Target { revision: stamp.model, ..target }));
+            }
+            host.ready.set(true);
+        }
         Live::Refused(reason) => host.failure.set(Some(crate::refusal_text(reason))),
         Live::Idle | Live::Loading | Live::Outdated => {}
     }
@@ -840,3 +858,22 @@ pub const STANDARD_COLORS: [(&str, &str); 12] = [
     ("002060", "Dark Blue"),
     ("7030A0", "Purple"),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use calc_skin::CalcGeneration;
+
+    /// A program changes the workbook just before or while a dialog opens.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_dialog_opens_on_an_answer_later_than_its_command() {
+        let at = Key(0, 1, 3, 3);
+        let target = Target { workbook: WorkbookId(1), revision: Revision(4), sheet: Sheet(0, 1), areas: vec![Area(at, at)], active: at };
+        let stamp = |workbook, model| Stamp { workbook: WorkbookId(workbook), model: Revision(model), view: Revision(0), calc: CalcGeneration(0) };
+        assert!(target.opens_on(stamp(1, 4)) && target.opens_on(stamp(1, 5)));
+        assert!(!target.opens_on(stamp(1, 3)) && !target.opens_on(stamp(2, 4)));
+        assert!(target.changed_by(stamp(1, 5)) && target.changed_by(stamp(2, 4)));
+        assert!(!target.changed_by(stamp(1, 4)) && !target.changed_by(stamp(1, 3)));
+    }
+}

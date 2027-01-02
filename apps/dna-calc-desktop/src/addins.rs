@@ -326,6 +326,10 @@ pub(crate) trait AddinProgram {
     }
     /// The native add-in `addin` is unloaded.
     fn forget(&self, addin: &str);
+    /// Whether a macro or an event holds a workbook now, so that [`Self::publish`] has to wait.
+    fn holds_workbook(&self) -> bool {
+        false
+    }
 }
 
 /// [`AddinProgram::run_command`] on the workbook of `host`, whose sheets the add-ins' C API already knows. The
@@ -430,6 +434,10 @@ pub(crate) struct Addins {
     vba: RefCell<VbaAddins>,
     pub(crate) office: RefCell<OfficeAddins>,
     kept: RefCell<KeptList>,
+    /// The open workbooks still have to get the add-ins' functions: a macro or an event held one.
+    publish_waits: Cell<bool>,
+    /// An add-in loads because a program asked with `Application.RegisterXLL`.
+    registering: Cell<bool>,
     /// A debugger may end the program while an add-in loads, which says nothing against the add-in.
     pub(crate) debugging: Cell<bool>,
     /// The XLLs whose functions are withdrawn, and since when.
@@ -598,6 +606,8 @@ impl Addins {
             vba: RefCell::new(vba),
             office,
             kept: RefCell::new(kept),
+            publish_waits: Cell::default(),
+            registering: Cell::default(),
             debugging: Cell::default(),
             leaving: RefCell::default(),
             ribbons: RefCell::default(),
@@ -630,8 +640,32 @@ impl Addins {
         self.desk.ask(AddinCommand::Load { id: place, approved: true }, policy)
     }
 
+    /// `Application.RegisterXLL`: loads the XLL at `path` for as long as the program runs, when its macro security allows
+    /// that without asking: the person's own choice for it, or else the default, as for one that they browse to. Whether
+    /// it is loaded then. If not, the Add-ins window says why, and there the person can allow it.
+    pub(crate) fn register_xll(&self, path: &Path, program: &dyn AddinProgram) -> Result<bool, String> {
+        // As in Excel, a file that is not there or is no XLL is no error.
+        let Ok(place) = place(path) else { return Ok(false) };
+        if crate::office::kind(&place) != Some(AddinKind::Xll) {
+            return Ok(false);
+        }
+        let policy = program.macro_policy();
+        if !self.desk.list().addins.iter().any(|addin| addin.id == place) {
+            let addin = understood(summary(AddinKind::Xll, &place, AddinOrigin::File, AddinState::NotLoaded), false);
+            let own = self.kept.borrow().security(&place);
+            self.desk.set(secured(addin, own, policy));
+        }
+        let before = self.registering.replace(true);
+        let loaded = self.desk.load_now(&place, policy, &mut Provider { addins: self, program });
+        self.registering.set(before);
+        loaded
+    }
+
     /// Carry out the next thing the person asked for. The caller holds nothing of a workbook, and no macro waits.
     pub(crate) fn serve(&self, program: &dyn AddinProgram) -> bool {
+        if self.publish_waits.take() && let Err(why) = self.publish(program) {
+            eprintln!("dna-calc-desktop: the workbooks have not got the functions of an add-in: {why}");
+        }
         let served = self.desk.waits() && self.desk.serve(&mut Provider { addins: self, program });
         self.show_ribbons(program);
         self.show_vba_ribbons();
@@ -786,7 +820,12 @@ impl Addins {
         self.vba.borrow().functions(&self.beside_vba(program)?)
     }
 
+    /// Gives the open workbooks the functions of the add-ins, at the next [`Self::serve`] when one is held.
     fn publish(&self, program: &dyn AddinProgram) -> Result<(), String> {
+        if program.holds_workbook() {
+            self.publish_waits.set(true);
+            return Ok(());
+        }
         program.publish(self.functions(program)?)
     }
 
@@ -806,10 +845,14 @@ impl Addins {
 
 const BUSY: &str = "DNA Calc is busy with another add-in. Try again.";
 
-/// Let the topics go that no formula of `session` reads any more, as after a formula was cleared.
-pub(crate) fn release_unread(rtd: &RtdClient, session: &HostSession) -> Result<(), String> {
+/// Let the topics go that no formula of `session` reads any more, as after a formula was cleared. Their server hears it at the
+/// next poll, and the next call forgets them.
+pub(crate) fn release_unread(rtd: &RtdClient, session: &mut HostSession) -> Result<(), String> {
     if session.has_pending_calculation() || !session.host().pending_async().is_empty() || rtd.has_pending_inputs() {
         return Ok(());
+    }
+    for (topic, lease) in rtd.take_unread(&|topic, lease| session.host().reads_rtd_topic(topic, lease)) {
+        session.retire_rtd(topic, lease);
     }
     let cells = rtd.callers().into_iter().collect();
     let page = calc_host::project(session.host(), &ProjectionRequest { cells }).map_err(|why| why.to_string())?;
@@ -1006,6 +1049,8 @@ impl AddinProvider for Provider<'_> {
     fn load(&mut self, load: AddinLoad<'_>) -> AddinLoaded {
         let addin = load.addin;
         let (com, file) = (addin.id.strip_prefix(COM), addin.origin == AddinOrigin::File);
+        // Loading it for a program that asked is not the person's wish for the next start.
+        let stays = file && !self.addins.registering.get();
         let origin = match com {
             Some(_) => FileOrigin::Local,
             None => calc_platform_desktop::origin::file_origin(Path::new(&addin.place)),
@@ -1014,8 +1059,8 @@ impl AddinProvider for Provider<'_> {
             Ok(now) => now,
             Err(why) => return AddinLoaded::Failed(why),
         };
-        // What the person chose holds for the add-ins on their list, not for one the command line names.
-        let kept = self.addins.kept.borrow().line(&addin.id).filter(|_| com.is_some() || file).cloned();
+        // What the person chose holds for every add-in but one that the command line names and so approves.
+        let kept = self.addins.kept.borrow().line(&addin.id).filter(|_| com.is_some() || file || !load.approved).cloned();
         let level = match admit(&load, kept.as_ref(), now.as_deref(), origin) {
             Ok(level) => level,
             Err(why) => {
@@ -1029,7 +1074,7 @@ impl AddinProvider for Provider<'_> {
             // The person's yes is their choice for this add-in as it is.
             self.addins.choose_level(&addin.id, Some(level), now);
         }
-        if file && !self.addins.debugging.get() {
+        if stays && !self.addins.debugging.get() {
             self.addins.kept.borrow_mut().change(&addin.place, |kept| kept.trying = true);
         }
         let outcome = match (com, addin.kind) {
@@ -1045,7 +1090,7 @@ impl AddinProvider for Provider<'_> {
         if loaded {
             self.addins.desk.loads_at(&addin.id, level);
         }
-        if file {
+        if stays {
             self.addins.kept.borrow_mut().change(&addin.place, |kept| {
                 kept.trying = false;
                 kept.loaded |= loaded;
@@ -1065,7 +1110,11 @@ impl AddinProvider for Provider<'_> {
             _ => self.unload_native(addin),
         };
         if matches!(outcome, AddinUnloaded::Unloaded { .. }) && addin.origin == AddinOrigin::File {
-            self.addins.kept.borrow_mut().change(&addin.place, |kept| kept.loaded = false);
+            let mut kept = self.addins.kept.borrow_mut();
+            // One that a program loaded need not be on the person's list.
+            if kept.line(&addin.place).is_some() {
+                kept.change(&addin.place, |kept| kept.loaded = false);
+            }
         }
         outcome
     }

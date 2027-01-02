@@ -12,7 +12,8 @@ alone; speed apart from correctness. No test is moved or marked for this. Its ar
 | One area in detail | `cargo xtask tests area <area>`; `--fast` leaves out the tests of more than 2 seconds; `--page <bundle>` adds the area's cases in the browser | While you review or repair that area |
 | Your change | `cargo xtask check` | Before every push (AGENTS.md) |
 | Everything, on every system | the workflow `every-system` ([EVERY_SYSTEM.md](EVERY_SYSTEM.md)) and the nightly build | Each night |
-| A release | Everything on every system, all cases of the page in the browsers (workflow `program`), and `cargo xtask scenario` with no workbook worse than the recorded summary | Before a release |
+| Long runs | the workflow `long-run` ([tools/long-run](../../tools/long-run/README.md)): 20 kinds of work repeated on Windows, and everything Windows and the page can count between them: memory, handles, drawing objects, threads, left files | Before a release, and after work on windows, closing workbooks, add-ins, live data or the page's drawing |
+| A release | Everything on every system, all cases of the page in the browsers (workflow `program`), a long run in which nothing new grows, and `cargo xtask scenario` with no workbook worse than the recorded summary | Before a release |
 
 `tests quick` and `tests area` write `target/tests/<group>/tests.tsv`: package, target, name and state of each test, the
 same table as `every-system` writes for all tests. `cargo xtask tests areas --from <tests.tsv>` counts such a table by area.
@@ -50,3 +51,9 @@ A test of correctness may have a time limit only to stop one that hangs, far abo
 is measured apart: `cargo xtask bench --growth --counts` counts the cells visited and the formulas compiled, which don't
 vary with the machine, for each shape of workbook at three sizes. The nightly build does this each night and names every
 shape that needs a tenth more work than recorded. Compare times only on a quiet machine.
+
+## Long runs
+
+A correct program can still get slower and larger from hour to hour. No single test shows that, so it is a group of its own: `long-run` does the
+same work again and again, lets the program rest, and fails when a count grows that `tools/long-run/known.tsv` doesn't accept. A
+leak that is found gets a bead, and a repair is proved by the same scenario run again. Growth stays accepted only with its reason.
