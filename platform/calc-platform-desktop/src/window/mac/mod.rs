@@ -3,6 +3,7 @@ pub mod clipboard;
 pub mod dialogs;
 pub mod http;
 pub(super) mod shell;
+mod title_bar;
 pub(super) mod view;
 
 use block2::RcBlock;

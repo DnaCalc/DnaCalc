@@ -57,17 +57,60 @@ fn finder_and_the_file_menu_ask() {
         let _: () = msg_send![&*delegate, application: &*app, openURLs: &*urls];
     }
     assert_eq!(take_asked(), [Asked::Open("/tmp/Budget \u{e9} 2026.xlsx".into())], "a file, and no web address");
-    let menu = app.mainMenu().unwrap().itemWithTitle(&NSString::from_str("File")).unwrap().submenu().unwrap();
-    for item in menu.itemArray() {
-        // SAFETY: the item's own action, sent to its own target.
-        assert!(unsafe { app.sendAction_to_from(sel!(fileCommand:), item.target().as_deref(), Some(&item)) });
+    let bar = app.mainMenu().unwrap();
+    let mut asked = Vec::new();
+    for name in ["DNA Calc", "File", "Edit", "View", "Window", "Help"] {
+        let menu = bar.itemWithTitle(&NSString::from_str(name)).unwrap_or_else(|| panic!("{name}")).submenu().unwrap();
+        for item in menu.itemArray().iter().filter(|item| item.action() == Some(sel!(pageCommand:))) {
+            // SAFETY: the item's own action, sent to its own target.
+            assert!(unsafe { app.sendAction_to_from(sel!(pageCommand:), item.target().as_deref(), Some(&item)) });
+            asked.extend(take_asked().into_iter().map(|asked| (name, asked)));
+        }
     }
-    let commands = ["file.new", "file.open", "file.save", "file.save-as", "file.print"].map(Asked::Command);
-    assert_eq!(take_asked(), commands);
+    let commands = [
+        ("DNA Calc", "file.options"), ("File", "file.new"), ("File", "file.open"), ("File", "file.save"), ("File", "file.save-as"),
+        ("File", "file.print"), ("Edit", "classic.find"), ("Help", "shell.help"),
+    ];
+    assert_eq!(asked, commands.map(|(menu, command)| (menu, Asked::Command(command))));
     assert!(take_asked().is_empty());
     // SAFETY: the delegate has this method; 0 is NSTerminateCancel, since the program closes its windows itself.
     let reply: usize = unsafe { msg_send![&*delegate, applicationShouldTerminate: &*app] };
     assert_eq!((reply, take_asked()), (0, vec![Asked::Quit]));
+    the_page_draws_the_bar(&shell);
     drop(shell);
     println!("Finder's file and the File menu's commands arrive");
+}
+
+/// The page reaches the top edge, and the system's three buttons stand in the middle of its bar.
+#[cfg(target_os = "macos")]
+fn the_page_draws_the_bar(shell: &calc_platform_desktop::Shell) {
+    use calc_platform_desktop::{StartLook, pump_window_messages};
+    use objc2_app_kit::{NSWindow, NSWindowButton};
+    assert_eq!(shell.title_bar_active(), None, "the system draws it");
+    shell.draw_title_bar(&StartLook::first("DNA Calc", false)).unwrap();
+    shell.show(900, 600);
+    // SAFETY: the number of a window is its address, and the shell holds it.
+    let window = unsafe { &*(shell.hwnd() as *const NSWindow) };
+    let in_the_bar = || {
+        pump_window_messages();
+        let room = shell.title_bar_room();
+        let green = window.standardWindowButton(NSWindowButton::ZoomButton).unwrap();
+        let place = green.convertRect_toView(green.bounds(), None);
+        let down = window.frame().size.height - (place.origin.y + place.size.height / 2.0);
+        assert!((down - 20.0).abs() <= 1.0, "{down} down from the top edge, and the bar is 40 high");
+        assert!((60..=110).contains(&room) && f64::from(room) > place.origin.x + place.size.width, "{room}");
+    };
+    in_the_bar();
+    assert_eq!(window.contentView().unwrap().frame().size.height, window.frame().size.height, "the page has all of the window");
+    for (width, height) in [(700, 500), (1000, 650)] {
+        shell.size(width, height);
+        in_the_bar();
+    }
+    shell.set_title("Budget.xlsx");
+    shell.set_file(None, true);
+    assert!(window.isDocumentEdited());
+    in_the_bar();
+    shell.set_file(None, false);
+    assert!(!window.isDocumentEdited());
+    assert!(shell.title_bar("here #102030 #f0e0d0") && !shell.title_bar("elsewhere"));
 }

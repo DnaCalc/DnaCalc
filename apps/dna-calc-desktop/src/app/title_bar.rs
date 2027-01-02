@@ -11,6 +11,8 @@ impl App {
         if asked.starts_with("here ") {
             // A new page shows itself as active until it hears otherwise.
             window.bar_active.set(None);
+            #[cfg(target_os = "macos")]
+            window.bar_room.set(None);
             #[cfg(windows)]
             window.page_ended.set(false);
         }
@@ -24,6 +26,16 @@ impl Window {
     /// Once per tick: the page's part of the bar fades with the window's.
     pub(super) fn tell_bar_active(&self) {
         let Some(active) = self.shell.title_bar_active() else { return };
+        #[cfg(target_os = "macos")]
+        {
+            let room = self.shell.title_bar_room();
+            if self.bar_room.replace(Some(room)) != Some(room)
+                && let Some(web) = &self.web
+                && let Err(why) = web.post(&format!("{MARK}room {room}"), None)
+            {
+                eprintln!("dna-calc-desktop: {why}");
+            }
+        }
         if self.bar_active.replace(Some(active)) != Some(active)
             && let Some(web) = &self.web
             && let Err(why) = web.post(&format!("{MARK}{}", if active { "active" } else { "inactive" }), None)

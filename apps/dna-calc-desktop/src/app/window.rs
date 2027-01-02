@@ -43,8 +43,11 @@ pub(super) struct Window {
     /// What the page was last told of updates.
     pub(super) update_told: RefCell<String>,
     /// Whether the page was last told that the person works in this window.
-    #[cfg(windows)]
+    #[cfg(any(target_os = "macos", windows))]
     pub(super) bar_active: Cell<Option<bool>>,
+    /// The room for the window's buttons that the page's bar was last told.
+    #[cfg(target_os = "macos")]
+    pub(super) bar_room: Cell<Option<i32>>,
     pub(super) macros: super::macro_tools::WindowMacros,
 }
 
@@ -96,8 +99,10 @@ impl Window {
             page_again: Cell::default(),
             journal_anew: Cell::default(),
             update_told: RefCell::default(),
-            #[cfg(windows)]
+            #[cfg(any(target_os = "macos", windows))]
             bar_active: Cell::default(),
+            #[cfg(target_os = "macos")]
+            bar_room: Cell::default(),
             macros: super::macro_tools::WindowMacros::new(options.edit_macros),
         })
     }
@@ -140,10 +145,11 @@ impl Window {
 }
 
 /// A window as it is before its page, with the title bar that the page is going to draw.
-#[cfg(windows)]
+#[cfg(any(target_os = "macos", windows))]
 pub(super) fn prepare(shell: &Shell) -> Result<(), String> {
     let look = start_look();
     shell.draw_title_bar(&look)?;
+    #[cfg(windows)]
     shell.start_with(look);
     Ok(())
 }
@@ -193,7 +199,7 @@ fn page(
     web.add_script(include_str!("../../../dna-calc-preview/web/desktop-bridge.js"))?;
     #[cfg(windows)]
     web.add_script(include_str!("../sheet-controls.js"))?;
-    #[cfg(windows)]
+    #[cfg(any(target_os = "macos", windows))]
     web.add_script(include_str!("../title-bar.js"))?;
     web.draw_characters(super::characters::draw);
     if let Some(folder) = &options.save_dir {

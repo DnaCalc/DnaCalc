@@ -277,7 +277,7 @@ impl App {
         let number = number.unwrap_or_else(|| Number::free(&page_data(), &taken, self.options.debugging));
         let shell = Rc::new(Shell::new(super::files::TITLE)?);
         let (width, height) = client_size(self.window().frame).unwrap_or(self.options.size);
-        #[cfg(windows)]
+        #[cfg(any(target_os = "macos", windows))]
         super::window::prepare(&shell)?;
         let browser = Window::begin(&shell, &self.options);
         let window = Rc::new(Window::new(shell, browser, &self.options, number)?);
@@ -381,11 +381,14 @@ impl App {
         for window in self.open_windows() {
             let _for = self.serving(&window);
             let Some(file) = self.shown_file() else { return };
-            let title = format!("{} - {}", file.title, super::files::TITLE);
+            // A Mac names the program beside the window's title itself, in the menu bar and the Dock.
+            let title = if cfg!(target_os = "macos") { file.title.clone() } else { format!("{} - {}", file.title, super::files::TITLE) };
             if *window.title.borrow() != title {
                 window.shell.set_title(&title);
                 window.title.replace(title);
             }
+            #[cfg(target_os = "macos")]
+            window.shell.set_file(file.location.as_deref(), file.unsaved);
             if file.unsaved
                 && let Some(Err(why)) = window.journal.as_ref().map(|journal| journal.has_changes())
             {

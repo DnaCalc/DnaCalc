@@ -225,6 +225,11 @@ jobs:
           screencapture -x target/result/screen.png || true
           pgrep -fl 'DNA Calc.app' | tee -a "$log"
           echo "MAC RESULT passed: it runs a minute after the start" | tee -a "$log"
+          pkill -f 'DNA Calc.app'; sleep 3
+      - name: Its window is a Mac's, tried with mouse and keys
+        if: "!cancelled()"
+        shell: bash
+        run: deploy/mac/try-window.sh "$RUNNER_TEMP/DNA Calc.app" "$PWD/apps/dna-calc-preview/tests/fixtures/bands.xlsx" target/result 2>&1 | tee -a target/result/mac.log
       - *say
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

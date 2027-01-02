@@ -1,10 +1,11 @@
 //! The file dialogs and message boxes, AppKit's. They block the calling thread until the person answers, as Windows'
 //! do, so an application opens one from a command it handles, never from a pump.
-use super::main_thread;
+use super::{main_thread, shell::{Window, window_of}};
 pub use crate::dialog_choices::{Buttons, FileFilter, FileQuestion, FileUse, Pressed};
+use block2::{DynBlock, RcBlock};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSAlertStyle, NSModalResponseOK, NSOpenPanel, NSSavePanel,
-    NSWorkspace,
+    NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSAlertStyle, NSApplication, NSModalResponse, NSModalResponseOK,
+    NSOpenPanel, NSSavePanel, NSWindow, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSString, NSURL};
 use objc2_uniform_type_identifiers::UTType;
@@ -31,7 +32,7 @@ pub fn save_file(
 /// As [`save_file`], with `name` offered as the file's name; a full path also opens the dialog in its folder. The
 /// panel adds the extension of an allowed type to a name without one, and lets the person choose another by typing it.
 pub fn save_file_named(
-    _owner: *mut c_void, title: &str, filters: &[FileFilter<'_>], name: &str, _extension: &str,
+    owner: *mut c_void, title: &str, filters: &[FileFilter<'_>], name: &str, _extension: &str,
 ) -> Result<Option<PathBuf>, String> {
     let panel = NSSavePanel::savePanel(main_thread());
     allow(&panel, title, filters);
@@ -44,7 +45,11 @@ pub fn save_file_named(
     if let Some(name) = name.file_name() {
         panel.setNameFieldStringValue(&NSString::from_str(&name.to_string_lossy()));
     }
-    Ok(ask(&panel))
+    let answer = match under(owner) {
+        Some(window) => wait_on(&window, &panel, |answered| panel.beginSheetModalForWindow_completionHandler(&window, answered)),
+        None => panel.runModal(),
+    };
+    Ok((answer == NSModalResponseOK).then(|| super::path_of(&*panel.URL()?)).flatten())
 }
 
 /// What the person chooses for `question`: nothing when they cancel.
@@ -92,8 +97,22 @@ fn ask(panel: &NSSavePanel) -> Option<PathBuf> {
     super::path_of(&*panel.URL()?)
 }
 
-/// A message box, which blocks until the person answers.
-pub fn message(_owner: *mut c_void, title: &str, text: &str, buttons: Buttons, warning: bool) -> Pressed {
+/// The window that a question about it slides out of: it shows, and no other question hangs on it.
+fn under(owner: *mut c_void) -> Option<Window> {
+    window_of(owner as usize).filter(|window| window.isVisible() && !window.isMiniaturized() && window.attachedSheet().is_none())
+}
+
+/// Shows `sheet` on `window` with `begin`, and waits for the answer. Meanwhile no window of the program takes anything.
+fn wait_on(window: &NSWindow, sheet: &NSWindow, begin: impl FnOnce(&DynBlock<dyn Fn(NSModalResponse)>)) -> NSModalResponse {
+    window.makeKeyAndOrderFront(None);
+    let app = NSApplication::sharedApplication(main_thread());
+    let answered = RcBlock::new(|answer: NSModalResponse| NSApplication::sharedApplication(main_thread()).stopModalWithCode(answer));
+    begin(&answered);
+    app.runModalForWindow(sheet)
+}
+
+/// A message box, which blocks until the person answers. It hangs on the window `owner` where that shows.
+pub fn message(owner: *mut c_void, title: &str, text: &str, buttons: Buttons, warning: bool) -> Pressed {
     let alert = NSAlert::new(main_thread());
     let (first, rest) = text.split_once("\n\n").unwrap_or((text, ""));
     alert.setMessageText(&NSString::from_str(first));
@@ -114,7 +133,10 @@ pub fn message(_owner: *mut c_void, title: &str, text: &str, buttons: Buttons, w
     for (label, _) in choices {
         alert.addButtonWithTitle(&NSString::from_str(label));
     }
-    let answer = alert.runModal();
+    let answer = match under(owner) {
+        Some(window) => wait_on(&window, &alert.window(), |answered| alert.beginSheetModalForWindow_completionHandler(&window, Some(answered))),
+        None => alert.runModal(),
+    };
     let at = if answer == NSAlertFirstButtonReturn { 0 } else if answer == NSAlertSecondButtonReturn { 1 } else { 2 };
     choices.get(at).or(choices.last()).expect("a box has a button").1
 }

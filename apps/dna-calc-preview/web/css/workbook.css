@@ -32,7 +32,7 @@
     background: var(--dna-chrome);
     color: var(--dna-chrome-ink);
 }
-/* The Windows app has no title bar of its own: this one is the window's (apps/dna-calc-desktop/src/title-bar.js). The window
+/* The app on Windows and on a Mac has no title bar of its own: this one is the window's (apps/dna-calc-desktop/src/title-bar.js). The window
    draws minimize, maximize and close over its end (platform/calc-platform-desktop/src/title_bar.rs, whose test compares the
    measures). The short transition and animation tell the script of new colors. */
 :root[data-dna-own-bar] { --dna-window-top: 40px; --dna-window-buttons: 138px; }
@@ -47,6 +47,9 @@
     transition: background-color 1ms, color 1ms;
     animation: dna-bar-there 1ms;
 }
+/* On a Mac the window's buttons stand at the start, and the program says how much room they take. */
+:root[data-dna-own-bar="mac"] { --dna-window-buttons: 0px; }
+:root[data-dna-own-bar="mac"] .dna-workbook > .dna-book-mast { padding-inline-start: max(var(--dna-window-start, 78px), var(--dna-gap-3)); }
 @keyframes dna-bar-there { from { outline-color: transparent; } }
 /* While the person works in another window. What opens from the view menu stays as it is. */
 :root[data-dna-inactive] .dna-book-mast > :not(.dna-view-menu, .dna-book-divider),

@@ -56,7 +56,7 @@ fi
 # The icon, drawn from the SVG in each size a Mac asks for.
 set=$stage/icon.iconset
 mkdir "$set"
-sips -s format png -z 1024 1024 apps/dna-strand/icons/dna-calc.svg --out "$stage/icon.png" >/dev/null
+sips -s format png -z 1024 1024 apps/dna-strand/icons/dna-calc-mac.svg --out "$stage/icon.png" >/dev/null
 for size in 16 32 128 256 512; do
   sips -z $size $size "$stage/icon.png" --out "$set/icon_${size}x$size.png" >/dev/null
   sips -z $((size * 2)) $((size * 2)) "$stage/icon.png" --out "$set/icon_${size}x$size@2x.png" >/dev/null

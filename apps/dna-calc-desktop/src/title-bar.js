@@ -1,15 +1,16 @@
-// The page's title bar as the window's own on Windows (dc-c6lku). The bar is the page's (`.dna-book-mast` of dna-shell); the
-// window keeps minimize, maximize and close, and the top edge (calc-platform-desktop, title_bar.rs). This script tells it
-// the bar's colors, and what the mouse does in the bar where no button is.
+// The page's title bar as the window's own on Windows (dc-c6lku) and on a Mac. The bar is the page's (`.dna-book-mast` of
+// dna-shell); the window keeps its three buttons, and on Windows the top edge (calc-platform-desktop, title_bar.rs). This
+// script tells it the bar's colors, and what the mouse does in the bar where no button is.
 (() => {
     const host = window.chrome?.webview;
     if (!host || window !== window.top) return;
     const mark = "desktop:title-bar:";
     const say = text => host.postMessage(mark + text);
     const HEIGHT = 40;
+    const MAC = navigator.platform.startsWith("Mac");
 
     // The style's side of it. The root may not be there yet.
-    const wear = () => document.documentElement?.setAttribute("data-dna-own-bar", "");
+    const wear = () => document.documentElement?.setAttribute("data-dna-own-bar", MAC ? "mac" : "");
     if (document.documentElement) wear();
     else new MutationObserver((_, all) => { if (document.documentElement) { all.disconnect(); wear(); } }).observe(document, { childList: true });
 
@@ -67,6 +68,8 @@
     const menu = event => {
         event.preventDefault();
         event.stopPropagation();
+        // A Mac's windows have no menu of their own.
+        if (MAC) return;
         say(`menu ${Math.round(event.clientX * devicePixelRatio)} ${Math.round(event.clientY * devicePixelRatio)}`);
     };
     window.addEventListener("contextmenu", event => { if (moves(event)) menu(event); }, true);
@@ -82,7 +85,7 @@
     }, true);
     window.addEventListener("keydown", event => {
         opened = false;
-        if (event.code === "Space" && event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey) {
+        if (!MAC && event.code === "Space" && event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey) {
             event.preventDefault();
             opened = true;
             say("menu");
@@ -90,6 +93,9 @@
     }, true);
     host.addEventListener("message", event => {
         if (typeof event.data !== "string" || !event.data.startsWith(mark)) return;
+        // A Mac's buttons stand at the start of the bar, and take other room in each of its versions and none in full screen.
+        const room = /^room (\d+)$/.exec(event.data.slice(mark.length));
+        if (room) return void document.documentElement.style.setProperty("--dna-window-start", `${room[1]}px`);
         document.documentElement.toggleAttribute("data-dna-inactive", event.data === `${mark}inactive`);
     });
 })();

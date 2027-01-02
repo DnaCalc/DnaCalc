@@ -25,7 +25,7 @@ mod com;
 mod native_panes;
 #[cfg(windows)]
 mod sheet_controls;
-#[cfg(windows)]
+#[cfg(any(target_os = "macos", windows))]
 mod title_bar;
 #[cfg(not(windows))]
 #[path = "app/no_com.rs"]
@@ -120,7 +120,7 @@ fn options(args: &[String]) -> Result<Options, String> {
         addins: Vec::new(),
         windows_compatibility: false,
         debug_port: None,
-        size: (1280, 900),
+        size: SIZE,
         probe: None,
         webview_args: String::new(),
         hidden: false,
@@ -222,6 +222,8 @@ fn options(args: &[String]) -> Result<Options, String> {
 }
 
 /// The timer that drives calculation, native returns, RTD and window size (milliseconds).
+/// The inside of a new window, where nothing says another size.
+const SIZE: (i32, i32) = (1280, 900);
 const TICK_MS: u32 = 8;
 const TICK_ID: usize = 0x444e41;
 
@@ -572,7 +574,7 @@ impl App {
             return ESCAPED.set(cfg!(windows) && HOLDING.get());
         }
         // Moving the window takes nothing from the workbook, so a macro that runs does not hold it back.
-        #[cfg(windows)]
+        #[cfg(any(target_os = "macos", windows))]
         if let Some(asked) = message.strip_prefix("desktop:title-bar:") {
             return self.title_bar(asked);
         }
@@ -950,7 +952,7 @@ impl App {
         }
         for window in self.open_windows() {
             window.show_macro_stop(false);
-            #[cfg(windows)]
+            #[cfg(any(target_os = "macos", windows))]
             window.tell_bar_active();
         }
         self.tick_server();
@@ -1146,7 +1148,7 @@ Open the download page now?"
     calc_platform_desktop::per_monitor_dpi_aware();
     let shell = Rc::new(Shell::new(calc_identity::THIS.name)?);
     let frame = shell.workbook_hwnd();
-    #[cfg(windows)]
+    #[cfg(any(target_os = "macos", windows))]
     window::prepare(&shell)?;
     // A COM start (dc-4ov5z) is not the person's until a client shows it: hidden, and it ends when
     // its last client lets go. With no page there is nothing to show (dc-j5c2s).
@@ -1154,6 +1156,9 @@ Open the download page now?"
     if !o.headless {
         if o.embedding {
             shell.size(o.size.0, o.size.1);
+        } else if cfg!(target_os = "macos") && o.size == SIZE {
+            #[cfg(target_os = "macos")]
+            shell.show_where_it_was(SIZE.0, SIZE.1);
         } else {
             shell.show(o.size.0, o.size.1);
         }

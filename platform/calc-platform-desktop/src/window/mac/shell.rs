@@ -9,14 +9,13 @@ use objc2::{
     sel,
 };
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSApplicationTerminateReply, NSBackingStoreType,
-    NSMenu, NSMenuItem, NSWindow, NSWindowDelegate, NSWindowStyleMask,
+    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSApplicationTerminateReply, NSBackingStoreType, NSDocumentController, NSEventModifierFlags, NSMenu, NSMenuDelegate, NSMenuItem, NSWindow, NSWindowDelegate, NSWindowStyleMask,
 };
-use objc2_foundation::{NSArray, NSNotification, NSNumber, NSPoint, NSRect, NSSize, NSString, NSURL};
+use objc2_foundation::{NSArray, NSNotification, NSNumber, NSPoint, NSRect, NSSize, NSString, NSURL, ns_string};
 use std::{
     cell::{Cell, RefCell},
     ffi::c_void,
-    path::PathBuf,
+    path::{Path, PathBuf},
     rc::Rc,
 };
 
@@ -31,26 +30,40 @@ pub(in crate::window) type Window = Retained<NSWindow>;
 pub enum Asked {
     /// To open this file: a double-click in Finder, or a file dropped on the Dock's icon.
     Open(PathBuf),
-    /// To run this command of the page: an item of the File menu.
+    /// To run this command of the page: an item of the menus.
     Command(&'static str),
     /// To end: Quit from the menu, the Dock or the system.
     Quit,
 }
 
-/// The File menu: each item's title, the page's command, and its key with Cmd (a capital has Shift too). The page has
-/// the key first, and the menu when the page leaves it.
-const FILE_MENU: [(&str, &str, &str); 5] = [
+/// The items that run a command of the page: title, command, and key with Cmd (a capital has Shift too). The page has the
+/// key first, and the menu when the page leaves it. An item's tag is its place here.
+const COMMANDS: [(&str, &str, &str); 8] = [
     ("New", "file.new", "n"),
     ("Open\u{2026}", "file.open", "o"),
     ("Save", "file.save", "s"),
     ("Save As\u{2026}", "file.save-as", "S"),
     ("Print\u{2026}", "file.print", "p"),
+    ("Settings\u{2026}", "file.options", ","),
+    ("Find\u{2026}", "classic.find", "f"),
+    ("DNA Calc Help", "shell.help", "?"),
 ];
 
-/// The Edit menu: each item's title, its key with Cmd, and what AppKit calls it. [`edit`] says who gets it.
-fn edit_menu() -> [(&'static str, &'static str, Sel); 4] {
-    [("Cut", "x", sel!(cut:)), ("Copy", "c", sel!(copy:)), ("Paste", "v", sel!(paste:)), ("Select All", "a", sel!(selectAll:))]
+/// The items of the Edit menu that the page or AppKit does: title, key with Cmd in the menu, the page's key with Cmd, and
+/// what AppKit calls it. [`edit`] says who gets it. Redo has the Mac's key, and the page has Excel's.
+fn edit_menu() -> [(&'static str, &'static str, &'static str, Sel); 6] {
+    [
+        ("Undo", "z", "z", sel!(undo:)),
+        ("Redo", "Z", "y", sel!(redo:)),
+        ("Cut", "x", "x", sel!(cut:)),
+        ("Copy", "c", "c", sel!(copy:)),
+        ("Paste", "v", "v", sel!(paste:)),
+        ("Select All", "a", "a", sel!(selectAll:)),
+    ]
 }
+
+/// Under which name the system keeps the window's place and size between two starts.
+const PLACE: &str = "DNA Calc";
 
 thread_local! {
     static WINDOWS: RefCell<Vec<Window>> = const { RefCell::new(Vec::new()) };
@@ -114,6 +127,41 @@ define_class!(
             WINDOWS.with_borrow_mut(|windows| windows.retain(|window| Some(number(window)) != gone));
             super::wake();
         }
+
+        #[unsafe(method(windowDidResize:))]
+        fn window_did_resize(&self, notification: &NSNotification) {
+            moved(notification);
+        }
+
+        #[unsafe(method(windowDidMove:))]
+        fn window_did_move(&self, notification: &NSNotification) {
+            moved(notification);
+        }
+    }
+
+    unsafe impl NSMenuDelegate for Delegate {
+        /// Open Recent, filled as it opens.
+        #[unsafe(method(menuNeedsUpdate:))]
+        fn menu_needs_update(&self, menu: &NSMenu) {
+            menu.removeAllItems();
+            for (at, url) in recent().iter().enumerate() {
+                let Some(name) = url.lastPathComponent() else { continue };
+                // SAFETY: the delegate has this action, and lives as long as the program.
+                unsafe {
+                    let item = menu.addItemWithTitle_action_keyEquivalent(&name, Some(sel!(openRecent:)), ns_string!(""));
+                    item.setTarget(Some(self));
+                    item.setTag(at as isize);
+                }
+            }
+            if menu.numberOfItems() > 0 {
+                menu.addItem(&NSMenuItem::separatorItem(main_thread()));
+            }
+            // SAFETY: the document controller has this action. Without files it has nothing to clear, and grays the item.
+            unsafe {
+                let item = menu.addItemWithTitle_action_keyEquivalent(ns_string!("Clear Menu"), Some(sel!(clearRecentDocuments:)), ns_string!(""));
+                item.setTarget(Some(&NSDocumentController::sharedDocumentController(main_thread())));
+            }
+        }
     }
 
     unsafe impl NSApplicationDelegate for Delegate {
@@ -134,21 +182,42 @@ define_class!(
     }
 
     impl Delegate {
-        #[unsafe(method(fileCommand:))]
-        fn file_command(&self, item: &NSMenuItem) {
-            if let Some((_, command, _)) = usize::try_from(item.tag()).ok().and_then(|at| FILE_MENU.get(at)) {
+        #[unsafe(method(openRecent:))]
+        fn open_recent(&self, item: &NSMenuItem) {
+            let file = usize::try_from(item.tag()).ok().and_then(|at| super::path_of(&*recent().iter().nth(at)?));
+            ASKED.with_borrow_mut(|asked| asked.extend(file.map(Asked::Open)));
+        }
+
+        #[unsafe(method(pageCommand:))]
+        fn page_command(&self, item: &NSMenuItem) {
+            if let Some((_, command, _)) = usize::try_from(item.tag()).ok().and_then(|at| COMMANDS.get(at)) {
                 ASKED.with_borrow_mut(|asked| asked.push(Asked::Command(command)));
             }
         }
 
         #[unsafe(method(editCommand:))]
         fn edit_command(&self, item: &NSMenuItem) {
-            if let Some((_, key, action)) = usize::try_from(item.tag()).ok().and_then(|at| edit_menu().get(at).copied()) {
+            if let Some((_, _, key, action)) = usize::try_from(item.tag()).ok().and_then(|at| edit_menu().get(at).copied()) {
                 edit(key, action);
             }
         }
     }
 );
+
+/// The files that the system remembers for this program, the newest first.
+fn recent() -> Retained<NSArray<NSURL>> {
+    NSDocumentController::sharedDocumentController(main_thread()).recentDocumentURLs()
+}
+
+/// The window has another place or size: its own bar follows, and the next start begins there.
+fn moved(notification: &NSNotification) {
+    let Some(object) = notification.object() else { return };
+    let Some(window) = window_of(Retained::as_ptr(&object) as usize) else { return };
+    super::title_bar::place(&window);
+    if window.isVisible() && !window.styleMask().contains(NSWindowStyleMask::FullScreen) {
+        window.saveFrameUsingName(&NSString::from_str(PLACE));
+    }
+}
 
 /// Does an item of the Edit menu. WebKit's own Cut, Copy and Paste know only text, so a page has the item's key first
 /// (`page.js`), as when the person presses it. What the page leaves, and a field of the system's own windows, gets AppKit's
@@ -184,10 +253,12 @@ impl Delegate {
 
 /// The application's window, owned by the program's first thread.
 pub struct Shell {
-    window: Window,
+    pub(super) window: Window,
     delegate: Retained<Delegate>,
     /// The upper left corner that [`Self::step_from`] gave it; else it shows in the middle.
     corner: Cell<Option<NSPoint>>,
+    /// The file that the system was last told.
+    file: RefCell<Option<PathBuf>>,
 }
 
 impl Shell {
@@ -201,6 +272,8 @@ impl Shell {
             app.setDelegate(Some(ProtocolObject::from_ref(&*program)));
             app.setMainMenu(Some(&menu_bar(title, &program)));
             PROGRAM.set(Some(program));
+            // Each workbook has a window of its own. The system's tabs would stand on the page's bar.
+            NSWindow::setAllowsAutomaticWindowTabbing(false, first);
             app.finishLaunching();
         }
         let delegate = Delegate::new(first);
@@ -221,7 +294,7 @@ impl Shell {
         window.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         window.center();
         WINDOWS.with_borrow_mut(|windows| windows.push(window.clone()));
-        Ok(Self { window, delegate, corner: Cell::new(None) })
+        Ok(Self { window, delegate, corner: Cell::new(None), file: RefCell::default() })
     }
 
     /// Sets (or with `None` clears) what decides whether the window may close.
@@ -232,6 +305,31 @@ impl Shell {
     /// Sets the window's title.
     pub fn set_title(&self, title: &str) {
         self.window.setTitle(&NSString::from_str(title));
+    }
+
+    /// The workbook's file, and whether it has changes that are not saved: the red button then has a dot. The file is also
+    /// one of File, Open Recent from now on.
+    pub fn set_file(&self, file: Option<&Path>, unsaved: bool) {
+        self.window.setDocumentEdited(unsaved);
+        if self.file.borrow().as_deref() == file {
+            return;
+        }
+        self.file.replace(file.map(Path::to_owned));
+        let url = file.filter(|file| file.is_file()).map(|file| NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy())));
+        self.window.setRepresentedURL(url.as_deref());
+        if let Some(url) = url {
+            NSDocumentController::sharedDocumentController(main_thread()).noteNewRecentDocumentURL(&url);
+        }
+    }
+
+    /// Shows the window where the person last left one, else in the middle and in this size, as far as the screen has room.
+    pub fn show_where_it_was(&self, width: i32, height: i32) {
+        if !self.window.setFrameUsingName(&NSString::from_str(PLACE)) {
+            let room = self.window.screen().map_or(NSSize::new(width.into(), height.into()), |screen| screen.visibleFrame().size);
+            self.size(width.min(room.width as i32), height.min(room.height as i32));
+            self.window.center();
+        }
+        show_window(self.hwnd(), true);
     }
 
     /// The window the application puts its page in.
@@ -279,47 +377,90 @@ fn menu_bar(title: &str, delegate: &Delegate) -> Retained<NSMenu> {
     let add = |name: &str, fill: &dyn Fn(&NSMenu)| {
         let menu = NSMenu::initWithTitle(NSMenu::alloc(first), &NSString::from_str(name));
         fill(&menu);
-        let holder = NSMenuItem::new(first);
-        holder.setTitle(&NSString::from_str(name));
-        holder.setSubmenu(Some(&menu));
-        bar.addItem(&holder);
+        hold(&bar, &menu);
+        menu
     };
+    let line = |menu: &NSMenu| menu.addItem(&NSMenuItem::separatorItem(first));
+    // An item of this program: `action` is one of the delegate's.
+    let own = |menu: &NSMenu, title: &str, action: Sel, key: &str, tag: usize| {
+        // SAFETY: the delegate has this action, and lives as long as the program.
+        unsafe {
+            let item = menu.addItemWithTitle_action_keyEquivalent(&NSString::from_str(title), Some(action), &NSString::from_str(key));
+            item.setTarget(Some(delegate));
+            item.setTag(tag as isize);
+        }
+    };
+    let command = |menu: &NSMenu, id: &str| {
+        let at = COMMANDS.iter().position(|(_, command, _)| *command == id).expect("a command of the menus");
+        own(menu, COMMANDS[at].0, sel!(pageCommand:), COMMANDS[at].2, at);
+    };
+    let app = NSApplication::sharedApplication(first);
     add(title, &|menu| {
         item(menu, &format!("About {title}"), Some(sel!(orderFrontStandardAboutPanel:)), "");
-        menu.addItem(&NSMenuItem::separatorItem(first));
+        line(menu);
+        command(menu, "file.options");
+        line(menu);
+        let services = NSMenu::initWithTitle(NSMenu::alloc(first), ns_string!("Services"));
+        hold(menu, &services);
+        app.setServicesMenu(Some(&services));
+        line(menu);
         item(menu, &format!("Hide {title}"), Some(sel!(hide:)), "h");
-        menu.addItem(&NSMenuItem::separatorItem(first));
+        item(menu, "Hide Others", Some(sel!(hideOtherApplications:)), "h");
+        if let Some(others) = menu.itemArray().lastObject() {
+            others.setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Option);
+        }
+        item(menu, "Show All", Some(sel!(unhideAllApplications:)), "");
+        line(menu);
         item(menu, &format!("Quit {title}"), Some(sel!(terminate:)), "q");
     });
     add("File", &|menu| {
-        for (at, (title, _, key)) in FILE_MENU.iter().enumerate() {
-            // SAFETY: the delegate has this action, and lives as long as the program.
-            unsafe {
-                let item = menu.addItemWithTitle_action_keyEquivalent(
-                    &NSString::from_str(title), Some(sel!(fileCommand:)), &NSString::from_str(key),
-                );
-                item.setTarget(Some(delegate));
-                item.setTag(at as isize);
-            }
-        }
+        command(menu, "file.new");
+        command(menu, "file.open");
+        let recent = NSMenu::initWithTitle(NSMenu::alloc(first), ns_string!("Open Recent"));
+        recent.setDelegate(Some(ProtocolObject::from_ref(delegate)));
+        hold(menu, &recent);
+        line(menu);
+        item(menu, "Close", Some(sel!(performClose:)), "w");
+        command(menu, "file.save");
+        command(menu, "file.save-as");
+        line(menu);
+        command(menu, "file.print");
     });
     add("Edit", &|menu| {
-        for (at, (title, key, _)) in edit_menu().into_iter().enumerate() {
-            // SAFETY: the delegate has this action, and lives as long as the program.
-            unsafe {
-                let item = menu.addItemWithTitle_action_keyEquivalent(
-                    &NSString::from_str(title), Some(sel!(editCommand:)), &NSString::from_str(key),
-                );
-                item.setTarget(Some(delegate));
-                item.setTag(at as isize);
+        for (at, (title, key, _, _)) in edit_menu().into_iter().enumerate() {
+            own(menu, title, sel!(editCommand:), key, at);
+            if title == "Redo" {
+                line(menu);
             }
         }
+        line(menu);
+        command(menu, "classic.find");
     });
-    add("Window", &|menu| {
+    add("View", &|menu| {
+        item(menu, "Enter Full Screen", Some(sel!(toggleFullScreen:)), "f");
+        if let Some(full) = menu.itemArray().lastObject() {
+            full.setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Control);
+        }
+    });
+    // The system adds the open windows to this one, and a box to search the menus to Help.
+    let windows = add("Window", &|menu| {
         item(menu, "Minimize", Some(sel!(performMiniaturize:)), "m");
-        item(menu, "Close", Some(sel!(performClose:)), "w");
+        item(menu, "Zoom", Some(sel!(performZoom:)), "");
+        line(menu);
+        item(menu, "Bring All to Front", Some(sel!(arrangeInFront:)), "");
     });
+    app.setWindowsMenu(Some(&windows));
+    let help = add("Help", &|menu| command(menu, "shell.help"));
+    app.setHelpMenu(Some(&help));
     bar
+}
+
+/// Adds `menu` to `to`, under its own title.
+fn hold(to: &NSMenu, menu: &NSMenu) {
+    let holder = NSMenuItem::new(main_thread());
+    holder.setTitle(&menu.title());
+    holder.setSubmenu(Some(menu));
+    to.addItem(&holder);
 }
 
 /// Sets the title of the window with this number, from a closure that cannot hold the shell.
