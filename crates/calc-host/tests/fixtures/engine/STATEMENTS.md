@@ -30,7 +30,7 @@ The [15 follow-up cases](#questions-that-followed) run with the full engine corp
 
 ## Where the differences stand
 
-This snapshot covers all 2811 workbooks on 2 January 2027. 2581 agree with Excel and 230 differ: the last rows under "Open" count them by group. Three cases (`countblank-blocks`, `whole-column`, `outside-countblank`) are an older fault of Excel's own COUNTBLANK. The figures under [further experiments](#further-experiments) are from the day each round was made.
+This snapshot covers all 2811 workbooks on 2 January 2027. 2582 agree with Excel and 229 differ: the last rows under "Open" count them by group. Three cases (`countblank-blocks`, `whole-column`, `outside-countblank`) are an older fault of Excel's own COUNTBLANK. The figures under [further experiments](#further-experiments) are from the day each round was made.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -148,10 +148,10 @@ This snapshot covers all 2811 workbooks on 2 January 2027. 2581 agree with Excel
 | A circle through cells that INDEX or XLOOKUP picks by a list | With iteration on it is none: the formula is calculated once for each edit and full calculation, and not at F9. With INDIRECT or OFFSET in INDEX it is one. | `ms-dotorder-*` |
 | A cell of another sheet cut onto the first cell of a range | The range stays as it is. | `ms-recalcmap-across` |
 | A workbook saved under manual calculation | It keeps its values as it opens, and what is calculated then goes on from them: a spill on a circle, a sort of spilled cells, and a spill of the file in another one's way. `xtask-harness scenario --saved` replays all workbooks like this. | test `a_workbook_that_keeps_its_saved_values_goes_on_from_them` |
+| All data rows of a table deleted with their sheet rows | Excel deletes all rows but one, calculates, and empties the last without calculating. So a reader shows the last row's value until the next calculation. Automatic calculation only, and not for a table with a total row and formulas in its rows: what reads that one is calculated (`calc-host-vba`, `table-changes`). | `list-rows-all-deleted` |
 
 | Open | What Excel does | Workbooks |
 |---|---|---|
-| All data rows of a table deleted with their sheet rows | Excel deletes all rows but one, calculates, and empties the last without calculating. So a reader shows the last row's value until the next calculation. DNA Calc shows 0 at once. Automatic calculation only. | `list-rows-all-deleted` |
 | CELL("format") of a format that a program set | The same format gives another code than from a file: `#,##0` is F0 and `R 0` is C0 when Excel's region is English (South Africa). DNA Calc gives the file's code in both cases. | `ms-cellformat-*`, `cellfile-codes` |
 | A COM criterion with a thousands separator | `1,234` given by a program is read with US separators, whatever the region. | `ms-digitkey-maskgroup` |
 | Repaired in part | Iteration over arrays (dotorder 1: Worksheet.Calculate after Range.Calculate), spills in Range.Calculate (spillturn 2), circles that are none (rollgrid 2: Range.Calculate sweeps them), DCOUNT beside a spill that got shorter and whose source is typed again (`ms-dbedit-last`, `used-spill-typed-again`: Excel leaves it, DNA Calc calculates it). | in brackets, `ms-` before each |
