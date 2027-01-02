@@ -2386,6 +2386,11 @@ fn copied_table_address() {
                 let key = |r| CellKey::new(b.host().sheets()[0].id(), r, 7).unwrap();
                 assert_eq!(calculated(b, key(2)), expected);
                 let value = calculated(b, key(1));
+                if let Some(copy) = b.host().model().definitions().tables().get(1).filter(|table| table.display_name != "Robins") {
+                    // Excel 16.0.20729, set 33.
+                    let named = format!("{name}_3");
+                    assert_eq!([&copy.name, &copy.display_name], [&named; 2]);
+                }
                 println!("{name} delete={remove}: {} gives {value}, fixed reference gives {expected}", b.host().shown_formula(key(1)).unwrap());
                 value
             }).unwrap();
@@ -2496,4 +2501,68 @@ fn reapply_shorter_list() {
     }
     let choices = Some((vec![("2".into(), true)], Some(false)));
     assert_eq!(results, vec![(choices, true, (vec![3], [11., 1., 11.])); 3]);
+}
+
+/// Excel 16.0.20729 (set 33) saves the old values of a Manual workbook that isn't calculated before the save, each
+/// formula marked with `ca`.
+#[test]
+fn a_manual_save_keeps_the_old_results_and_marks_them() {
+    let (start, s) = blank();
+    let port = start.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: Key(s.0, s.1, r, c), text: text.into(), over: false });
+    let mut edit = edits(&start, &port);
+    edit(vec![put(1, 1, "11"), put(2, 1, "29")]).unwrap();
+    edit(vec![Change::Model(ModelChange::Name {
+        scope: NameScope::Workbook,
+        change: NameChange::Define { name: "Birds".into(), formula: "=Sheet1!$A$1".into(), comment: None },
+    })]).unwrap();
+    edit((1..=65).map(|r| put(r, 2, "=Birds")).collect()).unwrap();
+    let host = reopen_survey(&start);
+    host.with_session(SelectionCause::Open, |b| {
+        assert!(b.dispatch(calc_host::SkinIntent::SetCalcMode(calc_host::CalcMode::Manual)).accepted());
+        assert!(b.dispatch(calc_host::SkinIntent::SetCalculateBeforeSave(false)).accepted());
+    });
+    let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    edits(&host, &port)(vec![Change::Model(ModelChange::Name {
+        scope: NameScope::Workbook,
+        change: NameChange::SetFormula { name: "Birds".into(), formula: "=Sheet1!$A$2".into(), comment: None },
+    })]).unwrap();
+    let mut bytes = Vec::new();
+    host.with_session(SelectionCause::Open, |b| b.save_copy(&Default::default(), &mut bytes).unwrap());
+    let book = HostSession::open(Arc::new(MemorySource::new(bytes)), &Default::default(), Default::default()).unwrap();
+    let sheet = book.host().loaded().sheet(book.host().sheets()[0].id()).unwrap();
+    for r in 1..=65 {
+        assert_eq!(sheet.formula(r, 2).unwrap().cache().and_then(|c| c.value().to_value().as_number()), Some(11.), "B{r}");
+        assert!(sheet.calculates_always(r, 2), "B{r}");
+    }
+}
+
+/// With a tab that has the file's name and its own Robins, FORMULATEXT gives Excel's text (16.0.20729, set 33), and the
+/// formula bar one that reads back as the workbook's name.
+#[test]
+fn a_tab_with_the_files_name_keeps_the_workbooks_name_apart() {
+    let mut b = HostSession::open_named(Arc::new(MemorySource::new(blank_package())), &Default::default(), Default::default(), "Birds.xlsx").unwrap();
+    assert!(b.dispatch(calc_host::SkinIntent::Rebuild).accepted());
+    let host = SkinHost::new(b);
+    let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut edit = edits(&host, &port);
+    let sheet = |n: usize| host.read_session(|b| Sheet::of(b.host().sheets()[n].id())).unwrap();
+    let first = sheet(0);
+    let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: Key(first.0, first.1, r, c), text: text.into(), over: false });
+    edit(vec![Change::Model(ModelChange::InsertWorksheetAfter { after: first })]).unwrap();
+    let second = sheet(1);
+    edit(vec![Change::Model(ModelChange::RenameSheet { sheet: second, name: "Birds.xlsx".into() })]).unwrap();
+    edit(vec![put(1, 1, "11"), put(2, 1, "29")]).unwrap();
+    for (scope, row) in [(NameScope::Workbook, 1), (NameScope::Sheet(second), 2)] {
+        edit(vec![Change::Model(ModelChange::Name { scope, change: NameChange::Define {
+            name: "Robins".into(), formula: format!("=Sheet1!$A${row}"), comment: None,
+        } })]).unwrap();
+    }
+    edit(vec![put(1, 2, "=Sheet1!Robins"), put(2, 2, "=Birds.xlsx!Robins")]).unwrap();
+    edit(vec![put(1, 3, "=N(FORMULATEXT(B1)=\"=Birds.xlsx!Robins\")"), put(2, 3, "=N(FORMULATEXT(B2)=\"=Birds.xlsx!Robins\")")]).unwrap();
+    host.read_session(|b| {
+        let at = |r, c| CellKey::new(b.host().sheets()[0].id(), r, c).unwrap();
+        assert_eq!([b.host().shown_formula(at(1, 2)).unwrap(), b.host().shown_formula(at(2, 2)).unwrap()], ["=[0]!Robins", "=Birds.xlsx!Robins"]);
+        assert_eq!([(1, 2), (2, 2), (1, 3), (2, 3)].map(|(r, c)| calculated(b, at(r, c))), [11., 29., 1., 1.]);
+    }).unwrap();
 }
