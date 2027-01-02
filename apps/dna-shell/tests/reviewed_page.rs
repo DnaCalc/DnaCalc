@@ -41,6 +41,8 @@ fn selected_name() {
         }
         submit(s, "Birds", vec![enter(a, &formula), enter(b, &formula)], || {}).unwrap();
         page.settle();
+        // The formula shows a local name as it is declared. The typed spelling is tested in calc-formula-kernel's parts.rs.
+        let [prefix, part, suffix, formula] = [prefix, part, suffix, &formula].map(|text| text.replace("ÉTÉ", "été"));
         let read = || [a, b].map(|at| {
             let query = Cells { interest: Interest::Area(Area(at, at)) };
             let reply = page.port.ask(query.request(), page::BUDGET).unwrap();

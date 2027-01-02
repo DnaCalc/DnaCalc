@@ -463,7 +463,8 @@ mod tests {
             let start = marked.find('[').unwrap();
             let len = marked.find(']').unwrap() - start - 1;
             let formula = marked.replace(['[', ']'], "");
-            evaluable(&formula, &parse_formula(&formula), start, &formula[start..start + len])
+            let at = formula[..start].encode_utf16().count();
+            evaluable(&formula, &parse_formula(&formula), at, &formula[start..start + len])
                 .map_err(|reason| reason.split(' ').next().unwrap().to_owned())
         };
         let waits = |name: &str| Err(name.to_owned());
@@ -478,6 +479,9 @@ mod tests {
             ("=LAMBDA(x,[LAMBDA(x,x+1)(2)]+x)(11)", Ok("=LAMBDA(x,x+1)(2)".to_owned())),
             ("=LAMBDA(x,[LET(x,3,x)]+x)(11)", Ok("=LET(x,3,x)".to_owned())),
             ("=LAMBDA(x,[LET(x,x,x)])(11)", waits("x")),
+            // The same name in other capitals, as a person types it.
+            ("=LET(été,11,[ÉTÉ])", Ok("=LET(été,11,ÉTÉ)".to_owned())),
+            ("=LAMBDA(été,LET(nests,ÉTÉ,[nests]))(11)", waits("été")),
         ] {
             assert_eq!(read(marked), expected, "{marked}");
         }
