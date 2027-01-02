@@ -104,6 +104,12 @@ struct Client {
 }
 
 fn client() -> Client {
+    let heard = Rc::new(Heard::default());
+    let (model, runtime, disk) = program(heard.clone());
+    Client { model, runtime, disk, heard }
+}
+
+fn program(events: Rc<dyn EventSource>) -> (ProgramAutomation, Rc<HostRuntime>, Disk) {
     let disk = Disk::default();
     let runtime = HostRuntime::new();
     let (read, write) = (disk.clone(), disk.clone());
@@ -122,15 +128,14 @@ fn client() -> Client {
             context: Default::default(),
         },
     );
-    let heard = Rc::new(Heard::default());
     let model = ProgramAutomation::new(
         &runtime,
         Rc::new(Program { disk: disk.clone(), events: Cell::new(true) }),
         Box::new(disk.clone()),
         CallerContext::new(Actor::Face, Grant::new(MacroSecurity::Unguarded, FileOrigin::Local)),
-        heard.clone(),
+        events,
     );
-    Client { model, runtime, disk, heard }
+    (model, runtime, disk)
 }
 
 impl Client {
@@ -482,5 +487,139 @@ fn a_macro_turns_design_mode_on_and_off() {
     for expected in [0, -1, 0] {
         assert!(matches!(state(), Ok(AutoValue::I4(now)) if now == expected), "{:?}", state());
         client.call(&button, "Execute", "call", vec![]).unwrap();
+    }
+}
+
+/// Calls members of the workbook of each `SheetCalculate`, as a handler of a program does.
+#[derive(Default)]
+struct Closes {
+    model: RefCell<std::rc::Weak<ProgramAutomation>>,
+    calls: RefCell<Vec<(&'static str, Vec<AutoValue>)>>,
+    answers: RefCell<Vec<Reply>>,
+    heard: RefCell<Vec<String>>,
+    /// How many closes are cancelled.
+    cancels: Cell<u32>,
+}
+
+impl EventSource for Closes {
+    fn raise_with_cancel(&self, source: &ObjectRef, interface: &str, event: &str, args: &[AutoValue], cancel: &mut bool) -> Result<(), AutoError> {
+        if interface == "AppEvents" && event == "WorkbookBeforeClose" && self.cancels.get() > 0 {
+            self.cancels.set(self.cancels.get() - 1);
+            *cancel = true;
+        }
+        self.raise(source, interface, event, args)
+    }
+
+    fn raise(&self, source: &ObjectRef, interface: &str, event: &str, args: &[AutoValue]) -> Result<(), AutoError> {
+        if interface != "AppEvents" {
+            return Ok(());
+        }
+        self.heard.borrow_mut().push(event.into());
+        let Some(model) = self.model.borrow().upgrade().filter(|_| event == "SheetCalculate") else { return Ok(()) };
+        let Some(AutoValue::Object(sheet)) = args.first() else { panic!("{source:?}: {args:?}") };
+        let Ok(AutoValue::Object(book)) = AddinObjects::member(&*model, sheet, "Parent", "get", vec![]) else { panic!("no workbook") };
+        for (member, args) in self.calls.take() {
+            let answer = match member {
+                "Workbooks.Close" => {
+                    let Ok(AutoValue::Object(books)) = AddinObjects::member(&*model, &model.application(), "Workbooks", "get", vec![]) else {
+                        panic!("no workbooks")
+                    };
+                    AddinObjects::member(&*model, &books, "Close", "call", args)
+                }
+                _ => AddinObjects::member(&*model, &book, member, "call", args),
+            };
+            self.answers.borrow_mut().push(answer);
+        }
+        // The handler still has it.
+        self.answers.borrow_mut().push(AddinObjects::member(&*model, &book, "Name", "get", vec![]));
+        Ok(())
+    }
+}
+
+/// A program closes a workbook in a handler of its event: it closes when the call that raised the event ends (dc-gfzd1).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_gfzd1__a_workbook_closed_in_its_own_event_closes_after_it() {
+    let (yes, no) = (AutoValue::Bool(true), AutoValue::Bool(false));
+    for (calls, kept) in [
+        (vec![("Close", vec![no.clone()])], 1.),
+        (vec![("Close", vec![yes.clone()])], 5.),
+        (vec![("Save", vec![]), ("Close", vec![no.clone()])], 5.),
+        (vec![("Close", vec![no.clone()]), ("Close", vec![no])], 1.),
+    ] {
+        let closes = Rc::new(Closes::default());
+        let (model, runtime, disk) = program(closes.clone());
+        let model = Rc::new(model);
+        let on = |target: &ObjectRef, member: &str, how: &str, args: Vec<AutoValue>| AddinObjects::member(&*model, target, member, how, args);
+        let object = |reply: Reply| match reply {
+            Ok(AutoValue::Object(object)) => object,
+            other => panic!("{other:?}"),
+        };
+        let books = object(on(&model.application(), "Workbooks", "get", vec![]));
+        let cell = |address: &str| object(on(&model.application(), "Range", "get", vec![AutoValue::text(address)]));
+        object(on(&books, "Add", "get", vec![]));
+        let other = runtime.active_workbook();
+        let book = object(on(&books, "Add", "get", vec![]));
+        on(&cell("A1"), "Value", "put", vec![AutoValue::R8(1.)]).unwrap();
+        on(&cell("A2"), "Value", "put", vec![AutoValue::text("=A1+1")]).unwrap();
+        on(&book, "SaveAs", "call", vec![AutoValue::text("/a.xlsx")]).unwrap();
+
+        let (name, count) = (format!("{calls:?}"), calls.len());
+        closes.heard.take();
+        *closes.calls.borrow_mut() = calls;
+        *closes.model.borrow_mut() = Rc::downgrade(&model);
+        on(&cell("A1"), "Value", "put", vec![AutoValue::R8(5.)]).unwrap();
+        *closes.model.borrow_mut() = Default::default();
+
+        let answers = closes.answers.take();
+        assert!(answers.iter().all(Result::is_ok), "{name}: {answers:?}");
+        assert!(answers.len() > count && matches!(answers.last(), Some(Ok(AutoValue::Text(_)))), "{name}: {answers:?}");
+        assert!(matches!(on(&books, "Count", "get", vec![]), Ok(AutoValue::I4(1))), "{name}");
+        assert_eq!(runtime.active_workbook(), other, "{name}");
+        let heard = closes.heard.take();
+        assert_eq!(heard.iter().filter(|event| *event == "WorkbookBeforeClose").count(), 1, "{name}: {heard:?}");
+        assert!(matches!(on(&book, "Name", "get", vec![]), Err(AutoError::Disconnected)), "{name}");
+
+        // What the file has.
+        assert!(disk.exists("/a.xlsx"));
+        object(on(&books, "Open", "get", vec![AutoValue::text("/a.xlsx")]));
+        let value = on(&cell("A1"), "Value2", "get", vec![]);
+        assert!(matches!(value, Ok(AutoValue::R8(value)) if value == kept), "{name}: {value:?}");
+    }
+}
+
+/// `Workbooks.Close` in a handler closes them all, and a handler of `WorkbookBeforeClose` can keep one that waited.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_gfzd1__all_workbooks_close_in_an_event_and_a_close_that_waits_can_be_cancelled() {
+    for (member, cancels, left) in [("Workbooks.Close", 0, 0), ("Close", 1, 2)] {
+        let closes = Rc::new(Closes::default());
+        let (model, runtime, _) = program(closes.clone());
+        let model = Rc::new(model);
+        let object = |target: &ObjectRef, member: &str, how: &str, args: Vec<AutoValue>| {
+            match AddinObjects::member(&*model, target, member, how, args) {
+                Ok(AutoValue::Object(object)) => object,
+                other => panic!("{member}: {other:?}"),
+            }
+        };
+        let app = model.application();
+        let books = object(&app, "Workbooks", "get", vec![]);
+        object(&books, "Add", "get", vec![]);
+        object(&books, "Add", "get", vec![]);
+        let cell = object(&app, "Range", "get", vec![AutoValue::text("A1")]);
+        let put = |value: &str| AddinObjects::member(&*model, &cell, "Value", "put", vec![AutoValue::text(value)]).unwrap();
+        *closes.calls.borrow_mut() = vec![(member, vec![])];
+        closes.cancels.set(cancels);
+        *closes.model.borrow_mut() = Rc::downgrade(&model);
+        put("=1+1");
+        *closes.model.borrow_mut() = Default::default();
+        let answers = closes.answers.take();
+        assert!(answers.len() > 1 && answers.iter().all(Result::is_ok), "{member}: {answers:?}");
+        assert_eq!(runtime.open_workbook_ids().len(), left, "{member}");
+        // A close that was cancelled is not tried again.
+        if left > 0 {
+            put("=2+2");
+            assert_eq!(runtime.open_workbook_ids().len(), left, "{member}");
+        }
     }
 }
