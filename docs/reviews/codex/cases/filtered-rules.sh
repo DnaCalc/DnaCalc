@@ -225,9 +225,125 @@ fn review_theme_rows() {
     }
     assert!(missed.is_empty(), "Paste did not reach the expected rows: {missed:?}");
 }
+
+// In a single command the two columns must agree on which rows to leave alone.
+#[test]
+fn review_fixed_rows() {
+    use calc_skin::{Change, Interest, ModelChange, Provenance, SelectionCause,
+        WorkbookPort, query::{Cells, Query}};
+
+    let mut changed = Vec::new();
+    for (method, fixed) in [("paste", false), ("fill", false), ("separate", true),
+                            ("paste", true), ("fill", true)] {
+        let p = Page::open();
+        let held = clipboard(&p);
+        let press = |key| {
+            assert!(p.press(key, Focus::Stage));
+            p.settle();
+        };
+        let change = |op| {
+            dna_kit::changes::submit(p.session, "Bird counts", vec![Change::Model(op)], || {}).unwrap();
+            p.settle();
+        };
+        let filter = |clear| change(ModelChange::SetColumnFilter {
+            at: p.at(1, 1), values: if clear { vec![] } else { vec!["Lake".into()] }, blank: false, clear,
+        });
+        for (i, site) in ["Site", "Lake", "Lake", "Grove", "Lake"].into_iter().enumerate() {
+            enter(&p, i as u32 + 1, 1, site);
+        }
+        enter(&p, 1, 2, "First");
+        enter(&p, 1, 3, "Second");
+        enter(&p, 2, 4, "11");
+        if fixed {
+            select(&p, (2, 2), (2, 2));
+            p.session.edit_text("=$D$2".into());
+            assert!(p.press("Ctrl+Shift+Enter", Focus::Editor));
+            p.settle();
+        } else {
+            enter(&p, 2, 2, "=$D$2");
+        }
+        enter(&p, 2, 3, "=$D$2");
+        for r in 3..=5 {
+            for c in 2..=3 { enter(&p, r, c, "11"); }
+        }
+        enter(&p, 1, 5, "=SUM(B3:B5)");
+        enter(&p, 1, 6, "=SUM(C3:C5)");
+        change(ModelChange::ToggleAutoFilter { selected: Area(p.at(1, 1), p.at(5, 3)) });
+        filter(false);
+        let read = |hidden| {
+            let q = Cells { interest: Interest::Area(Area(p.at(1, 2), p.at(5, 6))) };
+            let cells = Cells::decode(p.port.ask(q.request(), page::BUDGET).unwrap()).unwrap().body.cells;
+            let cell = |r, c| cells.iter().find(|x| x.at == p.at(r, c)).unwrap();
+            let source = p.at(2, 2).cell().unwrap();
+            p.host.read_session(|s| {
+                let g = s.host().sheet_geometry(source.sheet()).unwrap();
+                assert_eq!([3, 4, 5].map(|r| g.row_hidden(r)), [false, hidden, false]);
+                let array = s.host().model().definitions().array_containing(source);
+                assert_eq!(array.map(|a| a.kind()), fixed.then_some(calc_host::ArrayKind::Legacy));
+            }).unwrap();
+            [2, 3].map(|col| {
+                let sum = cell(1, col + 3);
+                assert!(matches!(sum.shown.provenance, Provenance::Calculated { .. }));
+                let values = [3, 4, 5].map(|r| cell(r, col).shown.value.display().parse::<u32>().unwrap());
+                assert_eq!(sum.shown.value.display(), values.iter().sum::<u32>().to_string());
+                ([3, 4, 5].map(|r| cell(r, col).input.clone()), values)
+            })
+        };
+        let before = read(true);
+        if method == "fill" {
+            select(&p, (2, 2), (5, 3));
+            press("Ctrl+d");
+        } else {
+            let transfer = |r| {
+                select(&p, (2, 2), (2, 3));
+                press("Ctrl+C");
+                let text = held.borrow().clone().unwrap();
+                assert_eq!(text, "11\t11\r\n");
+                select(&p, (r, 2), (r, 2));
+                press("Shift+ArrowRight");
+                if method == "paste" { press("Shift+ArrowDown"); }
+                let last = if method == "paste" { 5 } else { r };
+                assert_eq!(selected(&p), [Area(p.at(r, 2), p.at(last, 3))]);
+                paste(&p, &text);
+            };
+            transfer(3);
+            if method == "separate" { transfer(5); }
+        }
+        assert!(p.session.last_refusal().is_none());
+        let after = read(true);
+        assert!(after.iter().all(|(_, v)| *v == [11; 3]));
+        let moves = if method == "separate" { 2 } else { 1 };
+        for _ in 0..moves { press("Ctrl+z"); }
+        assert_eq!(read(true), before);
+        for _ in 0..moves { press("Ctrl+y"); }
+        assert_eq!(read(true), after);
+        let reopen = || {
+            let mut bytes = vec![];
+            p.host.with_session(SelectionCause::Open, |s| s.save_copy(&Default::default(), &mut bytes).unwrap());
+            p.session.open("Birds.xlsx".into(), bytes);
+            p.settle();
+        };
+        reopen();
+        assert_eq!(read(true), after);
+        filter(true);
+        assert_eq!(read(false), after);
+        enter(&p, 2, 4, "47");
+        let end = read(false);
+        reopen();
+        assert_eq!(read(false), end);
+        println!("{method}, fixed B2 {fixed}: {end:?}");
+        for (inputs, values) in end {
+            if inputs[1] != "11" || values != [47, 11, 47] {
+                changed.push((method, fixed, inputs, values));
+            }
+        }
+    }
+    assert!(changed.is_empty(), "A filtered count changed: {changed:?}");
+}
 RS
 case ${2:-ordinary} in
     ordinary) run_case filtered_rules review_filtered_rules ;;
     theme) run_case filtered_rules review_theme_rows ;;
-    *) echo 'Choose ordinary or theme.' >&2; exit 2 ;;
+    fixed) run_case filtered_rules review_fixed_rows ;;
+    *) echo 'Choose ordinary, theme or fixed.' >&2; exit 2 ;;
 esac

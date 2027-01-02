@@ -8,6 +8,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
+| Open | [Paste and Fill Down overwrite hidden counts from a fixed array](fixed-rows.md). One paste changes only half a filtered row. Reversing two pastes gives 704 or 3,008 instead of 1,856 | DNA Calc 31541a0e6, a9eceaee9 |
 | Open | [Enter on an unchanged formula switches table columns](shown-field.md) when the headings differ by a nonbreaking space. The first row can look right while 32 added rows give a total of 726 instead of 1,878 | DNA Calc 0ed078a29, b66f46f90, 3c1c35be0, 9b7abea52, 10abf90b0 |
 | Open | [INDIRECT reads one site's count four times](relative-band.md) when a name refers to a relative whole row or column. Both totals can show 116. After one edit the total reopens at 164 instead of 128 | DNA Calc 8b96da2b2, e89f91945, 2ed9a60e5, b66f46f90, 9b7abea52, 10abf90b0 |
 | Open | [All using source theme skips a formula on a filtered row](theme-rows.md). After one edit the total is 105 instead of 141. Transposing the same single cell puts the formula in every row | DNA Calc 10abf90b0, 31541a0e6 |
@@ -374,6 +375,23 @@ cp "$cases"/Empty.{tla,cfg} target/empty-table/
 EMPTY_TABLE="$PWD/target/empty-table/orders.dump" bash "$cases/entry.sh" handoff::empty::refill target/empty-table
 ```
 
+### Can a growing spill overwrite a fixed array?
+
+A two-cell `SEQUENCE` starts at C1 or D1. Growing to four cells would hit the fixed array C3:D4. Even if the spill misses the formula cell C3, it must stop at the other column. The anchor must show `#SPILL!`, the second cell must clear, and the fixed array must keep all four results. Shrinking must bring the two cells back.
+
+[Boundary](cases/Boundary.tla) tries 60 orders of two size changes, two independent count edits and a save. It starts at both sizes in both columns. [Lean](cases/Boundary.lean) checks a weighted sum that distinguishes a swap of the first two counts. TLC checked 2,484 states. With `Blind = TRUE` it modelled checking only C3 during growth. After just one size change D3 incorrectly became 13. When fed that faulty model's predictions, the [native replay](cases/handoff/boundary.rs) rejected 23 at D1 after the two edits, growth and Save. DNA Calc correctly returned `#SPILL!`.
+
+**The replay passed all 240 trials on both 31541a0e6 and a9eceaee9.** Each run included 384 cancellations, 48 saves during calculation and 480 single-thread rebuilds of saved copies. With thresholds lowered, workers evaluated 4,080 dependents during full calculations. The model checks completion assuming a pending calculation eventually runs. Only the replay exercises actual workers and cancellation.
+
+```sh
+cases=docs/reviews/codex/cases
+lean "$cases/Boundary.lean"
+mkdir -p target/boundary
+cp "$cases"/Boundary.{tla,cfg} target/boundary/
+(cd target/boundary && tlc -workers 1 -dump orders Boundary.tla)
+BOUNDARY_DUMP="$PWD/target/boundary/orders.dump" bash "$cases/entry.sh" handoff::boundary::grow target/boundary
+```
+
 ## Follow-ups to recorded differences
 
 All three cases passed on January 1 after the repairs to [SCAN](https://github.com/DnaCalc/DnaCalc/commit/0761021e890d0b9c105d6a83cd10c97d737608b1), [iteration](https://github.com/DnaCalc/DnaCalc/commit/4b42de8446b7d0a58f7a4b9feb8027cf6be06236) and [spill placement](https://github.com/DnaCalc/DnaCalc/commit/d964ab0764a2ed59e3cb614102183f4ca8de3610).
@@ -388,6 +406,7 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [Does a fixed array change which rows get a formula?](excel-questions/filtered-rules.md#does-a-fixed-array-change-which-rows-get-a-formula)
 - [Does Transpose change which rows get a single formula with All using source theme?](excel-questions/filtered-rules.md#does-transpose-change-which-rows-get-a-single-formula)
 - [Does Delete move a sparkline along with the formula?](excel-questions/shift-line.md)
 - [Does Enter keep a nonbreaking space in a table heading?](excel-questions/resized-count.md#does-enter-keep-a-nonbreaking-space)

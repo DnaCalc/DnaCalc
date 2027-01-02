@@ -16,3 +16,9 @@ Use a new worksheet in Excel for Windows. Record the build, region, selection, a
 Use the same sites but no notes or formatting. Put 11 in D2, `=$D$2` in B2 and literal 11 in B3:B5. Put `=SUM(B3:B5)` in E1. Filter to Lake. Copy B2 and select B3:B5 with Shift+Down from B3. Confirm the selection.
 
 In the Ctrl+Alt+V dialog choose **All using source theme**. Record B4's formula and the sum after reopening, removing the filter and changing D2 to 47. Repeat with Transpose on, then with Formulas, plain All and ordinary Paste. Does one cell transposed have a different set of destinations? Record the build, region and any refusal. [DNA Calc comparison](../theme-rows.md)
+
+## Does a fixed array change which rows get a formula?
+
+Use the same sites. Put `First` and `Second` in B1:C1 and 11 in D2. Enter `=$D$2` in B2 with Ctrl+Shift+Enter and in C2 with Enter. Check that only B2 is a fixed array. Put the number 11 throughout B3:C5. Filter A1:C5 to Lake. Copy B2:C2, select B3 and press Shift+Right then Shift+Down. Record the selection. Use ordinary Ctrl+V.
+
+Undo, redo, save as XLSX, reopen and clear the filter. Which of B4 and C4 now contain formulas? Record both numbers after changing D2 to 47. Repeat with Fill Down on B2:C5, then with both formulas entered normally. Also try B2 alone over B3:B5 with 29 in B4. Record any refusal, the Windows Excel build and region. [DNA Calc comparison](../fixed-rows.md)
