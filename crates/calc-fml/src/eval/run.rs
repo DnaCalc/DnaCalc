@@ -2042,17 +2042,13 @@ impl Run<'_, '_> {
         // The arguments are read where they lie and admitted into the call's own argument list;
         // the stack loses them only when the call completes (see [`ResumePoint`]).
         let start = self.stack.len() - argc;
-        let refused_blank = self.stack[start..]
-            .iter()
-            .position(|value| matches!(value.core_ref(), CoreRef::Empty))
-            .filter(|blank| !self.stack[start..start + blank].iter().any(|value| value.as_error().is_some()))
-            .and_then(|blank| {
-                (blank..argc).find(|&index| {
-                    matches!(self.stack[start + index].core_ref(), CoreRef::Empty)
-                        && calc_catalogue::arguments::refuses_a_blank_value(target.0.spelling(), index, argc)
-                })
-            });
-        let mut refusal = WorksheetErrorCode::Value;
+        let refused_blank = (0..argc)
+            .find(|&index| {
+                matches!(self.stack[start + index].core_ref(), CoreRef::Empty)
+                    && calc_catalogue::arguments::refuses_a_blank_value(target.0.spelling(), index, argc)
+            })
+            .filter(|blank| !self.stack[start..start + blank].iter().any(|value| value.as_error().is_some()));
+        let mut refusal = None;
         if let Some(blank) = refused_blank
             && calc_catalogue::arguments::compares_two_lists(target.0.spelling())
         {
@@ -2061,7 +2057,7 @@ impl Run<'_, '_> {
                     && matches!(reference.areas(), [area] if area.cell_count() == 1)
                     && let Some(error) = self.reader.value_of(reference)?.as_error()
                 {
-                    refusal = error;
+                    refusal = Some(error);
                     break;
                 }
             }
@@ -2078,8 +2074,11 @@ impl Run<'_, '_> {
             }
         };
         if let Some(blank) = refused_blank {
-            let error = CalcValue::error(refusal);
-            if !lifted {
+            let error = CalcValue::error(refusal.unwrap_or(WorksheetErrorCode::Value));
+            // With the error of a cell before it, the call reads its arguments in their order all the same: the text in
+            // `=FORECAST("x",A1,+B1)` is #VALUE! before the #N/A in A1 (Excel 16.0.20729,
+            // docs/reviews/smart-fuzzer/text-target.md).
+            if !lifted && refusal.is_none() {
                 arguments.clear();
                 *self.arguments = arguments;
                 self.show_call(target, synthetic);
