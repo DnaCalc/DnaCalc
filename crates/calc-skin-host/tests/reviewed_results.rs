@@ -2888,3 +2888,166 @@ fn a_fill_takes_links_and_no_notes() {
         assert!(book.host().model().cell(key(4)).is_some());
     });
 }
+
+/// The review's skip-line.md.
+#[test]
+fn skipped_cells_keep_their_sparklines() {
+    let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut results = Vec::new();
+    for wide in [false, true] {
+        let (h, s) = blank();
+        let p = connect(&h);
+        let mut edit = edits(&h, &p);
+        let at = |r, c| Key(s.0, s.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        let mut data = vec![put(2, 4, "47"), put(5, 4, "17"), put(5, 5, "31"), put(5, 7, "=SUM(D5:E5)")];
+        for r in [2, 5, 6] {
+            data.extend([put(r, 1, "29"), put(r, 2, "29"), put(r, 3, "47")]);
+        }
+        edit(data).unwrap();
+        for (row, series) in [(2, 2), (5, 6)] {
+            edit(vec![Change::Model(ModelChange::InsertSparklines {
+                data: Area(at(series, 1), at(series, 3)), cells: Area(at(row, 4), at(row, 4)), kind: SparklineKind::Line,
+            })]).unwrap();
+        }
+        let read = |host: &SkinHost| host.read_session(|b| {
+            let sheet = b.host().sheets()[0].id();
+            assert_eq!(calculated(b, CellKey::new(sheet, 5, 7).unwrap()), 78.);
+            b.host().sparklines(sheet).into_iter().flat_map(|(_, lines)| lines)
+                .find(|line| line.cell == CellKey::new(sheet, 5, 4).unwrap()).unwrap().values
+        }).unwrap();
+        let workbook = p.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+        let from = Area(at(2, 4), at(2, if wide { 5 } else { 4 }));
+        p.run(Operation::CopyCells { workbook, copy: 1, from }).unwrap();
+        edit(vec![Change::Model(ModelChange::PasteCopied {
+            copy: 1, to: Area(at(5, 4), at(5, 4)),
+            contents: PasteContents::Special { part: PastePart::All, transpose: false, skip_blanks: true, arithmetic: None },
+        })]).unwrap();
+        assert_eq!(read(&h), [29., 29., 47.].map(Some));
+        let back = reopen_survey(&h);
+        let port = connect(&back);
+        edits(&back, &port)(vec![put(5, 3, "11")]).unwrap();
+        let line = read(&back);
+        println!("Include blank E2: {wide}. After changing C5, D5 shows {line:?}");
+        assert_eq!(read(&reopen_survey(&back)), line);
+        results.push(line);
+    }
+    assert_eq!(results, vec![vec![Some(29.), Some(29.), Some(11.)]; 2]);
+}
+
+/// The review's split-guard.md.
+#[test]
+fn fields_ask_before_they_take_data() {
+    let mut results = Vec::new();
+    for spill in [false, true] {
+        for count in [29, 76] {
+            let (h, s) = blank();
+            let p = h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+            let mut edit = edits(&h, &p);
+            let at = |r, c| Key(s.0, s.1, r, c);
+            let put = |r, c, text: &str| Change::Model(ModelChange::Enter {
+                at: at(r, c), text: text.into(), over: false,
+            });
+            let mut data = vec![put(1, 1, &format!("Lake;{count}")), put(1, 5, "=SUM(C2:C3)"), put(2, 5, "=COUNT(C2:C3)")];
+            if spill {
+                data.push(put(1, 3, "=SEQUENCE(3,1,11,18)"));
+            } else {
+                data.extend([put(1, 3, "=11"), put(2, 3, "=29"), put(3, 3, "=47")]);
+            }
+            edit(data).unwrap();
+            let read = |book: &SkinHost| book.read_session(|b| {
+                let key = |r, c| CellKey::new(b.host().sheets()[0].id(), r, c).unwrap();
+                (calculated(b, key(1, 5)), calculated(b, key(2, 5)), b.host().blocked_spill_area(key(1, 3)).is_some())
+            }).unwrap();
+            let original = (76., 2., false);
+            assert_eq!(read(&h), original);
+            let result = edit(vec![Change::Model(ModelChange::SplitText {
+                column: Area(at(1, 1), at(1, 1)), to: at(2, 2), replace: false,
+                split: TextSplit::Delimited { delimiters: ";".into(), join: false, qualifier: Some('"') },
+                reads: vec![],
+            })]);
+            // A spill isn't asked about: a part of it doesn't change (Excel 16.0.20729, set 37).
+            let says = if spill { "You can't change part of an array." } else { SPLIT_REPLACES };
+            let stopped = matches!(&result, Err(Refusal::Excel { reason }) if reason == says);
+            let after = read(&h);
+            println!("spill={spill} Lake;{count}: {result:?}, sum, count and blocked {after:?}");
+            if result.is_ok() {
+                p.run(Operation::Undo).unwrap(); while h.advance() {}
+                assert_eq!(read(&h), original);
+                p.run(Operation::Redo).unwrap(); while h.advance() {}
+                assert_eq!(read(&h), after);
+            }
+            assert_eq!(read(&reopen_survey(&h)), after);
+            results.push((stopped, after));
+        }
+    }
+    assert_eq!(results, vec![(true, (76., 2., false)); 4]);
+}
+
+/// The review's released-rows.md.
+#[test]
+fn an_entry_below_a_shortened_spill_is_saved() {
+    use calc_host::{CalcMode, SkinIntent, SpreadsheetFormat};
+    let classic = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let put = |s: Sheet, r, c, text: &str| Change::Model(ModelChange::Enter {
+        at: Key(s.0, s.1, r, c), text: text.into(), over: false,
+    });
+    let (start, s) = blank();
+    let mut entries = vec![put(s, 1, 1, "4"), put(s, 2, 1, "11"),
+        put(s, 1, 2, "=SEQUENCE(A1,1,A2,18)"), put(s, 1, 3, "=SUM(B1:B4)")];
+    entries.extend((1..=63).map(|r| put(s, r, 4, &format!("=A2+{r}"))));
+    edits(&start, &classic(&start))(entries).unwrap();
+    let mut base = Vec::new();
+    start.with_session(SelectionCause::Open, |b| b.save_copy(&Default::default(), &mut base).unwrap());
+    let sum = |b: &HostSession| calculated(b, CellKey::new(b.host().sheets()[0].id(), 1, 3).unwrap());
+    let reopen = |bytes: Vec<u8>| {
+        let mut b = HostSession::open(Arc::new(MemorySource::new(bytes)), &Default::default(), Default::default())
+            .map_err(|e| format!("{e:?}"))?;
+        assert!(b.dispatch(SkinIntent::Rebuild).accepted());
+        while b.has_pending_calculation() { b.advance_calculation(); }
+        Ok::<_, String>(sum(&b))
+    };
+    let early = ["97", "=97"].map(|entry| {
+        let window = WireSession::open_blank(Default::default()).unwrap();
+        let h = window.host();
+        h.follow_active_workbook();
+        let p = classic(h);
+        p.welcome().unwrap();
+        let open = WorkbookRequest::Open { name: "Birds.xlsx".into() };
+        let reply = p.handle(Packet { envelope: Envelope::new(1, Message::WorkbookRequest(open)), bytes: Some(base.clone()) });
+        assert!(matches!(reply.envelope.message, Message::WorkbookReply(WorkbookReply::Stamp(_))));
+        h.set_file_location("Birds.xlsx".into());
+        settle(&window);
+        let s = h.read_session(|b| {
+            assert_eq!(b.calc_mode(), CalcMode::Automatic);
+            assert_eq!(sum(b), 152.);
+            Sheet::of(b.host().sheets()[0].id())
+        }).unwrap();
+        let save = || {
+            let mut bytes = Vec::new();
+            assert!(h.save_as("Birds.xlsx", SpreadsheetFormat::Xlsx, |data| { bytes = data.to_vec(); Ok(()) }).unwrap());
+            bytes
+        };
+        let mut edit = edits(h, &p);
+        edit(vec![put(s, 1, 1, "2")]).unwrap();
+        assert_eq!(h.read_session(sum).unwrap(), 40.);
+        edit(vec![put(s, 3, 2, entry)]).unwrap();
+        assert_eq!(reopen(save()), Ok(137.));
+        let stamp = p.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        p.commit(Batch {
+            id: "3".into(), workbook: Some(stamp.workbook), base: Some(stamp.model),
+            expects: vec![], selection_seq: None, label: None, changes: vec![put(s, 2, 1, "13")],
+        }).unwrap();
+        // Save between calculation turns. Do not finish the calculation until we have the bytes.
+        assert!(h.has_pending_calculation());
+        let first = save();
+        settle(&window);
+        assert_eq!(h.read_session(sum).unwrap(), 141.);
+        assert!(!h.file().unwrap().unsaved);
+        assert_eq!(reopen(save()), Ok(141.));
+        let result = reopen(first);
+        println!("B3 {entry}: first save 137, second save {result:?}, after completion 141");
+        result
+    });
+    assert_eq!(early, [Ok(141.), Ok(141.)]);
+}

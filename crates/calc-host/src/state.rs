@@ -344,6 +344,8 @@ pub struct HostState {
     pub(crate) observe_requested_calculation: bool,
     pub(crate) calculation_source: Option<calc_engine::contract::CommandId>,
     pub(crate) calculation_cancelled: bool,
+    /// The revision whose commit is not calculated, and how many formulas it left ([`HostState::calculation_waits`]).
+    pub(crate) waits_at: Option<(AuthoredRevision, usize)>,
     /// The latest [`crate::recalc::MOST_CALC_EVENTS`] at least, and no more than twice as many.
     pub(crate) calc_events: Vec<calc_engine::CalcEvent>,
     pub(crate) last_calculation_admission: Option<calc_engine::contract::AdmissionReceipt>,
@@ -995,6 +997,7 @@ impl HostState {
             observe_requested_calculation: false,
             calculation_source: None,
             calculation_cancelled: false,
+            waits_at: None,
             application_mode: Default::default(),
             mode_followed: None,
             resume_requested: false,
@@ -1391,9 +1394,16 @@ impl HostState {
         }
         self.calculate_requested
             || !self.calculation_cancelled
+                && !self.calculation_waits()
                 && self.calc_mode() != CalcMode::Manual
                 && self.last_failure.is_none()
                 && (self.formulas_need_calculation() || self.resumes())
+    }
+
+    /// Whether what the last commit made pending is left for the next commit or Calculate, under Automatic calculation too.
+    /// Anything else that asks for a calculation, such as a value a server sends, calculates it all.
+    pub(crate) fn calculation_waits(&self) -> bool {
+        self.waits_at.is_some_and(|(revision, left)| revision == self.model.revision() && left == self.engine.pending().count())
     }
 
     /// Whether a Calculate Now waits for the calculation that runs: another one asked for meanwhile is the same.

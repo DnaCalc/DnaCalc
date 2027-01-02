@@ -217,8 +217,8 @@ impl HostState {
         let cut = cut && own;
         let same_sheet = own && from.sheet() == to.sheet();
         let mut original = if same_sheet || cut { self.merged_areas(from.sheet()) } else { Vec::new() };
-        // One row copied to several leaves the rows that a filter hides as they are.
-        let hidden = if !cut && !transpose && snapshot.named_area().row_count() == 1 { crate::paste::rows_left_out(self, to) } else { Default::default() };
+        // An ordinary paste of one row to several leaves the rows that a filter hides as they are.
+        let hidden = if !cut && !transpose && crate::paste::leaves_hidden_rows(mode, snapshot.named_area()) { crate::paste::rows_left_out(self, to) } else { Default::default() };
         let stays = |rect: GridArea| (rect.first().row()..=rect.last().row()).all(|row| hidden.contains(&row));
         let mut moved = Vec::new();
         let (height, width) = if transpose {

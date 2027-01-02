@@ -1,13 +1,12 @@
 //! dc-ndi (D1): authored formulas and values saved in Excel's file form: function prefixes,
 //! LET/LAMBDA parameters, the spill and intersection operators, dynamic arrays with their cell
 //! metadata (found, appended to a metadata part, or added with a new part), and error constants
-//! Excel cannot hold refused.
+//! as Excel holds them.
 
 mod cdoc_m1_1_support;
 
 use calc_doc::model::value::WorksheetErrorCode;
-use calc_doc::model::{ArrayKind, CellInput, OpBatch, WorkbookOp};
-use calc_doc::{EditError, prepare_edit};
+use calc_doc::model::{ArrayKind, CellInput, WorkbookOp};
 use cdoc_m1_1_support::d1::*;
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -166,17 +165,6 @@ fn d1_authoring__error_constants_are_written_as_excel_holds_them() {
         at: at(calc, "Z9"),
         input: CellInput::Error(code),
     };
-    // The value metadata of #BUSY! is not known.
-    let code = WorksheetErrorCode::Busy;
-    let model = loaded.model();
-    let batch = OpBatch {
-        base: model.revision(),
-        operations: vec![set(code)],
-    };
-    assert_eq!(
-        prepare_edit(model, &batch).map(|_| ()),
-        Err(EditError::ErrorConstant { operation: 0, code })
-    );
     // A pasted value can be a newer error (Excel 16.0.20625, dc-v3ikr.56).
     for code in [
         WorksheetErrorCode::Spill,
@@ -185,12 +173,27 @@ fn d1_authoring__error_constants_are_written_as_excel_holds_them() {
         WorksheetErrorCode::Blocked,
         WorksheetErrorCode::Connect,
         WorksheetErrorCode::GettingData,
+        WorksheetErrorCode::Busy,
     ] {
         let (saved, _) = save_model(&loaded, &edited(&loaded, vec![set(code)]));
         let again = load(&saved);
         let read = again.model().cell(at(sheet(&again, "Calc"), "Z9"));
         assert_eq!(read, Some(&CellInput::Error(code)));
     }
+    // #BUSY! has the error type that Excel for Mac 16.118 writes for one typed in a cell.
+    let (saved, _) = save_model(&loaded, &edited(&loaded, vec![set(WorksheetErrorCode::Busy)]));
+    let values = part_text(&saved, "xl/richData/rdrichvalue.xml");
+    assert!(values.contains("<v>15</v>"), "{values}");
+    // A formula whose value is #BUSY! may still wait for it, and is written without one, as before.
+    let input = formula("1+1");
+    let model = edited(&loaded, vec![WorkbookOp::SetCell { at: at(calc, "Z9"), input }]);
+    let values = std::collections::BTreeMap::from([(at(calc, "Z9"), calc_doc::model::CachedValue::Error(WorksheetErrorCode::Busy))]);
+    let mut saved = Vec::new();
+    let prepared = calc_doc::prepare_save(&loaded.snapshot_with_values(&model, values), &calc_doc::SavePolicy::default()).unwrap();
+    calc_doc::write(prepared, &mut saved).unwrap();
+    let sheet_part = part_text(&saved, "xl/worksheets/sheet2.xml");
+    assert!(sheet_part.contains(r#"<c r="Z9"><f>1+1</f></c>"#), "{sheet_part}");
+    assert!(!part_text(&saved, "xl/richData/rdrichvalue.xml").contains("<v>15</v>"));
     // The classic errors are written as their literals.
     let model = edited(
         &loaded,

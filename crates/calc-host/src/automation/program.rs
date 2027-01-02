@@ -235,6 +235,12 @@ impl ProgramAutomation {
 
     /// `Workbook.Save`, `SaveAs`, `SaveCopyAs` and `Saved` (saving.rs).
     fn save(&self, id: u64, call: &Call<'_>) -> Reply {
+        let model = self.book(id)?.model;
+        // An event of the workbook is being delivered: its loan serves.
+        if model.is_lent() {
+            let saved = model.with_lent_session(|session| super::saving::book_file(&self.runtime, self, session, id, call));
+            return saved.ok_or_else(busy)?;
+        }
         let session = self.runtime.session_of(id).ok_or(AutoError::Disconnected)?;
         let mut session = session.try_borrow_mut().map_err(|_| busy())?;
         let reply = super::saving::book_file(&self.runtime, self, &mut session, id, call)?;
@@ -242,6 +248,35 @@ impl ProgramAutomation {
             book.model.context_changed(&session);
         }
         Ok(reply)
+    }
+
+    /// `Workbook.Close`. A workbook whose event is being delivered, or whose macro runs, is saved now, so that the program
+    /// hears why not, and closes when that has ended ([`Self::close_freed`]).
+    fn close(&self, target: &ObjectRef, id: u64, call: &Call<'_>) -> Reply {
+        let in_use = self.runtime.session_of(id).is_some_and(|session| session.try_borrow_mut().is_err());
+        if !in_use {
+            return self.desk.invoke(target, call);
+        }
+        let (save, filename) = super::books::close_arguments(call)?;
+        if save == Some(true) {
+            let file = |name: &str, invoke, args| {
+                let member = Descriptor::get().member(call.interface, name, invoke).expect("Workbook has it");
+                self.save(id, &Call { interface: call.interface, member, args, lcid: call.lcid })
+            };
+            match filename.filter(|name| !name.is_empty()) {
+                Some(name) => drop(file("SaveAs", InvokeKind::Method, vec![AutoValue::text(&name)])?),
+                None if matches!(file("Saved", InvokeKind::Get, vec![])?, AutoValue::Bool(true)) => {}
+                None => drop(file("Save", InvokeKind::Method, vec![])?),
+            }
+        }
+        self.runtime.close_when_free(id);
+        Ok(AutoValue::Empty)
+    }
+
+    /// Closes the workbooks that wait for it and that nothing uses any more, with their `Workbook_BeforeClose`.
+    fn close_freed(&self) {
+        // The handler that closed one has its answer already. One that cannot close stays open.
+        let _ = self.desk.close_for_programs();
     }
 
     /// `Workbooks.Add` and `Open`, with the event Excel raises for each.
@@ -284,7 +319,7 @@ impl ProgramAutomation {
                     let close = Descriptor::get().member(book.interface, "Close", InvokeKind::Method);
                     let close = close.expect("Workbook.Close is described");
                     let args = vec![AutoValue::Bool(false)];
-                    self.desk.invoke(&book, &Call { interface: book.interface, member: close, args, lcid: call.lcid })?;
+                    self.close(&book, id, &Call { interface: book.interface, member: close, args, lcid: call.lcid })?;
                 }
                 return Ok(AutoValue::Empty);
             }
@@ -300,7 +335,7 @@ impl ProgramAutomation {
             ("Workbook", _, ObjectKey::Workbook(id)) => {
                 self.book(*id)?;
                 match member {
-                    "Close" => return self.desk.invoke(target, call),
+                    "Close" => return self.close(target, *id, call),
                     "Save" | "SaveAs" | "SaveCopyAs" | "Saved" | "FileFormat" => return self.save(*id, call),
                     _ => {}
                 }
@@ -339,6 +374,7 @@ impl ObjectModel for ProgramAutomation {
     }
     fn invoke(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let answer = self.dispatch(target, call);
+        self.close_freed();
         // A macro may have opened or closed workbooks too.
         self.follow();
         answer

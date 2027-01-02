@@ -319,8 +319,6 @@ impl PastePlan {
                 CellEdit::SetFormat { at, .. } => !blanks.iter().any(|area| area.contains(*at)),
                 _ => true,
             });
-            // The cell of a sparkline is most often a blank one.
-            self.edits.retain(|edit| blanks.is_empty() || !matches!(edit, CellEdit::Sparklines { .. }));
             crate::copy_metadata::keep_attached(host, self.target, &blanks, &mut self.edits)
                 .map_err(|_| PasteOptionsRefusal::NotModelled("A rule of the skipped cells cannot be kept"))?;
         }
@@ -789,7 +787,7 @@ pub fn prepare_fill(host: &HostState, selected: GridArea, down: bool, back: bool
     leave_rows(&mut plan.edits, &hidden);
     // A fill takes links along but no notes, and leaves those that are there (Excel 16.0.20729, set 35 of 2 January 2027).
     plan.edits.retain(|edit| !matches!(edit, CellEdit::ReviewNotes { .. }));
-    // The rules, notes and links of hidden cells stay too.
+    // The rules, notes, links and sparklines of hidden cells stay too.
     crate::copy_metadata::keep_attached(host, to, &in_rows(to, &hidden), &mut plan.edits).map_err(|why| why.to_string())?;
     Ok(Some(plan))
 }
@@ -804,6 +802,12 @@ pub(crate) fn rows_left_out(host: &HostState, area: GridArea) -> HashSet<u32> {
     }
     let hidden: HashSet<u32> = definitions.hidden_rows(sheet, rows.0, rows.1).map(|(row, _)| row).collect();
     if (rows.0..=rows.1).all(|row| hidden.contains(&row)) { HashSet::new() } else { hidden }
+}
+
+/// Over a filtered list one row that is copied to several goes into the rows that show, by an ordinary paste alone: every
+/// kind of Paste Special writes the hidden ones too (Excel 16.0.20729, set 36 of 2 January 2027).
+pub(crate) fn leaves_hidden_rows(mode: PasteMode, from: GridArea) -> bool {
+    mode == PasteMode::All && from.row_count() == 1
 }
 
 /// Whether a filter hides some of the rows of `area`.
@@ -966,13 +970,14 @@ fn prepare_paste_plan(
         PasteSource::Fill { from, .. } => Some((*from, Some(from.first()))),
         _ => None,
     };
-    // Over a filtered list one row that is copied to several goes into the rows that show. AutoFill and the fill handle
-    // fill the hidden ones too (Excel 16.0.20729, 1 January 2027); Fill Down leaves them out itself, in `prepare_fill`.
+    // AutoFill and the fill handle fill the rows that a filter hides too (Excel 16.0.20729, 1 January 2027); Fill Down
+    // leaves them out itself, in `prepare_fill`.
     let spreads = match &source {
-        PasteSource::Snapshot { snapshot, cut } => !cut && !transpose && snapshot.named_area().row_count() == 1,
-        PasteSource::External(rows) => !transpose && rows.len() == 1,
+        PasteSource::Snapshot { snapshot, cut } => !cut && !transpose && leaves_hidden_rows(mode, snapshot.named_area()),
+        PasteSource::External(rows) => !transpose && mode == PasteMode::All && rows.len() == 1,
         PasteSource::Fill { .. } | PasteSource::Link(_) | PasteSource::FlashFill => false,
     };
+    let mode = if mode == PasteMode::AllSpecial { PasteMode::All } else { mode };
     let from = from.filter(|_| matches!(mode.base(), PasteMode::All | PasteMode::Formulas));
     let spilling = match &source {
         PasteSource::Snapshot { snapshot, cut: false } if !transpose && matches!(mode.base(), PasteMode::All | PasteMode::Formulas) => Some(*snapshot),

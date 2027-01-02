@@ -349,8 +349,8 @@ fn placed_validation(rule: &Validation, (areas, texts): Part) -> Validation {
     rule
 }
 
-/// `edits`, a paste on `target` that skips the blank cells `skipped` of its source, with the rules, notes and links of
-/// those cells as they are.
+/// `edits`, a paste on `target` that skips the blank cells `skipped` of its source, with the rules, notes, links
+/// and sparklines of those cells as they are.
 pub(crate) fn keep_attached(host: &HostState, target: GridArea, skipped: &[GridArea], edits: &mut Vec<CellEdit>) -> Result<(), CopyRefusal> {
     let Some(on) = skipped.first().map(|area| area.sheet()) else { return Ok(()) };
     let skipped = merge(skipped.to_vec());
@@ -458,12 +458,16 @@ pub(crate) fn keep_attached(host: &HostState, target: GridArea, skipped: &[GridA
                 next.extend(links.drain(..).flat_map(|link| pasted(&link).into_iter().map(move |area| calc_doc_model::ReviewLink { area, ..link.clone() })));
                 *links = next;
             }
+            CellEdit::Sparklines { sheet, groups } if *sheet == on => {
+                crate::sparklines::keep_lines(host, on, groups, &|at| target.contains(at) && !skipped.iter().any(|area| area.contains(at)));
+            }
             _ => {}
         }
     }
     edits.retain(|edit| match edit {
         CellEdit::ReviewNotes { sheet, notes } if *sheet == on => notes != model.definitions().review_notes(on),
         CellEdit::ReviewLinks { sheet, links } if *sheet == on => links != model.definitions().review_links(on),
+        CellEdit::Sparklines { sheet, groups } if *sheet == on => groups != model.definitions().sparklines(on),
         CellEdit::ConditionalRules { sheet, rules } if *sheet == on => rules != model.definitions().conditional_rules(on),
         CellEdit::Validations { sheet, rules } if *sheet == on => rules != model.definitions().validations(on),
         _ => true,
@@ -838,9 +842,7 @@ pub(crate) fn append(
         if !cut {
             let own = source.same_lineage(host.model()).then_some(shape.bounds.sheet());
             let places = |at| copied_areas(&[GridArea::cell(at)], shape, to, transpose);
-            // One row copied to several leaves those that a filter hides.
-            let hidden = if !transpose && shape.bounds.row_count() == 1 { crate::paste::rows_left_out(host, to) } else { Default::default() };
-            if let Some(groups) = crate::sparklines::with_copies(host, own, to, &hidden, &places)? {
+            if let Some(groups) = crate::sparklines::with_copies(host, own, to, &places)? {
                 edits.push(CellEdit::Sparklines { sheet: to.sheet(), groups });
             }
         }
@@ -951,8 +953,15 @@ fn append_links(
             links.extend(left.into_iter().map(|area| calc_doc_model::ReviewLink { area, ..link.clone() }));
         }
         if sheet == to.sheet() {
+            let own = !cut && source.same_lineage(host.model());
             for link in source.definitions().review_links(from.sheet()) {
-                // The cells there need their own element and relationship in the file.
+                // A link over several cells that is pasted over in part is gone, also for the copies of its other cells
+                // (Excel 16.0.20729, set 37: Fill Right from B1 to C1 with one link over both).
+                if own && from.sheet() == to.sheet() && link.area.intersection(to).is_some_and(|part| part != link.area) {
+                    continue;
+                }
+                // One link for the cells that are pasted beside each other, as Excel makes it. The cells there need
+                // their own element and relationship in the file.
                 let placed = copied_areas(&[link.area], shape, to, transpose)?.into_iter();
                 links.extend(placed.map(|area| calc_doc_model::ReviewLink { area, source: None, ..link.clone() }));
             }

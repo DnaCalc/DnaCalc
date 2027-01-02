@@ -3916,6 +3916,13 @@ impl HostSession {
             }
             (Err(refusal), _) => return Err(IntentError::Entry(refusal)),
         };
+        // What was shown and is entered as it was stays the formula that it was: the text shows the @ of an ordinary
+        // formula and the name of a linked file, and read again it could be another one. The other cells get that formula
+        // for their own place, as they do any other.
+        let entry = match text {
+            Some(text) if person && matches!(entry, Some(CellInput::Formula(_) | CellInput::Text(_))) => self.host.as_shown(origin, text).or(entry),
+            _ => entry,
+        };
         for area in areas {
             for at in cells_of(Some(*area)).filter(|at| seen.insert(*at)) {
                 let input = match &entry {
@@ -3928,12 +3935,6 @@ impl HostSession {
                     other => other.clone(),
                 };
                 let input = half(at).or(input);
-                // What was shown and is entered as it was stays the formula that it was: the text shows the @ of an
-                // ordinary formula and the name of a linked file, and read again it could be another one.
-                let input = match text {
-                    Some(text) if person && matches!(input, Some(CellInput::Formula(_) | CellInput::Text(_))) => self.host.as_shown(at, text).or(input),
-                    _ => input,
-                };
                 // A cell formatted as text (`@`) keeps what is typed as text, a formula's or a
                 // number's spelling too (Excel 16.0.20527, 2026-11-16, Touchstone sheet cases:
                 // =GROUPBY(...) entered over a text cell reads back as its own text). An entry
@@ -4806,8 +4807,12 @@ impl HostSession {
         let before = self.shown();
         edits.extend(crate::pivot::returning(&self.host, &edits));
         crate::pivot_slicers::follow(&self.host, &mut edits);
+        // How many of the edits Excel calculates before it makes the others.
+        let mut calculated_first = None;
         if let Some((kept, parts)) = crate::tables::keep_empty_rows(&self.host, &edits) {
+            let waits = matches!(edits[..], [CellEdit::Axis(edit)] if crate::tables::emptied_row_waits(&self.host, &parts, edit));
             edits = kept;
+            calculated_first = waits.then(|| edits.iter().take_while(|edit| matches!(edit, CellEdit::Axis(_))).count());
             let after = crate::command::preview_slice(&mut self.host, &edits).map_err(IntentError::Command)?;
             let mut tables = after.definitions().tables().to_vec();
             for table in tables.iter_mut().filter(|table| parts.contains(&table.part)) {
@@ -4875,7 +4880,14 @@ impl HostSession {
         let anew = if renames { self.formulas_entered(&edits) } else { Vec::new() };
         let laid_out = if coordinates.is_empty() { crate::pivot::laid_out(&self.host, &edits) } else { Vec::new() };
         let earlier = (!laid_out.is_empty()).then(|| self.before_paste());
-        self.commit_moves(&edits, &coordinates, None, receipt)?;
+        let waits = if let Some(calculated) = calculated_first
+            .filter(|_| self.host.calc_mode() != CalcMode::Manual && self.host.work.is_none())
+        {
+            self.commit_in_two(&edits, calculated, &coordinates, receipt)?
+        } else {
+            self.commit_moves(&edits, &coordinates, None, receipt)?;
+            false
+        };
         if self.host.calc_mode() == CalcMode::Manual {
             // Without a move or a new name, a formula in a cell that had one is another formula. What is renamed, a name,
             // a table or its column, calculates nothing (Excel 16.0.20625, dc-v3ikr.57).
@@ -4949,8 +4961,43 @@ impl HostSession {
                 fit => *fit = Some(PivotFit { step, parts: laid_out, listed: Vec::new(), before }),
             }
         }
+        self.host.waits_at = waits.then(|| (self.host.revision(), self.host.engine.pending().count()));
         self.after_commit(receipt, undo_entry);
         Ok(())
+    }
+
+    /// Commits the first `calculated` of `edits`, calculates, and commits the others. Where the calculation ended,
+    /// what reads those waits for the next one: returns whether it does. So Excel deletes all data rows of a table: all
+    /// but one go, and what reads the table still shows that one after it is emptied (Excel 16.0.20729, engine case
+    /// list-rows-all-deleted).
+    fn commit_in_two(
+        &mut self,
+        edits: &[CellEdit],
+        calculated: usize,
+        coordinates: &[calc_fml::reference::StructuralEdit],
+        receipt: &mut IntentReceipt,
+    ) -> Result<bool, IntentError> {
+        let (first, rest) = edits.split_at(calculated);
+        if first.is_empty() {
+            self.commit_moves(rest, coordinates, None, receipt)?;
+            return Ok(true);
+        }
+        self.commit_moves(first, coordinates, None, receipt)?;
+        self.recalculate(receipt);
+        while receipt.ingress == CommandIngress::Automation
+            && self.has_pending_calculation()
+            && !matches!(receipt.recalc, Some(HostProgress::Waiting { .. }))
+        {
+            self.recalculate(receipt);
+        }
+        let ended = !self.has_unfinished_calculation();
+        let before = receipt.committed.take();
+        self.commit_moves(rest, &[], None, receipt)?;
+        receipt.committed = match (before, receipt.committed.take()) {
+            (Some(before), Some(after)) => Some(after.after(before)),
+            (before, after) => after.or(before),
+        };
+        Ok(ended)
     }
 
     fn map_view_part(
@@ -5086,7 +5133,7 @@ impl HostSession {
                 self.defer_workbook_change(committed, undo_entry);
             }
         }
-        if self.host.calc_mode() != CalcMode::Manual {
+        if self.host.calc_mode() != CalcMode::Manual && !self.host.calculation_waits() {
             let budget = self.recalc_budget;
             if receipt.ingress == CommandIngress::Automation {
                 self.recalc_budget = WorkBudget::UNLIMITED;

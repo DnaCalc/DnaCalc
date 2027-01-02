@@ -27,6 +27,7 @@ See the measurements and reproduction commands for
 [matching text with SEARCH and FIND](TEXTSCAN.md),
 [extracting delimited fields](DELIMITER.md),
 [What-If Analysis data tables](TRIALS.md),
+[formula checks away from What-If tables](ISOLATED.md),
 [structured references in Excel tables](RECORDS.md),
 [extracting characters from shared text](EXTRACT.md),
 [concatenating text with ampersands](JOIN.md),
@@ -37,6 +38,7 @@ See the measurements and reproduction commands for
 [reading blanks near array formulas](REACH.md),
 [forecasts over shared history](FIT.md),
 [choosing among alternatives](CHOICES.md),
+[reading formula metadata](FACTS.md),
 [spill placement and line scans](LINES.md),
 [occupied ranges beside a dynamic array](OCCUPANCY.md),
 [dynamic reads beside fixed references](FOOTPRINT.md),
@@ -1473,6 +1475,44 @@ stacks and grids. For stacks keep N × M at most 262,144.
 Limit grids to 512 columns and N × H to 65,536.
 For the extra formulas in G keep N × M at most 131,072.
 
+## Formula checks away from What-If tables
+
+[Results and commands](ISOLATED.md) · [Generator](isolated.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Trials -Shapes 'isolated-audit-other-tables,isolated-audit-other-plain,isolated-vacant-other-tables' -Readers '4096,131072' -Inputs '1,512' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -Trials -Shapes 'isolated-audit-empty-t1,isolated-audit-empty-t32,isolated-audit-empty-t512' -Readers 131072 -Inputs 512 -Runs 3 -Excel
+```
+
+For `isolated-OP-DATA-LAYOUT`, N (`-Readers`) counts cells inspected in
+column H. M (`-Inputs`) counts **results**, independent of the number
+of What-If tables. A1 changes from 1 to 2, back to 1 and then to 2.
+The first formula in B spills a sequence plus A1 and a correction
+that must evaluate to zero. The next M formulas each read one result
+in E, add the spill height and add A1. Every B value must equal its
+row number plus A1.
+
+* DATA can be `empty` (blank H), `numbers` (row numbers), `spill` (row
+  numbers plus A1 from one SEQUENCE) or `other` (blank H on a separate,
+  empty sheet, for the four-output operations only).
+* OP with four outputs reduces ISFORMULA (`audit`), the lengths of
+  available FORMULATEXT strings (`length`), ISBLANK (`vacant`) or the
+  values (`total`) to a sum and subtracts the expected answer. `off`
+  omits the read. `pulse` runs the audit only at A1 = 1, `reverse` only
+  at A1 = 2. `swap` switches from audit to vacant at A1 = 2.
+* OP with N outputs checks each position using ISFORMULA (`kind`),
+  FORMULATEXT length (`text`), ISBLANK (`blank`), direct values (`value`),
+  BYROW with ISFORMULA (`by`) or MAP with INDEX (`map`). Controls broadcast
+  a SUM or COUNT difference (`sum`, `count`) or zero (`bare`).
+* LAYOUT uses M single-result What-If tables (`tables`), ordinary
+  formulas in the same cells (`plain`), or only the first K tables
+  with ordinary formulas for the rest (`kK`, e.g. `k32`). Use `tT`
+  (e.g. `t8`) for T tables of M/T results each.
+
+Use N from 4 to 262144 and M from 1 to 512. K and T range from 1 to M
+and T must divide M. N is capped at 65536 for N outputs, numbers or
+spill data, and at 16384 for BYROW and MAP.
+
 ## Structured references in Excel tables
 
 [Results and commands](RECORDS.md) · [Generator](records.ps1)
@@ -1949,6 +1989,48 @@ Use N from 4 to 65,536 and M from 2 to 254 (127 for SWITCH), with
 N × M at most 4,194,304. For `inline` and `shared` cap the product at
 1,048,576. For `map` and `cells` use N ≤ 4,096 and N × M ≤ 65,536.
 Use K from 1 to 262,144 and H from 1 to 65,536.
+
+## Reading formula metadata
+
+```powershell
+./tools/scale-suite/run.ps1 -LineScan -Readers 8192 -Inputs 8192 -Shapes 'fact-by-empty,fact-by-empty-b128,fact-raw-empty,fact-byblank-empty' -Runs 3 -Excel
+```
+
+Use `fact-method-data`. N (`-Readers`) counts B results and M (`-Inputs`)
+counts positions in column C. The data can be `empty`, `numbers` (row
+numbers), `live` (formulas such as `=7+$A$1` in C7) or `mixed` (formulas
+on even rows and numbers on odd rows). Each probe subtracts the expected
+answer. B must equal row number plus A1 through 1 → 2 → 1 → 2.
+
+| Method | Probe |
+| --- | --- |
+| kind, text | ISFORMULA or the length of FORMULATEXT, with IFNA returning zero |
+| pair, twice, double | Both probes, two kind probes or two text probes. Weight the first difference by 128 |
+| pulse, reverse | Use kind when A1 is 1 or 2 respectively, otherwise ISBLANK |
+| turn | Use pair when A1 is 1 and twice when A1 is 2 |
+| value, row, blank | Numeric value, row number or ISBLANK |
+| type, address | CELL type or absolute address |
+| raw | One ISFORMULA over the input range |
+| by, bytext, bytwo, byboth | BYROW with kind, text, twice or pair |
+| byblank, bycell | BYROW with ISBLANK or SUM |
+
+With `spill`, C1 contains SEQUENCE starting at 1 + A1. The `shrink`
+variant shortens it to floor(M/2) at A1 = 2 and restores it at 1.
+Only C1 should count as a formula. Other probes check values and
+blanks after a change. For these layouts use kind, blank, value,
+raw, by, byblank or bycell, with no scalar row suffix.
+
+The raw and BYROW cases require N = M. Other cases use MAP with
+INDEX cycling through C1:CM. Append `-rows` to those MAP cases to use
+one scalar formula per row instead. Alternatively, append `-bK` to
+any base shape to split B into spills of up to K rows. Use K = 32,
+128, 512, 2048 or 4096, K ≤ N, and at most 256 spills.
+
+Use N from 4 to 32,768 and M from 2 to 32,768. For `-rows` limit N
+to 8,192. With live or mixed data, cap M at 8,192 and the number of
+B formulas times M at 1,048,576. The spill and shrink layouts
+also cap M at 8,192. For pair, twice, double, turn, bytwo and byboth,
+cap N at 16,384. See [results and commands](FACTS.md).
 
 ## Spill placement and line scans
 

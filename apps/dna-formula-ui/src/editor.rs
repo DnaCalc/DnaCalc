@@ -222,10 +222,12 @@ pub fn pointed_table_reference(at: Key, selected: Area, tables: &[TableInfo]) ->
     let last = (selected.last().column() - whole.first().column()) as usize;
     let first_column = quote_table_column(table.columns.get(first)?);
     let table_name = &table.name;
+    // Spaces at the ends count only in brackets of their own.
+    let plain = first_column.trim() == first_column;
     if first == last && top == edit_cell.row() && top == bottom
         && (body_top..=body_bottom).contains(&top) && whole.contains(edit_cell)
     {
-        return Some(format!("[@{first_column}]"));
+        return Some(if plain { format!("[@{first_column}]") } else { format!("[@[{first_column}]]") });
     }
     let section = if (top, bottom) == (body_top, body_bottom) {
         None
@@ -238,8 +240,6 @@ pub fn pointed_table_reference(at: Key, selected: Area, tables: &[TableInfo]) ->
     };
     let columns = if first == last {
         if section.is_none() {
-            // Spaces at the ends count only in brackets of their own.
-            let plain = first_column.trim() == first_column;
             return Some(if plain { format!("{table_name}[{first_column}]") } else { format!("{table_name}[[{first_column}]]") });
         }
         format!("[{first_column}]")
