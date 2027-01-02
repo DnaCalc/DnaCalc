@@ -80,6 +80,11 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    REGEXTEST and REGEXEXTRACT get pairs of codes such as AB-007 and NY/315. The pattern
    can find both codes or pick out the parts of one. They also read adjacent country flags
    one character at a time, in whole clusters, or starting a cluster inside a flag.
+
+   XMATCH and XLOOKUP also search a row or column of order codes with a regular
+   expression. Two codes have three digits after the prefix. The rest have two.
+   The search direction decides which of two positions or prices comes back.
+
    FILTERXML gets orders with repeated fields and labels in two languages. A path can read
    the language attribute directly or use XPath's `lang()` to include inherited languages.
    A log puts a plain date before a timestamp in either elements or attributes. A

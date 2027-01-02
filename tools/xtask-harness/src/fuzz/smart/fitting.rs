@@ -466,8 +466,8 @@ fn import_table(trim: bool, out: &mut [Value], rng: &mut Rng) {
     }
 }
 
-/// A list of transactions. The same key occurs twice, with a different
-/// amount each time. A wildcard can match both occurrences too.
+/// A list of transactions with different amounts on the first and last match.
+/// Match a repeated key, or find two distinct order codes with one regular expression.
 pub(super) fn repeated_key(function: &str, rng: &mut Rng) -> Vec<Value> {
     let &(key, other, pattern) = rng.pick(&[
         ("East", "West", "E*"),
@@ -481,9 +481,21 @@ pub(super) fn repeated_key(function: &str, rng: &mut Rng) -> Vec<Value> {
     let last = len - 1 - rng.gen_range(len / 2);
     let along = rng.chance(0.5);
     let wild = function == "MATCH" || rng.chance(0.35);
-    let word = if wild { pattern } else { key };
-    let labels = (0..len).map(|i| json!(if i == first || i == last { key } else { other }));
-    let mut args = vec![json!(word), super::ordinary::records(vec![labels.collect()], along)];
+    let (word, labels, mode) = if !wild && rng.chance(0.35) {
+        // A prefix alone would also take the short codes. Only the two
+        // different three-digit codes match the whole pattern.
+        let prefix = rng.pick(&["AB", "NY", "Ref", "ID"]);
+        let start = rng.gen_range(1000);
+        let end = (start + 1 + rng.gen_range(999)) % 1000;
+        let mut labels = vec![json!(format!("{prefix}-{:02}", start % 100)); len];
+        labels[first] = json!(format!("{prefix}-{start:03}"));
+        labels[last] = json!(format!("{prefix}-{end:03}"));
+        (json!(format!(r"^{prefix}-\d{{3}}$")), labels, 3.0)
+    } else {
+        let labels = (0..len).map(|i| json!(if i == first || i == last { key } else { other })).collect();
+        (json!(if wild { pattern } else { key }), labels, if wild { 2.0 } else { 0.0 })
+    };
+    let mut args = vec![word, super::ordinary::records(vec![labels], along)];
     if function == "XLOOKUP" {
         let price = rng.gen_i64_inclusive(1, 500);
         let mut fields = vec![(0..len).map(|i| hex_f64((price + i as i64) as f64)).collect()];
@@ -496,7 +508,7 @@ pub(super) fn repeated_key(function: &str, rng: &mut Rng) -> Vec<Value> {
     if function == "MATCH" {
         args.push(hex_f64(0.0));
     } else {
-        args.push(hex_f64(if wild { 2.0 } else { 0.0 }));
+        args.push(hex_f64(mode));
         args.push(hex_f64(if rng.chance(0.7) { -1.0 } else { 1.0 }));
     }
     args
@@ -1153,6 +1165,46 @@ mod tests {
                 blanks > 0 && errors > 0 && h * w + blanks + errors == height * width
             });
             assert!(reached, "{function} did not exercise the import");
+        }
+    }
+
+    #[test]
+    fn regex_lookup_direction_selects_different_codes_and_amounts() {
+        use crate::fuzz::smart::excel;
+        for function in ["XMATCH", "XLOOKUP"] {
+            let mut rng = Rng::from_seed(449);
+            let mut cases = Vec::new();
+            for _ in 0..64 {
+                let mut args = super::repeated_key(function, &mut rng);
+                if super::number(&args[args.len() - 2]) != Some(3.0) {
+                    continue;
+                }
+                for direction in [1.0, -1.0] {
+                    *args.last_mut().unwrap() = super::hex_f64(direction);
+                    cases.push(Case { function: function.to_owned(), args: args.clone(), typed: 0, edge: false });
+                }
+            }
+            assert!(!cases.is_empty(), "{function}");
+            let answers = excel::ours(&cases, &excel::usual_settings());
+            for (pair, results) in cases.chunks_exact(2).zip(answers.chunks_exact(2)) {
+                let labels = super::rows(&pair[0].args[1]).unwrap().concat();
+                let hits: Vec<_> = labels.iter().enumerate().filter(|(_, v)| {
+                    v.as_str().unwrap().split_once('-').unwrap().1.len() == 3
+                }).collect();
+                assert_eq!(hits.len(), 2);
+                assert_ne!(hits[0].1, hits[1].1);
+                let expected = |i: usize| {
+                    if function == "XMATCH" {
+                        super::hex_f64((i + 1) as f64)
+                    } else {
+                        let amounts = super::rows(&pair[0].args[2]).unwrap();
+                        if amounts.len() == labels.len() { amounts[i][0].clone() } else { amounts[0][i].clone() }
+                    }
+                };
+                for ((index, _), answer) in hits.iter().zip(results) {
+                    assert_eq!(answer["value"], expected(*index), "{}", pair[0].shown());
+                }
+            }
         }
     }
 
