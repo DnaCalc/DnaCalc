@@ -22,8 +22,9 @@ See the measurements and reproduction commands for
 [working days and holidays](CALENDAR.md),
 [matching text with SEARCH and FIND](TEXTSCAN.md),
 [What-If Analysis data tables](TRIALS.md),
-[structured references in Excel tables](RECORDS.md) and
-[extracting characters from shared text](EXTRACT.md).
+[structured references in Excel tables](RECORDS.md),
+[extracting characters from shared text](EXTRACT.md) and
+[implicit intersection and recalculation](IMPLICIT.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -1378,3 +1379,77 @@ Use walk and back without once, and len and lenb without vector.
   B reads only C1. Use with head, tail, left or right and omit vector.
 
 Use the B variants, atK, walk and back without suffixes.
+
+## Implicit intersection and recalculation
+
+[Results and commands](IMPLICIT.md) · [Generator](implicit.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Implicit -Shapes 'at-outside-right-chain16,at-outside-right-table-chain16,at-outside-right-extra-chain16,point-outside-right-chain16' -Readers '16,128' -Inputs '2,64' -Runs 3 -Excel
+```
+
+Use `method-source-place`, then an optional range modifier, then an
+optional helper suffix. N (`-Readers`) is the number of rows starting
+at row 2. M (`-Inputs`) counts extra source rows below them. The
+full reference covers N + M rows. Each reader should select just
+its own row. A1 goes from 1 to 2, back to 1 and again to 2. Every B
+value including the extra check in B1 must equal its row plus A1.
+
+| Method | Read in row i |
+| --- | --- |
+| point | The same row of the source column |
+| legacy, abs | An ordinary range in arithmetic or inside ABS |
+| at, marked | Explicit @ on the range, stored as SINGLE. Only marked uses a one-cell dynamic array for the reader |
+| index | INDEX at ROW() minus one |
+| name | A workbook name for the range in arithmetic |
+| column | The entire column in arithmetic |
+| this, field | Ledger's Amount field with #This Row or with legacy intersection |
+| anchor, hash | Explicit @ on a spill reference or INDEX into that spill |
+
+Use `right` for C, `left` for A, or `other` for column C of a separate
+sheet. Exclude left for column and other for spill. Use anchor and hash
+only with spill. Source values start at 2. A changing source cell adds
+A1 to its row number. Where the selected source is fixed, B adds A1.
+
+| Source | Contents |
+| --- | --- |
+| outside, last | Only the first or last extra row changes. Other rows are literals |
+| inside | Only the last selected row changes. Other rows are literals |
+| live | Every source row changes |
+| head, tail | Only the first N or the last M change. The rest calculate ROW() |
+| pad | The first N are literals and the last M change |
+| cold, values | All ROW() formulas or all literals |
+| blank | N literals followed by M blanks |
+| spill | One changing SEQUENCE fills all N + M rows |
+
+### Range modifiers
+
+* `trim` drops the M extra rows from the reference. `uK` cycles
+  through K endpoints, shortening by zero through K minus one rows.
+  K cannot exceed N or M + 1. Omit uK with name.
+* `table` adds an Excel table exactly covering the source and its
+  heading. `minus` or `extra` ends the table one row earlier or later.
+  `under` or `over` instead ends the reference one row earlier or later.
+  These five options require right and exclude blank and spill.
+* Use this and field with table. The only modifier for point is table.
+  Omit modifiers for column, anchor and hash.
+
+### Following the selected value through other formulas
+
+By default B reads the source directly. Append `-chainK` to put
+the reader in D, then K minus one formulas to its right, each adding
+one to the previous cell. B reads the last cell and subtracts K minus
+one. Alternatively `-viaK` puts one reader in D and adds the sum of
+SEQUENCE(K) minus its known total. Use via0 for no added work.
+
+The suite checks the exact first and full publication counts. On
+each edit it checks that all required results are published and
+allows additional publications only up to the number of unchanged
+helpers potentially reached through the input ranges. Actual counts
+are in the DNA samples. This allows subsequent engines to avoid
+unnecessary work without failing the test.
+
+Use N from 4 to 4,096 and M from 1 to 16,384. Limit N to 1,024 for
+marked and keep N × (N + M) at most 8,388,608. For chains use K from
+1 to 128 and N × K at most 16,384. For via use K from 0 to 4,096 and
+N × K at most 1,048,576.
