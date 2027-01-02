@@ -343,7 +343,8 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
                     throw "Invalid gather sizes, $n lookups in $c table rows"
                 }
             }elseif($Names){
-                if($n -lt 4 -or $n -gt 2048 -or $c -lt 1 -or $c -gt 16 -or [long]$n*(1 -shl $c) -gt 262144){
+                if($shape -cin $TraceShapes){Test-TraceSize $shape $n $c}
+                elseif($n -lt 4 -or $n -gt 2048 -or $c -lt 1 -or $c -gt 16 -or [long]$n*(1 -shl $c) -gt 262144){
                     throw "Invalid names sizes, $n readers and $c levels"
                 }
                 if($shape.StartsWith('at') -and [int]$shape.Substring(2) -gt $c){
@@ -699,7 +700,13 @@ foreach($sample in 1..$Runs){
         if($Footprint){$job.footprint=$true}
         if($Carry){$job.carry=$true;$job.outputs=Get-CarryOutputs $point.shape $point.rows $point.cols}
         if($Gather){$job.gather=$true}
-        if($Names){$job.names=$true;$job.nameSpill=$point.shape -in $NameArrayShapes}
+        if($Names){
+            $job.names=$true
+            $job.nameSpill=$point.shape -in $NameArrayShapes
+            if($point.shape -cin $TraceShapes){
+                $job.anchors=[int][Math]::Ceiling($point.rows/(Get-TraceBlock $point.shape $point.rows))
+            }
+        }
         if($Branches){
             $job.branches=$true
             if($point.shape -cin $JoinShapes){$job.outputs+=$point.cols}else{$job.outputs*=$point.cols}
