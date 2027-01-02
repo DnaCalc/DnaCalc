@@ -1119,6 +1119,9 @@ fn function_fuzzer_findings_give_excels_answers() {
         ("=INDEX(GROUPBY({\"East\",\"Pen\";\"east\",\"Pad\"},{10;20},SUM,0,0,,,1),2,1)", "\"east\""),
         ("=INDEX(GROUPBY({\"east\",\"Pen\";\"East\",\"Pad\"},{10;20},SUM,0,0,3,,1),1,1)", "\"East\""),
         ("=INDEX(GROUPBY({\"east\",\"Pad\";\"East\",\"Pen\"},{10;20},SUM,0,0,,,1),2,1)", "\"east\""),
+        // With three fields, the second is spelled anew under each of the first.
+        ("=INDEX(GROUPBY({\"a\",\"east\",\"Pen\";\"b\",\"East\",\"Pad\";\"a\",\"EAST\",\"Zoo\"},{1;2;3},SUM,0,0,,,1),2,2)", "\"east\""),
+        ("=INDEX(GROUPBY({\"a\",\"east\",\"Pen\";\"b\",\"East\",\"Pad\";\"a\",\"EAST\",\"Zoo\"},{1;2;3},SUM,0,0,,,1),3,2)", "\"East\""),
         // earlier-error: J1 is #N/A, K1 blank.
         ("=IFNA(SUMXMY2(J1,IFERROR(K1,0)),0)", "0"),
         ("=CORREL(J1,+K1)", "NA"),

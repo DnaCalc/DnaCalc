@@ -545,34 +545,12 @@ fn group(
     Ok(groups)
 }
 
-/// Spells the fields above the last of a table's `groups`, in the order of their fields, as the first of them with that
-/// value does, though they stand beside each other and not in one another: both `East` for `east Pen` and `East Pad`
-/// below it, and `East`, `East` and `East` for `East a`, `East b` and `east c`. A sort shows it, but does not change it
-/// (Excel 16.0.20527, sheet dch9u_functions of the function captures; 16.0.20729, docs/reviews/smart-fuzzer/table-labels.md). The last
-/// field keeps its own row's spelling, as in [`spell_as_first`] (engine case ms-groupedit-table).
-fn spell_table_labels(site: &Site<'_>, groups: &mut [Group]) -> Step<()> {
-    for level in 0..groups.first().map_or(0, |group| group.0.len().saturating_sub(1)) {
-        let mut spelled: Vec<CalcValue> = Vec::new();
-        for (fields, ..) in &mut *groups {
-            let mut first = None;
-            for value in &spelled {
-                if same(site, value, &fields[level])? {
-                    first = Some(value.clone());
-                    break;
-                }
-            }
-            match first {
-                Some(value) => fields[level] = value,
-                None => spelled.push(fields[level].clone()),
-            }
-        }
-    }
-    Ok(())
-}
-
 /// Spells the fields above the last of `groups`, in the order of their fields, as the first group under them does,
 /// wherever a sort by value shows it. A group's last field is spelled as in its own first row, so `x` under one parent
 /// and `X` under another both stay (Excel 16.0.20729, engine cases ms-groupedit-parent, -child, -sort and -rank).
+/// A table does the same, though its fields stand beside each other: `East` and `East` for `east Pen` and `East Pad`, also
+/// where a sort shows Pen first, and with three fields a label of the second is spelled anew under each of the first
+/// (functions-table-labels and functions-fuzzer-questions-4).
 fn spell_as_first(site: &Site<'_>, groups: &mut [Group]) -> Step<()> {
     for at in 1..groups.len() {
         let (before, from_here) = groups.split_at_mut(at);
@@ -1067,11 +1045,7 @@ fn groupby(
     // shown in (eval1 q5: `..,SUM,0,0,-1,,1)` is 20;30;40;#NUM!, a's sum the first).
     let shown_as_worked = by_value.is_none() && !tabular;
     sort_groups(site, &mut groups, k, if shown_as_worked { &entries } else { &[] }, false, &[], k)?;
-    if tabular {
-        spell_table_labels(site, &mut groups)?;
-    } else {
-        spell_as_first(site, &mut groups)?;
-    }
+    spell_as_first(site, &mut groups)?;
     for (_, members, aggregates) in &mut groups {
         for &(v, f) in &pairs {
             aggregates.push(aggregate(site, sv, calls, &functions.list[f], &values, v, members, &rows)?);

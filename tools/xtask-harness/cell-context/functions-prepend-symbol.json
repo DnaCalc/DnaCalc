@@ -1,0 +1,10 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"prepend-symbol":{"names":{},"sheets":[{"cells":{"A1":"=UNICHAR(1536)&\"©\"","A2":"=UNICHAR(1536)&\"1\"","A3":"=UNICHAR(1536)&\"A\"","A4":"=UNICHAR(1536)&\"😀\"","A5":"=UNICHAR(1757)&\"©\""},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=COLUMNS(REGEXEXTRACT(A1,\"\\X\",1))","function":"COLUMNS","id":"prepend-symbol 0000","layout":"prepend-symbol","layout_sha":"26afd0ca791626cebd09ea4de1d44968d4c4735d81e2e3a9869024db9d6a1012"},
+{"at":"D!AC1","formula":"=REGEXEXTRACT(A1,\"\\X\",1)","function":"REGEXEXTRACT","id":"prepend-symbol 0001","layout":"prepend-symbol","layout_sha":"a7eb8d9752f2904d9a10b01b710e84df27abe8ff6b6cdd47b8c0923ba6dca4e3"},
+{"at":"D!AC1","formula":"=REGEXTEST(A1,\"^\\X$\")","function":"REGEXTEST","id":"prepend-symbol 0002","layout":"prepend-symbol","layout_sha":"15d45713db73dc3cf801fce8d9a7383745d2ebfde929e642eae7ec6e5c75e082"},
+{"at":"D!AC1","formula":"=REGEXTEST(A2,\"^\\X$\")","function":"REGEXTEST","id":"prepend-symbol 0003","layout":"prepend-symbol","layout_sha":"4028d143e0bbcf92647f12b045cf5e86a09c5b1901a7843c7bd0a21f3b6d0b77"},
+{"at":"D!AC1","formula":"=REGEXTEST(A3,\"^\\X$\")","function":"REGEXTEST","id":"prepend-symbol 0004","layout":"prepend-symbol","layout_sha":"2ff2123dadafc76adc534a86d4e32e28510bc1474f8d16048dc347749ab3957a"},
+{"at":"D!AC1","formula":"=REGEXTEST(A4,\"^\\X$\")","function":"REGEXTEST","id":"prepend-symbol 0005","layout":"prepend-symbol","layout_sha":"4280e650b919a4666040a20b97f6683cd1308469ef25ec8906583471b14f54e0"},
+{"at":"D!AC1","formula":"=REGEXTEST(A5,\"^\\X$\")","function":"REGEXTEST","id":"prepend-symbol 0006","layout":"prepend-symbol","layout_sha":"3bc34e8fbfddaecff6fe42f040ed93b2c225be1d167c58fab27ae33ee5fcbd3e"},
+{"at":"D!AC1","formula":"=REGEXTEST(\"©\",\"^\\X$\")","function":"REGEXTEST","id":"prepend-symbol 0007","layout":"prepend-symbol","layout_sha":"e3dc25ba46a6b7e1a2b4337bea5f69a61e83a0fbd0128220b6a35f7d9d8db4c7"}
+]}
