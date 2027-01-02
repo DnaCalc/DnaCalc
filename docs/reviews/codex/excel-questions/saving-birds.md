@@ -19,3 +19,9 @@ Try the [separate filter example](../saving-birds.md#a-filter-saves-40-for-the-v
 Use Excel for Windows in Automatic. Record the build and region. Follow [the two-save case](../released-rows.md#reproduce-with-one-count-and-two-saves) with both `97` and `=97`. Does Excel finish calculating before saving? Compare the saved `ref` of B1 and the contents of B3 with a completed save. If the save waits, record that separately.
 
 Also open copies of the files from DNA Calc. To keep them, in a local copy of [the case](../cases/entry.rs#L4958-L4967) write the bytes of `first` to a new XLSX file for each entry before reopening. Confirm `B1:B4` in the second save although A1 is 2. Compare with the same file changing just that `ref` to `B1:B2`. Does Excel offer a repair, keep B3 as an input or show it as a formula result? Record any repair log, B1:B4 and C1 after opening and after full calculation. With B3 intact the expected total is 141. Keep the originals unchanged.
+
+## Can Excel recover an entry that blocks a spill?
+
+The [single-edit case](../blocked-save.md#one-edit-replaces-a-result-with-an-input) types into B3 while B1 still fills it. In Excel for Windows in Automatic, record the build and region. Try `97` and `=97` separately. Check B1:B3 and F1 after entry, after saving and on reopening. Inspect B1's saved `ref` and B3's input. Record whether Excel waits for calculation.
+
+Separately, keep copies of the [early DNA Calc saves](../cases/entry.rs#L5114-L5122) by writing `first` to a different file for each entry. Check that B1 declares `B1:B3` and B3 contains the new number or formula. Compare each with a copy changing only that `ref` to `B1`. Does Excel ask to repair the file? Does B3 hold a separate input or the result 13? Record F1 on opening and after full calculation, along with any repair log. Do not save over the original files.

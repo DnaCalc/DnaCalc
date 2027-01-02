@@ -8,6 +8,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
+| Open follow-up | [Saving after typing into a spill loses the entry or prevents reopening](blocked-save.md). Save while calculation is pending or after cancelling it. Reopening restores 13 in place of 97. With `=97` the file will not open | DNA Calc a9eceaee9, 294383206, fbb38d980 |
 | Open | [Paste and Fill Down overwrite hidden counts from a fixed array](fixed-rows.md). One paste changes only half a filtered row. Reversing two pastes gives 704 or 3,008 instead of 1,856 | DNA Calc 31541a0e6, a9eceaee9 |
 | Open | [Enter on an unchanged formula switches table columns](shown-field.md) when the headings differ by a nonbreaking space. The first row can look right while 32 added rows give a total of 726 instead of 1,878 | DNA Calc 0ed078a29, b66f46f90, 3c1c35be0, 9b7abea52, 10abf90b0 |
 | Open | [INDIRECT reads one site's count four times](relative-band.md) when a name refers to a relative whole row or column. Both totals can show 116. After one edit the total reopens at 164 instead of 128 | DNA Calc 8b96da2b2, e89f91945, 2ed9a60e5, b66f46f90, 9b7abea52, 10abf90b0 |
@@ -392,6 +393,12 @@ cp "$cases"/Boundary.{tla,cfg} target/boundary/
 BOUNDARY_DUMP="$PWD/target/boundary/orders.dump" bash "$cases/entry.sh" handoff::boundary::grow target/boundary
 ```
 
+### Can every intermediate save reopen?
+
+**[The first failure was in the files](blocked-save.md#the-first-model-never-mentioned-a-file-range).** [Obstruction](cases/Obstruction.tla) changes which formula supplies B3 while both give 13. TLC generated 720 histories. The [native replay](cases/handoff/obstruction.rs) tested their results after edits, cancellations, saving and recalculation. On `fbb38d980` the live results agreed, but 120 intermediate copies would not open. All final copies opened.
+
+Only then did [a second model](cases/BlockedSave.tla) include the saved range. It predicted a loss even if B3 lay outside the original range and calculation was cancelled before saving. [Lean](cases/BlockedSave.lean) showed how to expose the loss when both totals look right. [Run both checks](blocked-save.md#run-the-cases).
+
 ## Follow-ups to recorded differences
 
 All three cases passed on January 1 after the repairs to [SCAN](https://github.com/DnaCalc/DnaCalc/commit/0761021e890d0b9c105d6a83cd10c97d737608b1), [iteration](https://github.com/DnaCalc/DnaCalc/commit/4b42de8446b7d0a58f7a4b9feb8027cf6be06236) and [spill placement](https://github.com/DnaCalc/DnaCalc/commit/d964ab0764a2ed59e3cb614102183f4ca8de3610).
@@ -406,6 +413,7 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [Can Excel recover an entry that blocks a spill?](excel-questions/saving-birds.md#can-excel-recover-an-entry-that-blocks-a-spill)
 - [Does a fixed array change which rows get a formula?](excel-questions/filtered-rules.md#does-a-fixed-array-change-which-rows-get-a-formula)
 - [Does Transpose change which rows get a single formula with All using source theme?](excel-questions/filtered-rules.md#does-transpose-change-which-rows-get-a-single-formula)
 - [Does Delete move a sparkline along with the formula?](excel-questions/shift-line.md)

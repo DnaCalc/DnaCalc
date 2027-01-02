@@ -8,6 +8,7 @@ use calc_host::{
 mod boundary;
 mod crossing;
 mod empty;
+mod obstruction;
 mod revisions;
 mod same_count;
 mod sorted;
