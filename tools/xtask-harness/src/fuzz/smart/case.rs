@@ -24,6 +24,7 @@ pub struct Case {
     /// an empty cell, `{"error"}`, `{"range": rows}`, or rows for an array.
     /// A named aggregate is stored as text in its function argument.
     /// A range may also say which branch passes it on, e.g. `"via":"IFNA"` for IFNA(#N/A,B1:B3).
+    /// `"via":"UNION"` gives a stack or a scan the same cells in two areas.
     /// `"check_blank":true` on a selected result puts ISBLANK around the call and its direct control.
     /// For a summary, `"total":true` on the first range puts SUM around the call.
     /// INDIRECT stores the target range and the separator between its endpoints in `join`.
@@ -233,6 +234,19 @@ impl Case {
             parts.push(match arg.get("via") {
                 None => text,
                 Some(via) => match via.as_str() {
+                    Some("UNION") if i == 0 && width >= 2 && rows.len() >= 2 => {
+                        // Give one column or row separately. Both references need
+                        // the sheet name when the result is on a different sheet.
+                        let left = column_letters(column);
+                        let right = column_letters(last);
+                        let bottom = top + rows.len() - 1;
+                        let (end, start) = match self.function.as_str() {
+                            "VSTACK" | "TOCOL" => (format!("{left}{bottom}"), format!("{}{top}", column_letters(column + 1))),
+                            "HSTACK" | "TOROW" => (format!("{right}{top}"), format!("{left}{}", top + 1)),
+                            _ => return Err("this call does not take a split range".to_owned()),
+                        };
+                        format!("({sheet}{left}{top}:{end},{sheet}{start}:{right}{bottom})")
+                    }
                     Some("IFNA") => format!("IFNA(#N/A,{text})"),
                     Some("IFERROR") => format!("IFERROR(#N/A,{text})"),
                     Some("IF") => format!("IF(TRUE,{text},0)"),

@@ -187,7 +187,7 @@ fn selected_result(function: &str, rng: &mut Rng) -> Vec<Value> {
 pub fn reads_selected(function: &str) -> bool {
     matches!(function,
         "AVERAGE" | "COUNT" | "COUNTA" | "MAX" | "MIN" | "MEDIAN" | "PRODUCT" | "SUM" | "SUMSQ" |
-        "STDEV.S" | "VAR.S" | "ISBLANK" | "COUNTBLANK" | "ROWS" | "COLUMNS" | "TOCOL" | "TOROW")
+        "STDEV.S" | "VAR.S" | "ISBLANK" | "COUNTBLANK" | "ROWS" | "COLUMNS" | "TOCOL" | "TOROW" | "HSTACK" | "VSTACK")
         || reads_pair(function) || selects_result(function)
 }
 
@@ -206,7 +206,11 @@ pub fn selected(function: &str, rng: &mut Rng) -> Vec<Value> {
     // A zero among positive numbers leaves MAX unchanged. SUM and SUMSQ
     // need a number stored as text, which a reader can count or skip.
     let text = matches!(function, "SUM" | "SUMSQ");
-    let height = if text && rng.chance(0.7) {
+    let union = matches!(function, "HSTACK" | "VSTACK")
+        || matches!(function, "TOCOL" | "TOROW") && rng.chance(0.25);
+    let height = if union {
+        2 + rng.gen_range(3)
+    } else if text && rng.chance(0.7) {
         1
     } else if paired {
         // Most lists still give STEYX enough observations after skipping a row.
@@ -214,7 +218,13 @@ pub fn selected(function: &str, rng: &mut Rng) -> Vec<Value> {
     } else {
         *rng.pick(&[1, 2, 3, 4, 6])
     };
-    let width = if function == "COLUMNS" || (height > 1 && !paired && rng.chance(0.3)) { 2 } else { 1 };
+    let width = if union {
+        2 + rng.gen_range(3)
+    } else if function == "COLUMNS" || (height > 1 && !paired && rng.chance(0.3)) {
+        2
+    } else {
+        1
+    };
     let sign = if function == "MAX" { -1.0 } else { 1.0 };
     let numbers = |height, rng: &mut Rng| {
         let rows: Vec<Vec<_>> = (0..height)
@@ -223,8 +233,15 @@ pub fn selected(function: &str, rng: &mut Rng) -> Vec<Value> {
         json!({"range": rows})
     };
     let mut selected = numbers(height, rng);
+    let labels = union && rng.chance(0.5);
+    if labels {
+        for row in 0..height {
+            selected["range"][row][0] = json!(rng.pick(ordinary::WORDS));
+        }
+    }
     let row = rng.gen_range(height);
-    let col = rng.gen_range(width);
+    let first = usize::from(labels);
+    let col = first + rng.gen_range(width - first);
     selected["range"][row][col] = if text {
         rng.gen_i64_inclusive(1, 50).to_string().into()
     } else if rng.chance(0.8) {
@@ -234,7 +251,11 @@ pub fn selected(function: &str, rng: &mut Rng) -> Vec<Value> {
     };
     // COUNTBLANK requires a reference. Excel rejects an IFNA or IFERROR fallback on entry.
     let ways: &[&str] = if function == "COUNTBLANK" { &["IF", "CHOOSE"] } else { &["IF", "CHOOSE", "IFNA", "IFERROR"] };
-    selected["via"] = json!(rng.pick(ways));
+    selected["via"] = if union { json!("UNION") } else { json!(rng.pick(ways)) };
+    if union && function == "TOROW" {
+        // Read by column across the split between rows.
+        return vec![selected, hex_f64(1.0), json!(true)];
+    }
     if matches!(function, "TOROW" | "TOCOL") {
         // Ignore blanks so a zero left in their place changes the spill.
         return vec![selected, hex_f64(1.0)];
@@ -305,6 +326,38 @@ mod tests {
                 assert!(visit::held_back(&case).is_none(), "{}", case.shown());
             }
             assert_eq!(both, [true, matches!(function, "FREQUENCY" | "CORREL")]);
+        }
+    }
+
+    #[test]
+    fn splitting_a_range_can_change_the_scan_order_or_pad_a_stack() {
+        use crate::fuzz::smart::{excel, explore, visit};
+        let mut rng = Rng::from_seed(103);
+        let settings = excel::usual_settings();
+        let context = excel::invocation(&settings);
+        for function in ["TOCOL", "TOROW", "VSTACK", "HSTACK"] {
+            let args = (0..64).map(|_| selected(function, &mut rng)).find(|a| a[0]["via"] == "UNION").unwrap();
+            let mut case = Case { function: function.into(), args, typed: 7, edge: false };
+            assert!(visit::held_back(&case).is_none());
+            let cells: Vec<Vec<_>> = (0..3).map(|r| (1..=3).map(|c| hex_f64(f64::from(3 * r + c))).collect()).collect();
+            case.args[0]["range"] = json!(cells);
+            let formula = case.place("D!", 71, &mut serde_json::Map::new()).unwrap();
+            let areas = match function {
+                "VSTACK" | "TOCOL" => "(D!B71:B73,D!C71:D73)",
+                _ => "(D!B71:D71,D!B72:D73)",
+            };
+            assert!(formula.contains(areas), "{formula}");
+            assert!(explore::look(&case, &context).answer.starts_with("array:"));
+            let answer = excel::ours(&[case.clone()], &settings);
+            let spill = &answer[0]["spill"];
+            match function {
+                "TOCOL" => assert_eq!(spill[1][0], hex_f64(4.0)),
+                "TOROW" => assert_eq!(spill[0][4], hex_f64(7.0)),
+                "VSTACK" => assert_eq!(spill[0][1], "error:NA"),
+                _ => assert_eq!(spill[1][0], "error:NA"),
+            }
+            case.args[0]["range"] = json!([[hex_f64(1.0)]]);
+            assert!(visit::held_back(&case).is_some());
         }
     }
 
