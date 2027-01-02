@@ -44,6 +44,9 @@ impl TrialGraph {
             ));
         }
         let mut host = source.isolated_at(model);
+        // Known here so that `excluded` keeps every formula that calls one out. Without them it would show #NAME?,
+        // before and after alike, and a change would seem to have no results.
+        host.set_user_functions(source.base_functions.clone());
         crate::calculate_full(&mut host);
         match crate::step(
             &mut host,
@@ -66,7 +69,7 @@ impl TrialGraph {
                     let plan = instance.plan();
                     if plan.reads_volatile_inputs() {
                         "volatile formulas"
-                    } else if plan.has_user_calls()
+                    } else if plan.may_call(self.host.user_functions())
                         || plan.reads_external_links()
                         || plan
                             .calls()
