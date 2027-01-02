@@ -206,13 +206,13 @@
     background: var(--dna-paper-2);
 }
 .dna-row-panel > header { display: flex; align-items: baseline; gap: 0.5rem; }
-.dna-row-panel > header span { flex: 1; color: var(--dna-ink-2); }
+.dna-row-panel > header span { flex: 1; white-space: nowrap; color: var(--dna-ink-2); }
 .dna-row-panel nav { display: flex; gap: 0.4rem; }
 .dna-row-fields { display: grid; gap: 0.5rem; }
 .dna-row-field { display: grid; gap: 0.15rem; padding-inline-start: 0.5rem; border-inline-start: 3px solid transparent; }
 .dna-row-field > span { color: var(--dna-ink-2); font-size: 0.8rem; }
-.dna-row-field textarea { width: 100%; resize: vertical; font: inherit; }
-.dna-row-field :is(input[type="text"], select) { width: 100%; min-height: 1.75rem; }
+.dna-row-field textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; }
+.dna-row-field :is(input[type="text"], select) { width: 100%; box-sizing: border-box; min-height: 1.75rem; }
 .dna-row-field input[type="checkbox"] { justify-self: start; }
 .dna-row-field output { min-height: 1.4rem; font-variant-numeric: tabular-nums; }
 

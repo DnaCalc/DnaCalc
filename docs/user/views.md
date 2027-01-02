@@ -33,7 +33,7 @@ name at the top left of the view opens the list: go to another one, give this on
 workbook. Excel keeps them in the file and doesn't show them. Deleting one leaves the cells as they are, and Undo brings it back.
 
 - Each *What-if* model has its own results, inputs, ranges and targets. The cases are the workbook's scenarios, so every model can use them.
-- Each *Board* shows a list that you choose, with its own lanes and card fields.
+- Each *Board* shows a list that you choose, with its own lanes, cards and figures.
 - Each *Model map* has its own places for the blocks. Go to a worksheet or a part of one and press **Open this map here**, and that map begins there from then on.
 - Each *Notebook* has its own cells, and keeps its formulas on a worksheet of its own. One Notebook can use the names of another. When you
   delete a Notebook, DNA Calc asks about that worksheet: delete it too, leave it hidden, or unhide it. It says so when formulas elsewhere still read it.

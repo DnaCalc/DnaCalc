@@ -286,6 +286,7 @@
   "file.replace-workbook": "Answers the question asked before an edited workbook is replaced: its changes are dropped and the other workbook opens.",
   "file.save": "Saves to the file the workbook came from. A browser page cannot and says so; Save As downloads a copy there.",
   "file.save-as": "Saves under a name the person gives. In a browser page it downloads a copy.",
+  "forms.add-board": "Puts the chosen worksheet table on the App page as a board of cards, drawn as the workbook's own board of that list.",
   "forms.add-cell": "Adds a control for the selected cell to the App page, with the label given as the argument; or for the cell that the rail offers, given as an object.",
   "forms.add-chart": "Adds the worksheet chart given as the argument to the App page.",
   "forms.add-entry-form": "Adds a form to the App that adds a row to the worksheet table given as the argument.",
