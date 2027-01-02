@@ -29,18 +29,14 @@ pub fn shown_formula_text(model: &ModelRoot, at: CellKey, stored: &str) -> Strin
             && stored.strip_prefix('=').is_some_and(|text| formula.text().to_string_lossy() == text))
         && model.array_containing(at).is_none();
     if !ordinary {
-        return book_names(model, shown);
+        return calc_engine::shown_books(model, shown);
     }
-    book_names(model, explicit_intersections(Some(model), at, &shown).unwrap_or(shown))
+    calc_engine::shown_books(model, explicit_intersections(Some(model), at, &shown).unwrap_or(shown))
 }
 
 /// `formula` of a defined name as Excel shows it, with its `=`.
 pub fn shown_name(model: &ModelRoot, formula: &str) -> String {
-    book_names(model, format!("={}", formula.strip_prefix('=').unwrap_or(formula)))
-}
-
-fn file_of(path: &str) -> &str {
-    path.rsplit(['/', '\\']).next().unwrap_or(path)
+    calc_engine::shown_books(model, format!("={}", formula.strip_prefix('=').unwrap_or(formula)))
 }
 
 /// The text of a formula, without its `=`, with the workbook's own names that it reads after a sheet without such a name,
@@ -50,24 +46,10 @@ pub(crate) fn stored_workbook_names(model: &ModelRoot, text: &str, has: &dyn Fn(
         let sheet = model.sheets().iter().find(|sheet| calc_doc_model::value::workbook_names_equal(&sheet.name().text().to_string_lossy(), before));
         has(NameScope::Workbook, name) && match sheet {
             Some(sheet) => !has(NameScope::Sheet(sheet.id()), name),
-            None => model.definitions().workbook_name().is_some_and(|own| calc_doc_model::value::workbook_names_equal(file_of(own), before)),
+            None => model.definitions().workbook_name().is_some_and(|own| calc_doc_model::value::workbook_names_equal(calc_engine::file_of(own), before)),
         }
     };
     calc_fml::reference::stored_workbook_names(&format!("={text}"), &own).map(|text| text[1..].to_owned())
-}
-
-/// The formula `shown` with the names of the other workbooks in place of the numbers a file has for them:
-/// `[Book2.xlsx]Sheet1!A1` while that workbook is open, `'C:\Data\[Book2.xlsx]Sheet1'!A1` while it is closed.
-pub(crate) fn book_names(model: &ModelRoot, shown: String) -> String {
-    let book = |number| {
-        let book = model.definitions().external_book(number)?;
-        Some((book.folder.clone().unwrap_or_default(), book.file_name.clone()?))
-    };
-    let shown = match model.definitions().workbook_name() {
-        Some(own) => calc_fml::reference::shown_workbook_names(&shown, file_of(own)).unwrap_or(shown),
-        None => shown,
-    };
-    calc_fml::array_form::with_book_names(&shown, &book).unwrap_or(shown)
 }
 
 impl crate::HostState {
@@ -91,7 +73,7 @@ impl crate::HostState {
         if !text.contains(['@', '[']) || self.model.array_containing(at).is_some() || self.shown_formula(at).as_deref() != Some(text) {
             return None;
         }
-        let more = book_names(&self.model, shown_without_intersections(&self.model, at, &crate::search::entry_text(input))) != text
+        let more = calc_engine::shown_books(&self.model, shown_without_intersections(&self.model, at, &crate::search::entry_text(input))) != text
             || !calc_fml::array_form::numbered_books(&format!("={}", formula.text().to_string_lossy())).is_empty();
         let held = FormulaText::with_form(formula.text().clone(), formula.form()).ok()?;
         more.then_some(CellInput::Formula(held))

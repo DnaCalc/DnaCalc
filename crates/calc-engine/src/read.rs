@@ -3414,6 +3414,7 @@ impl HostFacts for WorkbookReader<'_> {
             calc_fml::eval::name_shows_intersection(&node.definition().formula)
         };
         let shown = calc_fml::assist::worksheet_formula_display(&text, legacy.then_some(&named), own);
+        let shown = shown.map(|shown| crate::shown_books(self.view.inputs, shown));
         Some(if array.is_some() { shown.map(|shown| format!("{{{shown}}}")) } else { shown })
     }
 

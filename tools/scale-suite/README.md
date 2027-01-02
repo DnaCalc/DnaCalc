@@ -28,8 +28,9 @@ See the measurements and reproduction commands for
 [dependency levels around array formulas](LEVELS.md),
 [LET bindings around a LAMBDA](CAPTURES.md),
 [reading blanks near array formulas](REACH.md),
-[forecasts over shared history](FIT.md) and
-[choosing among alternatives](CHOICES.md).
+[forecasts over shared history](FIT.md),
+[choosing among alternatives](CHOICES.md) and
+[spill placement and line scans](LINES.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -1686,3 +1687,82 @@ Use N from 4 to 65,536 and M from 2 to 254 (127 for SWITCH), with
 N × M at most 4,194,304. For `inline` and `shared` cap the product at
 1,048,576. For `map` and `cells` use N ≤ 4,096 and N × M ≤ 65,536.
 Use K from 1 to 262,144 and H from 1 to 65,536.
+
+## Spill placement and line scans
+
+`-LineScan` checks B1 through BN after A1 changes from 1 to 2, back to 1
+and again to 2. Each cell must equal its row number plus A1. Use
+`-Readers` for N and `-Inputs` for M. See the [measurements and
+reproduction commands](LINES.md).
+
+```powershell
+./tools/scale-suite/run.ps1 -LineScan -Readers 4 -Inputs '32767,32768,32769' -Runs 3 -Threads 1 -Excel `
+    -Shapes 'probe-dyn-above-r32768,probe-one-above-r32768,probe-plain-above-r32768'
+```
+
+### One changing cell near a constant spill
+
+Use `probe-kind-site`. A driver in D2 returns A1. Each of the N ordinary
+formulas in B adds its own row number to the driver. A separate
+SEQUENCE(M) reads no cells. Append `-verify` to add a check of its
+last value to B1. Otherwise no formula reads the constant spill.
+
+| Kind | Driver |
+| --- | --- |
+| `dyn` | Dynamic array SEQUENCE(1,1,A1) |
+| `one` | Dynamic array A1+0 |
+| `plain` | Ordinary formula A1+0 |
+| `cse` | Fixed one-cell array formula A1+0 |
+
+| Site | Constant spill anchor |
+| --- | --- |
+| `left`, `above`, `across`, `below`, `diag`, `lower` | C2, E1, E2, D3, E3, C3 respectively |
+| `wall` | F2 with a literal zero at E2 |
+| `far`, `bottom`, `remote` | XFD2, D50000, XFD50000 |
+| `away` | E2 on a separate Data sheet |
+| `above-rR` | E1 with the driver moved to D in row R |
+| `lower-xX` | C3 spilling horizontally with the driver in column X of row 2 |
+
+For `above`, `across`, `diag`, `wall` or `away`, insert `-kK` before
+any `-verify` to generate K side-by-side spills and check the last
+one when requested. Use K from 1 to 256, R from 1 to 65,536, X from
+3 to 16,384 and M × K ≤ 262,144. Horizontal M is at most 16,382.
+
+### A chain of spills with no formula references between them
+
+Use `chain-kind-kH` with kind `dyn`, `one` or `plain`. The driver is
+H columns right of C in row 2. Each successive row contains a constant
+two-cell horizontal SEQUENCE starting one column farther left, ending
+with an anchor in C. A vertical SEQUENCE(M) starts below that anchor.
+Append `-sJ` to shorten step J to one cell (1 ≤ J ≤ H ≤ 128).
+Append `-verify` last to check the bottom of the vertical spill in B1.
+
+For both probe and chain cases use N from 4 to 4,096 and M from 1 to
+262,144 subject to the limits above. Publication counts include N
+ordinary formulas and the driver. Compare any additional publications
+with the number of constant arrays. The runner accepts a change in how
+many static arrays get published so future improvements can be measured.
+
+### Reducing rows and columns
+
+Use `row-source-operation` or `col-source-operation` to process N lines of
+M cells with BYROW or BYCOL. Column results are transposed into B.
+The formula subtracts the expected line result before adding the row
+number and A1.
+
+* `hash` and `range` use a constant rectangular SEQUENCE anchored at C1
+  via C1# or an explicit rectangle. `live` and `bounded` change the start
+  to A1. Append `-away` last to put the source on Data.
+* `inline` builds the array within B1. `head` and `tail` store only
+  the line number at its first or last cell. `blank` leaves it empty.
+* Use `sum`, `max`, `count`, `first`, `last`, `size` or `skip` for SUM,
+  MAX, COUNT, the first or last item, line length or a constant 1.
+  Insert `-array` before any `-away` to add zero to the input.
+* For a separate SEQUENCE, replace the operation with `anchor`, `corner`
+  or `check` to read the anchor directly, the last cell directly or
+  the last cell via INDEX. `detached` removes the read altogether for
+  a constant SEQUENCE. Use `-cells` instead of `-array` with these
+  operations to write individual formulas in B.
+
+Use N from 4 to 8,192 and M from 1 to 8,192. N × M is at most 262,144
+except for `head`, `tail` and `blank` without `-array` (16,777,216).

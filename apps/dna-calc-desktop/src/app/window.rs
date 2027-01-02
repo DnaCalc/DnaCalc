@@ -42,6 +42,9 @@ pub(super) struct Window {
     pub(super) journal_anew: Cell<bool>,
     /// What the page was last told of updates.
     pub(super) update_told: RefCell<String>,
+    /// Whether the page was last told that the person works in this window.
+    #[cfg(windows)]
+    pub(super) bar_active: Cell<Option<bool>>,
     pub(super) macros: super::macro_tools::WindowMacros,
 }
 
@@ -93,6 +96,8 @@ impl Window {
             page_again: Cell::default(),
             journal_anew: Cell::default(),
             update_told: RefCell::default(),
+            #[cfg(windows)]
+            bar_active: Cell::default(),
             macros: super::macro_tools::WindowMacros::new(options.edit_macros),
         })
     }
@@ -132,6 +137,15 @@ impl Window {
         }
         web.navigate(&target)
     }
+}
+
+/// A window as it is before its page, with the title bar that the page is going to draw.
+#[cfg(windows)]
+pub(super) fn prepare(shell: &Shell) -> Result<(), String> {
+    let look = start_look();
+    shell.draw_title_bar(&look)?;
+    shell.start_with(look);
+    Ok(())
 }
 
 /// What a window shows until its page does.
@@ -179,6 +193,8 @@ fn page(
     web.add_script(include_str!("../../../dna-calc-preview/web/desktop-bridge.js"))?;
     #[cfg(windows)]
     web.add_script(include_str!("../sheet-controls.js"))?;
+    #[cfg(windows)]
+    web.add_script(include_str!("../title-bar.js"))?;
     web.draw_characters(super::characters::draw);
     if let Some(folder) = &options.save_dir {
         std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
@@ -222,6 +238,15 @@ impl App {
                 if let (Some(app), Some(window)) = (of.0.upgrade(), of.1.upgrade()) {
                     let _for = app.serving(&window);
                     app.request(&message);
+                }
+            })?;
+        }
+        #[cfg(windows)]
+        if let Some(web) = &window.web {
+            let of = Rc::downgrade(&window.shell);
+            web.on_page_ended(move || {
+                if let Some(shell) = of.upgrade() {
+                    shell.title_bar_stands_in();
                 }
             })?;
         }

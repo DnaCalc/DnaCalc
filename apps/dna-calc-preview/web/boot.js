@@ -27,7 +27,7 @@ try {
 const program = window.chrome?.webview;
 if (program) {
   const style = getComputedStyle(document.documentElement);
-  const colors = ["--dna-paper", "--dna-ink", "--dna-accent"].map(name => style.getPropertyValue(name).trim());
+  const colors = ["--dna-paper", "--dna-ink", "--dna-accent", "--dna-chrome", "--dna-chrome-ink"].map(name => style.getPropertyValue(name).trim());
   const system = document.documentElement.hasAttribute("data-dna-theme") ? [] : [matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"];
   program.postMessage(`desktop:look-at-start:${[...colors, ...system].join(" ")}`);
   // How high a task pane beside the sheet is. An add-in can ask before the first one is drawn.
