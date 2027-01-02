@@ -40,18 +40,36 @@
         const bar = at.closest(".dna-book-mast");
         return bar ? !at.closest(USED) : at.matches("html, body, dialog, .dna-workbook, .dna-loading");
     };
+    // The window moves when the mouse does, and not at the press: Windows holds the mouse for as long as it moves a window,
+    // and the second press of a double click would be lost in that.
+    let held = null;
     window.addEventListener("mousedown", event => {
+        held = null;
         if (event.button !== 0 || !moves(event)) return;
         // The keys stay where they are.
         event.preventDefault();
-        say(event.detail % 2 === 0 ? "size" : "drag");
+        if (event.detail % 2 === 0) say("size");
+        else held = [event.screenX, event.screenY];
     }, true);
-    window.addEventListener("contextmenu", event => {
-        if (!moves(event)) return;
+    window.addEventListener("mousemove", event => {
+        if (!held) return;
+        if (!(event.buttons & 1)) held = null;
+        else if (Math.hypot(event.screenX - held[0], event.screenY - held[1]) >= 3) {
+            held = null;
+            say("drag");
+        }
+    }, true);
+    window.addEventListener("mouseup", () => { held = null; }, true);
+    const menu = event => {
         event.preventDefault();
         event.stopPropagation();
         say(`menu ${Math.round(event.clientX * devicePixelRatio)} ${Math.round(event.clientY * devicePixelRatio)}`);
-    }, true);
+    };
+    window.addEventListener("contextmenu", event => { if (moves(event)) menu(event); }, true);
+    // A button of the bar without a menu of its own has the window's, and never the browser's.
+    window.addEventListener("contextmenu", event => {
+        if (!event.defaultPrevented && event.target instanceof Element && event.target.closest(".dna-book-mast") && !event.target.closest("input, textarea")) menu(event);
+    });
     // Letting Alt go after that is not a call for the ribbon's letters.
     let opened = false;
     window.addEventListener("keyup", event => {
