@@ -32,6 +32,8 @@ const GLYPH: i32 = 10;
 
 /// Opens the system menu at the place in `lParam`, outside the handler that asked for it.
 const WM_OPEN_MENU: u32 = WM_APP + 0x51;
+/// Makes the window large, or small again, outside the handler that asked for it.
+const WM_SWITCH_SIZE: u32 = WM_APP + 0x52;
 const CLASS: windows_sys::core::PCWSTR = w!("DnaCalcTitleBar");
 
 /// From the left, as on every window.
@@ -191,7 +193,11 @@ impl TitleBar {
                 self.place();
             }
             (Some("drag"), None, None) => self.drag(),
-            (Some("size"), None, None) => self.command(HTMAXBUTTON),
+            // The page asks at the second press of a double click. The button is still down then and the page holds the
+            // mouse: a WM_SYSCOMMAND of that moment did nothing in the trials on Windows.
+            (Some("size"), None, None) => unsafe {
+                PostMessageW(self.window, WM_SWITCH_SIZE, 0, 0);
+            },
             // At the left end below the bar, where Alt+Space opens it.
             (Some("menu"), None, None) => self.ask_menu(POINT { x: 0, y: HEIGHT * self.dpi() / 96 }),
             (Some("menu"), Some(x), Some(y)) => {
@@ -361,6 +367,10 @@ impl TitleBar {
                 }
             }
             WM_NCRBUTTONDOWN => {}
+            WM_SWITCH_SIZE => unsafe {
+                ReleaseCapture();
+                ShowWindow(self.root, if self.maximized() { SW_RESTORE } else { SW_SHOWMAXIMIZED });
+            },
             WM_NCRBUTTONUP | WM_OPEN_MENU => self.open_menu(place_in(l)),
             _ => return None,
         }
@@ -526,6 +536,13 @@ mod tests {
         press(HTMAXBUTTON);
         assert!(!shell.placement().unwrap().maximized);
         assert_eq!((shell.client_size(), edges()), (Some((800, 600)), (0, beside)));
+        // A double click on the page's bar asks for it while the page holds the mouse.
+        for large in [true, false] {
+            unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::SetCapture(root) };
+            assert!(shell.title_bar("size"));
+            shell.pump_for(std::time::Duration::from_millis(100));
+            assert_eq!(shell.placement().unwrap().maximized, large);
+        }
         press(HTMINBUTTON);
         assert_ne!(unsafe { IsIconic(root) }, 0);
         unsafe { ShowWindow(root, SW_RESTORE) };

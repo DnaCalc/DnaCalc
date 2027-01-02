@@ -47,7 +47,7 @@ Two things lie across the levels and hold no parts of their own:
    The ribbon shows what works. What is planned, with a tracker item of its own, is greyed: its tip says that it isn't built yet, and a right click offers "Tell us about this". Everything else of Excel's ribbon is hidden, also a whole tab such as Automate, and keeps its Office name for add-ins and imported settings (`missing` in `excel-365-win-en-us.ribbon.json`).
    A view with nothing in it yet may offer its ways to start in the work area, and a panel holds its own buttons while it stands beside another view.
 2. **Save, Undo and Redo are in the title bar**, because they act on the workbook and not on a view.
-3. **The view menu changes what you see, never the workbook.**
+3. **The view menu changes what you see, never the workbook.** It is a thing of its own, with a picture of each view (Govert, 2 January 2027: "an identity separate from navigation and help"). The search box finds places, commands and help, and has no list of views.
 4. **All places run the same command.** A button, a key, a menu entry, the search box and an agent give the same command id with the same condition. A place never has a handler of its own.
 5. **Every edit is one batch** that the host previews and commits. That gives one undo step, whichever view it came from.
 
