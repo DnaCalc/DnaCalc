@@ -611,3 +611,43 @@ Next
 Dim s, a: Set s = ThisWorkbook.Worksheets("Data"): Set a = s.Range("H2"): a.Value2 = 46363.75: a.NumberFormat = "dd mmm yyyy hh:mm": a.AutoFill s.Range("H2:H5"), xlFillSeries
 r = s.Range("H3").Value2 & " " & s.Range("H5").Value2: Set a = s.Range("J2"): a.Value2 = 46363.75: a.NumberFormat = "dd mmm yyyy": a.AutoFill s.Range("J2:J5"), xlFillSeries
 r = r & "/" & s.Range("J3").Value2 & " " & s.Range("J5").Value2
+# paste_special_writes_the_rows_that_a_filter_hides | 11 29 11/11 11 11/11 11 11/11 29 11 yellow/11 11 11 yellow
+Dim k, c: Range("A1").Value = "Site": Range("B1").Value = "Count"
+For k = 0 To 4
+ActiveSheet.AutoFilterMode = False: Range("B2:B5").Clear
+For Each c In Array(Array(2, "Lake", 11), Array(3, "Lake", 13), Array(4, "Hill", 29), Array(5, "Lake", 17))
+Cells(c(0), 1).Value = c(1): Cells(c(0), 2).Value = c(2)
+Next
+Range("B2").Interior.Color = vbYellow: Range("A1:B5").AutoFilter 1, "Lake": Range("B2").Copy
+If k = 0 Then Range("B3:B5").Select: ActiveSheet.Paste
+If k = 1 Then Range("B3:B5").PasteSpecial xlPasteValues
+If k = 2 Then Range("B3:B5").PasteSpecial xlPasteFormulas
+If k = 3 Then Range("B3:B5").PasteSpecial xlPasteFormats: Range("B3").Value = 11: Range("B5").Value = 11
+If k = 4 Then Range("B3:B5").PasteSpecial xlPasteAll
+r = r & IIf(k = 0, "", "/") & Range("B3").Value & " " & Range("B4").Value & " " & Range("B5").Value & IIf(Range("B4").Interior.Color = vbYellow, " yellow", "")
+Next
+# a_paste_over_several_cells_makes_one_link | 2 2/1 0
+Dim s, c: Set s = ActiveSheet: s.Range("A1").Value = 11: s.Hyperlinks.Add s.Range("A1"), "", "D1", , "11": s.Range("A1").Copy
+s.Range("B1:B2").Select: s.Paste: r = s.Hyperlinks.Count & " " & s.Range("B1:B2").Hyperlinks.Count + 1
+s.Range("A1").Copy: s.Range("B1").Select: s.Paste: r = r & "/" & s.Range("B1").Hyperlinks.Count & " " & s.Range("B2").Hyperlinks.Count
+# text_to_columns_takes_no_part_of_an_array | 1004 You can't change part of an array. / 11 29 47/1004 You can't change part of an array. / 11 29 47/0  / 11 29 47
+Dim k: Range("A1").Value = "Lake;29"
+For k = 1 To 3
+Range("B2").ClearContents: Range("C1:C3").ClearContents
+If k = 1 Then Range("C1").Formula2 = "=SEQUENCE(3,1,11,18)"
+If k = 2 Then Range("C1:C3").FormulaArray = "=SEQUENCE(3,1,11,18)"
+If k = 3 Then Range("C1").Value = 11: Range("C2").Value = 76: Range("C3").Value = 47
+Application.DisplayAlerts = False: On Error Resume Next: Err.Clear
+Range("A1").TextToColumns Destination:=Range("B2"), DataType:=xlDelimited, Semicolon:=True
+r = r & IIf(k = 1, "", "/") & Err.Number & " " & Err.Description & " " & Range("B2").Value: On Error GoTo 0
+If k = 3 Then r = Replace(r, "Lake", "")
+r = r & "/ " & Range("C1").Value & " " & Range("C2").Value & " " & Range("C3").Value
+Next
+# text_to_columns_makes_a_date_in_a_text_cell | True 46370 yyyy-mm-dd/True 46370 m/d/yyyy
+Range("A1:A2").NumberFormat = "@": Range("A1:A2").Value = "14/12/2026": Range("A1").NumberFormat = "yyyy-mm-dd"
+Range("A1:A2").TextToColumns Destination:=Range("A1"), DataType:=xlDelimited, Tab:=True, FieldInfo:=Array(1, xlDMYFormat)
+r = Application.WorksheetFunction.IsNumber(Range("A1")) & " " & Range("A1").Value2 & " " & Range("A1").NumberFormat & "/" & Application.WorksheetFunction.IsNumber(Range("A2")) & " " & Range("A2").Value2 & " " & Range("A2").NumberFormat
+# a_typed_heading_loses_the_space_at_its_end | 11 29
+Range("A1").Value = "Count": Range("B1").Value = "Count ": Range("C1").Value = "Seen": Range("A2").Value = 11: Range("B2").Value = 29
+ActiveSheet.ListObjects.Add(xlSrcRange, Range("A1:C2"), , xlYes).Name = "Birds"
+Range("C2").Formula2 = "=[@Count ]": r = Range("C2").Value: Range("C2").Formula2 = "=[@[Count ]]": r = r & " " & Range("C2").Value

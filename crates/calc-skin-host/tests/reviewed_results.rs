@@ -2937,7 +2937,7 @@ fn skipped_cells_keep_their_sparklines() {
 
 /// The review's split-guard.md.
 #[test]
-fn fields_ask_before_they_take_a_spill() {
+fn fields_ask_before_they_take_data() {
     let mut results = Vec::new();
     for spill in [false, true] {
         for count in [29, 76] {
@@ -2966,7 +2966,9 @@ fn fields_ask_before_they_take_a_spill() {
                 split: TextSplit::Delimited { delimiters: ";".into(), join: false, qualifier: Some('"') },
                 reads: vec![],
             })]);
-            let stopped = matches!(&result, Err(Refusal::Excel { reason }) if reason == SPLIT_REPLACES);
+            // A spill isn't asked about: a part of it doesn't change (Excel 16.0.20729, set 37).
+            let says = if spill { "You can't change part of an array." } else { SPLIT_REPLACES };
+            let stopped = matches!(&result, Err(Refusal::Excel { reason }) if reason == says);
             let after = read(&h);
             println!("spill={spill} Lake;{count}: {result:?}, sum, count and blocked {after:?}");
             if result.is_ok() {

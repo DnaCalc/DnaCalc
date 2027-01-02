@@ -171,7 +171,7 @@ fn person_paste_mode(host: &calc_host::HostState, to: GridArea, mode: PasteMode)
     }
     match mode {
         PasteMode::Formats => None,
-        PasteMode::All | PasteMode::AllExceptBorders | PasteMode::AllMergingConditionalFormats
+        PasteMode::All | PasteMode::AllSpecial | PasteMode::AllExceptBorders | PasteMode::AllMergingConditionalFormats
         | PasteMode::FormulasAndNumberFormats => Some(PasteMode::Formulas),
         PasteMode::ValuesAndNumberFormats => Some(PasteMode::Values),
         mode => Some(mode),
@@ -2273,9 +2273,13 @@ fn prepare_one(
                     let session = state.session();
                     let fields = session.split_fields(column, to, split, reads, *replace)
                         .map_err(|reason| Refusal::Excel { reason })?;
-                    for calc_host::SplitField { at, text, as_text, .. } in fields {
+                    for calc_host::SplitField { at, text, as_text, as_date } in fields {
                         rules(&session, at)?;
-                        let entry = if as_text {
+                        let dated = if as_date { session.date_in_text_cell(at, &text) } else { None };
+                        let entry = if let Some(entry) = dated {
+                            styled.insert(at, calc_skin::clipboard::CellStyle { number_format: Some(calc_host::SHORT_DATE.into()), ..Default::default() });
+                            entry
+                        } else if as_text {
                             let style = calc_skin::clipboard::CellStyle { number_format: Some("@".into()), ..Default::default() };
                             styled.insert(at, style);
                             TypedEntry { route: EntryRoute::Pasted, ..prepare_typed(&session, at, &format!("'{text}"), true)? }

@@ -142,15 +142,6 @@ fn copied_areas(
     to: GridArea,
     transpose: bool,
 ) -> Result<Vec<GridArea>, CopyRefusal> {
-    placed_areas(source, shape, to, transpose).map(merge)
-}
-/// The same, with each copy apart from those beside it.
-fn placed_areas(
-    source: &[GridArea],
-    shape: &CopyShape,
-    to: GridArea,
-    transpose: bool,
-) -> Result<Vec<GridArea>, CopyRefusal> {
     let from = shape.compact();
     let mut clipped = source
         .iter()
@@ -200,7 +191,7 @@ fn placed_areas(
             }
         }
     }
-    Ok(out)
+    Ok(merge(out))
 }
 pub(crate) fn relocate(
     model: &ModelRoot,
@@ -935,9 +926,6 @@ pub(crate) fn copy_sheet_notes(
 
 /// The hyperlinks of the copied cells come with everything else, and those of the cells beneath go (Excel 16.0.20729,
 /// 26 December 2026).
-/// The most hyperlinks that a paste makes on a worksheet.
-const MOST_LINKS: usize = 10_000;
-
 fn append_links(
     host: &HostState,
     source: &ModelRoot,
@@ -965,25 +953,21 @@ fn append_links(
             links.extend(left.into_iter().map(|area| calc_doc_model::ReviewLink { area, ..link.clone() }));
         }
         if sheet == to.sheet() {
-            let most = before.len().max(MOST_LINKS);
-            // The cells there need their own element and relationship in the file.
-            let came = |placed: &dyn Fn(&GridArea) -> Result<Vec<GridArea>, CopyRefusal>| -> Result<Vec<_>, CopyRefusal> {
-                let mut came = Vec::new();
-                for link in source.definitions().review_links(from.sheet()) {
-                    came.extend(placed(&link.area)?.into_iter().map(|area| calc_doc_model::ReviewLink { area, source: None, ..link.clone() }));
+            let own = !cut && source.same_lineage(host.model());
+            for link in source.definitions().review_links(from.sheet()) {
+                // A link over several cells that is pasted over in part is gone, also for the copies of its other cells
+                // (Excel 16.0.20729, set 37: Fill Right from B1 to C1 with one link over both).
+                if own && from.sheet() == to.sheet() && link.area.intersection(to).is_some_and(|part| part != link.area) {
+                    continue;
                 }
-                Ok(came)
-            };
-            // Each copy is a link of its own, which goes alone when something else is pasted there. Only where that would
-            // be too many do those beside each other share one.
-            let mut copies = came(&|area| placed_areas(&[*area], shape, to, transpose))?;
-            if links.len() + copies.len() > most {
-                copies = came(&|area| copied_areas(&[*area], shape, to, transpose))?;
+                // One link for the cells that are pasted beside each other, as Excel makes it. The cells there need
+                // their own element and relationship in the file.
+                let placed = copied_areas(&[link.area], shape, to, transpose)?.into_iter();
+                links.extend(placed.map(|area| calc_doc_model::ReviewLink { area, source: None, ..link.clone() }));
             }
-            links.extend(copies);
         }
         if links != before {
-            if links.len() > before.len().max(MOST_LINKS) {
+            if links.len() > before.len().max(10_000) {
                 return Err(refusal("This paste would leave too many hyperlinks"));
             }
             edits.push(CellEdit::ReviewLinks { sheet, links });

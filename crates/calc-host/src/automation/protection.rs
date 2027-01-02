@@ -274,7 +274,7 @@ impl WorkbookAutomation {
         }
         match mode {
             Formats => None,
-            All | AllExceptBorders | AllMergingConditionalFormats | FormulasAndNumberFormats => Some(Formulas),
+            All | AllSpecial | AllExceptBorders | AllMergingConditionalFormats | FormulasAndNumberFormats => Some(Formulas),
             ValuesAndNumberFormats => Some(Values),
             other => Some(other),
         }
