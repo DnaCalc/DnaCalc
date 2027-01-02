@@ -466,6 +466,16 @@ fn import_table(trim: bool, out: &mut [Value], rng: &mut Rng) {
     }
 }
 
+/// A code with and without its optional first character. In 0*0 the same
+/// digit can fill either position, so the single zero must still match.
+fn optional_prefix(rng: &mut Rng) -> (Value, Value, Value) {
+    let last = *rng.pick(&["0", "7", "A", "X", "-", "é", "東"]);
+    let first = if rng.chance(0.5) { last } else { "0" };
+    let repeat = rng.pick(&["*", "?", "{0,2}"]);
+    let end = if rng.chance(0.5) { "$" } else { "" };
+    (json!(format!("{first}{repeat}{last}{end}")), json!(last), json!(format!("{first}{last}")))
+}
+
 /// A list of transactions with different amounts on the first and last match.
 /// Match a repeated key, or find two distinct order codes with one regular expression.
 pub(super) fn repeated_key(function: &str, rng: &mut Rng) -> Vec<Value> {
@@ -481,7 +491,13 @@ pub(super) fn repeated_key(function: &str, rng: &mut Rng) -> Vec<Value> {
     let last = len - 1 - rng.gen_range(len / 2);
     let along = rng.chance(0.5);
     let wild = function == "MATCH" || rng.chance(0.35);
-    let (word, labels, mode) = if !wild && rng.chance(0.35) {
+    let (word, labels, mode) = if !wild && rng.chance(0.125) {
+        let (pattern, short, long) = optional_prefix(rng);
+        let mut labels = vec![json!("other"); len];
+        labels[first] = short;
+        labels[last] = long;
+        (pattern, labels, 3.0)
+    } else if !wild && rng.chance(0.35) {
         // A prefix alone would also take the short codes. Only the two
         // different three-digit codes match the whole pattern.
         let prefix = rng.pick(&["AB", "NY", "Ref", "ID"]);
@@ -654,6 +670,17 @@ pub fn fit(spec: &MergedSpec, out: &mut [Value], rng: &mut Rng) {
     let pair = |a: &str, b: &str| named(a).zip(named(b));
     money_and_dates(spec, out, rng);
 
+    if matches!(function, "REGEXTEST" | "REGEXEXTRACT" | "REGEXREPLACE") && rng.chance(1.0 / 16.0) {
+        let (pattern, short, long) = optional_prefix(rng);
+        out[0] = super::ordinary::records(vec![vec![short, long]], rng.chance(0.5));
+        out[1] = pattern;
+        // Compare first matches. Extracting all matches could give a nested array.
+        out[2..].fill(hex_f64(0.0));
+        if function == "REGEXREPLACE" {
+            out[2] = json!("new");
+        }
+        return;
+    }
     if matches!(function, "REGEXEXTRACT" | "REGEXTEST") && rng.chance(0.6) {
         regex_records(function == "REGEXEXTRACT", out, rng);
         return;
@@ -917,6 +944,40 @@ mod tests {
                 edge: false,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_pattern_can_match_a_code_even_without_its_prefix() {
+        use crate::fuzz::smart::excel;
+        for function in ["REGEXTEST", "REGEXEXTRACT", "REGEXREPLACE", "XMATCH", "XLOOKUP"] {
+            let pattern = usize::from(function.starts_with("REGEX"));
+            let mut pairs = Vec::new();
+            for mut case in everyday_cases(function, 914) {
+                let Some(text) = case.args[pattern].as_str() else { continue };
+                if !text.contains(['*', '?', '{']) || (pattern == 0 && case.args[case.args.len() - 2] != crate::fuzz::rng::hex_f64(3.0)) {
+                    continue;
+                }
+                let required = text.replace("{0,2}", "{1,2}").replace('*', "+").replace('?', "{1}");
+                if required == text {
+                    continue;
+                }
+                if pattern == 0 {
+                    // Forward search visits the shorter code first.
+                    *case.args.last_mut().unwrap() = crate::fuzz::rng::hex_f64(1.0);
+                }
+                pairs.push(case.clone());
+                case.args[pattern] = required.into();
+                pairs.push(case);
+            }
+            let answers = excel::ours(&pairs, &excel::usual_settings());
+            assert!(answers.chunks_exact(2).any(|pair| {
+                if pattern == 0 {
+                    pair[0] != pair[1] && pair.iter().all(|answer| super::number(&answer["value"]).is_some())
+                } else {
+                    pair[0]["value"] != pair[1]["value"] && pair.iter().all(|answer| answer["spill"].is_array())
+                }
+            }), "{function}");
+        }
     }
 
     #[test]
