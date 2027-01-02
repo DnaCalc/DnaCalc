@@ -4429,3 +4429,70 @@ fn formula_bar_text() {
         for (shown, text, audit) in rows { assert_eq!((text, audit), (shown, value)); }
     }
 }
+
+// The name being assigned by LET is not yet in scope in its own value.
+// Renaming a table must not turn that value into an earlier local name.
+#[test]
+fn table_scope() {
+    table_scope_trial(false);
+}
+
+#[test]
+fn copied_table_scope() {
+    table_scope_trial(true);
+}
+
+fn table_scope_trial(copy: bool) {
+    let (h, s) = blank();
+    let p = h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut edit = edits(&h, &p);
+    let at = |r, c| Key(s.0, s.1, r, c);
+    let put = |at, text: &str| Change::Model(ModelChange::Enter { at, text: text.into(), over: false });
+    let rename = |name: &str| Change::Model(ModelChange::ChangeTable {
+        at: at(2, 3), change: TableEdit::Rename(name.into()),
+    });
+    edit(vec![put(at(1, 3), "Count"), put(at(2, 3), "7"), put(at(3, 3), "22")]).unwrap();
+    edit(vec![Change::Model(ModelChange::CreateTable {
+        selected: Area(at(1, 3), at(3, 3)), headers: true, style: None, name: Some("Birds".into()),
+    })]).unwrap();
+    let local = if copy { "Birds3" } else { "Finch" };
+    let formula = |source| format!("=LET({local},11,Birds,SUM({source}),Birds+{local})");
+    edit(vec![put(at(1, 5), &formula("Birds")), put(at(2, 5), &formula("Birds[]"))]).unwrap();
+    let read = |host: &SkinHost, index: usize| host.read_session(|b| {
+        let id = b.host().sheets()[index].id();
+        let table = b.host().model().definitions().tables().iter().find(|t| t.sheet == id).unwrap();
+        [1, 2].map(|r| {
+            let key = CellKey::new(id, r, 5).unwrap();
+            let value = calculated(b, key);
+            println!("{} E{r}: {} gives {value}", table.display_name, b.host().shown_formula(key).unwrap());
+            value
+        })
+    }).unwrap();
+    let run = |op| { p.run(op).unwrap(); while h.advance() {} };
+    assert_eq!(read(&h, 0), [40., 40.]);
+    let target = usize::from(copy);
+    edit(vec![if copy { Change::Model(ModelChange::CopySheet { sheet: s, before: None }) } else { rename(local) }]).unwrap();
+    let renamed = read(&h, target);
+    run(Operation::Undo);
+    assert_eq!(read(&h, 0), [40., 40.]);
+    run(Operation::Redo);
+    assert_eq!(read(&h, target), renamed);
+    let sheet = h.read_session(|b| {
+        let id = b.host().sheets()[target].id();
+        let table = b.host().model().definitions().tables().iter().find(|t| t.sheet == id).unwrap();
+        if copy { assert_ne!(table.display_name, "Birds"); } else { assert_eq!(table.display_name, local); }
+        Sheet::of(id)
+    }).unwrap();
+    edit(vec![put(Key(sheet.0, sheet.1, 2, 3), "15")]).unwrap();
+    run(Operation::CalculateFull);
+    let edited = read(&h, target);
+    let back = reopen_survey(&h);
+    assert_eq!(read(&back, target), edited);
+    if copy {
+        assert_eq!(read(&back, 0), [40., 40.]);
+    } else {
+        edit(vec![rename("Birds")]).unwrap();
+        assert_eq!(read(&reopen_survey(&h), 0), edited);
+    }
+    assert_eq!([renamed, edited], [[40., 40.], [48., 48.]]);
+}

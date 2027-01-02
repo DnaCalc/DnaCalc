@@ -8,6 +8,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
+| Open | [Renaming a table changes a total from 40 to 22](table-scope.md) without editing the formula. [Copy Sheet can choose the conflicting name itself](table-scope.md#copy-sheet-chooses-the-conflicting-name-itself). After a count changes, the file keeps 22 instead of 48 | DNA Calc 36a1c43a8 |
 | Open | [Enter on an unchanged formula changes 11 to 29](bar-name.md) when a tab shares the file name. After editing the local count, two identical displayed formulas reopen at 47 and 11 | DNA Calc 468eeaaf3 |
 | Open | [A local `Größe` breaks a reference to the workbook's `GRÖSSE`](let-workbook-name.md). Entry gives `#NAME?` instead of Excel's 198. Apply Names or a rename can turn a working 198 into 0 under IFERROR. It reopens as 0 instead of 94 after an edit | DNA Calc 8af206287 |
 | Open | [Save during calculation keeps 65 old counts after a name edit](saving-birds.md). [Filter or Hide Rows can do the same](saving-birds.md#a-filter-saves-40-for-the-visible-29). The file stores 11 or 40 while the sheet finishes at 29 and reports no unsaved changes. Saving again then writes 29 | DNA Calc 4c5e411b3, 6bdd55688 |
@@ -207,6 +208,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | Question | What we checked |
 |---|---|
+| Can a table rename change what SUM reads? | [TLA+](cases/TableScope.tla) predicted [480 wrong totals](table-scope.md#tlc-found-a-one-command-failure) in 160 workbooks. In 135 cases the two totals agreed until a count changed. Exchanging the brackets moved the error to the other cells. |
 | Does editing the displayed formula keep the workbook reference? | [TLA+](cases/BarName.tla) predicted [240 wrong counts in 720 histories](bar-name.md#three-commands-redirect-the-reference). In 30 the counts agreed until the next edit. Classic also changed the count on Enter without typing. |
 | Can a blank left by a formula block a filter? | [TLA+](cases/FilterBlank.tla) predicted [Open, Edit, Reapply](filter-blank.md#the-shortest-counterexample-takes-three-commands). All 39 trials ending on a refused Reapply saved 29 beside the current site's 11. |
 | Can Save keep results the workbook knows are stale? | [TLA+](cases/NameSave.tla) predicted all [112 save states](saving-birds.md#tlc-found-a-two-command-counterexample). Ordinary Save and Save Copy both kept the old 11 in 40 states. The same model predicted [100 saves with stale subtotals](saving-birds.md#a-filter-saves-40-for-the-visible-29) without cancellation. |
@@ -249,6 +251,7 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [Can a table rename alone change which value SUM reads?](excel-questions/table-scope.md)
 - [Does Enter keep the workbook name when a tab shares the file name?](excel-questions/bar-name.md)
 - [Does FORMULATEXT give the file name shown in the Formula Bar?](excel-questions/formula-bar-text.md)
 - [Does Reapply follow site 2 when a list gets shorter?](excel-questions/filter-blank.md)
