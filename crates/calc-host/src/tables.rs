@@ -445,7 +445,8 @@ fn lost_row(table: &Table, edit: calc_doc_model::AxisEdit) -> Option<u32> {
         && (table.totals_rows == 0 || edit.last() == bottom)).then_some(top)
 }
 
-/// `edits` that delete rows of a sheet and with them all data rows of tables: for each table one row stays, emptied.
+/// `edits` that delete rows of a sheet and with them all data rows of tables: for each table one row stays, emptied
+/// after the others are gone.
 /// With the tables' parts. `None` where no table loses its rows.
 pub(crate) fn keep_empty_rows(host: &HostState, edits: &[CellEdit]) -> Option<(Vec<CellEdit>, Vec<String>)> {
     let [CellEdit::Axis(edit)] = edits else { return None };
@@ -461,13 +462,26 @@ pub(crate) fn keep_empty_rows(host: &HostState, edits: &[CellEdit]) -> Option<(V
         if row < last {
             kept.push(CellEdit::Axis(calc_doc_model::AxisEdit::new(edit.sheet(), edit.axis(), edit.change(), row + 1, last - row).ok()?));
         }
-        if row >= edit.first() {
-            let end = |column| CellKey::new(edit.sheet(), row, column).ok();
-            kept.push(CellEdit::Clear { area: GridArea::new(end(1)?, end(calc_value::MAX_COLUMNS)?).ok()? });
-            last = row - 1;
-        }
+        last = row.saturating_sub(1);
+    }
+    // The rows that stay now follow one another from the first one deleted.
+    for row in edit.first()..edit.first() + stay.len() as u32 {
+        let end = |column| CellKey::new(edit.sheet(), row, column).ok();
+        kept.push(CellEdit::Clear { area: GridArea::new(end(1)?, end(calc_value::MAX_COLUMNS)?).ok()? });
     }
     Some((kept, parts))
+}
+
+/// Whether what reads the tables of `parts` waits once [`keep_empty_rows`] has emptied their last rows. Excel was seen to
+/// leave it waiting for a table of constants without a total row (16.0.20729, engine case list-rows-all-deleted), and to
+/// calculate it for one that has a total row and formulas (16.0.20625, `table-changes`, "sheet rows 2 to 5 deleted").
+pub(crate) fn emptied_row_waits(host: &HostState, parts: &[String], edit: calc_doc_model::AxisEdit) -> bool {
+    let model = host.model();
+    model.definitions().tables().iter().filter(|table| parts.contains(&table.part)).all(|table| {
+        let (first, last) = (table.area.first().column(), table.area.last().column());
+        let formula = |row, column| CellKey::new(table.sheet, row, column).is_ok_and(|at| crate::shown_formula(model, at).is_some());
+        table.totals_rows == 0 && lost_row(table, edit).is_some_and(|row| !(first..=last).any(|column| formula(row, column)))
+    })
 }
 
 /// The formulas that the calculated columns put into the row of a table without data rows once it is filled, except

@@ -428,6 +428,20 @@ pub struct CommandReceipt {
 }
 
 impl CommandReceipt {
+    /// The receipt of `first` and then this command as one.
+    pub(crate) fn after(mut self, first: Self) -> Self {
+        fn joined<T>(mut first: Vec<T>, second: Vec<T>) -> Vec<T> {
+            first.extend(second);
+            first
+        }
+        self.base = first.base;
+        self.changed_cells = joined(first.changed_cells, self.changed_cells);
+        self.cleared_areas = joined(first.cleared_areas, self.cleared_areas);
+        self.input_writes = joined(first.input_writes, self.input_writes);
+        self.superseded_recalc = first.superseded_recalc.or(self.superseded_recalc);
+        self
+    }
+
     /// Explicit authored cell writes, including same-value rewrites and clears of blanks.
     /// Formats, calculation results and workbook settings are not worksheet Change targets.
     pub fn input_writes(&self) -> &[GridArea] {
