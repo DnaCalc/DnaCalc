@@ -101,9 +101,19 @@ impl App {
         self.make_missing_windows(windows);
         let runtime = HostRuntime::thread_default();
         for window in self.open_windows() {
-            // A macro or an add-in closed its workbook. The last window stays, with what it shows.
-            let closed = window.workbook.get().is_some_and(|id| runtime.session_of(id).is_none());
-            if closed && self.open_windows().len() > 1 {
+            // A macro or an add-in closed its workbook.
+            if window.workbook.get().is_none_or(|id| runtime.session_of(id).is_some()) {
+                continue;
+            }
+            // Nobody can work in the last window without one: an empty workbook takes its place, in a window of its own. Where
+            // no window can be made, this one stays, with what it shows.
+            if self.open_windows().len() == 1 && windows.refused.borrow().is_empty() {
+                let _for = self.serving(&window);
+                if let Some(Ok(_)) = self.with_shown_host(|host| host.make_empty_beside()) {
+                    self.make_missing_windows(windows);
+                }
+            }
+            if self.open_windows().len() > 1 {
                 self.record_close(&window);
                 self.take_away(&window);
             }

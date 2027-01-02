@@ -140,6 +140,14 @@ impl AddinMacros {
         }
     }
 
+    /// Closes the workbooks that commands closed while they ran on them, now that they have ended. The program calls this
+    /// between its other work, where it lets them wait ([`HostRuntime::close_for_programs_later`]). What stays open, and why.
+    pub fn close_for_programs(&self) -> Vec<AutoError> {
+        // Closing runs macros and other commands, which may need `last`.
+        let model = self.last.borrow().as_ref().map(|(_, model)| model.clone());
+        model.map_or_else(Vec::new, |model| model.close_for_programs())
+    }
+
     /// `addin` is unloaded.
     pub fn forget(&self, addin: &str) {
         if let Some((_, model)) = &*self.last.borrow() {
