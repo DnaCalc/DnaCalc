@@ -104,6 +104,8 @@ pub(super) struct Program {
     /// places after a newline, a CR LF counting as one (Excel: "(?m)^\n" and "(?m)(^\n)" do not
     /// match "a\r\nb", "(*CR)(?m)^\n" and "(?m)^\n|x" do).
     pub(super) startline: bool,
+    /// The fewest UTF-16 units PCRE2 reckons a match to take ([`Least`]).
+    pub(super) least: usize,
     /// Every branch starts with `\A`, `\G` or `^` outside multiline mode (PCRE2's anchored
     /// pattern): it bounds how far PCRE2 looks for a required character ([`super::search`]).
     pub(super) anchored: bool,
@@ -141,6 +143,8 @@ enum Follow<'n> {
     GroupEnd,
     /// These items, then what follows them.
     Items(&'n [Node], &'n Follow<'n>),
+    /// The end of a group that is matched once, a capture or not, then what follows it.
+    Out { capture: bool, then: &'n Follow<'n> },
     Unknown,
 }
 
@@ -225,18 +229,21 @@ impl Compiler<'_> {
                 self.emit(Inst::Assert(*assertion));
             }
             // A sequence of one piece is a non-capturing group.
-            Node::Seq(items) if items.len() == 1 => self.group_body(&items[0], Branches::NotLast)?,
+            Node::Seq(items) if items.len() == 1 => self.group_body_before(&items[0], Branches::NotLast, Follow::Out { capture: false, then: &follow })?,
             Node::Seq(items) => {
                 for (at, item) in items.iter().enumerate() {
                     self.node_before(item, Follow::Items(&items[at + 1..], &follow))?;
                 }
             }
-            Node::Alt(branches) => self.alternation(branches, Branches::NotLast, |c, branch| c.node_before(branch, follow))?,
+            Node::Alt(branches) => {
+                let out = Follow::Out { capture: false, then: &follow };
+                self.alternation(branches, Branches::NotLast, |c, branch| c.node_before(branch, out))?;
+            }
             // A called group's frames are the call's: it starts after the capture's own frame.
             Node::Capture { index, body } => {
                 let open = self.emit(Inst::Open(*index));
                 self.group_start[*index].get_or_insert(open);
-                self.group_body(body, Branches::All)?;
+                self.group_body_before(body, Branches::All, Follow::Out { capture: true, then: &follow })?;
                 self.emit(Inst::Close(*index));
             }
             // PCRE2 keeps the frames of an atomic group, its own and those inside, once it has
@@ -384,10 +391,18 @@ impl Compiler<'_> {
         if let Some(reg) = atomic {
             self.emit(Inst::AtomicStart(reg));
         }
+        // What follows an iteration is known only for one that does not come again.
+        let follow = match max {
+            Some(1) if possessive => Follow::GroupEnd,
+            Some(1) => follow,
+            _ => Follow::Unknown,
+        };
         let body_frames = |c: &mut Self| -> Result<(), PatternError> {
             match body {
-                Node::Seq(items) if items.len() == 1 && can_be_empty => c.group_body(&items[0], Branches::All),
-                body => c.node(body),
+                Node::Seq(items) if items.len() == 1 && can_be_empty => {
+                    c.group_body_before(&items[0], Branches::All, Follow::Out { capture: false, then: &follow })
+                }
+                body => c.node_before(body, follow),
             }
         };
         if min == 0 && max == Some(1) {
@@ -440,32 +455,103 @@ impl Compiler<'_> {
     /// 4,611; with 300 groups 3,500 and not 3,800; REPT("(?=a?)a",2800) and not 2,900;
     /// REPT("(?>a?b?)",2307) and not 4,611; sweep280 text/r6 budget.txt).
     fn auto_possessive(&mut self, run: &Single, greedy: bool, follow: Follow<'_>) -> bool {
-        if self.parsed.settings.no_auto_possess || self.comparisons == 0 {
+        !self.parsed.settings.no_auto_possess && self.never_starts(run, greedy, follow, false)
+    }
+
+    /// PCRE2's compare_opcodes: whether what follows can never start with a character of the run. `entered` says that the
+    /// reading went into a group to get here; then the end of an atomic group or a lookahead decides nothing. PCRE2 loses
+    /// that note for every branch but the last and for what follows an optional group, and so makes a repeat possessive
+    /// that must give something back: REGEXTEST("c","c*(a)?+c") and REGEXTEST("a","a*(?>|c)a") are FALSE in Excel
+    /// (16.0.20729, 2 January 2027).
+    fn never_starts(&mut self, run: &Single, greedy: bool, follow: Follow<'_>, entered: bool) -> bool {
+        if self.comparisons == 0 {
             return false;
         }
         self.comparisons -= 1;
-        let mut follow = follow;
+        self.read_on(run, greedy, follow, entered)
+    }
+
+    /// [`Self::never_starts`] going on within one comparison.
+    fn read_on(&mut self, run: &Single, greedy: bool, mut follow: Follow<'_>, entered: bool) -> bool {
         loop {
             match follow {
                 Follow::End => return greedy && !self.has_call,
-                Follow::GroupEnd => return greedy,
+                Follow::GroupEnd => return greedy && !entered,
                 Follow::Unknown => return false,
-                Follow::Items([], then) => follow = *then,
-                Follow::Items([next, rest @ ..], then) => {
-                    let (next, optional) = match next {
-                        Node::Repeat { body, min, .. } => (body.as_ref(), *min == 0),
-                        next => (next, false),
-                    };
-                    if !single(next).is_some_and(|other| disjoint(run, &other)) {
+                Follow::Out { capture, then } => {
+                    if !greedy || (capture && self.has_call) {
                         return false;
                     }
-                    if !optional {
-                        return true;
+                    follow = *then;
+                }
+                Follow::Items([], then) => follow = *then,
+                Follow::Items([next, rest @ ..], then) => {
+                    let after = Follow::Items(rest, then);
+                    let (body, min, max, possessive) = match next {
+                        Node::Empty | Node::Repeat { max: Some(0), .. } if !matches!(next, Node::Repeat { body, .. } if is_group(body)) => {
+                            follow = after;
+                            continue;
+                        }
+                        Node::Repeat { body, min, max, possessive, .. } => (&**body, *min, *max, *possessive),
+                        next => (next, 1, Some(1), false),
+                    };
+                    // No character but one that may end a line stands before the end of the text.
+                    if let Node::Assert(end @ (super::parse::Assertion::End | super::parse::Assertion::EndOrFinalNewline)) = body {
+                        return match run {
+                            Single::Char(ch) | Single::Caseless { ch, .. } => {
+                                *end == super::parse::Assertion::End || !matches!(ch, '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}')
+                            }
+                            _ => false,
+                        };
                     }
-                    follow = Follow::Items(rest, then);
+                    if let Some(other) = single(body) {
+                        if !disjoint(run, &other) {
+                            return false;
+                        }
+                        if min > 0 {
+                            return true;
+                        }
+                        follow = after;
+                        continue;
+                    }
+                    return self.into_group(run, greedy, body, (min, max, possessive), after);
                 }
             }
         }
+    }
+
+    /// [`Self::read_on`] where a group comes next.
+    fn into_group(&mut self, run: &Single, greedy: bool, body: &Node, (min, max, possessive): (u32, Option<u32>, bool), after: Follow<'_>) -> bool {
+        let (content, capture, atomic) = match body {
+            Node::Seq(items) => (&items[0], false, false),
+            Node::Alt(_) => (body, false, false),
+            Node::Capture { body, .. } => (&**body, true, false),
+            Node::Atomic(body) => (&**body, false, true),
+            _ => return false,
+        };
+        if max == Some(0) || (max.is_none() && (possessive || !matches_something(body))) {
+            return false;
+        }
+        // A possessive repeat is an atomic group around the repeat.
+        let after = if possessive { Follow::GroupEnd } else { after };
+        if min == 0 && !self.never_starts(run, greedy, after, false) {
+            return false;
+        }
+        // A group that comes again a set number of times reads as one that comes once: its turns start alike.
+        let end = match max {
+            _ if atomic => Follow::GroupEnd,
+            Some(_) => Follow::Out { capture, then: &after },
+            None => Follow::Unknown,
+        };
+        let (last, others) = content.as_branches().split_last().expect("branches");
+        for branch in others {
+            let items = [branch.clone()];
+            if !self.never_starts(run, greedy, Follow::Items(branch_items(branch, &items), &end), false) {
+                return false;
+            }
+        }
+        let items = [last.clone()];
+        self.read_on(run, greedy, Follow::Items(branch_items(last, &items), &end), true)
     }
 
     fn can_be_empty(&self, node: &Node) -> bool {
@@ -511,7 +597,8 @@ impl Compiler<'_> {
                 Ok(())
             })?;
         } else {
-            self.node_before(body, Follow::GroupEnd)?;
+            // An assertion that is not atomic may have to give back (Excel: REGEXEXTRACT("aaab","^(?*(a+))a\1b") is "aaab").
+            self.node_before(body, if atomic { Follow::GroupEnd } else { Follow::Unknown })?;
         }
         self.enclosing.pop();
         self.emit(Inst::LookEnd);
@@ -761,24 +848,309 @@ fn names_cr_or_lf(node: &Node) -> bool {
     })
 }
 
-/// Whether every branch starts with `\A`, `\G` or `^` outside multiline mode, through groups.
-fn anchored(node: &Node) -> bool {
-    match node {
-        Node::Assert(super::parse::Assertion::Start | super::parse::Assertion::SearchStart) => true,
-        Node::Seq(items) => items.first().is_some_and(anchored),
-        Node::Alt(items) => items.iter().all(anchored),
-        Node::Capture { body, .. } | Node::Atomic(body) => anchored(body),
-        _ => false,
+/// A branch's items: a branch that is no sequence is one item, given in `alone`.
+fn branch_items<'n>(branch: &'n Node, alone: &'n [Node; 1]) -> &'n [Node] {
+    match branch {
+        Node::Seq(items) if items.len() != 1 => items,
+        _ => alone,
     }
 }
 
-/// Whether every branch starts with `^` in multiline mode, through groups.
-fn startline(node: &Node) -> bool {
+/// The branches of a group, or the item itself.
+fn branches(node: &Node) -> &[Node] {
+    let inside = match node {
+        Node::Capture { body, .. } | Node::Atomic(body) | Node::Look { body, .. } | Node::ScriptRun { body, .. } => &**body,
+        Node::Seq(items) if items.len() == 1 => &items[0],
+        node => node,
+    };
+    match inside {
+        Node::Alt(items) => items,
+        node => std::slice::from_ref(node),
+    }
+}
+
+/// The item PCRE2 takes a branch to start with (first_significant_code). It steps over a group repeated `{0}` by its first
+/// branch only, so a second branch is read as the start of the pattern: REGEXTEST("bA","(a|^b){0}A") is FALSE in Excel, as
+/// if the pattern were anchored.
+fn first_item(branch: &Node) -> Option<&Node> {
+    let items = match branch {
+        Node::Seq(items) if items.len() != 1 => items.as_slice(),
+        node => std::slice::from_ref(node),
+    };
+    for item in items {
+        match item {
+            Node::Empty | Node::Cond { cond: Cond::Define, .. } | Node::Verb { verb: Verb::Mark(_), .. } => {}
+            Node::Repeat { body, max: Some(0), .. } => {
+                if let [_, second, ..] = branches(body) {
+                    return first_item(second);
+                }
+            }
+            item => return Some(item),
+        }
+    }
+    None
+}
+
+/// The one character every branch of a lookahead at the start of a pattern starts with (PCRE2's find_firstassertedcu).
+/// PCRE2 reads it past a group repeated `{0}` as [`first_item`] does: REGEXTEST("","(?=(|c){0})") is FALSE in Excel.
+fn asserted_first(branches: &[Node], in_assertion: bool) -> Option<Single> {
+    let mut found: Option<Single> = None;
+    for branch in branches {
+        let first = match first_item(branch)? {
+            Node::Seq(items) => asserted_first(items[0].as_branches(), in_assertion)?,
+            Node::Alt(items) => asserted_first(items, in_assertion)?,
+            Node::Capture { body, .. } | Node::Atomic(body) | Node::ScriptRun { body, .. } => asserted_first(body.as_branches(), in_assertion)?,
+            Node::Look { behind: false, negate: false, body, .. } => asserted_first(body.as_branches(), true)?,
+            Node::Repeat { body, min: 1.., .. } if in_assertion => single(body)?,
+            item if in_assertion => single(item)?,
+            _ => return None,
+        };
+        let literal = match &first {
+            Single::Char(_) => true,
+            Single::Caseless { ch, caseless } => !multicase(*ch, *caseless) && ch.len_utf16() == 1,
+            _ => false,
+        };
+        if !literal || found.as_ref().is_some_and(|found| !same_single(found, &first)) {
+            return None;
+        }
+        found = Some(first);
+    }
+    found
+}
+
+/// What a pattern can be known to start with.
+#[derive(Clone, Copy)]
+struct Starts<'p> {
+    parsed: &'p Parsed,
+    /// Lines rather than the text: `^` in multiline mode, or a `.*` that stops at a newline.
+    lines: bool,
+    /// A leading `.*` counts: not inside an atomic group, an assertion or a group referred back to, nor in a pattern with
+    /// (*PRUNE) or (*SKIP).
+    dot_star: bool,
+}
+
+impl Starts<'_> {
+    fn every_branch(self, branches: &[Node]) -> bool {
+        use super::parse::Assertion;
+        branches.iter().all(|branch| match first_item(branch) {
+            Some(Node::Assert(Assertion::StartLine)) => self.lines,
+            Some(Node::Assert(Assertion::Start)) => true,
+            Some(Node::Assert(Assertion::SearchStart)) => !self.lines,
+            Some(Node::Repeat { body, min: 0, max: None, .. }) => {
+                self.dot_star && matches!((&**body, self.lines), (Node::AnyChar, false) | (Node::NotNewline, true))
+            }
+            Some(Node::Seq(items)) => self.every_branch(items[0].as_branches()),
+            Some(Node::Alt(items)) => self.every_branch(items),
+            Some(Node::Capture { index, body }) => {
+                let referred = any_node(&self.parsed.root, &|node| matches!(node, Node::Backref { target, .. } if target.groups().contains(index)));
+                Starts { dot_star: self.dot_star && !referred, ..self }.every_branch(body.as_branches())
+            }
+            Some(Node::Atomic(body)) | Some(Node::Look { behind: false, negate: false, body, .. }) => {
+                Starts { dot_star: false, ..self }.every_branch(body.as_branches())
+            }
+            _ => false,
+        })
+    }
+}
+
+impl Node {
+    fn as_branches(&self) -> &[Node] {
+        match self {
+            Node::Alt(items) => items,
+            node => std::slice::from_ref(node),
+        }
+    }
+}
+
+fn starts(parsed: &Parsed, lines: bool) -> bool {
+    let stops = any_node(&parsed.root, &|node| matches!(node, Node::Verb { verb: Verb::Prune | Verb::Skip | Verb::SkipTo(_), .. }));
+    Starts { parsed, lines, dot_star: !stops && !parsed.settings.no_dotstar_anchor }.every_branch(parsed.root.as_branches())
+}
+
+/// Whether every branch starts with `\A`, `\G` or `^` outside multiline mode, or a `.*` that passes newlines: PCRE2 then
+/// tries only where the search starts.
+fn anchored(parsed: &Parsed) -> bool {
+    starts(parsed, false)
+}
+
+/// Whether every branch starts with `^` or `.*`: PCRE2 then tries only the starts of lines.
+fn startline(parsed: &Parsed) -> bool {
+    !anchored(parsed) && starts(parsed, true)
+}
+
+/// The fewest characters PCRE2 reckons a match to take (find_minlength). It is too many for some patterns: a branch that
+/// refers to the group it stands in is left out, although a reference repeated no times can match nothing. Excel
+/// 16.0.20729: REGEXTEST("b","(a|\1{0,2}?).") is FALSE, over "bb" TRUE; REGEXTEST("a","(.*(?1)a)aa") is FALSE, over "aaaa"
+/// it meets the recursion loop, #VALUE!.
+struct Least<'p> {
+    /// Each group with the groups it stands in.
+    groups: HashMap<usize, (&'p Node, Vec<usize>)>,
+    /// Groups whose number stands on more than one.
+    repeated: Vec<usize>,
+    /// The groups a reference is being followed into.
+    following: Vec<usize>,
+    backrefs: HashMap<usize, usize>,
+    count: usize,
+}
+
+impl<'p> Least<'p> {
+    /// 0 where PCRE2 does not reckon it: a pattern that can match nothing, or a complex one.
+    fn of(parsed: &'p Parsed) -> usize {
+        if !matches_something(&parsed.root) {
+            return 0;
+        }
+        let mut least = Least { groups: HashMap::new(), repeated: Vec::new(), following: Vec::new(), backrefs: HashMap::new(), count: 0 };
+        least.find_groups(&parsed.root, &mut Vec::new());
+        if any_node(&parsed.root, &|node| matches!(node, Node::Backref { target, .. } if target.groups().iter().any(|&group| group > 128))) {
+            return 0;
+        }
+        least.group(parsed.root.as_branches(), &mut vec![0]).unwrap_or(0)
+    }
+
+    fn find_groups(&mut self, node: &'p Node, inside: &mut Vec<usize>) {
+        match node {
+            Node::Capture { index, body } => {
+                if self.groups.contains_key(index) {
+                    self.repeated.push(*index);
+                } else {
+                    self.groups.insert(*index, (body, inside.clone()));
+                }
+                inside.push(*index);
+                self.find_groups(body, inside);
+                inside.pop();
+            }
+            Node::Seq(items) | Node::Alt(items) => items.iter().for_each(|item| self.find_groups(item, inside)),
+            Node::Atomic(body)
+            | Node::Repeat { body, .. }
+            | Node::Look { body, .. }
+            | Node::ScriptRun { body, .. }
+            | Node::Scan { body, .. } => self.find_groups(body, inside),
+            Node::Cond { cond, yes, no } => {
+                if let Cond::Assert { body, .. } = cond {
+                    self.find_groups(body, inside);
+                }
+                self.find_groups(yes, inside);
+                self.find_groups(no, inside);
+            }
+            _ => {}
+        }
+    }
+
+    /// The shortest branch, the ones with a recursion left out but for the first.
+    fn group(&mut self, branches: &'p [Node], inside: &mut Vec<usize>) -> Option<usize> {
+        self.count += 1;
+        if self.count > 1001 {
+            return None;
+        }
+        let mut shortest: Option<usize> = None;
+        for branch in branches {
+            let mut recursion = false;
+            let length = self.branch(branch, inside, &mut recursion)?.min(usize::from(u16::MAX));
+            if shortest.is_none_or(|shortest| !recursion && length < shortest) {
+                shortest = Some(length);
+            }
+            if shortest == Some(0) {
+                break;
+            }
+        }
+        shortest
+    }
+
+    fn branch(&mut self, branch: &'p Node, inside: &mut Vec<usize>, recursion: &mut bool) -> Option<usize> {
+        match branch {
+            Node::Seq(items) if items.len() != 1 => {
+                let mut length = 0;
+                for item in items {
+                    length += self.item(item, inside, recursion)?;
+                    if length >= usize::from(u16::MAX) {
+                        break;
+                    }
+                }
+                Some(length)
+            }
+            item => self.item(item, inside, recursion),
+        }
+    }
+
+    fn item(&mut self, item: &'p Node, inside: &mut Vec<usize>, recursion: &mut bool) -> Option<usize> {
+        Some(match item {
+            Node::Char { .. } | Node::Set(_) | Node::AnyChar | Node::NotNewline | Node::Linebreak { .. } | Node::Grapheme => 1,
+            Node::Empty | Node::Assert(_) | Node::Keep | Node::Look { .. } | Node::Scan { .. } | Node::Verb { .. } => 0,
+            Node::Seq(items) => self.group(items[0].as_branches(), inside)?,
+            Node::Alt(items) => self.group(items, inside)?,
+            Node::Atomic(body) | Node::ScriptRun { body, .. } => self.group(body.as_branches(), inside)?,
+            Node::Capture { index, body } => {
+                inside.push(*index);
+                let length = self.group(body.as_branches(), inside);
+                inside.pop();
+                length?
+            }
+            Node::Cond { no, .. } if matches!(**no, Node::Empty) => 0,
+            Node::Cond { yes, no, .. } => {
+                let mut met = false;
+                let first = self.branch(yes, inside, &mut met)?;
+                let mut met = false;
+                let second = self.branch(no, inside, &mut met)?;
+                if first == 0 || met { first } else { first.min(second) }
+            }
+            // A group that can match nothing counts as nothing in its endless turn; a reference is followed even when its
+            // least number is 0.
+            Node::Repeat { body, min: 0, .. } if !matches!(**body, Node::Backref { .. }) => 0,
+            Node::Repeat { body, min, max: None, .. } if matches!(**body, Node::Call(_)) || is_group(body) && !matches_something(body) => {
+                // The turns before the last are groups of their own.
+                let length = if *min > 1 { self.item(body, inside, recursion)? } else { 0 };
+                length.saturating_mul(*min as usize - 1)
+            }
+            Node::Repeat { body, min, .. } => self.item(body, inside, recursion)?.saturating_mul(*min as usize),
+            Node::Backref { target, .. } => {
+                let mut least = usize::MAX;
+                for &group in target.groups() {
+                    let length = match self.backrefs.get(&group) {
+                        Some(&length) => length,
+                        None => {
+                            let length = if self.repeated.contains(&group) { 0 } else { self.referred(group, inside, recursion)? };
+                            self.backrefs.insert(group, length);
+                            length
+                        }
+                    };
+                    least = least.min(length);
+                }
+                if least == usize::MAX { 0 } else { least }
+            }
+            Node::Call(target) => self.referred(target.groups()[0], inside, recursion)?,
+        })
+    }
+
+    /// The length of a group referred to; 0 with a recursion when the reference stands in it.
+    fn referred(&mut self, group: usize, inside: &[usize], recursion: &mut bool) -> Option<usize> {
+        if inside.contains(&group) || self.following.contains(&group) {
+            *recursion = true;
+            return Some(0);
+        }
+        let (body, outer) = self.groups.get(&group)?;
+        let (body, mut outer) = (*body, outer.clone());
+        outer.push(group);
+        outer.push(0);
+        self.following.push(group);
+        let length = self.group(body.as_branches(), &mut outer);
+        self.following.pop();
+        length
+    }
+}
+
+fn is_group(node: &Node) -> bool {
+    matches!(node, Node::Seq(_) | Node::Alt(_) | Node::Capture { .. } | Node::Atomic(_) | Node::ScriptRun { .. } | Node::Cond { .. })
+}
+
+/// Whether PCRE2 is sure that the node takes a character; of a reference or a call it is not.
+fn matches_something(node: &Node) -> bool {
     match node {
-        Node::Assert(super::parse::Assertion::StartLine) => true,
-        Node::Seq(items) => items.first().is_some_and(startline),
-        Node::Alt(items) => items.iter().all(startline),
-        Node::Capture { body, .. } | Node::Atomic(body) => startline(body),
+        Node::Char { .. } | Node::Set(_) | Node::AnyChar | Node::NotNewline | Node::Linebreak { .. } | Node::Grapheme => true,
+        Node::Seq(items) => items.iter().any(matches_something),
+        Node::Alt(items) => items.iter().all(matches_something),
+        Node::Capture { body, .. } | Node::Atomic(body) | Node::ScriptRun { body, .. } => matches_something(body),
+        Node::Repeat { body, min, .. } => *min > 0 && matches_something(body),
+        Node::Cond { yes, no, .. } => matches_something(yes) && matches_something(no),
         _ => false,
     }
 }
@@ -855,7 +1227,7 @@ pub(super) fn compile(written: &Parsed) -> Result<Program, PatternError> {
         groups: parsed.groups,
         settings: parsed.settings,
         names_cr_or_lf: names_cr_or_lf(&parsed.root),
-        first: if parsed.settings.no_start_optimize {
+        first: if parsed.settings.no_start_optimize || anchored(parsed) {
             None
         } else {
             match first_chars(&parsed.root) {
@@ -865,7 +1237,11 @@ pub(super) fn compile(written: &Parsed) -> Result<Program, PatternError> {
                     }
                     _ => None,
                 },
-                _ => None,
+                // Else one that a lookahead at the start asks for, unless the required unit is the same.
+                _ => asserted_first(parsed.root.as_branches(), false).filter(|first| match (first, required_unit(&parsed.root, false)) {
+                    (Single::Char(ch) | Single::Caseless { ch, .. }, Some(([unit, _], _))) => u32::from(*ch) != u32::from(unit),
+                    _ => true,
+                }),
             }
         },
         // (*NO_START_OPT) also stops the required-character check (Excel:
@@ -873,10 +1249,11 @@ pub(super) fn compile(written: &Parsed) -> Result<Program, PatternError> {
         required: if parsed.settings.no_start_optimize || has_accept(&parsed.root) {
             None
         } else {
-            required_unit(&parsed.root, anchored(&parsed.root))
+            required_unit(&parsed.root, anchored(parsed))
         },
-        startline: !parsed.settings.no_start_optimize && startline(&parsed.root),
-        anchored: anchored(&parsed.root),
+        startline: !parsed.settings.no_start_optimize && startline(parsed),
+        anchored: anchored(parsed),
+        least: if parsed.settings.no_start_optimize || has_accept(&parsed.root) { 0 } else { Least::of(parsed) },
     })
 }
 

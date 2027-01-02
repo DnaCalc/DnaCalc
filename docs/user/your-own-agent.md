@@ -72,6 +72,12 @@ Programs that can show pages, such as Claude Desktop, ChatGPT and Visual Studio 
 table, a chart, or values you can change to see what follows. DNA Calc works out the results, with the workbook's own formulas. Nothing you try there changes the
 workbook. **Propose to the workbook** puts your values in front of you in DNA Calc, where you accept them.
 
+A page can hold text, results, values to try, tables and charts, and also:
+
+- **Cases beside each other**, such as your loan at two interest rates. Press the name of a case to try its values on the page.
+- **A list as a board**, with a lane for each stage, customer or town. The cards only show. To move them, use the Board view or keep the page.
+- **What happened**: what your agent read, which changes it offered, and which of them you accepted.
+
 ### A page beside the workbook
 
 Programs without such a window, such as Claude Code in a terminal, show the page in DNA Calc, at the right of the workbook. You can also ask any
@@ -82,7 +88,7 @@ agent for it there. With **Build only** a page is always there: the agent names 
 - **Ask about a part.** Point at it and press **Ask**, or write at the bottom about the whole page. Your agent hears which part you mean when it
   waits for your messages, and can show the page again with that part changed. What you tried stays.
 - **Go to the cells.** Press the name of a part.
-- **Keep** makes it a page of the workbook's App, which is saved with the workbook. A chart stays out for now, because an App shows charts that stand on a sheet.
+- **Keep** makes it a page of the workbook's App, which is saved with the workbook. A comparison of cases and the list of what happened stay out, and so does a board of cells that are no table.
 - **Close** takes the page away. Nothing of it stays in the workbook.
 
 If you insert or delete rows or columns, ask the agent for the page again: it names cells by their address.

@@ -103,6 +103,7 @@ pub fn capture(session: Session, page: &Page) -> Memo<Live<Answer<BindingSnapsho
                 read("value", BindingKind::Comparison);
             }
             "chart" => read("object", BindingKind::Chart { comparison: true }),
+            "range-chart" => read("rows", super::RANGE_CHART),
             "notebook-excerpt" => read("rows", BindingKind::Rows { limit: Some(12) }),
             "rich-prose" => {
                 for bound in slots.values() {

@@ -76,7 +76,7 @@ fn clock(at: f64) -> String {
     format!("{:02}:{:02}", (minutes / 60.).floor(), minutes % 60.)
 }
 
-fn sent_line(sent: &AgentSent) -> String {
+pub(crate) fn sent_line(sent: &AgentSent) -> String {
     let at = sent.at.map(|at| format!("{}  ", clock(at))).unwrap_or_default();
     let times = if sent.times > 1 { format!(", {} times", sent.times) } else { String::new() };
     format!("{at}{}{times}", sent.what)

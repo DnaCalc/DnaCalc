@@ -70,6 +70,9 @@ no AI service itself. The agent program connects to the open workbook, over the
   the person looks at it. With Build only the agent hears that the page is there, and not whether a part could be drawn. Tried values live in the page
   and are entered only by the person's press, as one step. Keep writes a page of the App, with anchors. Until then the parts are addresses, which
   do not follow inserted rows.
+- **Compare, Board and What happened** are parts of a page since 1.127. A case goes on top of what the person tries. The board on such a page only shows
+  cards; kept, it is the App's own board of that table. What happened lists only what the agent received and offered, which it knows already.
+- **A chart of cells** is a part of an App too (`range-chart`), also for a person who builds one by hand. It needs no chart on a sheet.
 - **It reads macros and does not run or change them.** `read_macros` gives the code of an unlocked project. Whether an agent may do
   more is the owner's choice, still open on 2026-12-25.
 - **It listens by asking.** These protocols have no way to start an agent from outside, so the agent calls

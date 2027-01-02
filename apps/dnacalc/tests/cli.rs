@@ -1665,7 +1665,7 @@ fn skin_validate_checks_reserved_and_overlapping_keys_and_page_bindings() {
     let blocks = listed["blocks"].as_array().unwrap();
     let block = |id: &str| blocks.iter().find(|block| block["id"] == id).unwrap_or_else(|| panic!("{id}"));
     for id in [
-        "action-button", "chart", "clock", "data-frame", "dnakode.live-tree", "entry-form", "input", "notebook-excerpt", "page-link",
+        "action-button", "chart", "clock", "data-frame", "dnakode.live-tree", "entry-form", "input", "notebook-excerpt", "page-link", "range-chart",
         "rich-prose", "scenario-picker", "value", "grid", "page", "toolbar", "status-strip",
     ] {
         block(id);
