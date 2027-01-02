@@ -565,13 +565,10 @@ impl OrdinarySave {
         };
         let source = session
             .host
-            .calc_events
-            .iter()
-            .rev()
-            .find_map(|event| match event {
-                calc_engine::CalcEvent::Admitted(r) if r.command == command => Some(r.source),
-                _ => None,
-            });
+            .last_calculation_admission
+            .as_ref()
+            .filter(|receipt| receipt.command == command)
+            .map(|receipt| receipt.source);
         if self.command.is_some_and(|expected| expected != command)
             || self.source.is_some_and(|expected| Some(expected) != source)
         {

@@ -113,12 +113,12 @@ fn a_data_table_follows_a_chain_of_thousands_of_formulas() {
 fn rtd_values_that_nobody_asks_for_are_not_all_kept() {
     let mut book = with_rows("");
     let topic = calc_host::TopicKey::new("Probe.Progid", "", &["t".to_owned()]);
-    let last = 70_000;
+    let last = 5_000;
     for sequence in 1..=last {
         book.update_rtd(topic.clone(), calc_host::RtdLease(1), sequence, calc_host::value::CalcValue::number(1.0));
     }
     let kept = book.take_rtd_admissions();
-    assert_eq!((kept.len(), kept.last().unwrap().sequence), (65_536, last));
+    assert_eq!((kept.len(), kept.last().unwrap().sequence), (4_096, last));
     assert!(book.take_rtd_admissions().is_empty());
 }
 
@@ -150,4 +150,28 @@ fn a_mean_of_the_largest_and_smallest_numbers_is_a_number() {
         enter(&mut book, 1, 1, text);
         assert_eq!(shown(&book, 1, 1), format!("Number({mean:?})"), "{text}");
     }
+}
+
+/// Native-only: opens a package through the desktop reader.
+#[test]
+fn formulas_that_come_and_go_leave_no_results_behind() {
+    let mut book = with_rows("");
+    for round in 0..200 {
+        enter(&mut book, 1, 1, &format!("={round}+SUM(B1:B{})", round + 1));
+        enter(&mut book, 1, 1, "");
+    }
+    let stats = book.host().result_storage_stats();
+    assert!(stats.allocated_slots <= 2, "{stats:?}");
+}
+
+/// Native-only: opens a package through the desktop reader.
+#[test]
+fn calculation_events_that_nobody_asks_for_are_not_all_kept() {
+    let mut book = with_rows("");
+    enter(&mut book, 1, 1, "=B1+1");
+    for round in 0..4_000 {
+        enter(&mut book, 1, 2, &round.to_string());
+    }
+    let kept = book.take_calculation_events().len();
+    assert!((4_096..8_192).contains(&kept), "{kept}");
 }

@@ -110,6 +110,8 @@ pub(crate) struct Results {
     by_slot: Vec<Option<(NodeId, Address)>>,
     columns: Vec<Column>,
     groups: HashMap<ResultGroup, usize>,
+    /// The places in `columns` of groups that have no member any more. The next new group takes one.
+    spare: Vec<usize>,
     orphans: HashMap<CellKey, (NodeId, FormulaResult), BuildHasherDefault<BlockHasher>>,
 }
 impl Results {
@@ -127,6 +129,19 @@ impl Results {
     pub(crate) fn of_mut(&mut self, node: NodeId) -> Option<&mut FormulaResult> {
         let address = self.address(node)?;
         self.columns[address.column].values[address.row].as_mut()
+    }
+    /// Takes a member out of its column. A group without members goes: a workbook whose formulas come and go would
+    /// keep a column for every formula that it ever had.
+    fn remove(&mut self, address: Address) -> Option<FormulaResult> {
+        let column = &mut self.columns[address.column];
+        let result = column.remove(address.row);
+        if column.free.len() == column.nodes.len()
+            && let Some(group) = std::mem::take(column).group
+        {
+            self.groups.remove(&group);
+            self.spare.push(address.column);
+        }
+        result
     }
     pub(crate) fn orphan(&self, at: CellKey) -> Option<&FormulaResult> {
         self.orphans.get(&at).map(|(_, result)| result)
@@ -149,7 +164,7 @@ impl Results {
                 self.by_slot.resize(slot + 1, None);
             }
             if let Some((_, old)) = self.by_slot[slot].take() {
-                self.columns[old.column].remove(old.row);
+                self.remove(old);
             }
             if self.columns.is_empty() {
                 self.columns.push(Column::default());
@@ -157,12 +172,14 @@ impl Results {
             let column = match group {
                 None => 0,
                 Some(key) => *self.groups.entry(key.clone()).or_insert_with(|| {
-                    let index = self.columns.len();
-                    self.columns.push(Column {
-                        group: Some(key),
-                        ..Column::default()
-                    });
-                    index
+                    let column = Column { group: Some(key), ..Column::default() };
+                    if let Some(index) = self.spare.pop() {
+                        self.columns[index] = column;
+                        index
+                    } else {
+                        self.columns.push(column);
+                        self.columns.len() - 1
+                    }
                 }),
             };
             let row = self.columns[column].insert(node, result);
@@ -173,7 +190,7 @@ impl Results {
     pub(crate) fn retire(&mut self, node: NodeId, at: CellKey) {
         if let Some(address) = self.address(node) {
             self.by_slot[node.slot() as usize] = None;
-            if let Some(result) = self.columns[address.column].remove(address.row) {
+            if let Some(result) = self.remove(address) {
                 self.orphans.insert(at, (node, result));
             }
         }

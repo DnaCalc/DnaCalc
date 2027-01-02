@@ -47,12 +47,14 @@ Public Sub Note(ByVal Name As String, ByVal What As String, ByVal Value As Strin
 End Sub
 
 Public Sub Begin(ByVal Id As Long, ByVal Title As String, ByVal Width As Double, ByVal Height As Double, ByVal Ground As Long)
-    Set mForm = New MSForms.UserForm
-    Set mWatches = New Collection
     If Id >= mCount Then
         mCount = Id + 8
         ReDim Preserve mBoards(0 To mCount - 1)
     End If
+    ' A form built again takes the place of the one before, which goes as one that is closed.
+    Forget Id
+    Set mForm = New MSForms.UserForm
+    Set mWatches = New Collection
     Set mBoards(Id).Form = mForm
     Set mBoards(Id).Watches = mWatches
     Set mReducer = New MSForms.OxReducer

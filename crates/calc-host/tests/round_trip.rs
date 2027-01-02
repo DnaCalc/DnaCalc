@@ -12054,7 +12054,7 @@ fn dc_hsa5_8__sparse_result_columns_compact_without_recalculation() {
     }
     let before = book.host().result_storage_stats();
     assert_eq!((before.grouped_columns, before.grouped_members), (1, 2));
-    assert_eq!((before.allocated_slots, before.vacant_slots), (4, 2));
+    assert_eq!((before.allocated_slots, before.vacant_slots), (2, 0));
     let values: Vec<_> = addresses.iter().map(|at| value(book.host(), *at)).collect();
     let view = book
         .prepare_save(&SavePolicy::default())
@@ -12080,7 +12080,7 @@ fn dc_hsa5_8__sparse_result_columns_compact_without_recalculation() {
     }
 
     // Editing one member leaves independently certified neighbors intact. Each changed plan
-    // leaves a vacant physical row, which bounded compaction later removes.
+    // gives up its storage at once, so that compaction finds nothing to remove.
     for n in 2..20 {
         assert!(enter_held(&mut book, addresses[1], &format!("=$B$2+{n}")).accepted());
         assert_eq!(
@@ -12098,7 +12098,7 @@ fn dc_hsa5_8__sparse_result_columns_compact_without_recalculation() {
         (fragmented.grouped_columns, fragmented.grouped_members),
         (1, 2)
     );
-    assert!(fragmented.vacant_slots >= 18);
+    assert_eq!((fragmented.allocated_slots, fragmented.vacant_slots), (2, 0));
     let values: Vec<_> = addresses.iter().map(|at| value(book.host(), *at)).collect();
     let view = book
         .prepare_save(&SavePolicy::default())
@@ -12108,7 +12108,7 @@ fn dc_hsa5_8__sparse_result_columns_compact_without_recalculation() {
     book.take_calculation_events();
     let compact = book.compact_result_storage(256).unwrap();
     assert_eq!((compact.allocated_slots, compact.vacant_slots), (2, 0));
-    assert!(compact.reserved_slots < fragmented.reserved_slots);
+    assert!(compact.reserved_slots <= fragmented.reserved_slots);
     assert_eq!(
         book.prepare_save(&SavePolicy::default())
             .unwrap()
