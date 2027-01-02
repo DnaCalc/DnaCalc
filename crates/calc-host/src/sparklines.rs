@@ -92,7 +92,7 @@ impl HostState {
         if !shown.contains('[') {
             return shown;
         }
-        let named = crate::shown::book_names(self.model(), format!("={shown}"));
+        let named = calc_engine::shown_books(self.model(), format!("={shown}"));
         quoted_book(named.trim_start_matches('='))
     }
 

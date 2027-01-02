@@ -137,8 +137,9 @@ pub fn stored_workbook_names(text: &str, own: &dyn Fn(&str, &str) -> bool) -> Op
 }
 
 /// The formula `text` with `file`, the name of its workbook, in place of the `[0]` before a name, as Excel shows it:
-/// `='heron-1.xlsx'!Rate`. `None` when it has none.
-pub fn shown_workbook_names(text: &str, file: &str) -> Option<String> {
+/// `='heron-1.xlsx'!Rate`. `None` when it has none. `other` says for which names the file's name would mean something
+/// else, a worksheet with such a name of its own: those keep `[0]`, which can be entered too.
+pub fn shown_workbook_names(text: &str, file: &str, other: &dyn Fn(&str) -> bool) -> Option<String> {
     if !text.contains("[0]!") {
         return None;
     }
@@ -150,7 +151,7 @@ pub fn shown_workbook_names(text: &str, file: &str) -> Option<String> {
     let mut units: Vec<u16> = text.encode_utf16().collect();
     let mut changed = false;
     for (before, name) in qualified_names(&tree).into_iter().rev() {
-        if matches!(before.text(), "[0]" | "[0]!") {
+        if matches!(before.text(), "[0]" | "[0]!") && !other(name.text()) {
             units.splice(before.span().start..name.span().start, file.encode_utf16());
             changed = true;
         }

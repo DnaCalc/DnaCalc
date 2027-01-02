@@ -444,6 +444,8 @@ pub(crate) fn prepare_image(
     let changed_since_opening = engine.changed_since_opening(model);
     let mut values = BTreeMap::new();
     let mut dirty_caches = BTreeSet::new();
+    // The cells whose value doesn't stand, so that the file gets none.
+    let mut left_out = BTreeSet::new();
     // Of those, the ones the file doesn't tell Excel to calculate.
     let mut unmarked = BTreeSet::new();
     let mut spills = BTreeMap::new();
@@ -522,6 +524,7 @@ pub(crate) fn prepare_image(
             if dirty {
                 // Under Manual calculation the file gets the cells an array shows, too.
                 if cache_policy != SaveCachePolicy::PreservePermittedCaches || engine.permitted_cache(at).is_none() {
+                    left_out.insert(at);
                     continue;
                 }
                 dirty_caches.insert(at);
@@ -569,6 +572,8 @@ pub(crate) fn prepare_image(
                 && let Some(value) = cached(value)
             {
                 values.insert(at, value);
+            } else {
+                left_out.insert(at);
             }
             continue;
         }
@@ -628,6 +633,7 @@ pub(crate) fn prepare_image(
         .with_vba_project(vba_project)
         .with_active_x(active_x)
         .with_calculated_again(calculated_again)
+        .with_values_left_out(left_out)
         .with_shown_chart_names(shown_chart_names)
         .with_structural_edits(StructuralEdits::new(
             axis_edits.to_vec(),

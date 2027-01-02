@@ -282,7 +282,7 @@ impl WorkbookAutomation {
                         }
                     };
                     let shown = match root {
-                        Some(root) => crate::shown::book_names(root, shown),
+                        Some(root) => calc_engine::shown_books(root, shown),
                         None => shown,
                     };
                     Ok(AutoValue::text(&local_text::shown(region, shown)))
@@ -803,7 +803,7 @@ pub(crate) fn sought_by_macros(host: &crate::HostState, at: CellKey, input: Opti
     let model = host.model();
     let second = if formula2 { formula2_source(&text, formula.form(), Some(model), at).ok() } else { None };
     let known = second.is_some();
-    (crate::shown::book_names(model, second.unwrap_or_else(|| legacy_source(&text, formula.form(), Some(model), at))), known)
+    (calc_engine::shown_books(model, second.unwrap_or_else(|| legacy_source(&text, formula.form(), Some(model), at))), known)
 }
 
 /// Show the authored formula through Excel's array-evaluation readback.
