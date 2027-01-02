@@ -6,6 +6,7 @@ use calc_host::{
 };
 
 mod revisions;
+mod sorted;
 mod visibility;
 
 fn session(bytes: Vec<u8>, threads: usize, small: bool) -> HostSession {

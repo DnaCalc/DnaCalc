@@ -8,6 +8,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
+| Open | [Text to Columns overwrites a spill with Replace off](split-guard.md). Writing 29 over a displayed 29 removes 47 from the next row. Writing 76 keeps the sum but drops the count from two to one | DNA Calc 0ed078a29, 27f4a7b22, 8b96da2b2 |
 | Open | [Fill Right changes a sparkline on a filtered-out row](filter-line.md). One Ctrl+R erased 32 charts without changing any numbers. A hidden chart can also switch inputs and show a rise to 47 instead of a fall to 11 | DNA Calc e69fefc87, 0ed078a29 |
 | Open | [Pointing at B2 makes a formula read A2](point-column.md) when the headings differ by a space. Both rows can be wrong while their sum stays 40. Changing only A2 makes the sum 58 after reopening | DNA Calc 14a46e444, e69fefc87 |
 | Open | [Add one for 007 gives the visit to 7](card-visits.md). A formula supplies the text but the Board stores a number. Adding two visits this way can hide the list from other cards | DNA Calc d7d1814c2 |
@@ -237,6 +238,7 @@ The [native replay](cases/handoff/revisions.rs) takes 1,443 distinct command seq
 
 | Question | What we checked |
 |---|---|
+| Can an overwrite leave both the target and the sum unchanged? | Code inspection suggested a gap and the workbook confirmed the overwrite. [TLC](cases/SplitGuard.tla) found [two ways to miss it](split-guard.md#what-the-models-found). [Lean](cases/SplitGuard.lean) predicted when both checks would miss it. All 132 such trials per build missed the next observation. |
 | Can a fill that changes no numbers still lose data? | Replaying model-generated fills first exposed [the source hyperlink loss](link-copies.md#fill-right-can-remove-the-source-link). Code inspection suggested checking charts. [TLC](cases/FilterLine.tla) chose [a missed edit](filter-line.md#what-the-models-predicted). [Lean](cases/FilterLine.lean) predicted why any split between two visible endpoints would save every hidden chart. All 150 splits did. |
 | Can two wrong rows still give the right sum? | Reading the editor suggested a lost space. [TLC](cases/PointColumn.tla) chose [two counts that trade places](point-column.md#two-wrong-rows-can-still-add-up) and an edit that exposes the error when all counts start equal. [Lean](cases/PointColumn.lean) predicted missed and multiplied edits across several columns. All 308 trials agreed. |
 | Can one blank change which site shows a fall? | Code inspection suggested testing Skip blanks. [TLC](cases/SkipLine.tla) chose a paste that looks right until an edit. [Lean](cases/SkipLine.lean) predicted which two charts would disagree while their endpoints still add up. All [119 affected pastes and 357 controls](skip-line.md#what-the-models-predicted) agreed. |
@@ -294,6 +296,21 @@ cp "$cases"/VisibleRows.{tla,cfg} target/visible/
 VISIBLE_ROWS="$PWD/target/visible/rows.dump" bash "$cases/entry.sh" handoff::visibility::shared_rows target/visible
 ```
 
+### Does each count follow its site through a sort?
+
+Two sites have 11 birds each. Move one past the other, change the second count to 47 and change which sites qualify. The [model](cases/SortedPairs.tla) explores all six edit orders, both sort directions and all 15 nonempty subsets of four sites. It checks membership, order, the count beside each site and completion. [Lean](cases/SortedPairs.lean) shows why a sum misses any swap and a sum weighted by position detects a single swap of unequal counts.
+
+Set `Drift = TRUE` in the copied configuration to deliberately move the sites without their counts. TLC finds `L R`: first change the sort key, then change the count. The first site now gets the second site's 47. **DNA Calc kept the pairs together.** On 27f4a7b22 the [native replay](cases/handoff/sorted.rs) checked all 180 orders, including 360 cancellations, Undo, Redo, a full calculation with 5,940 worker evaluations in total and a single-thread rebuild of each saved sheet. It compares a nested `SORTBY(FILTER(...),...)` with `SORTBY` over separate spills, checking both against TLC's predicted rows and empty cells. It cancels between steps, never inside a worker.
+
+```sh
+cases=docs/reviews/codex/cases
+lean "$cases/SortedPairs.lean"
+mkdir -p target/sorted
+cp "$cases"/SortedPairs.{tla,cfg} target/sorted/
+(cd target/sorted && tlc -workers 1 -dump pairs SortedPairs.tla)
+SORTED_PAIRS="$PWD/target/sorted/pairs.dump" bash "$cases/entry.sh" handoff::sorted::paired target/sorted
+```
+
 ## Follow-ups to recorded differences
 
 All three cases passed on January 1 after the repairs to [SCAN](https://github.com/DnaCalc/DnaCalc/commit/0761021e890d0b9c105d6a83cd10c97d737608b1), [iteration](https://github.com/DnaCalc/DnaCalc/commit/4b42de8446b7d0a58f7a4b9feb8027cf6be06236) and [spill placement](https://github.com/DnaCalc/DnaCalc/commit/d964ab0764a2ed59e3cb614102183f4ca8de3610).
@@ -308,6 +325,7 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [Does Text to Columns stop at a spill result?](excel-questions/split-guard.md) Separately, [does Date override an existing Text format?](excel-questions/split-guard.md#does-choosing-date-override-the-old-text-format)
 - [Does Fill Right change a filtered-out sparkline?](excel-questions/filter-line.md)
 - [What does pointing at the second Count insert?](excel-questions/resized-count.md#what-does-pointing-at-the-second-count-insert)
 - [Does repeating a paste in B1 remove B2's link?](excel-questions/link-copies.md)

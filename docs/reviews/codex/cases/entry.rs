@@ -4854,3 +4854,50 @@ fn skip_line() {
     }
     assert_eq!(results, vec![vec![Some(29.), Some(29.), Some(11.)]; 2]);
 }
+
+// With Replace off, Text to Columns must stop before the occupied C2, including a spill result.
+#[test]
+fn split_guard() {
+    let mut results = Vec::new();
+    for spill in [false, true] {
+        for count in [29, 76] {
+            let (h, s) = blank();
+            let p = h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+            let mut edit = edits(&h, &p);
+            let at = |r, c| Key(s.0, s.1, r, c);
+            let put = |r, c, text: &str| Change::Model(ModelChange::Enter {
+                at: at(r, c), text: text.into(), over: false,
+            });
+            let mut data = vec![put(1, 1, &format!("Lake;{count}")), put(1, 5, "=SUM(C2:C3)"), put(2, 5, "=COUNT(C2:C3)")];
+            if spill {
+                data.push(put(1, 3, "=SEQUENCE(3,1,11,18)"));
+            } else {
+                data.extend([put(1, 3, "=11"), put(2, 3, "=29"), put(3, 3, "=47")]);
+            }
+            edit(data).unwrap();
+            let read = |book: &SkinHost| book.read_session(|b| {
+                let key = |r, c| CellKey::new(b.host().sheets()[0].id(), r, c).unwrap();
+                (calculated(b, key(1, 5)), calculated(b, key(2, 5)), b.host().blocked_spill_area(key(1, 3)).is_some())
+            }).unwrap();
+            let original = (76., 2., false);
+            assert_eq!(read(&h), original);
+            let result = edit(vec![Change::Model(ModelChange::SplitText {
+                column: Area(at(1, 1), at(1, 1)), to: at(2, 2), replace: false,
+                split: TextSplit::Delimited { delimiters: ";".into(), join: false, qualifier: Some('"') },
+                reads: vec![],
+            })]);
+            let stopped = matches!(&result, Err(Refusal::Excel { reason }) if reason == SPLIT_REPLACES);
+            let after = read(&h);
+            println!("spill={spill} Lake;{count}: {result:?}, sum, count and blocked {after:?}");
+            if result.is_ok() {
+                p.run(Operation::Undo).unwrap(); while h.advance() {}
+                assert_eq!(read(&h), original);
+                p.run(Operation::Redo).unwrap(); while h.advance() {}
+                assert_eq!(read(&h), after);
+            }
+            assert_eq!(read(&reopen_survey(&h)), after);
+            results.push((stopped, after));
+        }
+    }
+    assert_eq!(results, vec![(true, (76., 2., false)); 4]);
+}
