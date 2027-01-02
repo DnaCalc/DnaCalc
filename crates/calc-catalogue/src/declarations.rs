@@ -123,7 +123,7 @@ pub enum PairedResult {
     None,
     /// Preserve blank origin at odd zero-based positions.
     Odd,
-    /// Preserve blank origin at even zero-based positions after the selector.
+    /// Preserve blank origin at even zero-based positions after the selector, and at the default.
     EvenAfterSelector,
 }
 
