@@ -8,13 +8,14 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
+| Open | [Fill Right changes a sparkline on a filtered-out row](filter-line.md). One Ctrl+R erased 32 charts without changing any numbers. A hidden chart can also switch inputs and show a rise to 47 instead of a fall to 11 | DNA Calc e69fefc87, 0ed078a29 |
 | Open | [Pointing at B2 makes a formula read A2](point-column.md) when the headings differ by a space. Both rows can be wrong while their sum stays 40. Changing only A2 makes the sum 58 after reopening | DNA Calc 14a46e444, e69fefc87 |
 | Open | [Add one for 007 gives the visit to 7](card-visits.md). A formula supplies the text but the Board stores a number. Adding two visits this way can hide the list from other cards | DNA Calc d7d1814c2 |
 | Open | [To table changes which cells a card reads](card-column.md). Every card uses `$F$1`, but the second worksheet row reads F2. Changing F1 leaves 32 instead of 36 after reopening | DNA Calc d7d1814c2 |
 | Open | [Ctrl+Enter can leave a row reading the previous count](enter-rows.md). An existing formula makes a fill total 32 instead of 50. Changing the second count leaves 32 instead of 68 after reopening | DNA Calc 92c2d5a0f |
 | Open | [The Board counts one visit for two cards](card-tags.md). The offered sum for `Finch?` includes `FinchA` and shows 40 instead of 11. To table saves the same error | DNA Calc 92c2d5a0f |
 | Open | [Skip blanks can leave a sparkline reading another row](skip-line.md). Include a blank beside a number and the chart can show a rise to 47 where the count fell to 11. The total stays right | DNA Calc 2784ea83e |
-| Open | [Pasting into B1 again removes B2's hyperlink](link-copies.md) after one paste into B1:B2. The count and note survive. Changing only the order of adjacent pastes can lose 30 of 32 links | DNA Calc 2784ea83e, 14a46e444 |
+| Open | [Pasting into B1 again removes B2's hyperlink](link-copies.md) after one paste into B1:B2. Changing the order can lose 30 of 32 links. [Fill Right can remove the source link](link-copies.md#fill-right-can-remove-the-source-link) | DNA Calc 2784ea83e, 14a46e444, 0ed078a29 |
 | Repaired [2296bc9f3][tables] | [Paste erases a note from a filtered-out row](filtered-rules.md). The count stays at 29, but its link, highlight and validation can change. A limit of 30 now lets 47 through after reopening | DNA Calc 877249033 |
 | Repaired [2296bc9f3][tables] | [Copying A and C can bring B's result](pending-copy.md). In Manual, `=47` shows 29 and Paste Values makes it permanent. With iteration on, even a full calculation can keep 29 | DNA Calc a0fcdf7bf |
 | Repaired [2296bc9f3][tables] | [Sort A to Z moves a sighting into the filter heading](filter-heading.md) when the whole list is selected. A total falls from 40 to 29. Even when the heading stays first, Reapply can reverse the sort after reopening | DNA Calc c51fa6c64 |
@@ -236,6 +237,7 @@ The [native replay](cases/handoff/revisions.rs) takes 1,443 distinct command seq
 
 | Question | What we checked |
 |---|---|
+| Can a fill that changes no numbers still lose data? | Replaying model-generated fills first exposed [the source hyperlink loss](link-copies.md#fill-right-can-remove-the-source-link). Code inspection suggested checking charts. [TLC](cases/FilterLine.tla) chose [a missed edit](filter-line.md#what-the-models-predicted). [Lean](cases/FilterLine.lean) predicted why any split between two visible endpoints would save every hidden chart. All 150 splits did. |
 | Can two wrong rows still give the right sum? | Reading the editor suggested a lost space. [TLC](cases/PointColumn.tla) chose [two counts that trade places](point-column.md#two-wrong-rows-can-still-add-up) and an edit that exposes the error when all counts start equal. [Lean](cases/PointColumn.lean) predicted missed and multiplied edits across several columns. All 308 trials agreed. |
 | Can one blank change which site shows a fall? | Code inspection suggested testing Skip blanks. [TLC](cases/SkipLine.tla) chose a paste that looks right until an edit. [Lean](cases/SkipLine.lean) predicted which two charts would disagree while their endpoints still add up. All [119 affected pastes and 357 controls](skip-line.md#what-the-models-predicted) agreed. |
 | Does converting a figure preserve the cells it reads? | [TLC](cases/CardColumn.tla) found a later edit to an unused cell that exposed a moving row. [Native replay](card-column.md#what-the-model-caught-and-what-it-missed) also exposed a shift the model had missed. Even a fully fixed reference changed. |
@@ -306,6 +308,7 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [Does Fill Right change a filtered-out sparkline?](excel-questions/filter-line.md)
 - [What does pointing at the second Count insert?](excel-questions/resized-count.md#what-does-pointing-at-the-second-count-insert)
 - [Does repeating a paste in B1 remove B2's link?](excel-questions/link-copies.md)
 - [Does Skip blanks change the sparkline beside a blank?](excel-questions/skip-line.md)

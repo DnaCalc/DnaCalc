@@ -48,6 +48,14 @@ On isolated [master 2784ea83e](https://github.com/DnaCalc/DnaCalc/commit/2784ea8
 
 I tried 2, 4, 6, 10, 16 and 32 cells in both directions on both axes, with and without reopening between commands. All 96 trials agreed before and after a final save and reopen. The 40 longer sequential runs lost 464 links. All 1,120 destination numbers and notes and all 96 sums were correct. The proof concerns the record rule. The worksheet runs check how far it describes DNA Calc.
 
+## Fill Right can remove the source link
+
+Start on a fresh sheet with only the linked 11 in A1 and its target in D1. Select A1:C1 and press Ctrl+R. All three cells now link to D1. Select B1:C1 and press Ctrl+R again. **B1 supplies the link to C1 and loses its own.** All three cells still show 11 after reopening. If the first two copies are made with Ctrl+R on A1:B1 and then B1:C1, the repeat leaves all three links working.
+
+The [updated case](cases/link-copies.sh) reproduced both losses and both controls on [master 0ed078a29](https://github.com/DnaCalc/DnaCalc/commit/0ed078a29fc2a4199319a66cc44d5dbf0733a7f8). This time a property check exposed the symptom. TLC generated pairs of Fill Right and Fill Down commands without modeling hyperlink records. The native replay checked that each formula brought its own link, kept the destination note and left its source alone. Only the workbook showed the missing link.
+
+On each of `e69fefc87` and `0ed078a29`, 57 of 768 trials lost 93 links. A narrower Fill Right erased 54 source links. Fill Down in the middle column after Fill Right erased 39 links in the column to its right. The saved references matched the same grouping and overlap rule as Paste. All formulas, their results and the notes agreed. This does not require a filter, unlike the [loss of sparklines](filter-line.md).
+
 ## Run the case and model
 
 ```sh
