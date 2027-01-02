@@ -27,8 +27,9 @@ See the measurements and reproduction commands for
 [implicit intersection and recalculation](IMPLICIT.md),
 [dependency levels around array formulas](LEVELS.md),
 [LET bindings around a LAMBDA](CAPTURES.md),
-[reading blanks near array formulas](REACH.md) and
-[forecasts over shared history](FIT.md).
+[reading blanks near array formulas](REACH.md),
+[forecasts over shared history](FIT.md) and
+[choosing among alternatives](CHOICES.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -1636,3 +1637,52 @@ Each B result must equal its row number plus A1 after normalization.
   subtract the expected ERROR.TYPE code (7 for unequal lengths, 2 for
   the others) before adding the expected sequence. A different error
   or a successful prediction fails the check.
+
+## Choosing among alternatives
+
+Use `-Choices` for a spill of N results (`-Readers`) and M alternatives
+(`-Inputs`). [Findings, timings and commands](CHOICES.md) include a
+one-cell selector that changes the cost of an unused branch.
+
+```powershell
+./tools/scale-suite/run.ps1 -Choices -Readers 16 -Inputs 2 -Runs 3 -Threads 1 -Excel `
+    -Shapes 'choose-row-sum65536,choose-point-sum65536,if-row-sum65536,if-point-sum65536'
+```
+
+Use `method-selector` or `method-selector-suffix`. Every output in
+column B must be its row number plus A1 through the full edit cycle.
+
+* `choose` selects from 1 through M using CHOOSE. `switch` matches
+  the selector to each number in order. `index` uses INDEX over
+  SEQUENCE(M). `map` runs CHOOSE in a LAMBDA for each row and `cells`
+  uses one CHOOSE formula per row.
+* `first` and `last` select position 1 and M. `edge` selects the first
+  when A1 is 1 and the last when A1 is 2. `cycle` traverses the
+  alternatives repeatedly, shifting by one with A1. `scalar` uses one
+  index for the whole spill, switching like `edge`. For `map` and
+  `cells` the selector is always evaluated per row.
+* With `choose`, append `-inline` to put SEQUENCE(N) in every branch,
+  or `-shared` to reuse one SEQUENCE(N) through LET. These branches
+  have identical outputs, so use the numbered cases to check routing.
+* `-sumK` replaces the final number with a sum of K sequence terms
+  adjusted to return M. Use `choose`, `switch`, `if`, `iferror` or
+  `ifna`. The last three require M = 2 and this suffix. They test
+  equality to 1 and either select directly or use #N/A to request
+  the fallback. Use `first`, `last`, `edge`, `scalar` or `skip` (a
+  constant 1). The following additional selectors always request
+  the first alternative and sum the selected values before checking.
+
+| Selector with `-sumK` | Expression |
+| --- | --- |
+| `value`, `cell`, `total` | `1`, `0*A1+1`, `SUM(SEQUENCE(1))` |
+| `literal`, `pH` | `{1}`, `SEQUENCE(H,1,1,0)` |
+| `row`, `zero`, `missing` | `INDEX(SEQUENCE(2),1)` with absent, zero or empty column argument |
+| `point`, `matrix` | `INDEX(SEQUENCE(2),1,1)`, `INDEX(SEQUENCE(2,2),1,1)` |
+| `horizontal`, `one`, `col` | `INDEX(SEQUENCE(1,2),1)`, `INDEX(SEQUENCE(1),1)`, `INDEX(SEQUENCE(1,2),0,1)` |
+| `ref`, `computed` | `0*INDEX(A1:A2,1)+1`, `INDEX(0*A1:A2+1,1)` |
+| `wrapped` | `SUM(INDEX(SEQUENCE(2),1))` |
+
+Use N from 4 to 65,536 and M from 2 to 254 (127 for SWITCH), with
+N × M at most 4,194,304. For `inline` and `shared` cap the product at
+1,048,576. For `map` and `cells` use N ≤ 4,096 and N × M ≤ 65,536.
+Use K from 1 to 262,144 and H from 1 to 65,536.
