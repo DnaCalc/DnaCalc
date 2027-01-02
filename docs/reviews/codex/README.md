@@ -183,6 +183,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Repaired [11da31b5c][january] | [Pasting a fill leaves a sum marked Calculating](pasted-fill-result.md) in an idle workbook. Save omits the 12 still shown in the cell | DNA Calc ddf70ff07 |
 | Repaired [11da31b5c][january] | [An unrelated edit hides a saved spill range from the grid](saved-spill-range.md) in Manual. Undo leaves it missing while the workbook still reports B2:B3 | DNA Calc 03e377297 |
 | Open | [The workbook says a division by zero rises](undefined-response.md) when a client asks which way a result changes | DNA Calc 851ef0fbf |
+| Open | [Alt+Q offers MAX for a formula that calls only AVERAGE](heading-help.md). It reads the heading `Max(cm)` as a call. Typing AVERAGE works. The calculation stays correct | DNA Calc fd02ae29d |
 | Open | [The library benchmark edits the wrong worksheet](drive-sheet.md) and reads back the expected amount from that same wrong cell | DNA Calc 2c1d3a83c |
 | Open | [A failed model run passes comparison](failed-rerun.md) when the output folder still holds answers from a previous run | DNA Calc 2c1d3a83c |
 | Open | [Two files named scenario.json hide a changed answer](scenario-pair.md) or an entire missing workbook in system comparisons | DNA Calc 0354694cb |
@@ -245,7 +246,7 @@ The [native replay](cases/handoff/revisions.rs) takes 1,443 distinct command seq
 | Can a calculation finish with an old table result? | [TrialDelay](cases/TrialDelay.tla) predicted [34 late answers in 120 edit sequences](linked-trial.md#a-name-edit-can-hide-a-later-cell-edit). After the [name repair][night] all 120 first calculations gave the current answer. |
 | Does work finish when a spill needs a later formula? | [ArrayHandoff](cases/ArrayHandoff.tla) checks one chain of four formulas, all 24 orders, worker attempts and a return to the owner. With finite steps it allows one edit or cancellation followed by restart. Assuming enabled work continues to run, all 860 states satisfied freshness, completeness and eventual completion. Four deliberate faults broke those checks. |
 | Can workers skip or double-claim a formula? | [WorkerSlots](cases/WorkerSlots.lean) proves unique coverage of every slot by the [32-cell claims](../../../crates/calc-engine/src/recalc.rs#L3584-L3672), bounds, progress and a sufficient condition for the counter not to wrap. This assumes ordered atomic claims and workers returning from their evaluations. It is a proof about the model, not the Rust program. |
-| Can scrolling starve an off-screen formula? | While both classes remain eligible and A stays the oldest off-screen candidate, Lean predicts A on the eighth contested turn. The [evaluator trace](cases/handoff.rs#L87) agreed on all 256 ways to choose B or C for eight turns. |
+| Can scrolling starve an off-screen formula? | While both classes remain eligible and A stays the oldest off-screen candidate, Lean predicts A on the eighth contested turn. The [evaluator trace](cases/handoff.rs#L90) agreed on all 256 ways to choose B or C for eight turns. |
 | Can an interruption or nested call change the answer? | [Worksheet cases](cases/handoff.rs) check spill members and cleared cells, command endings, save and rebuild, recursive LAMBDA with a long inner calculation, and scalar batches around 32, 64 and 1,024. They reject stale or cached answers and bound the number of advances. |
 
 **Four configured threads do not establish parallel execution.** The checks require worker entries in the execution trace on eligible runs. This shows dispatch, not simultaneous CPU use. The [engine](../../../crates/calc-engine/src/recalc.rs#L2709-L2717) uses the pool only with an unlimited budget. The [desktop](../../../apps/dna-calc-desktop/src/app.rs#L1172) and [wire session](../../../crates/calc-skin-host/src/wire_session.rs#L56) normally use finite steps (`dc-f4ueu.2`). Interruptions test those steps, not cancellation inside a worker join.
@@ -257,6 +258,21 @@ bash docs/reviews/codex/cases/handoff.sh target/handoff
 ```
 
 The driver checks three Lean files, two TLA+ models, eight deliberate faults and nine native tests. It saves the orders, predictions and counterexamples under `target/handoff/handoff.*`. The array orders specify worksheet layouts. The revision histories specify workbook commands. Neither specifies the engine's actual evaluation order. A timeout calls for investigation. These runs do not establish a wall-clock guarantee, general crash freedom or agreement with live Excel.
+
+### Which rows contribute after two filters?
+
+The [recorded rule](../../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md#L84-L85) says the last filter applied decides which shared rows pass. A collapsed group can still hide them. The [model](cases/VisibleRows.tla) varies the overlap from four rows to none. `L` and `R` toggle the filters, `H` toggles the group and `W` saves and reopens. [Lean](cases/VisibleRows.lean) proves that counts 1, 2, 4, 8, 16, 32, 64 and 128 give every subset a different sum.
+
+**A deliberately broken model** keeps the rows rejected by the first filter too. Set `KeepOld = TRUE` in the copied configuration and TLC finds `L R`. With full overlap, L hides rows 2 and 4. R should hide 3 and 5 instead. The broken model hides all four. The subtotal would be 240 instead of 245. **DNA Calc passed.** The [separate replay](cases/handoff/visibility.rs) checks the hidden rows and four results after each command in every five-command history using both filters. It tries two tables and a table beside an ordinary range.
+
+```sh
+cases=docs/reviews/codex/cases
+lean "$cases/VisibleRows.lean"
+mkdir -p target/visible
+cp "$cases"/VisibleRows.{tla,cfg} target/visible/
+(cd target/visible && tlc -workers 1 -dump rows VisibleRows.tla)
+VISIBLE_ROWS="$PWD/target/visible/rows.dump" bash "$cases/entry.sh" handoff::visibility::shared_rows target/visible
+```
 
 ## Follow-ups to recorded differences
 

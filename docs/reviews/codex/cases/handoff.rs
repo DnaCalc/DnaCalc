@@ -6,6 +6,7 @@ use calc_host::{
 };
 
 mod revisions;
+mod visibility;
 
 fn session(bytes: Vec<u8>, threads: usize, small: bool) -> HostSession {
     let options = calc_host::HostOptions {
