@@ -6,6 +6,9 @@ use serde_json::{Value, json};
 
 pub(super) const AGGREGATES: &[&str] = &["SUM", "MAX", "MIN", "COUNT", "COUNTA", "AVERAGE"];
 
+/// Local names have no cell address and need no workbook names.
+pub(super) const LOCALS: &[&str] = &["Qty", "Units", "cost", "tax", "FEE", "AMOUNT"];
+
 /// These two readers need the actual contents of the cells on a sheet.
 pub(super) fn reads_formulas(function: &str) -> bool {
     matches!(function, "FORMULATEXT" | "ISFORMULA")
@@ -16,15 +19,27 @@ pub(super) fn sheet_reader(function: &str) -> bool {
     reads_formulas(function) || function == "INDIRECT"
 }
 
-/// Build a formula only from a known aggregate and a small integer, also
-/// when a mutation or a cut has changed the first cell of the range.
+/// A cut or a mutation must still leave a known aggregate, a small integer
+/// and, for a local binding, a name from the list above.
 pub(super) fn input_formula(function: &str, call: &Value, cell: &Value) -> Result<String, &'static str> {
-    let name = call.as_str().filter(|s| reads_formulas(function) && AGGREGATES.iter().any(|a| a.eq_ignore_ascii_case(s)))
+    let name = call.get("aggregate").unwrap_or(call).as_str()
+        .filter(|s| reads_formulas(function) && AGGREGATES.iter().any(|a| a.eq_ignore_ascii_case(s)))
         .ok_or("a formula reader needs a known aggregate")?;
     let n = crate::fuzz::rng::parse_hex_bits(cell).map(f64::from_bits)
         .filter(|n| (0.0..=9999.0).contains(n) && n.fract() == 0.0)
         .ok_or("the input formula needs a small integer")?;
-    Ok(format!("={name}({n})"))
+    if call.is_string() {
+        return Ok(format!("={name}({n})"));
+    }
+    let local = call["name"].as_str()
+        .filter(|s| function == "FORMULATEXT" && LOCALS.contains(s))
+        .ok_or("a known local name is required")?;
+    let used = if local == local.to_ascii_lowercase() { local.to_ascii_uppercase() } else { local.to_ascii_lowercase() };
+    match call["binding"].as_str() {
+        Some("LET") => Ok(format!("=LET({local},{n},{name}({used}))")),
+        Some("LAMBDA") => Ok(format!("=LAMBDA({local},{name}({used}))({n})")),
+        _ => Err("a local name needs LET or LAMBDA"),
+    }
 }
 
 /// MAP here pairs two lists. Other numbers of lists need a different position.
@@ -118,6 +133,32 @@ mod tests {
             case.args[0]["call"] = json!("sum");
             case.args[0]["range"][0][0] = json!("12");
             assert!(visit::held_back(&case).is_some());
+        }
+    }
+
+    #[test]
+    fn formula_text_reads_a_local_name_used_in_a_different_case() {
+        let n = crate::fuzz::rng::hex_f64(12.0);
+        let settings = excel::usual_settings();
+        for (binding, local, entered) in [
+            ("LET", "Qty", "=LET(Qty,12,sum(qty))"),
+            ("LAMBDA", "cost", "=LAMBDA(cost,sum(COST))(12)"),
+        ] {
+            let call = json!({"binding": binding, "name": local, "aggregate": "sum"});
+            let args = vec![json!({"range": [[n], [n]], "call": call})];
+            let mut case = Case { function: "FORMULATEXT".into(), args, typed: 0, edge: false };
+            let (cells, formula) = case.alone().unwrap();
+            assert_eq!(cells["B1"], entered);
+            assert_eq!(formula, "=FORMULATEXT(B1:B2)");
+            assert!(visit::held_back(&case).is_none());
+            let result = &excel::ours(std::slice::from_ref(&case), &settings)[0];
+            assert!(result["value"].as_str().unwrap().eq_ignore_ascii_case(&format!("text:{entered}")));
+            assert_eq!(result["spill"][1][0], "error:NA");
+            for (field, value) in [("name", "A1"), ("binding", "IF"), ("aggregate", "SUM(A1)")] {
+                case.args[0]["call"] = call.clone();
+                case.args[0]["call"][field] = json!(value);
+                assert!(visit::held_back(&case).is_some());
+            }
         }
     }
 

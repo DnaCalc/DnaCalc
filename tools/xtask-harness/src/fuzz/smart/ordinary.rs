@@ -396,7 +396,12 @@ pub fn arguments(spec: &MergedSpec, rng: &mut Rng) -> Vec<Value> {
         if rng.chance(0.75) {
             rows.push(vec![value]);
         }
-        return vec![json!({"range": rows, "call": name})];
+        let call = if spec.function == "FORMULATEXT" && rng.chance(0.25) {
+            json!({"aggregate": name, "binding": rng.pick(&["LET", "LAMBDA"]), "name": rng.pick(super::named::LOCALS)})
+        } else {
+            json!(name)
+        };
+        return vec![json!({"range": rows, "call": call})];
     }
     if super::named::position(&spec.function).is_some() {
         return if spec.function == "GROUPBY" { super::groupby::arguments(rng) } else { with_aggregate(&spec.function, rng) };
