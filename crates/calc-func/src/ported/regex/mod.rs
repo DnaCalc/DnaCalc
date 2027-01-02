@@ -3,6 +3,10 @@
 //! Excel compiles with: UTF and UCP set, newline convention ANYCRLF, and caseless matching when the
 //! call asks for it. It is our own code, so the browser build carries it.
 //!
+//! Two parts follow PCRE2's source instead, where its documentation is silent and Excel's answers show the effect: which
+//! character a match must hold ([`compile`], `required_unit`) and the compiled length of an extended class ([`size`]).
+//! PCRE2's BSD notice is in `deploy/notices/ported.txt`. No PCRE2 library is used.
+//!
 //! - [`parse`] reads the pattern into a tree: literals and every escape, classes with POSIX
 //!   classes and Unicode properties, groups of every kind, quantifiers (lazy, possessive, `{,n}`),
 //!   references and subroutine calls in all their forms, conditions, inline and start-of-pattern
