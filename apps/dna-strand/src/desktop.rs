@@ -25,6 +25,41 @@ pub struct DesktopColors {
     pub green: Rgb,
     pub blue: Rgb,
     pub magenta: Rgb,
+    /// The ground of the desktop's own panels and menus, where its theme gives them one of their own.
+    pub panel: Option<Rgb>,
+}
+
+/// An edge: its color at the top and left, then at the bottom and right, in a line of one pixel. `inner` is a second line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Edge {
+    pub outer: [Rgb; 2],
+    pub inner: Option<[Rgb; 2]>,
+}
+
+impl Edge {
+    /// One color all around, which can have round corners.
+    fn is_line(&self) -> bool {
+        let [light, shade] = self.outer;
+        light == shade && self.inner.is_none_or(|inner| inner == self.outer)
+    }
+
+    /// As the forms take it (`OxUseLook` of CalcForms): from the outer light to the outer shade.
+    fn numbers(edge: Option<&Self>) -> [i32; 4] {
+        let Some(edge) = edge else { return [-1; 4] };
+        let number = |color: Rgb| i32::from(color.r) << 16 | i32::from(color.g) << 8 | i32::from(color.b);
+        let inner = edge.inner.map_or([-1; 2], |inner| inner.map(number));
+        [number(edge.outer[0]), inner[0], inner[1], number(edge.outer[1])]
+    }
+}
+
+/// The edges a desktop's theme gives its own controls, for ours.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Edges {
+    pub button: Option<Edge>,
+    pub pressed: Option<Edge>,
+    pub field: Option<Edge>,
+    /// Around menus and dialogs.
+    pub popup: Option<Edge>,
 }
 
 /// The look of a window on such a desktop.
@@ -37,6 +72,9 @@ pub struct DesktopLook {
     others: [(&'static str, Rgb); 7],
     /// The rounding of the desktop's own windows, in pixels, where it is known.
     rounding: Option<u32>,
+    edges: Edges,
+    /// The family of the letters outside the cells.
+    font: Option<String>,
 }
 
 /// The least contrast of text, and of a filled control with the text on it.
@@ -47,7 +85,8 @@ const READING: f64 = 7.0;
 const WHITE: Rgb = Rgb { r: 255, g: 255, b: 255 };
 const BLACK: Rgb = Rgb { r: 0, g: 0, b: 0 };
 
-fn mix(base: Rgb, other: Rgb, share: f64) -> Rgb {
+/// `share` of the way from one color to another.
+pub fn mix(base: Rgb, other: Rgb, share: f64) -> Rgb {
     let part = |base: u8, other: u8| (f64::from(base) + (f64::from(other) - f64::from(base)) * share).round() as u8;
     Rgb { r: part(base.r, other.r), g: part(base.g, other.g), b: part(base.b, other.b) }
 }
@@ -67,7 +106,9 @@ impl DesktopColors {
         let paper = self.background;
         let towards_text = |share| mix(paper, self.foreground, share);
         // Some themes have no second ground, or one as heavy as a line. A panel's ground is close to the paper.
+        let of_its_own = self.panel.filter(|panel| *panel != paper && contrast_ratio(self.foreground, *panel) >= READING);
         let panel = match contrast_ratio(self.lighter_background, paper) {
+            _ if of_its_own.is_some() => of_its_own.unwrap_or(paper),
             ratio if (1.04..=1.3).contains(&ratio) => self.lighter_background,
             _ => towards_text(0.06),
         };
@@ -124,6 +165,8 @@ impl DesktopColors {
                 ("strip-accent", readable(self.accent, &bars, TEXT, dark)),
             ],
             rounding: None,
+            edges: Edges::default(),
+            font: None,
         }
     }
 }
@@ -133,6 +176,29 @@ impl DesktopLook {
     pub fn rounded(mut self, pixels: u32) -> Self {
         self.rounding = Some(pixels);
         self
+    }
+
+    /// The edges of the desktop's controls. One with light and shade is for square corners: with round ones it is a line in
+    /// its shade, as on the desktop itself.
+    pub fn edged(mut self, edges: Edges) -> Self {
+        self.edges = edges;
+        self
+    }
+
+    /// The font of the desktop's menus and panels.
+    pub fn lettered(mut self, family: String) -> Self {
+        self.font = Some(family);
+        self
+    }
+
+    fn edges(&self) -> [(&'static str, Option<Edge>); 4] {
+        let round = self.rounding.is_some_and(|pixels| pixels > 0);
+        let fitting = |edge: Option<Edge>| edge.map(|edge| match round && !edge.is_line() {
+            true => Edge { outer: [edge.outer[1]; 2], inner: None },
+            false => edge,
+        });
+        let Edges { button, pressed, field, popup } = self.edges;
+        [("button", fitting(button)), ("pressed", fitting(pressed)), ("field", fitting(field)), ("popup", fitting(popup))]
     }
 
     /// The color of a Strand token, or of one of the inks that only a stylesheet names.
@@ -149,6 +215,19 @@ impl DesktopLook {
         if let Some(rounding) = self.rounding {
             for (name, own) in [("chip", crate::RADIUS_CHIP), ("card", crate::RADIUS_CARD), ("panel", crate::RADIUS_PANEL)] {
                 style.push_str(&format!("  --dna-radius-{name}: {}px;\n", own.min(rounding)));
+            }
+        }
+        if let Some(font) = &self.font {
+            style.push_str(&format!("  --dna-ui-font: \"{font}\";\n"));
+        }
+        let edges = self.edges();
+        if edges.iter().any(|(_, edge)| edge.is_some()) {
+            let numbers: Vec<String> = edges.iter().flat_map(|(_, edge)| Edge::numbers(edge.as_ref())).map(|number| number.to_string()).collect();
+            style.push_str(&format!("  --dna-edges: {};\n", numbers.join(" ")));
+            for (name, edge) in edges {
+                let Some(edge) = edge else { continue };
+                let (light, shade) = (edge.outer[0].to_hex(), edge.outer[1].to_hex());
+                style.push_str(&format!("  --dna-edge-{name}-sides: {light} {shade} {shade} {light};\n"));
             }
         }
         style
@@ -169,7 +248,7 @@ mod tests {
             orange, yellow, green, blue, magenta] = values.map(color);
         DesktopColors {
             dark, background, dark_background, lighter_background, foreground, light_foreground, dark_foreground, accent, red,
-            orange, yellow, green, blue, magenta,
+            orange, yellow, green, blue, magenta, panel: None,
         }
     }
 
@@ -224,6 +303,28 @@ mod tests {
         // The later declaration wins.
         assert!(style.rfind("--dna-amber: #80A0FF;") > style.find("--dna-amber: "));
         assert!(!style.contains("--dna-radius-chip: 0px;"));
-        assert!(look.rounded(0).inline_style(Density::Working).contains("--dna-radius-chip: 0px;"));
+        assert!(!style.contains("--dna-edge") && !style.contains("--dna-ui-font"));
+        assert!(look.clone().rounded(0).inline_style(Density::Working).contains("--dna-radius-chip: 0px;"));
+        // A raised button, and the same one on a desktop with round corners.
+        let [white, pale, gray, black] = ["#FFFFFF", "#DFDFDF", "#808080", "#000000"].map(color);
+        let button = Some(Edge { outer: [white, black], inner: Some([pale, gray]) });
+        let look = look.edged(Edges { button, ..Edges::default() }).lettered("Liberation Sans".into());
+        let square = look.clone().rounded(0).inline_style(Density::Working);
+        assert!(square.contains("--dna-ui-font: \"Liberation Sans\";"));
+        assert!(square.contains("--dna-edges: 16777215 14671839 8421504 0 -1 -1 -1 -1 "), "{square}");
+        assert!(square.contains("--dna-edge-button-sides: #FFFFFF #000000 #000000 #FFFFFF;"));
+        assert!(look.rounded(7).inline_style(Density::Working).contains("--dna-edge-button-sides: #000000 #000000 #000000 #000000;"));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_desktops_own_panel_color_is_taken_where_text_reads_on_it() {
+        let mut light = colors(false, ["#FFFFFF", "#C0C0C0", "#DFDFDF", "#000000", "#000000", "#606060", "#000080", "#800000",
+            "#8A4B00", "#6B6B00", "#007000", "#000080", "#800080"]);
+        light.panel = Some(color("#C0C0C0"));
+        assert_eq!(light.look().color("bg"), light.panel);
+        assert_eq!(faults(&light), Vec::<String>::new());
+        light.panel = Some(color("#202020"));
+        assert_ne!(light.look().color("bg"), light.panel);
     }
 }

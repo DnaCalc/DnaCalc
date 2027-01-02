@@ -2,7 +2,9 @@
 //! theme in use is a folder with its colors in `colors.toml`, and a new theme takes the folder's place.
 //!
 //! The rules for reading the file are those of Omarchy's own reader (`bin/omarchy-theme-color`), older names included.
+use calc_platform_desktop::base64;
 use dna_strand::{Density, DesktopColors, DesktopLook, Rgb, relative_luminance};
+use crate::{desktop_bar::{Bar, plain_buttons}, desktop_shell::{Font, Shell}};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -21,24 +23,42 @@ pub fn current_folder(home: &Path) -> Option<PathBuf> {
 pub struct Theme {
     pub name: String,
     pub look: DesktopLook,
+    pub font: Option<Font>,
+    pub bar: Option<Bar>,
 }
 
 impl Theme {
     /// The theme in use, or `None` while its folder is being replaced or when it says too little.
     pub fn read(current: &Path) -> Option<Self> {
         let theme = current.join("theme");
-        let colors = colors(&std::fs::read_to_string(theme.join("colors.toml")).ok()?)?;
+        let mut colors = colors(&std::fs::read_to_string(theme.join("colors.toml")).ok()?)?;
+        let shell = std::fs::read_to_string(theme.join("shell.toml")).unwrap_or_default();
+        let shell = Shell::read(&shell);
+        colors.panel = shell.panel();
+        let font = shell.font(&theme);
+        let mut look = colors.look().edged(shell.edges(colors.background, colors.foreground));
+        if let Some(font) = &font {
+            look = look.lettered(font.family.clone());
+        }
         let name = std::fs::read_to_string(current.join("theme.name")).map(|name| name.trim().to_owned()).unwrap_or_default();
-        Some(Self { name, look: colors.look() })
+        Some(Self { name, look, font, bar: Bar::read(&theme) })
     }
 
     /// What the page wears (`web/desktop-bridge.js`).
     pub fn message(&self) -> serde_json::Value {
-        serde_json::json!({ "name": self.name, "base": self.look.base.id(), "style": self.look.inline_style(Density::Working) })
+        let font = self.font.as_ref().and_then(|font| {
+            let data = font.data.as_ref()?;
+            Some(serde_json::json!({ "family": font.family, "data": base64(data) }))
+        });
+        let style = self.look.inline_style(Density::Working) + self.bar.as_ref().map_or("", |bar| &bar.style);
+        let buttons = self.bar.as_ref().map_or_else(plain_buttons, |bar| bar.buttons.clone());
+        serde_json::json!({
+            "name": self.name, "base": self.look.base.id(), "style": style, "font": font, "bar": self.bar.as_ref().map(|bar| if bar.plate { "plate" } else { "plain" }), "buttons": buttons,
+        })
     }
 }
 
-fn hex(value: &str) -> Option<Rgb> {
+pub(crate) fn hex(value: &str) -> Option<Rgb> {
     let digits = value.strip_prefix('#')?;
     let number = (digits.len() == 6 && digits.bytes().all(|digit| digit.is_ascii_hexdigit()))
         .then(|| u32::from_str_radix(digits, 16).ok())??;
@@ -48,19 +68,18 @@ fn hex(value: &str) -> Option<Rgb> {
 
 /// The members of the file. A value stands in quotes, or bare up to a comment.
 fn members(text: &str) -> BTreeMap<&str, &str> {
-    text.lines()
-        .filter(|line| !line.trim_start().starts_with('#'))
-        .filter_map(|line| line.split_once('='))
-        .map(|(key, value)| {
-            let value = value.trim();
-            let quote = value.chars().next().filter(|first| matches!(first, '"' | '\''));
-            let value = match quote {
-                Some(quote) => value[1..].split(quote).next(),
-                None => value.split_whitespace().next(),
-            };
-            (key.trim().trim_matches(['"', '\'']), value.unwrap_or_default())
-        })
-        .collect()
+    text.lines().filter_map(member).collect()
+}
+
+pub(crate) fn member(line: &str) -> Option<(&str, &str)> {
+    let (key, value) = line.split_once('=').filter(|_| !line.trim_start().starts_with('#'))?;
+    let value = value.trim();
+    let quote = value.chars().next().filter(|first| matches!(first, '"' | '\''));
+    let value = match quote {
+        Some(quote) => value[1..].split(quote).next(),
+        None => value.split_whitespace().next(),
+    };
+    Some((key.trim().trim_matches(['"', '\'']), value.unwrap_or_default()))
 }
 
 /// The colors a `colors.toml` gives. A theme needs a background and a foreground; what else it lacks follows from them.
@@ -95,6 +114,7 @@ fn colors(text: &str) -> Option<DesktopColors> {
         green: first(&["green", "color2"]).unwrap_or(accent),
         blue: blue.unwrap_or(accent),
         magenta: first(&["magenta", "purple", "color5"]).unwrap_or(accent),
+        panel: None,
     })
 }
 

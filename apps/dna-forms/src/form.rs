@@ -396,6 +396,13 @@ pub struct Look {
     pub ink_on_accent: u32,
     pub button: u32,
     pub pressed_button: u32,
+    /// The radius of the corners of buttons and fields, in tenths of a point.
+    pub corner: u32,
+    /// The edges of a button, a pressed button, a field and a menu, each from its outer light to its outer shade; -1 for
+    /// none (`OxUseLook` of CalcForms).
+    pub edges: [i32; 16],
+    /// The letters that text was measured with. Others make another form of it.
+    pub letters: u32,
 }
 
 impl Default for Look {
@@ -410,6 +417,9 @@ impl Default for Look {
             ink_on_accent: 0xFFFFFF,
             button: 0xFFFFFF,
             pressed_button: 0xD5E7EA,
+            corner: 22,
+            edges: [-1; 16],
+            letters: 0,
         }
     }
 }

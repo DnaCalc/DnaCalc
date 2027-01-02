@@ -25,7 +25,7 @@ mod com;
 mod native_panes;
 #[cfg(windows)]
 mod sheet_controls;
-#[cfg(windows)]
+#[cfg(any(target_os = "linux", windows))]
 mod title_bar;
 #[cfg(not(windows))]
 #[path = "app/no_com.rs"]
@@ -572,7 +572,7 @@ impl App {
             return ESCAPED.set(cfg!(windows) && HOLDING.get());
         }
         // Moving the window takes nothing from the workbook, so a macro that runs does not hold it back.
-        #[cfg(windows)]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(asked) = message.strip_prefix("desktop:title-bar:") {
             return self.title_bar(asked);
         }
@@ -950,7 +950,7 @@ impl App {
         }
         for window in self.open_windows() {
             window.show_macro_stop(false);
-            #[cfg(windows)]
+            #[cfg(any(target_os = "linux", windows))]
             window.tell_bar_active();
         }
         self.tick_server();

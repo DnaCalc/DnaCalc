@@ -79,6 +79,10 @@ calc-skin = { path = "../../crates/calc-skin" }
 calc-skin-host = { path = "../../crates/calc-skin-host" }
 serde_json = "=1.0.154"
 
+# The theme of an Omarchy desktop (desktop_bar.rs).
+[target.'cfg(target_os = "linux")'.dependencies]
+toml = "=1.1.8"
+
 # Debug VBA's test (vba_debug.rs): an IDE through the real adapter, over a workbook whose module
 # texts calc-doc's test support replaces.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]

@@ -1,4 +1,4 @@
-// The page's title bar as the window's own on Windows (dc-c6lku). The bar is the page's (`.dna-book-mast` of dna-shell); the
+// The page's title bar as the window's own on Windows (dc-c6lku), and on Omarchy where the window floats (below). The bar is the page's (`.dna-book-mast` of dna-shell); the
 // window keeps minimize, maximize and close, and the top edge (calc-platform-desktop, title_bar.rs). This script tells it
 // the bar's colors, and what the mouse does in the bar where no button is.
 (() => {
@@ -10,6 +10,63 @@
 
     // The style's side of it. The root may not be there yet.
     const wear = () => document.documentElement?.setAttribute("data-dna-own-bar", "");
+    // On Omarchy the program says when this is the window's only bar, and the page draws the buttons too, as the desktop's
+    // theme has them (desktop_bar.rs). In a row of tiles a window has no buttons.
+    const omarchy = window.__dnacalcHostDesktop;
+    const bare = () => omarchy && !document.documentElement?.hasAttribute("data-dna-own-bar");
+    const NAMES = { close: "Close", tile: "Put among the tiles", maximize: "Maximize", minimize: "Minimize", front: "Bring to the front", back: "Send to the back" };
+    // For a theme without pictures of its own. The lines are those of Omarchy's buttons.
+    const LINES = { close: "M5 5l10 10M15 5L5 15", maximize: "M5 5h10v10H5z", minimize: "M5 10h10", tile: "M5 5h10v10H5zM11 5v10M11 10h4", front: "M5 13l5-6 5 6z", back: "M5 7l5 6 5-6z" };
+    // While the person works in another window. In a row of tiles only a theme's own title bar shows that.
+    let away = false;
+    const fade = () => {
+        const root = document.documentElement;
+        root.toggleAttribute("data-dna-inactive", away && (!bare() || root.hasAttribute("data-dna-theme-bar")));
+    };
+    const drawButtons = () => {
+        document.querySelectorAll(".dna-window-buttons").forEach(old => old.remove());
+        const root = document.documentElement;
+        root.style.setProperty("--dna-window-buttons", "0px");
+        root.style.removeProperty("--dna-window-buttons-left");
+        fade();
+        if (bare() || !document.body) return;
+        const look = omarchy.look;
+        const wanted = look && omarchy.follows() ? look.buttons : ["close", "tile", "maximize", "minimize"].map(action => ({ action, side: "right", size: 20 }));
+        for (const side of ["left", "right"]) {
+            const group = document.createElement("div");
+            group.className = "dna-window-buttons";
+            group.dataset.side = side;
+            for (const wish of wanted.filter(one => one.side === side)) {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.tabIndex = -1;
+                button.title = button.ariaLabel = NAMES[wish.action];
+                button.dataset.action = wish.action;
+                button.style.setProperty("--size", `${wish.size}px`);
+                if (wish.image) {
+                    for (const [name, image] of [["", wish.image], ["-away", wish.away], ["-under", wish.under]])
+                        if (image) button.style.setProperty(`--image${name}`, `url("${image}")`);
+                } else {
+                    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+                    svg.setAttribute("viewBox", "0 0 20 20");
+                    svg.appendChild(document.createElementNS(svg.namespaceURI, "path")).setAttribute("d", LINES[wish.action]);
+                    button.append(svg);
+                }
+                // The keys stay where they are.
+                button.addEventListener("mousedown", event => event.preventDefault());
+                button.addEventListener("click", () => say(`button ${wish.action}`));
+                group.append(button);
+            }
+            if (!group.childElementCount) continue;
+            document.body.append(group);
+            root.style.setProperty(side === "left" ? "--dna-window-buttons-left" : "--dna-window-buttons", `${Math.ceil(group.getBoundingClientRect().width)}px`);
+        }
+    };
+    if (omarchy) {
+        window.addEventListener("dnacalc-look", drawButtons);
+        document.addEventListener("DOMContentLoaded", drawButtons);
+        say("here");
+    } else
     if (document.documentElement) wear();
     else new MutationObserver((_, all) => { if (document.documentElement) { all.disconnect(); wear(); } }).observe(document, { childList: true });
 
@@ -28,15 +85,17 @@
         const now = `here ${colors.join(" ")}`;
         if (colors.every(Boolean) && now !== told) say(told = now);
     };
-    document.addEventListener("animationstart", tell, true);
-    document.addEventListener("transitionend", tell, true);
+    if (!omarchy) {
+        document.addEventListener("animationstart", tell, true);
+        document.addEventListener("transitionend", tell, true);
+    }
 
     // Where the window moves: the bar without its buttons, and what stands at its place before there is a bar or while a
     // dialog holds the page.
     const USED = "button, input, select, textarea, a, form, .dna-quick-access, .dna-view-menu";
     const moves = event => {
         const at = event.target;
-        if (event.clientY >= HEIGHT || !(at instanceof Element)) return false;
+        if (bare() || event.clientY >= HEIGHT || !(at instanceof Element)) return false;
         const bar = at.closest(".dna-book-mast");
         return bar ? !at.closest(USED) : at.matches("html, body, dialog, .dna-workbook, .dna-loading");
     };
@@ -90,6 +149,13 @@
     }, true);
     host.addEventListener("message", event => {
         if (typeof event.data !== "string" || !event.data.startsWith(mark)) return;
-        document.documentElement.toggleAttribute("data-dna-inactive", event.data === `${mark}inactive`);
+        const said = event.data.slice(mark.length);
+        if (said === "own" || said === "desktop") {
+            document.documentElement.toggleAttribute("data-dna-own-bar", said === "own");
+            drawButtons();
+        } else {
+            away = said === "inactive";
+            fade();
+        }
     });
 })();

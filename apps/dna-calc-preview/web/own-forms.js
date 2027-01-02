@@ -28,13 +28,19 @@
   var TOKENS = ["bg", "paper", "ink", "ink-2", "line", "accent", "paper", "paper", "line"];
   function look(client) {
     var styles = getComputedStyle(client), probe = document.createElement("canvas").getContext("2d");
-    return TOKENS.map(function (token) {
+    // The edges that the desktop's theme gives its controls, unless a skin or a view has colors of its own here. A raised
+    // button has the color of its ground.
+    var root = getComputedStyle(document.documentElement);
+    var edges = styles.getPropertyValue("--dna-paper") === root.getPropertyValue("--dna-paper") ? root.getPropertyValue("--dna-edges").trim() : "";
+    var tokens = TOKENS.slice();
+    if (edges) { tokens[7] = "bg"; }
+    return tokens.map(function (token) {
       var color = styles.getPropertyValue("--dna-" + token).trim();
       if (!color) { return -1; }
       probe.fillStyle = "#000000";
       probe.fillStyle = color;
       return /^#[0-9a-f]{6}$/.test(probe.fillStyle) ? parseInt(probe.fillStyle.slice(1), 16) : -1;
-    });
+    }).concat([parseFloat(root.getPropertyValue("--dna-radius-chip"))], edges ? edges.split(/\s+/).map(Number) : []);
   }
 
   // The person turned the system's light or dark setting. A skin or a view with its own look says so itself.
@@ -493,7 +499,7 @@
     }
     var pictures = new Map(), drawn = null;
     function paint() {
-      window.__dnacalcCalcForms.show(canvas, drawn, pictures, paint);
+      window.__dnacalcCalcForms.show(canvas, drawn, pictures, paint, true);
     }
     return { describe: describe, draw: draw, focus: focus, repeat: repeat, close: function () { receive = null; letGo(); } };
   }
