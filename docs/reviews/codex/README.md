@@ -8,6 +8,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
+| Open follow-up | [Renaming a heading and typing the old name back changes a total from 29 to 11](total-heading.md). A trailing space in the other heading makes all eight Total Row functions switch columns. Undo restores the reference | DNA Calc a68c978cf |
 | Open | [Widening a table and shrinking it back changes a total from 11 to 29 to zero](resized-count.md). A space in `[Count ]` redirects the formula. [New rows inherit the broken reference](resized-count.md#new-rows-inherit-the-error) and give 0 instead of 94 after reopening | DNA Calc a68c978cf |
 | Open | [Deleting a sheet copy changes 47 to zero on the original](copied-table-address.md). DNA Calc names the copied table `K3`, then rewrites a reference to cell K3. Renaming the copy can redirect the formula to 29 instead of 53 | DNA Calc a419f79f4 |
 | Open | [Renaming a table changes a total from 40 to 22](table-scope.md) without editing the formula. [Copy Sheet can choose the conflicting name itself](table-scope.md#copy-sheet-chooses-the-conflicting-name-itself). After a count changes, the file keeps 22 instead of 48 | DNA Calc 36a1c43a8 |
@@ -210,6 +211,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | Question | What we checked |
 |---|---|
+| Does it matter whether the Total Row is visible when a heading changes? | [TLA+](cases/TotalHeading.tla) predicted [29 → 11 on one rename](total-heading.md#tlc-found-the-switch-on-rename). All 240 visible totals switched columns. All 120 hidden totals kept the reference when shown again. |
 | Does a formula keep reading a column that never left the table? | [TLA+](cases/ResizeCount.tla) found [type the heading, grow, shrink](resized-count.md#tlc-found-the-first-switch-in-two-steps). All 240 trials with the heading first ended in `#REF!`. All 240 with Resize Table first kept the reference. |
 | Does the original survive deleting a copy? | [TLA+](cases/CopyAddress.tla) found [Copy Sheet followed by Delete Sheet](copied-table-address.md#tlc-found-copy-sheet-followed-by-delete-sheet). Across deletion, rename and conversion, all 344 copies called `K3` broke the original reference. All 344 `K_3` controls preserved it. |
 | Can a table rename change what SUM reads? | [TLA+](cases/TableScope.tla) predicted [480 wrong totals](table-scope.md#tlc-found-a-one-command-failure) in 160 workbooks. In 135 cases the two totals agreed until a count changed. Exchanging the brackets moved the error to the other cells. |
@@ -255,6 +257,7 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [Does a visible total follow the same heading as a hidden one?](excel-questions/resized-count.md#does-a-visible-total-follow-the-same-heading-as-a-hidden-one)
 - [Does Excel keep the extra space in `Birds[Count ]` before Resize Table?](excel-questions/resized-count.md)
 - [What name does Excel give the copy of K?](excel-questions/copied-table-address.md)
 - [Can a table rename alone change which value SUM reads?](excel-questions/table-scope.md)

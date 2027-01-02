@@ -10,3 +10,11 @@ Use Excel for Windows in Automatic. Record the build, region, any refusal, the a
 Separately, start with headings `Count`, `Double` and `Count` followed by a space in A1:C1. Put 11 in A2 and 29 in C2. Make only A1:B2 a table called `Birds`. In B2 enter `=IFERROR(Birds[[#This Row],[Count ]]*2,0)`. If accepted, resize to A1:C2 and back. Save and reopen, then enter 47 in A3. What does Excel put in B2 and B3, and what `calculatedColumnFormula` does it save?
 
 If Excel refuses the extra space, record the refusal before trying the exact heading as a control. [DNA Calc results](../resized-count.md)
+
+## Does a visible total follow the same heading as a hidden one?
+
+Start a separate workbook. Put `Count` followed by one ordinary space in A1, `Robin` in B1, 11 in A2 and 29 in B2. Make A1:B2 a table called `Birds`. Turn on Total Row. In both A3 and F1 enter `=SUBTOTAL(109,Birds[Robin])`.
+
+Change B1 to `Count` without a space. Record the actual headings including spaces and any numbering. Type `Robin` back in B1, change B2 to 47, calculate in full, save and reopen. Repeat with Total Row off just for the first change to B1. Turn it back on before typing `Robin` again.
+
+What do A3, B3 and F1 show after each step? Does A's saved `tableColumn` have `totalsRowFunction="custom"` and a formula, or a built-in function? Record any normalization or refusal before trying `+0` after the SUBTOTAL in A3. [DNA Calc results](../total-heading.md)

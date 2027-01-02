@@ -4644,3 +4644,57 @@ fn resize_count_column() {
     }
     assert_eq!(results, [[22., 94.]; 2]);
 }
+
+// A3 totals Robin in column B. Renaming B and restoring its name should never move that reference to A.
+#[test]
+fn total_heading() {
+    let mut results = Vec::new();
+    for hide in [true, false] {
+        let (h, s) = blank();
+        let p = h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&h, &p);
+        let at = |r, c| Key(s.0, s.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        let show = |on| Change::Model(ModelChange::ChangeTable {
+            at: at(2, 1), change: TableEdit::Set { option: TableOption::TotalRow, on },
+        });
+        let run = |op| { p.run(op).unwrap(); while h.advance() {} };
+        let read = |host: &SkinHost, heading: &str, expected| host.read_session(|b| {
+            let table = &b.host().model().definitions().tables()[0];
+            assert_eq!(table.columns, ["Count ", heading]);
+            let cell = |r, c| CellKey::new(b.host().sheets()[0].id(), r, c).unwrap();
+            assert_eq!(calculated(b, cell(1, 6)), expected);
+            assert_eq!(calculated(b, cell(3, 2)), expected);
+            let value = calculated(b, cell(3, 1));
+            println!("Hidden during rename: {hide}, B1={heading}, A3: {} gives {value}, B3 and F1 give {expected}",
+                b.host().shown_formula(cell(3, 1)).unwrap());
+            value
+        }).unwrap();
+        edit(vec![put(1, 1, "Count "), put(1, 2, "Robin"), put(2, 1, "11"), put(2, 2, "29")]).unwrap();
+        edit(vec![Change::Model(ModelChange::CreateTable {
+            selected: Area(at(1, 1), at(2, 2)), headers: true, style: None, name: Some("Birds".into()),
+        })]).unwrap();
+        edit(vec![show(true)]).unwrap();
+        let formula = "=SUBTOTAL(109,Birds[Robin])";
+        edit(vec![put(3, 1, formula), put(1, 6, formula)]).unwrap();
+        assert_eq!(read(&h, "Robin", 29.), 29.);
+        if hide { edit(vec![show(false)]).unwrap(); }
+        edit(vec![put(1, 2, "Count")]).unwrap();
+        if hide { edit(vec![show(true)]).unwrap(); }
+        let renamed = read(&h, "Count", 29.);
+        if !hide {
+            run(Operation::Undo);
+            assert_eq!(read(&h, "Robin", 29.), 29.);
+            run(Operation::Redo);
+            assert_eq!(read(&h, "Count", 29.), renamed);
+        }
+        edit(vec![put(1, 2, "Robin")]).unwrap();
+        let restored = read(&h, "Robin", 29.);
+        edit(vec![put(2, 2, "47")]).unwrap();
+        run(Operation::CalculateFull);
+        let last = read(&h, "Robin", 47.);
+        assert_eq!(read(&reopen_survey(&h), "Robin", 47.), last);
+        results.push([renamed, restored, last]);
+    }
+    assert_eq!(results, [[29., 29., 47.]; 2]);
+}
