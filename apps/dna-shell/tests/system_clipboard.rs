@@ -1733,9 +1733,9 @@ fn fill_right_leaves_the_sparklines_of_filtered_rows() {
     assert!(differences.is_empty(), "Fill Right changed the skipped chart: {differences:?}");
 }
 
-/// The review's link-copies.md.
+/// The review's link-copies.md, as Excel does it.
 #[test]
-fn each_pasted_link_goes_alone() {
+fn one_paste_makes_one_link() {
     use calc_skin::{Change, HyperlinkTarget, Interest, ModelChange, SelectionCause,
         WorkbookPort, query::{Cells, Query}};
     let linked = || {
@@ -1830,5 +1830,8 @@ fn each_pasted_link_goes_alone() {
         println!("Separate first fills: {split}. After filling C1 from B1, links: {links:?}");
         seen.push(links);
     }
-    assert_eq!(seen, vec![both; 4]);
+    // One paste over several cells makes one link, and that is gone when a part of it is pasted over (Excel 16.0.20729,
+    // set 37). Links from separate pastes go alone.
+    let [one, _] = both.clone();
+    assert_eq!(seen, vec![both.clone(), [one, None], both, [None, None]]);
 }

@@ -243,7 +243,7 @@ impl WorkbookAutomation {
         };
         let mode = match paste {
             // Within one workbook the source theme is the destination's.
-            XL_PASTE_ALL | XL_PASTE_ALL_USING_SOURCE_THEME => PasteMode::All,
+            XL_PASTE_ALL | XL_PASTE_ALL_USING_SOURCE_THEME => PasteMode::AllSpecial,
             XL_PASTE_ALL_MERGING_CONDITIONAL_FORMATS => PasteMode::AllMergingConditionalFormats,
             // Excel ww22: xlPasteCommentsAndNotes is a 1004 and leaves the destination's note.
             XL_PASTE_COMMENTS_AND_NOTES => return Err(failed("PasteSpecial")),
@@ -462,7 +462,7 @@ impl WorkbookAutomation {
                     nothing.set(true);
                     return Err(geometry::type_mismatch());
                 };
-                if matches!(mode, PasteMode::All | PasteMode::Formats | PasteMode::AllExceptBorders | PasteMode::AllMergingConditionalFormats) {
+                if matches!(mode, PasteMode::All | PasteMode::AllSpecial | PasteMode::Formats | PasteMode::AllExceptBorders | PasteMode::AllMergingConditionalFormats) {
                     opened.set(Some(written));
                 }
                 mode
