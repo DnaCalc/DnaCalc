@@ -105,6 +105,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Repaired [f580643eb][evening] | [COUNT skips the date entered by Ctrl+;](shortcut-date.md) under Croatian, Hungarian and Korean settings. The file stores text instead of a date | DNA Calc a9c41e37c |
 | Repaired [f580643eb][evening] | [Changing the source of `#N/A` leaves a text length at 4 instead of 6](switched-error-length.md). A full calculation corrects the formula but the pasted number stays at 4 | DNA Calc e43000ac9 |
 | Repaired [f580643eb][evening] | [Identical columns give different averages in the Total Row](matching-averages.md). With displayed precision on, the menu gives 12.5 and 13. [Count saves 0 for two observations](matching-averages.md#count-gives-zero-for-two-observations) until the row is hidden and shown again | DNA Calc bcb661bf9 |
+| Open follow-up, dc-v3ikr.53 | [A blank left by a shorter list blocks the filter menu and Reapply](filter-blank.md). Site 2 moves to the row with 11 birds. The refusal leaves the row with 29 visible. Save, reopen and reapply to get 11 | DNA Calc c3ee34ece |
 | Repaired [f580643eb][evening] | [Reapply no longer recognizes a site code after reopening](saved-site-code.md). The cell still says `Plot_x2025_North` but the first count changes from 29 to 11 | DNA Calc 84d61c75d |
 | Repaired [11da31b5c][january] | [Reapply moves an appended subtotal above the observations](appended-subtotal.md), saving 0 instead of 40. Reapplying again hides it | DNA Calc 935730e3e |
 | Repaired [11da31b5c][january] | [Reopening before making a table keeps a sighting hidden](saved-filter-range.md), giving 11 instead of 40. Saving loses the original filter range | DNA Calc 935730e3e |
@@ -204,6 +205,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | Question | What we checked |
 |---|---|
+| Can a blank left by a formula block a filter? | [TLA+](cases/FilterBlank.tla) predicted [Open, Edit, Reapply](filter-blank.md#the-shortest-counterexample-takes-three-commands). All 39 trials ending on a refused Reapply saved 29 beside the current site's 11. |
 | Can Save keep results the workbook knows are stale? | [TLA+](cases/NameSave.tla) predicted all [112 save states](saving-birds.md#tlc-found-a-two-command-counterexample). Ordinary Save and Save Copy both kept the old 11 in 40 states. The same model predicted [100 saves with stale subtotals](saving-birds.md#a-filter-saves-40-for-the-visible-29) without cancellation. |
 | Which sheet does a reference search after a rename? | [TLA+](cases/NameQualifier.tla) predicted all [240 command orders and starting conditions](name-qualifier.md#two-actions-suffice). The reference switched sheets in 160 before the [repair][names] and none after. |
 | Can navigation change the workbook? | [TLA+](cases/NameBox.tla) predicted all [512 four-command histories](name-box.md#a-zero-hides-the-new-reference). The Name Box added a definition in 175 before the [repair][names] and none after. |
@@ -244,6 +246,7 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [Does Reapply follow site 2 when a list gets shorter?](excel-questions/filter-blank.md)
 - [How does Excel write `GRÖSSE` inside LET after Apply Names or a rename?](excel-questions/let-workbook-name.md)
 - [Does Excel use the old count after the name changes?](excel-questions/saving-birds.md) [What about a filtered subtotal?](excel-questions/saving-birds.md#does-excel-recalculate-the-filtered-subtotal-on-opening)
 - [Does changing a workbook name's case remove a sheet from a formula?](excel-questions/name-qualifier.md)

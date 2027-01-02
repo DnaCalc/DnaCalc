@@ -4308,3 +4308,64 @@ fn let_workbook_name() {
     }
     assert_eq!(results, [198., 94., 94.].map(|n| (Some(198.), 198., Some(n), n)));
 }
+
+// Reapply should follow site 2 when the formula moves it up and leaves a blank below.
+#[test]
+fn reapply_shorter_list() {
+    use calc_skin::query::Query;
+    let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut results = Vec::new();
+    for route in ["fresh", "reopen after shrinking", "reopen before shrinking"] {
+        let (start, s) = blank();
+        let at = |r, c| Key(s.0, s.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        let read = |h: &SkinHost| h.read_session(|b| {
+            let id = b.host().sheets()[0].id();
+            let hidden = &b.host().model().definitions().auto_filter(id).unwrap().filtered_rows;
+            let values = [5, 6, 7].map(|c| calculated(b, CellKey::new(id, 1, c).unwrap()));
+            (hidden.iter().copied().collect::<Vec<_>>(), values)
+        }).unwrap();
+        {
+            let port = connect(&start);
+            let mut edit = edits(&start, &port);
+            edit(vec![put(1, 1, "Site"), put(1, 2, "Birds"), put(2, 2, "11"), put(3, 2, "29"),
+                put(1, 4, "2"), put(2, 1, "=SEQUENCE(D1,1,3-D1)"), put(1, 5, "=SUBTOTAL(109,B2:B3)"),
+                put(1, 6, "=COUNTBLANK(A2:A3)"), put(1, 7, "=SUMIF(A2:A3,2,B2:B3)")]).unwrap();
+            edit(vec![Change::Model(ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(3, 2)) })]).unwrap();
+            edit(vec![Change::Model(ModelChange::SetColumnFilter {
+                at: at(1, 1), values: vec!["2".into()], blank: false, clear: false,
+            })]).unwrap();
+        }
+        let h = if route == "fresh" { start } else { reopen_survey(&start) };
+        assert_eq!(read(&h), (vec![2], [29., 0., 29.]));
+        edits(&h, &connect(&h))(vec![put(1, 4, "1")]).unwrap();
+        let h = if route == "reopen after shrinking" { reopen_survey(&h) } else { h };
+        let p = connect(&h);
+        let run = |op| { p.run(op).unwrap(); while h.advance() {} };
+        run(Operation::CalculateFull);
+        let before = read(&h);
+        assert_eq!(before, (vec![2], [29., 1., 11.]));
+        let q = query::ColumnEntries { at: at(1, 1), use_validation: true };
+        let choices = p.ask(q.request(), BUDGET).map(|reply| {
+            let menu = query::ColumnEntries::decode(reply).unwrap().body.filter.unwrap();
+            (menu.values, menu.blank)
+        });
+        let apply = || vec![Change::Model(ModelChange::ReapplyFilter { at: at(1, 1) })];
+        let result = edits(&h, &p)(apply());
+        let live = read(&h);
+        if result.is_ok() {
+            run(Operation::Undo);
+            assert_eq!(read(&h), before);
+            run(Operation::Redo);
+            assert_eq!(read(&h), live);
+        }
+        let back = reopen_survey(&h);
+        assert_eq!(read(&back), live);
+        edits(&back, &connect(&back))(apply()).unwrap();
+        assert_eq!(read(&back), (vec![3], [11., 1., 11.]));
+        println!("{route}: choices {choices:?}, Reapply {result:?}, hidden rows and counts {live:?}, retry {:?}", read(&back));
+        results.push((choices.ok(), result.is_ok(), live));
+    }
+    let choices = Some((vec![("2".into(), true)], Some(false)));
+    assert_eq!(results, vec![(choices, true, (vec![3], [11., 1., 11.])); 3]);
+}
