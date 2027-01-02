@@ -83,12 +83,18 @@
 .dna-view-menu .dna-bar-menu { inset-inline-start: auto; inset-inline-end: 0; }
 .dna-view-menu .dna-bar-menu .dna-bar-menu { inset-inline: auto 100%; }
 .dna-view-menu [aria-checked="true"]::before { content: "✓"; }
+/* A narrow window has no room before the button: the menu begins at the window's edge, and a menu of it lies over it. */
+@media (max-width: 42rem) {
+    .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-menu { position: fixed; inset: 2rem auto auto 0.5rem; }
+    .dna-view-menu .dna-bar-menu .dna-bar-menu { inset-inline: 7rem auto; }
+}
 /* The box of the search: it lies over what is under the title bar, at the end where its button is, and moves nothing. */
 .dna-book-search {
     position: absolute;
     z-index: 40;
     inset-block-start: 4px;
-    inset-inline-end: calc(var(--dna-window-buttons, 0px) + var(--dna-gap-2));
+    /* Under its button, and never past the other edge. */
+    inset-inline-end: min(calc(var(--dna-window-buttons, 0px) + var(--dna-gap-2)), max(0.5rem, calc(100% - 35.5rem)));
     inline-size: min(35rem, calc(100% - 1rem));
     max-block-size: calc(100% - 1rem);
     display: flex;
