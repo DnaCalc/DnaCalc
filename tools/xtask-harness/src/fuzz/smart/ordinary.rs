@@ -373,8 +373,41 @@ fn total_by_option(group: bool, rng: &mut Rng) -> Vec<Value> {
     }
 }
 
+/// Put two labels on either side of 255 UTF-16 code units. A wildcard
+/// matches both prefixes, so skipping the longer label changes a price.
+/// A pair of criteria reads each label separately in the same formula.
+fn text_limit(function: &str, rng: &mut Rng) -> Vec<Value> {
+    let range = |rows| records(rows, true);
+    let prefix = *rng.pick(&["Order-", "Ref-", "Item-", "Code-"]);
+    let stem = format!("{prefix}{}", "x".repeat(254 - prefix.len()));
+    let short = json!(format!("{stem}B"));
+    let long = json!(format!("{stem}{}", rng.pick(&["AA", "12", "📦", "🚚"])));
+    let pattern = json!(format!("{prefix}*"));
+    let price = rng.gen_i64_inclusive(1, 500) as f64;
+    let (a, b) = (hex_f64(price), hex_f64(price + 1.0));
+    let second = hex_f64(2.0);
+    match function {
+        "MATCH" => vec![pattern, range(vec![vec![long], vec![short]]), hex_f64(0.0)],
+        "VLOOKUP" => vec![pattern, range(vec![vec![long, a], vec![short, b]]), second, json!(false)],
+        "HLOOKUP" => vec![pattern, range(vec![vec![long, short], vec![a, b]]), second, json!(false)],
+        _ => {
+            let labels = range(vec![vec![short], vec![long]]);
+            match function {
+                "ERROR.TYPE" => vec![labels],
+                "COUNTIF" => vec![labels.clone(), labels],
+                _ => vec![labels.clone(), labels, range(vec![vec![a], vec![b]])],
+            }
+        }
+    }
+}
+
 /// The arguments of an everyday call.
 pub fn arguments(spec: &MergedSpec, rng: &mut Rng) -> Vec<Value> {
+    if matches!(spec.function.as_str(), "MATCH" | "VLOOKUP" | "HLOOKUP" | "COUNTIF" | "SUMIF" | "AVERAGEIF" | "ERROR.TYPE")
+        && rng.chance(1.0 / 32.0)
+    {
+        return text_limit(&spec.function, rng);
+    }
     if matches!(spec.function.as_str(), "TRIMRANGE" | "GROUPBY") && rng.chance(0.2) {
         return total_by_option(spec.function == "GROUPBY", rng);
     }

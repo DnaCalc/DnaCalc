@@ -313,6 +313,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn one_code_unit_changes_the_lookup_or_one_of_two_results() {
+        use crate::fuzz::smart::{excel, visit};
+        let mut rng = Rng::from_seed(701);
+        let settings = excel::usual_settings();
+        let taught = Taught::new();
+        for function in ["MATCH", "VLOOKUP", "HLOOKUP", "COUNTIF", "SUMIF", "AVERAGEIF", "ERROR.TYPE"] {
+            let spec = DomainSpec::for_function(function).unwrap();
+            let maker = Maker { spec: &spec, designed: &[], constants: Vec::new(), taught: &taught };
+            let arm = format!("ordinary/plain/{function}");
+            let case = (0..512).filter_map(|_| maker.make(&arm, None, &mut rng)).find(|c| {
+                c.args.iter().filter_map(|arg| arg.get("range")?.as_array()).flatten()
+                    .filter_map(Value::as_array).flatten().filter_map(Value::as_str)
+                    .any(|s| s.encode_utf16().count() == 256)
+            }).unwrap();
+            assert!(visit::held_back(&case).is_none());
+            let mut control = case.clone();
+            for grid in control.args.iter_mut().filter_map(|arg| arg.get_mut("range")?.as_array_mut()) {
+                for cell in grid.iter_mut().flat_map(|row| row.as_array_mut().unwrap()) {
+                    if let Some(s) = cell.as_str() && s.encode_utf16().count() == 256 {
+                        let last = s.chars().next_back().unwrap();
+                        let mut shorter = s[..s.len() - last.len_utf8()].to_owned();
+                        if last.len_utf16() == 2 {
+                            shorter.push('A');
+                        }
+                        *cell = json!(shorter);
+                    }
+                }
+            }
+            let answers = excel::ours(&[case, control], &settings);
+            if matches!(function, "MATCH" | "VLOOKUP" | "HLOOKUP") {
+                assert!(answers.iter().all(|a| parse_hex_bits(&a["value"]).is_some()), "{function}");
+                assert_ne!(answers[0]["value"], answers[1]["value"], "{function}");
+            } else {
+                assert_eq!(answers[0]["spill"][0], answers[1]["spill"][0], "{function}");
+                assert_ne!(answers[0]["spill"][1], answers[1]["spill"][1], "{function}");
+            }
+        }
+    }
+
+    #[test]
     fn a_blank_fallback_keeps_every_setting_on_the_sheet() {
         use crate::fuzz::smart::{excel, visit};
         let mut rng = Rng::from_seed(47);

@@ -81,6 +81,12 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    can find both codes or pick out the parts of one. They also read adjacent country flags
    one character at a time, in whole clusters, or starting a cluster inside a flag.
 
+   MATCH, VLOOKUP and HLOOKUP sometimes search for a prefix shared by
+   two labels. The first label takes 256 UTF-16 code units and the next
+   takes 255. Which one matches decides the position or price. COUNTIF,
+   SUMIF, AVERAGEIF and ERROR.TYPE read both lengths in one call. Some
+   labels end with a single character that takes two units.
+
    XMATCH and XLOOKUP also search a row or column of order codes with a regular
    expression. Two codes have three digits after the prefix. The rest have two.
    The search direction decides which of two positions or prices comes back.
