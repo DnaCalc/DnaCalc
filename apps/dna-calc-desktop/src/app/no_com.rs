@@ -28,6 +28,7 @@ impl Com {
         _: usize,
     ) -> Result<Self, String> {
         crate::page_files::install();
+        runtime.close_for_programs_later();
         let macros = calc_skin_host::AddinMacros::default();
         addins.native().set_running_vba(calc_addin_host::RunningVba {
                 formula: std::rc::Rc::new(|call| calc_host_vba::lend_formula(call)),
@@ -98,8 +99,12 @@ impl App {
 
     pub(super) fn bind_sheets(&self) {}
 
-    /// No other program reaches a workbook.
-    pub(super) fn close_for_programs(&self) {}
+    /// Closes the workbooks that the add-ins' commands closed, now that the command has ended.
+    pub(super) fn close_for_programs(&self) {
+        for why in self.com.macros.close_for_programs() {
+            eprintln!("dna-calc-desktop: a workbook that an add-in closed stays open: {}", why.description());
+        }
+    }
 
     pub(super) fn publish_workbook(&self) {}
 

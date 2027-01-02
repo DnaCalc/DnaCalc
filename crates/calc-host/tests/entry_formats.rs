@@ -624,7 +624,7 @@ fn typed_error_words() {
     use calc_doc_model::value::WorksheetErrorCode::*;
     let mut book = book(" ");
     let at = CellKey::new(sheet(&book), 2, 3).unwrap();
-    for (text, error) in [("#CALC!", Calc), ("#SPILL!", Spill), ("#FIELD!", Field), ("#calc!", Calc), ("#GETTING_DATA", GettingData)] {
+    for (text, error) in [("#CALC!", Calc), ("#SPILL!", Spill), ("#FIELD!", Field), ("#BUSY!", Busy), ("#calc!", Calc), ("#GETTING_DATA", GettingData)] {
         type_in(&mut book, at, text).unwrap();
         assert_eq!(book.host().model().cell(at), Some(&CellInput::Error(error)), "{text}");
         put(&mut book, at, text, false, FormulaForm::Dynamic).unwrap();

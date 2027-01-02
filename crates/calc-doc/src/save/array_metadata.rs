@@ -290,8 +290,7 @@ const TYPES_PART: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes
 <rvTypesInfo xmlns="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata2" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="x" xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><global><keyFlags><key name="_Self"><flag name="ExcludeFromFile" value="1"/><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_DisplayString"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_Flags"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_Format"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_SubLabel"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_Attribution"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_Icon"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_Display"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_CanonicalPropertyNames"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_ClassificationId"><flag name="ExcludeFromCalcComparison" value="1"/></key></keyFlags></global></rvTypesInfo>"#;
 
 /// The `errorType` of an `_error` rich value for a newer error (`ERROR.TYPE` minus 1, the inverse
-/// of the loader's `error_of_type`); `None` for an error Excel holds without value metadata, and
-/// for #BUSY!, whose `errorType` is not known here.
+/// of the loader's `error_of_type`); `None` for an error Excel holds without value metadata.
 pub(super) fn rich_error_type(code: WorksheetErrorCode) -> Option<u32> {
     use WorksheetErrorCode::*;
     Some(match code {
@@ -301,8 +300,15 @@ pub(super) fn rich_error_type(code: WorksheetErrorCode) -> Option<u32> {
         Blocked => 10,
         Field => 12,
         Calc => 13,
-        Null | Div0 | Value | Ref | Name | Num | NA | Busy => return None,
+        Busy => 15,
+        Null | Div0 | Value | Ref | Name | Num | NA => return None,
     })
+}
+
+/// Whether a formula cell with the error `code` is written without a value: #BUSY!, which most often says that the formula
+/// still waits for one.
+pub(super) fn left_to_excel(code: WorksheetErrorCode) -> bool {
+    code == WorksheetErrorCode::Busy
 }
 
 /// A part a save adds for its metadata, related from the workbook part.
