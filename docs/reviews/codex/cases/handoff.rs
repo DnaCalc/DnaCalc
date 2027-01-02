@@ -9,6 +9,7 @@ mod boundary;
 mod crossing;
 mod empty;
 mod obstruction;
+mod readings;
 mod revisions;
 mod same_count;
 mod sorted;

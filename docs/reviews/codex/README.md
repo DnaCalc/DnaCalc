@@ -13,6 +13,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Enter on an unchanged formula switches table columns](shown-field.md) when the headings differ by a nonbreaking space. The first row can look right while 32 added rows give a total of 726 instead of 1,878 | DNA Calc 0ed078a29, b66f46f90, 3c1c35be0, 9b7abea52, 10abf90b0 |
 | Open | [INDIRECT reads one site's count four times](relative-band.md) when a name refers to a relative whole row or column. Both totals can show 116. After one edit the total reopens at 164 instead of 128 | DNA Calc 8b96da2b2, e89f91945, 2ed9a60e5, b66f46f90, 9b7abea52, 10abf90b0 |
 | Open | [All using source theme skips a formula on a filtered row](theme-rows.md). After one edit the total is 105 instead of 141. Transposing the same single cell puts the formula in every row | DNA Calc 10abf90b0, 31541a0e6 |
+| Open | [Cut leaves a sparkline reading the old cells](cut-readings.md). Reusing them reverses a rising trend while the total stays 87. Moving only dates can shift the peak in the grid and Print Preview | DNA Calc cf102e720 |
 | Open | [Cut moves a formula but leaves its sparkline behind](cut-line.md). A cell reports a rise of 18 over a line that falls by 18. All 128 lines can show the opposite change even when every last point and sum agrees | DNA Calc fbb38d980, cf102e720 |
 | Open | [Delete moves a formula but leaves its sparkline behind](shift-line.md). After one edit the cell shows 11 beside a rise to 47. All 64 lines can show the wrong trend while both totals agree | DNA Calc 9b7abea52, b8d9089ae, 10abf90b0 |
 | Repaired [996e26f6a][ten] | [A second Save loses a number or makes the workbook unreadable](released-rows.md). Enter 97 below a shortened spill, save, change another cell and save during calculation. Reopening gives 44 instead of 141. With `=97` the workbook will not open | DNA Calc 0ed078a29, 8b96da2b2 |
@@ -402,6 +403,12 @@ Only then did [a second model](cases/BlockedSave.tla) include the saved range. I
 
 **[OneVisit](cases/OneVisit.tla) moves a typed 13 between two sequences and an empty cell.** All 3,840 final copies agreed. [304 intermediate copies lost the entry](blocked-save.md#moving-a-count-can-lose-it-even-when-the-number-stays-the-same). In 160 the cell still showed 13. [Run the checks](blocked-save.md#run-the-cases).
 
+### Do all four readers follow a move?
+
+[Readings](cases/Readings.tla) moves the counts twice and reuses a vacated range. **The first worksheet run exposed a sparkline reading the old cells.** The formula, name and regular chart followed the move. [TLC then found a short example with the same total](cut-readings.md#the-worksheet-exposed-the-mismatch). [Lean](cases/Readings.lean) checked how even the weighted sum of the dates can miss a displaced peak.
+
+The [interrupted replay](cases/handoff/readings.rs) tried all 120 histories with and without cancellation. Only the sparkline disagreed, 620 times. The model that keeps its range fixed predicted all 1,200 observations. [Run both versions](cut-readings.md#run-the-checks).
+
 ## Follow-ups to recorded differences
 
 All three cases passed on January 1 after the repairs to [SCAN](https://github.com/DnaCalc/DnaCalc/commit/0761021e890d0b9c105d6a83cd10c97d737608b1), [iteration](https://github.com/DnaCalc/DnaCalc/commit/4b42de8446b7d0a58f7a4b9feb8027cf6be06236) and [spill placement](https://github.com/DnaCalc/DnaCalc/commit/d964ab0764a2ed59e3cb614102183f4ca8de3610).
@@ -419,6 +426,7 @@ The named OFFSET and linked table recordings answer part of each question. Of th
 - [Can Excel recover an entry that blocks a spill?](excel-questions/saving-birds.md#can-excel-recover-an-entry-that-blocks-a-spill)
 - [Does a fixed array change which rows get a formula?](excel-questions/filtered-rules.md#does-a-fixed-array-change-which-rows-get-a-formula)
 - [Does Transpose change which rows get a single formula with All using source theme?](excel-questions/filtered-rules.md#does-transpose-change-which-rows-get-a-single-formula)
+- [Does a sparkline follow its counts and dates?](excel-questions/shift-line.md#does-a-sparkline-follow-its-counts-and-dates)
 - [Does Cut move a sparkline along with its formula?](excel-questions/shift-line.md#does-cut-move-a-sparkline-along-with-its-formula)
 - [Does Delete move a sparkline along with the formula?](excel-questions/shift-line.md)
 - [Does Enter keep a nonbreaking space in a table heading?](excel-questions/resized-count.md#does-enter-keep-a-nonbreaking-space)

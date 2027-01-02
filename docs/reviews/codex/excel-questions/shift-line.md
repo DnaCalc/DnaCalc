@@ -18,3 +18,12 @@ In Excel for Windows, start with 29 in all six cells A10:C11. Enter `=C10-B10` i
 3. Repeat with a save and reopen before the first Cut. Try dragging the cells instead of cutting and pasting. Does either change what moves?
 
 [DNA Calc Cut results](../cut-line.md)
+
+## Does a sparkline follow its counts and dates?
+
+In Excel for Windows, keep the sparkline in F2. Record the build, any prompts and the ranges before and after each Cut, Undo, Redo and XLSX reopen.
+
+1. Enter 11, 29, 47 in B2:B4. Give F2 a line for B2:B4. Put `=B4-B2` in G2 and insert a column chart of B2:B4. Cut B2:B4 to blank D2:D4. What range does **Edit Single Sparkline's Data** show? What do G2 and the chart read? Enter 47, 29, 11 in B2:B4. Which way does the line run after saving and reopening? Repeat with the destination on a second sheet.
+2. In a new book enter 11, 47, 29 in A2:A4. Give F2 a line for A2:A4 with the dates 45658, 45659, 45666 in B2:B4 as its date axis. Put `=(B3-B2)/(B4-B2)` in G2. Cut **only B2:B4** to D2:D4. Enter 45658, 45665, 45666 in B2:B4. Which range does the date axis now use? Does the peak sit near the start or near the end, in the grid and in Print Preview? Check again after saving and reopening.
+
+[DNA Calc source-range results](../cut-readings.md)

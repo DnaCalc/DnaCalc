@@ -5176,3 +5176,84 @@ fn cut_line() {
     assert_eq!(results[2].0, [Some(18.), Some(-18.), None]);
     for (changes, trends) in results { assert_eq!(changes, trends); }
 }
+
+// Leave the sparkline in F2. Move just its counts or just its dates, then reuse the old cells.
+#[test]
+fn cut_readings() {
+    use calc_skin::query::Query;
+    let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut results = Vec::new();
+    for dates in [false, true] {
+        let (base, sheet) = blank();
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        let col = |c| Area(at(2, c), at(4, c));
+        let cells = Area(at(2, 6), at(2, 6));
+        let start = connect(&base);
+        let mut enter = edits(&base, &start);
+        let (original, other, formula) = if dates {
+            enter(vec![put(2, 1, "11"), put(3, 1, "47"), put(4, 1, "29")]).unwrap();
+            (["45658", "45659", "45666"], ["45658", "45665", "45666"], "=(B3-B2)/(B4-B2)")
+        } else {
+            (["11", "29", "47"], ["47", "29", "11"], "=B4-B2")
+        };
+        enter(vec![put(2, 2, original[0]), put(3, 2, original[1]), put(4, 2, original[2]), put(2, 7, formula)]).unwrap();
+        enter(vec![Change::Model(ModelChange::InsertSparklines {
+            data: col(if dates { 1 } else { 2 }), cells, kind: SparklineKind::Line,
+        })]).unwrap();
+        if dates {
+            enter(vec![Change::Model(ModelChange::EditSparklines {
+                active: cells.0, selected: vec![cells], change: SparklineEdit::Dates("B2:B4".into()),
+            })]).unwrap();
+        }
+        let read = |book: &SkinHost| {
+            let port = connect(book);
+            let line = |w: CellWindow| w.cells.into_iter().find(|c| c.at == cells.0)?.mark?.sparkline;
+            let grid = query::Cells { interest: Interest::Area(cells) };
+            let shown = line(query::Cells::decode(port.ask(grid.request(), BUDGET).unwrap()).unwrap().body);
+            let print = query::PrintPreviewOf { sheet };
+            assert_eq!(shown, line(query::PrintPreviewOf::decode(port.ask(print.request(), BUDGET).unwrap()).unwrap().body.cells));
+            let value = book.with_session(SelectionCause::Open, |b| {
+                calculated(b, CellKey::new(b.host().sheets()[0].id(), 2, 7).unwrap())
+            });
+            let plotted = shown.and_then(|s| if dates {
+                assert_eq!(s.values, [11., 47., 29.].map(Some));
+                s.positions.get(1).copied().flatten()
+            } else { Some(s.values[2]? - s.values[0]?) });
+            (value, plotted)
+        };
+        let book = reopen_survey(&base);
+        let control = read(&book);
+        let value = if dates { 0.125 } else { 36. };
+        assert_eq!(control, (value, Some(value)));
+        let port = connect(&book);
+        let mut edit = edits(&book, &port);
+        let workbook = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+        port.run(Operation::CutCells { workbook, copy: 1, from: col(2) }).unwrap();
+        edit(vec![Change::Model(ModelChange::MoveRange { from: col(2), to: col(4), alert_before_overwriting: true })]).unwrap();
+        let moved = read(&book);
+        port.run(Operation::Undo).unwrap();
+        while book.advance() {}
+        assert_eq!(read(&book), control);
+        port.run(Operation::Redo).unwrap();
+        while book.advance() {}
+        assert_eq!(read(&book), moved);
+        edit(vec![put(2, 2, other[0]), put(3, 2, other[1]), put(4, 2, other[2])]).unwrap();
+        let reused = read(&book);
+        let saved = reopen_survey(&book);
+        assert_eq!(read(&saved), reused);
+        if reused != control {
+            let range = "D2:D4".into();
+            let change = if dates { SparklineEdit::Dates(range) } else { SparklineEdit::Data(range) };
+            edits(&saved, &connect(&saved))(vec![Change::Model(ModelChange::EditSparklines {
+                active: cells.0, selected: vec![cells], change,
+            })]).unwrap();
+            assert_eq!(read(&reopen_survey(&saved)), control);
+        }
+        println!("{formula} (formula, line): start {control:?}, after Cut {moved:?}, after reuse and reopen {reused:?}");
+        results.push((control, moved, reused));
+    }
+    for (control, moved, reused) in results {
+        assert_eq!((moved, reused), (control, control));
+    }
+}
