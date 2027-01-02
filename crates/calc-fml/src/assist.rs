@@ -28,6 +28,7 @@ pub fn display_formula(text: &str) -> String {
 /// incomplete or unsupported syntax stays exactly as authored.
 pub fn display_formula_in(text: &str, own_table: Option<&str>) -> String {
     let shown = crate::eval::display_saved_reference_operators(&display_formula_functions(text));
+    let shown = locals_as_declared(&shown).unwrap_or(shown);
     let shown = crate::reference::whole_lines(&shown).unwrap_or(shown);
     display_table_references(&shown, own_table).unwrap_or(shown)
 }
@@ -50,6 +51,9 @@ pub fn worksheet_formula_display(
     const LIMIT: usize = 8_192;
     let text = crate::eval::display_saved_reference_operators(text);
     let mut shown = display_formula_tokens(&text, true);
+    if let Some(spelled) = locals_as_declared(&shown) {
+        shown = spelled;
+    }
     if let Some(lines) = crate::reference::whole_lines(&shown) {
         shown = lines;
     }
@@ -133,6 +137,107 @@ fn renamed_calls(text: &str, renamed: impl Fn(&str) -> Option<String>) -> Option
         written.push_str(calls.get(&token.span().start).map_or(token.text(), |(_, name)| name));
     }
     Some(written)
+}
+
+/// `text` with every use of a LET name or LAMBDA parameter spelled as its declaration, which is how Excel holds them:
+/// `=LET(Qty,12,qty)` shows as `=LET(Qty,12,Qty)` (Excel 16.0.20729, docs/reviews/smart-fuzzer/let-names.md). `None` when that changes
+/// nothing.
+fn locals_as_declared(text: &str) -> Option<String> {
+    enum Step<'t> {
+        Read(&'t SyntaxNode),
+        Declare(&'t str),
+        Leave(usize),
+    }
+    let has = |call: &[u8]| text.as_bytes().windows(call.len()).any(|at| at.eq_ignore_ascii_case(call));
+    if !has(b"LET(") && !has(b"LAMBDA(") {
+        return None;
+    }
+    let tree = crate::parse_formula(text);
+    if !tree.diagnostics().is_empty() {
+        return None;
+    }
+    let mut declared: Vec<(String, &str)> = Vec::new();
+    let mut changes = std::collections::BTreeMap::new();
+    let mut steps = vec![Step::Read(tree.root())];
+    while let Some(step) = steps.pop() {
+        let node = match step {
+            Step::Read(node) => node,
+            Step::Declare(name) => {
+                declared.push((crate::eval::parameter_key(name), name));
+                continue;
+            }
+            Step::Leave(count) => {
+                declared.truncate(count);
+                continue;
+            }
+        };
+        let token = match node.children().first() {
+            Some(SyntaxChild::Token(token)) => Some(token),
+            _ => None,
+        };
+        let call = node.kind() == SyntaxKind::CallExpr;
+        if let Some(token) = token.filter(|token| {
+            node.kind() == SyntaxKind::IdentifierExpr || call && function_named(token.text()).is_none()
+        }) {
+            let key = crate::eval::parameter_key(token.text());
+            if let Some((_, name)) = declared.iter().rev().find(|(known, _)| *known == key)
+                && *name != token.text()
+            {
+                changes.insert(token.span().start, *name);
+            }
+        }
+        let form = token.filter(|_| call).and_then(|token| crate::eval::binding_call(token.text()));
+        let (Some(form), Some(arguments)) = (form, argument_list(node)) else {
+            let children: Vec<_> = node.child_nodes().map(Step::Read).collect();
+            steps.extend(children.into_iter().rev());
+            continue;
+        };
+        // The steps of this call in their order: a LET name holds after its value, a LAMBDA's parameter at once.
+        let last = arguments.children().iter().filter(|child| {
+            matches!(child, SyntaxChild::Token(token) if token.kind() == TokenKind::Comma)
+        }).count();
+        let mut own = Vec::new();
+        let (mut at, mut waiting) = (0, None);
+        for child in arguments.children() {
+            match child {
+                SyntaxChild::Token(token) if token.kind() == TokenKind::Comma => {
+                    if at % 2 == 1 {
+                        own.extend(waiting.take().map(Step::Declare));
+                    }
+                    at += 1;
+                }
+                SyntaxChild::Token(_) => {}
+                SyntaxChild::Node(argument) => {
+                    let lambda = form == crate::eval::BindingCall::Lambda;
+                    let declares = at < last && (lambda || at % 2 == 0);
+                    let name = match argument.children().first() {
+                        Some(SyntaxChild::Token(token)) if declares && argument.children().len() == 1 => {
+                            Some(crate::eval::declared_spelling(token.text()).0)
+                        }
+                        _ => None,
+                    };
+                    match name {
+                        Some(name) if lambda => own.push(Step::Declare(name)),
+                        Some(name) => waiting = Some(name),
+                        None => own.push(Step::Read(argument)),
+                    }
+                }
+            }
+        }
+        steps.push(Step::Leave(declared.len()));
+        steps.extend(own.into_iter().rev());
+    }
+    if changes.is_empty() {
+        return None;
+    }
+    let mut spelled = String::with_capacity(text.len());
+    for token in tree.tokens() {
+        for trivia in token.leading_trivia() {
+            spelled.push_str(trivia.text());
+        }
+        spelled.push_str(changes.get(&token.span().start).copied().unwrap_or(token.text()));
+    }
+    Some(spelled)
 }
 
 fn display_formula_tokens(text: &str, normalize_sheet_qualifiers: bool) -> String {
@@ -319,6 +424,25 @@ mod formula_display_tests {
         assert_eq!(stored_table_references("=[@Qty]", None, &|_| true), None);
     }
 
+    /// Excel 16.0.20729: docs/reviews/smart-fuzzer/let-names.md.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn local_names_show_as_they_are_declared() {
+        for (typed, shown) in [
+            ("=LET(Qty,12,qty)", "=LET(Qty,12,Qty)"),
+            ("=LET(qty,12, QTY )", "=LET(qty,12, qty )"),
+            ("=LAMBDA(Qty,qty)(12)", "=LAMBDA(Qty,Qty)(12)"),
+            ("=LET(Qty,12,\"qty\")", "=LET(Qty,12,\"qty\")"),
+            ("=LET(Qty,12,Rate,3,qty*RATE)", "=LET(Qty,12,Rate,3,Qty*Rate)"),
+            // A name holds from the end of its value on, and the innermost of two counts.
+            ("=LET(Qty,qty,QTY)+qty", "=LET(Qty,qty,Qty)+qty"),
+            ("=LET(Qty,1,LAMBDA(qtY,QTY)(2)+qty)", "=LET(Qty,1,LAMBDA(qtY,qtY)(2)+Qty)"),
+            ("=LAMBDA(Rate,[Qty],RATE+QTY)(1)", "=LAMBDA(Rate,[Qty],Rate+Qty)(1)"),
+        ] {
+            assert_eq!(display_formula(typed), shown, "{typed}");
+        }
+    }
+
     /// A typed forced call is stored as a literal name (dc-snz.10).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -356,7 +480,7 @@ mod formula_display_tests {
                 "=LET(x,2,x+SEQUENCE(2))",
             ),
             ("=_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1)(2)", "=LAMBDA(x,x+1)(2)"),
-            ("=LET(_xlpm.x,2,_XLPM.X+1)", "=LET(x,2,X+1)"),
+            ("=LET(_xlpm.x,2,_XLPM.X+1)", "=LET(x,2,x+1)"),
             (
                 "=_xlws.SORT(A1:A3)+'_xlpm.x'!A1",
                 "=SORT(A1:A3)+'_xlpm.x'!A1",

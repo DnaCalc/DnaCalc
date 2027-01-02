@@ -759,6 +759,36 @@ fn stale_reader_conflicts_on_touched_cells_and_allows_an_unrelated_edit() {
     assert!(second.commit(edit).is_ok());
 }
 
+/// Another program writes cells while a person types: the entry was refused, whatever cell the program wrote (dc-rzbl7).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_entry_stands_when_another_program_writes_other_cells() {
+    let (host, sheet) = workbook();
+    let person = port(&host);
+    let program = |cells: &[(u32, u32)]| {
+        for (row, column) in cells {
+            let at = calc_host::value::CellKey::new(sheet.id(), *row, *column).unwrap();
+            let entered = host.with_session(SelectionCause::Open, |session| {
+                session.dispatch(calc_host::SkinIntent::EnterCell { at, text: "1".into() }).accepted()
+            });
+            assert!(entered);
+        }
+    };
+    let typed = |id, base, at: Key| {
+        let mut edit = batch(id, vec![enter(at, "3")]);
+        edit.base = Some(base);
+        person.commit(edit)
+    };
+    let now = || person.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model;
+    let (c3, c4) = (Key(sheet.0, sheet.1, 3, 3), Key(sheet.0, sheet.1, 4, 3));
+    let begun = now();
+    program(&[(1, 1), (2, 1)]);
+    typed(1, begun, c3).unwrap();
+    let begun = now();
+    program(&[(1, 1), (4, 3)]);
+    assert!(matches!(typed(2, begun, c4), Err(Refusal::Conflict { .. })), "the same cell");
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn binary_windows_wait_for_ack_and_republish_the_live_anchor_extent() {
