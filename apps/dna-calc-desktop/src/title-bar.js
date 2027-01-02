@@ -43,19 +43,23 @@
     // The window moves when the mouse does, and not at the press: Windows holds the mouse for as long as it moves a window,
     // and the second press of a double click would be lost in that.
     let held = null;
+    // The press before this one. Counted here, because the double click was not heard by `detail` in WebView2.
+    let before = null;
+    const near = (event, at, far) => Math.hypot(event.screenX - at.x, event.screenY - at.y) < far;
     window.addEventListener("mousedown", event => {
-        held = null;
+        const last = before;
+        held = before = null;
         if (event.button !== 0 || !moves(event)) return;
         // The keys stay where they are.
         event.preventDefault();
-        if (event.detail % 2 === 0) say("size");
-        else held = [event.screenX, event.screenY];
+        if (last && event.timeStamp - last.when <= 500 && near(event, last, 5)) return say("size");
+        held = before = { x: event.screenX, y: event.screenY, when: event.timeStamp };
     }, true);
     window.addEventListener("mousemove", event => {
         if (!held) return;
         if (!(event.buttons & 1)) held = null;
-        else if (Math.hypot(event.screenX - held[0], event.screenY - held[1]) >= 3) {
-            held = null;
+        else if (!near(event, held, 3)) {
+            held = before = null;
             say("drag");
         }
     }, true);

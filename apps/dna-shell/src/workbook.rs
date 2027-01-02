@@ -1106,6 +1106,9 @@ pub fn workbook(
     let stage = stage::areas(session, chrome.studio, census);
     let own_chrome = Memo::new(move |_| session.document().is_some());
     let own_ribbon = Memo::new(move |_| session.layout().ribbon && !own_chrome.get());
+    // The ribbon has a Help tab, and Retro a Help menu: one place for it on the screen.
+    let helps_itself = Memo::new(move |_| own_ribbon.get() || dna_skin_runtime::workspace::is_grid(&session.view()));
+    let book_name = move || session.summary().map(|book| book.name).unwrap_or_default();
     // Nothing stands on the row below the title bar, so it takes no room. Key tips still open there.
     let bare_row = Memo::new(move |_| {
         !own_ribbon.get() && !quick_access::is_below(session)
@@ -1343,22 +1346,27 @@ pub fn workbook(
                 }
             } on:keyup=key_let_go>
             <header class="dna-book-mast">
-                <span class="dna-fe-mark" aria-hidden="true"><i></i><i></i></span>
-                <strong>{calc_identity::THIS.name}</strong>
-                <span class="dna-book-title">{move || session.summary().map(|book| book.name).unwrap_or_default()}</span>
-                <span class="dna-book-state">{move || session.summary().map(|book| if book.capabilities.read_only { "Read-only" } else if book.edited { "Edited" } else if book.layout_edited { "Layout edited" } else { "Unchanged" }).unwrap_or("")}</span>
-                {move || (!own_chrome.get()).then(|| view! { <i class="dna-book-divider" aria-hidden="true"></i> })}
+                <span class="dna-book-logo" role="img" aria-label=calc_identity::THIS.name></span>
                 {move || (!own_chrome.get() && !own_ribbon.get()).then(|| view! {
                     {command_button(session, dna_kit::files::PAGE, "File")}
                     {move || session.summary().filter(|book| book.macros && !mini_app::shows_only_app(session)).map(|_| command_button(session, macros::COMMAND, "Run macro…"))}
                 })}
                 {quick_access::bar(session, dna_skin_runtime::qat::QatPosition::Above)}
+                {move || (!own_chrome.get()).then(|| view! { <i class="dna-book-divider" aria-hidden="true"></i> })}
+                // A narrow window cuts the name short: the mouse shows all of it.
+                <span class="dna-book-title" title=book_name>{book_name}</span>
+                <span class="dna-book-state">{move || session.summary().map(|book| if book.capabilities.read_only { "Read-only" } else if book.edited { "Edited" } else if book.layout_edited { "Layout edited" } else { "Unchanged" }).unwrap_or("")}</span>
                 {update::button(session)}
                 {view_menu::view(session)}
-                <button type="button" data-command="shell.search" hidden=move || mini_app::shows_only_app(session) on:click=move |_| { let _ = session.command("shell.search"); }>"Go to" {(!dna_kit::mac::on_mac()).then(|| view! { <kbd>"Alt+Q"</kbd> })}</button>
-                {command_button(session, "shell.help", "Help")}
+                <button type="button" class="dna-book-go" data-command="shell.search" aria-label="Go to" title="Go to a cell, a name or a command" hidden=move || mini_app::shows_only_app(session) on:click=move |_| { let _ = session.command("shell.search"); }>
+                    {(!dna_kit::mac::on_mac()).then(|| view! { <kbd>"Alt+Q"</kbd> })}
+                </button>
+                // The ribbon and Retro's menus have a Help of their own.
+                {move || (!helps_itself.get()).then(|| command_button(session, "shell.help", "Help"))}
                 {chrome.proposals.opener(session)}
                 {chrome.studio.banner(session)}
+                // The place of the one AI icon, beside the window's buttons. Empty, it takes its room all the same.
+                <span class="dna-book-agent" data-dnacalc="agent-place"></span>
             </header>
             {document_chrome::bars(session, chrome.deck_folded, move || key_tip_deck(session, chrome, stage_node))}
             // A view document says what stands around it, and the shell's own commands are not part of that.

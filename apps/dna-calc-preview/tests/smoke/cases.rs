@@ -2880,7 +2880,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-dialog='format-cells']", false)),
             Action::Click("[data-command='shell.toggle-ribbon']"),
             Action::Wait(Check::Attr("[data-command='shell.toggle-ribbon']", "aria-expanded", "false")),
-            Action::Click("[data-command='shell.help']"),
+            Action::Keys("grid", "\u{e031}"),
             Action::Wait(Check::Rendered("shortcut-help", true)),
             Action::Click("[data-command='shell.close-help']"),
         ],

@@ -121,8 +121,16 @@ function Test-Bar([string]$name) {
     Check "$name`: double-click, and the button, make it large and small" {
         $before = Get-Rect
         Start-Sleep -Milliseconds 700
+        Get-FromPage $there "(window.__presses = []) && ['mousedown', 'mouseup'].forEach(kind => window.addEventListener(kind, e => window.__presses.push([kind, e.detail, e.clientX, e.clientY, Math.round(e.timeStamp), e.target.className]), true))" | Out-Null
         Set-Press (& $free) 2
-        Wait-Until 'maximized by a double-click' $large
+        try { Wait-Until 'maximized by a double-click' $large 5 }
+        catch {
+            Write-Host "INSTALLER note    the page heard $(Get-FromPage $there 'JSON.stringify(window.__presses)')"
+            Get-FromPage $there "void window.chrome.webview.postMessage('desktop:title-bar:size')" | Out-Null
+            Start-Sleep -Seconds 1
+            Write-Host "INSTALLER note    asked by the page alone, the window is $(if (& $large) { 'large' } else { 'as it was' })"
+            throw
+        }
         Start-Sleep -Milliseconds 700
         Save-Picture "$name-2-maximized"
         # The corner of the screen closes: the button reaches it.
