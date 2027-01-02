@@ -26,8 +26,9 @@ See the measurements and reproduction commands for
 [extracting characters from shared text](EXTRACT.md),
 [implicit intersection and recalculation](IMPLICIT.md),
 [dependency levels around array formulas](LEVELS.md),
-[LET bindings around a LAMBDA](CAPTURES.md) and
-[reading blanks near array formulas](REACH.md).
+[LET bindings around a LAMBDA](CAPTURES.md),
+[reading blanks near array formulas](REACH.md) and
+[forecasts over shared history](FIT.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -1599,3 +1600,39 @@ column count. R and H are 1 to 4,096. The probe column is at most
 16,384 and must be beyond any added zeros. For dynamic one-cell
 formulas M is at most 512 (256 with `audit`), N × M at most 65,536
 and N × M × (probe column + probe row) at most 33,554,432.
+
+## Forecasts over shared history
+
+`-Fit` varies N predictions (`-Readers`, 4–16,384) independently of M
+historical pairs (`-Inputs`, 2–65,536). Keep N × M at most 1,048,576.
+The [measurements and commands](FIT.md) compare identical outputs
+from one spill, a MAP and separate cells.
+
+```powershell
+./tools/scale-suite/run.ps1 -Fit -Readers '8,32,128' -Inputs '64,256,1024' -Runs 3 -Threads 1 -Excel
+```
+
+Use `method-mode` with an optional history suffix. The default history
+is M distinct, evenly spaced x values centered on zero and y = 2x + 4.
+Each B result must equal its row number plus A1 after normalization.
+
+* `linear` uses FORECAST.LINEAR, `forecast` uses FORECAST and `split`
+  evaluates SLOPE and INTERCEPT explicitly.
+* `vector` predicts at SEQUENCE(N) + A1. `cells` predicts at ROW() + A1
+  in each B cell. `map` computes each prediction in a LAMBDA.
+  `split-cached` binds both coefficients in LET outside MAP.
+* `repeat` supplies N copies of A1, while `once` supplies a scalar A1.
+  Both add SEQUENCE(N) after the prediction.
+* `array` adds zero to known y. `shift` adds twice A1 to known y and
+  predicts at SEQUENCE(N). These exercise computed histories.
+* Append `-two` for alternating −1 and +1 (M even), or `-sparse` for
+  just the two endpoints. Use sparse only with unmodified ranges.
+  `split-cached` takes no suffix.
+* For `linear` and `forecast` in `vector` or `once` mode, append `-first` or
+  `-last` to place #DIV/0! at either end of known y. Use `-xfirst` or `-xlast`
+  for known x. Use `-pK` or `-xpK` to choose row K in y or x (1 to M).
+  `-flat` sets every x to 1, giving zero variance.
+  `-short` omits the last x from the formula range. These cases
+  subtract the expected ERROR.TYPE code (7 for unequal lengths, 2 for
+  the others) before adding the expected sequence. A different error
+  or a successful prediction fails the check.
