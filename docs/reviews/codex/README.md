@@ -8,11 +8,12 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
-| Open follow-up | [Saving after typing into a spill loses the entry or prevents reopening](blocked-save.md). Save while calculation is pending or after cancelling it. Reopening restores 13 in place of 97. With `=97` the file will not open | DNA Calc a9eceaee9, 294383206, fbb38d980 |
+| Open follow-up | [Saving after typing into a spill loses the entry or prevents reopening](blocked-save.md). Save while calculation is pending or after cancelling it. Reopening restores 13 in place of 97. With `=97` the file will not open | DNA Calc a9eceaee9, 294383206, fbb38d980, cf102e720 |
 | Open | [Paste and Fill Down overwrite hidden counts from a fixed array](fixed-rows.md). One paste changes only half a filtered row. Reversing two pastes gives 704 or 3,008 instead of 1,856 | DNA Calc 31541a0e6, a9eceaee9 |
 | Open | [Enter on an unchanged formula switches table columns](shown-field.md) when the headings differ by a nonbreaking space. The first row can look right while 32 added rows give a total of 726 instead of 1,878 | DNA Calc 0ed078a29, b66f46f90, 3c1c35be0, 9b7abea52, 10abf90b0 |
 | Open | [INDIRECT reads one site's count four times](relative-band.md) when a name refers to a relative whole row or column. Both totals can show 116. After one edit the total reopens at 164 instead of 128 | DNA Calc 8b96da2b2, e89f91945, 2ed9a60e5, b66f46f90, 9b7abea52, 10abf90b0 |
 | Open | [All using source theme skips a formula on a filtered row](theme-rows.md). After one edit the total is 105 instead of 141. Transposing the same single cell puts the formula in every row | DNA Calc 10abf90b0, 31541a0e6 |
+| Open | [Cut moves a formula but leaves its sparkline behind](cut-line.md). A cell reports a rise of 18 over a line that falls by 18. All 128 lines can show the opposite change even when every last point and sum agrees | DNA Calc fbb38d980, cf102e720 |
 | Open | [Delete moves a formula but leaves its sparkline behind](shift-line.md). After one edit the cell shows 11 beside a rise to 47. All 64 lines can show the wrong trend while both totals agree | DNA Calc 9b7abea52, b8d9089ae, 10abf90b0 |
 | Repaired [996e26f6a][ten] | [A second Save loses a number or makes the workbook unreadable](released-rows.md). Enter 97 below a shortened spill, save, change another cell and save during calculation. Reopening gives 44 instead of 141. With `=97` the workbook will not open | DNA Calc 0ed078a29, 8b96da2b2 |
 | Repaired [996e26f6a][ten] | [Text to Columns overwrites a spill with Replace off](split-guard.md). Writing 29 over a displayed 29 removes 47 from the next row. Writing 76 keeps the sum but drops the count from two to one | DNA Calc 0ed078a29, 27f4a7b22, 8b96da2b2 |
@@ -397,7 +398,9 @@ BOUNDARY_DUMP="$PWD/target/boundary/orders.dump" bash "$cases/entry.sh" handoff:
 
 **[The first failure was in the files](blocked-save.md#the-first-model-never-mentioned-a-file-range).** [Obstruction](cases/Obstruction.tla) changes which formula supplies B3 while both give 13. TLC generated 720 histories. The [native replay](cases/handoff/obstruction.rs) tested their results after edits, cancellations, saving and recalculation. On `fbb38d980` the live results agreed, but 120 intermediate copies would not open. All final copies opened.
 
-Only then did [a second model](cases/BlockedSave.tla) include the saved range. It predicted a loss even if B3 lay outside the original range and calculation was cancelled before saving. [Lean](cases/BlockedSave.lean) showed how to expose the loss when both totals look right. [Run both checks](blocked-save.md#run-the-cases).
+Only then did [a second model](cases/BlockedSave.tla) include the saved range. It predicted a loss even if B3 lay outside the original range and calculation was cancelled before saving. [Lean](cases/BlockedSave.lean) showed how to expose the loss when both totals look right.
+
+**[OneVisit](cases/OneVisit.tla) moves a typed 13 between two sequences and an empty cell.** All 3,840 final copies agreed. [304 intermediate copies lost the entry](blocked-save.md#moving-a-count-can-lose-it-even-when-the-number-stays-the-same). In 160 the cell still showed 13. [Run the checks](blocked-save.md#run-the-cases).
 
 ## Follow-ups to recorded differences
 
@@ -416,6 +419,7 @@ The named OFFSET and linked table recordings answer part of each question. Of th
 - [Can Excel recover an entry that blocks a spill?](excel-questions/saving-birds.md#can-excel-recover-an-entry-that-blocks-a-spill)
 - [Does a fixed array change which rows get a formula?](excel-questions/filtered-rules.md#does-a-fixed-array-change-which-rows-get-a-formula)
 - [Does Transpose change which rows get a single formula with All using source theme?](excel-questions/filtered-rules.md#does-transpose-change-which-rows-get-a-single-formula)
+- [Does Cut move a sparkline along with its formula?](excel-questions/shift-line.md#does-cut-move-a-sparkline-along-with-its-formula)
 - [Does Delete move a sparkline along with the formula?](excel-questions/shift-line.md)
 - [Does Enter keep a nonbreaking space in a table heading?](excel-questions/resized-count.md#does-enter-keep-a-nonbreaking-space)
 - [Does INDIRECT move a relative whole column with the caller?](excel-questions/relative-band.md)

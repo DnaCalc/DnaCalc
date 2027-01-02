@@ -55,21 +55,37 @@ The workbook confirmed it. I used `=SEQUENCE(A1,1,A2)` with A2 set to 11, grew A
 
 All 336 predictions agreed on each build: seven lengths from 3 to 128, new workbook or three opening sizes, last cell or one below, number or formula, pending, cancelled or complete. There were 56 lost numbers, 56 refusals and 224 preserved inputs per build. This model starts after the entry and does not predict how long calculation takes. The two experiments together gave 1,164 matching pairs of workbooks, compared part by part.
 
+## Moving a count can lose it even when the number stays the same
+
+**Move a typed 13 from F3 to B3, where a sequence already shows 13.** With `=SEQUENCE(3,1,A1)` in B1 and 11 in A1, the move should block the sequence. Save during calculation or after cancelling it. The early copy can reopen showing 13 at B3 with no entry there. B1 fills the cell again and `=IFERROR(SUM(B1#),0)` gives 36 instead of zero.
+
+[OneVisit](cases/OneVisit.tla) asks whether there is exactly one entered count and which sequences can run. Two sequences in B and D each have two or three rows. Move the count twice among B3, D3 and F3, change the two starting counts and save once. TLC checked 10,564 states. A deliberately mistaken rule that left a copy behind failed on the first move. [Lean](cases/OneVisit.lean) checked why exchanging a typed count and a calculated one between the two columns can leave the row sum unchanged. The replay checks the source of the number too.
+
+**What TLC missed in a control:** I made a separate copy of the model ignore the edit to A1. All its checks still passed in 9,472 states. They say which sequence is blocked, not exactly what an unblocked sequence adds up to. Replaying those predictions on the real sheet failed on the first history. The model expected 11 + 12 = 23 in H1. DNA Calc correctly gave 29 + 30 = 59. This was a test of the method, not another product fault.
+
+On `fbb38d980` I ran all 960 histories four ways: clear and set together, Cut with calculation complete after every edit, Cut with work pending and Cut with cancellation. The first two included Undo and Redo. The row checks use `INDIRECT("B3:F3")` because [Cut can shorten an ordinary range](../../../crates/calc-fml/src/reference/transform.rs#L1230-L1235) when moving an endpoint inward.
+
+All live results and all 3,840 final copies agreed. **304 intermediate copies lost the entered 13**, 152 while work was pending and 152 after cancellation. Exactly those files claimed that a sequence filled the destination. In 160 the cell still showed 13. This is the same overlapping range as above. The [runnable replay](cases/handoff/obstruction.rs#L185-L326) uses the cancellation variant. Its first mismatch is a move from B3 to D3: after reopening, D3 holds a calculated 49 instead of the entered 13.
+
 ## Run the cases
 
-Native Linux, no browser, physical keys or live Excel. The short case failed only its last comparison on clean isolated [a9eceaee9](https://github.com/DnaCalc/DnaCalc/commit/a9eceaee94008696192251c288ce850f63c093aa), [294383206](https://github.com/DnaCalc/DnaCalc/commit/294383206fa7e7d7ce7abac9d08bc88a09b367c2) and [fbb38d980](https://github.com/DnaCalc/DnaCalc/commit/fbb38d980119cacbc6e856b179d112849060a2ba). [Windows Excel set 37](../codex-answers.md#L148) finished calculation before saving in the previous case. [How Excel opens these files](excel-questions/saving-birds.md#can-excel-recover-an-entry-that-blocks-a-spill) is a separate question.
+Native Linux, no browser, physical keys or live Excel. The short case failed only its last comparison on clean isolated [a9eceaee9](https://github.com/DnaCalc/DnaCalc/commit/a9eceaee94008696192251c288ce850f63c093aa), [294383206](https://github.com/DnaCalc/DnaCalc/commit/294383206fa7e7d7ce7abac9d08bc88a09b367c2), [fbb38d980](https://github.com/DnaCalc/DnaCalc/commit/fbb38d980119cacbc6e856b179d112849060a2ba) and [cf102e720](https://github.com/DnaCalc/DnaCalc/commit/cf102e7201fd4f13f3dc873e228de0b7c5bf5c8e). [Windows Excel set 37](../codex-answers.md#L148) finished calculation before saving in the previous case. [How Excel opens these files](excel-questions/saving-birds.md#can-excel-recover-an-entry-that-blocks-a-spill) is a separate question.
 
 ```sh
 cases=docs/reviews/codex/cases
 out=target/blocked-save
 mkdir -p "$out"
-cp "$cases"/{Obstruction,BlockedSave}.{tla,cfg} "$out/"
+cp "$cases"/{Obstruction,BlockedSave,OneVisit}.{tla,cfg} "$out/"
 lean -DwarningAsError=true "$cases/BlockedSave.lean"
+lean -DwarningAsError=true "$cases/OneVisit.lean"
 (cd "$out" && tlc -workers 1 -dump orders Obstruction.tla)
+(cd "$out" && tlc -workers 1 -dump visits OneVisit.tla)
 export OBSTRUCTION_DUMP="$PWD/$out/orders.dump" RUST_MIN_STACK=16777216
+export VISIT_DUMP="$PWD/$out/visits.dump"
 bash "$cases/entry.sh" blocked_save "$out"
 "$out/entry" --exact handoff::obstruction::toggle --nocapture
+"$out/entry" --exact handoff::obstruction::one_visit --nocapture
 (cd "$out" && tlc -workers 1 BlockedSave.tla)
 ```
 
-Run the last three commands separately. On the affected build the first two fail at the final assertions and TLC reports `NeverCovered` violated. To check an alternative, in the copied `BlockedSave.cfg` set `Protect = TRUE` and append `Opens Retains` to the invariants. Writing only the anchor when the range conflicts with the new input passed all five checks and completion in 672 states. That is a model result, not a product repair. Check other file formats separately.
+Run the last four commands separately. On the affected build the three native cases fail at their final assertions and TLC reports `NeverCovered` violated. To check an alternative, in the copied `BlockedSave.cfg` set `Protect = TRUE` and append `Opens Retains` to the invariants. Writing only the anchor when the range conflicts with the new input passed all five checks and completion in 672 states. That is a model result, not a product repair. Check other file formats separately.

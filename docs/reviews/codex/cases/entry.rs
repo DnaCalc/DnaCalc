@@ -5125,3 +5125,54 @@ fn blocked_save() {
     });
     assert_eq!(early, [Ok(97.), Ok(97.)]);
 }
+
+// Move two cells through a blank one. A formula gives the last change on its own line.
+#[test]
+fn cut_line() {
+    use calc_skin::query::Query;
+    let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut results = Vec::new();
+    for moves in [0, 1, 3] {
+        let (book, s) = blank();
+        let at = |r, c| Key(s.0, s.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        let port = connect(&book);
+        let mut edit = edits(&book, &port);
+        for r in [10, 11] {
+            let k = at(r - 8, 5);
+            edit(vec![put(r, 1, "29"), put(r, 2, "29"), put(r, 3, "29"), put(r - 8, 5, &format!("=C{r}-B{r}"))]).unwrap();
+            edit(vec![Change::Model(ModelChange::InsertSparklines {
+                data: Area(at(r, 1), at(r, 3)), cells: Area(k, k), kind: SparklineKind::Line,
+            })]).unwrap();
+        }
+        let workbook = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+        for (src, dst) in [(2, 4), (3, 2), (4, 3)].into_iter().take(moves) {
+            let from = Area(at(src, 5), at(src, 5));
+            let to = Area(at(dst, 5), at(dst, 5));
+            port.run(Operation::CutCells { workbook, copy: src.into(), from }).unwrap();
+            edit(vec![Change::Model(ModelChange::MoveRange { from, to, alert_before_overwriting: true })]).unwrap();
+        }
+        let back = reopen_survey(&book);
+        edits(&back, &connect(&back))(vec![put(10, 1, "11"), put(10, 2, "47"), put(11, 1, "47"), put(11, 2, "11")]).unwrap();
+        let saved = reopen_survey(&back);
+        let q = query::Cells { interest: Interest::Area(Area(at(2, 5), at(4, 5))) };
+        let cells = query::Cells::decode(connect(&saved).ask(q.request(), BUDGET).unwrap()).unwrap().body.cells;
+        let changes = [2, 3, 4].map(|r| {
+            let c = cells.iter().find(|c| c.at == at(r, 5))?;
+            if c.input.is_empty() { return None; }
+            assert!(matches!(c.shown.provenance, Provenance::Calculated { .. }));
+            Some(c.shown.value.display().parse::<f64>().unwrap())
+        });
+        let trends = [2, 3, 4].map(|r| {
+            let c = cells.iter().find(|c| c.at == at(r, 5))?;
+            let points = &c.mark.as_ref()?.sparkline.as_ref()?.values;
+            Some(points[2]? - points[1]?)
+        });
+        println!("Moves: {moves}. E2:E4 changes {changes:?}, final changes on the lines {trends:?}");
+        results.push((changes, trends));
+    }
+    assert_eq!(results[0], ([Some(-18.), Some(18.), None], [Some(-18.), Some(18.), None]));
+    assert_eq!(results[1].0, [None, Some(18.), Some(-18.)]);
+    assert_eq!(results[2].0, [Some(18.), Some(-18.), None]);
+    for (changes, trends) in results { assert_eq!(changes, trends); }
+}
