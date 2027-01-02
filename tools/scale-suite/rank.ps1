@@ -1,3 +1,4 @@
+. "$PSScriptRoot/screen.ps1"
 # D groups IDs in C. E breaks ties. The final order
 # is ascending, so the fan oracle can check every spilled row after edits.
 $RankShapes=foreach($kind in 'by','array','single','sort','third','both','switch','switch-array',
@@ -80,6 +81,7 @@ function New-ReadBook($Job,$Template){
 }
 
 function New-RankBook($Job,$Template){
+    if($Job.shape -clike 'screen-*'){New-ScreenBook $Job $Template;return}
     if($Job.shape -cin $ReadShapes){New-ReadBook $Job $Template;return}
     $n=[int]$Job.rows
     $group=[int]$Job.cols
