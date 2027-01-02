@@ -1,0 +1,16 @@
+A1 = "east"
+A2 = "East"
+B1 = "Pen"
+B2 = "Pad"
+C1 = 10
+C2 = 20
+=GROUPBY(A1:B2,C1:C2,SUM,0,0,,,1)
+=LET(t,GROUPBY(A1:B2,C1:C2,SUM,0,0,,,1),SUM(IF(EXACT(CHOOSECOLS(t,1),"East"),CHOOSECOLS(t,3),0)))
+=GROUPBY(A1:B2,C1:C2,SUM,0,0)
+=GROUPBY(A1:B2,C1:C2,SUM,0,0,-2,,1)
+=GROUPBY(A1:B2,C1:C2,SUM,0,0,-3,,1)
+=GROUPBY(A1:B2,C1:C2,COUNTA,0,0,,,1)
+=GROUPBY(A1:B2,C1:C2,MIN,0,1,,,1)
+=GROUPBY(A1:A2,C1:C2,SUM,0,0,,,1)
+=GROUPBY({"east","Pad";"East","Pen"},C1:C2,SUM,0,0,,,1)
+=GROUPBY({"East","Pen";"east","Pad"},C1:C2,SUM,0,0,,,1)

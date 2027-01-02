@@ -8,6 +8,7 @@ The same Excel build and region gave fresh answers on 1 January for five more re
 
 | State | What goes wrong | Function | Commit |
 |---|---|---|---|
+| Open | [A case-sensitive total loses both sales](table-labels.md) when two products share a region spelled in different cases | GROUPBY | `9238130ec4` |
 | Open | [A forecast check gives #VALUE! instead of zero](earlier-error.md) when a blank hides an earlier #N/A | SUMXMY2, CORREL, PEARSON, SLOPE, PROB | `69c9f7cb8` |
 | Open | [A check flags two copies of the same formula as different](let-names.md) when the spelling of a local name changes case | FORMULATEXT, LET, LAMBDA | `1006b0a3f0` |
 | [By design](../../user/steady-answers.md#groupby-with-a-filter-run-several-times) | [A report shows East twice](group-filter-options.md) when two total settings share a filter | GROUPBY | `590d9a79f` |
