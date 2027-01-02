@@ -29,3 +29,14 @@ What do A3, B3 and F1 show after each step? Does A's saved `tableColumn` have `t
 4. Repeat with a leading space instead of a trailing space. In fresh copies compare pointing with typing `=[@Count ]`, `=[@[Count ]]` and `=B2` for the trailing-space heading. Record any refusal separately.
 
 [DNA Calc results](../point-column.md)
+
+## Does Enter keep a nonbreaking space?
+
+Use Excel for Windows in Automatic. Record the build, region, actual headings and any refusal. This time do not point at a cell.
+
+1. Make `Birds` in A1:B2 with headings `Count`, `Finch` and counts 11, 29. Put `=Birds[@Finch]` in D2, `=FORMULATEXT(D2)` in H2 and `=INDIRECT(MID(H2,2,255))` in E2.
+2. Replace `Finch` with `Count` followed by U+00A0. Copy the text between these bars: `|Count |`. Does Excel keep both headings? Record the Formula Bar, H2, D2, E2 and the saved D2 formula. Does the heading have its own brackets after `@`?
+3. In the Formula Bar for D2 press Enter without typing. Compare again. Put `Finch` back in B1. Save and reopen, change B2 to 47 and calculate in full. Which input does D2 now follow? Repeat with an ordinary space and with U+00A0 at the start.
+4. In a fresh copy include C, headed `Double`, in the table. Start both counts at 11 and type `=[@Finch]*2` in C2. Repeat the rename and unchanged Enter on C2, restore and reopen. Add 11 and 29 in A3:B3. What formula and value does C3 get? What does Excel save in `calculatedColumnFormula`?
+
+[DNA Calc results](../shown-field.md)

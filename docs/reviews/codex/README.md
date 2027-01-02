@@ -8,17 +8,18 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
-| Open | [A second Save loses a number or makes the workbook unreadable](released-rows.md). Enter 97 below a shortened spill, save, change another cell and save during calculation. Reopening gives 44 instead of 141. With `=97` the workbook will not open | DNA Calc 0ed078a29, 8b96da2b2 |
-| Open | [INDIRECT reads one site's count four times](relative-band.md) when a name refers to a relative whole row or column. Both totals can show 116. After one edit the total reopens at 164 instead of 128 | DNA Calc 8b96da2b2, e89f91945, 2ed9a60e5, b66f46f90 |
-| Open | [Text to Columns overwrites a spill with Replace off](split-guard.md). Writing 29 over a displayed 29 removes 47 from the next row. Writing 76 keeps the sum but drops the count from two to one | DNA Calc 0ed078a29, 27f4a7b22, 8b96da2b2 |
-| Open | [Fill Right changes a sparkline on a filtered-out row](filter-line.md). One Ctrl+R erased 32 charts without changing any numbers. A hidden chart can also switch inputs and show a rise to 47 instead of a fall to 11 | DNA Calc e69fefc87, 0ed078a29 |
-| Open | [Pointing at B2 makes a formula read A2](point-column.md) when the headings differ by a space. Both rows can be wrong while their sum stays 40. Changing only A2 makes the sum 58 after reopening | DNA Calc 14a46e444, e69fefc87 |
-| Open | [Add one for 007 gives the visit to 7](card-visits.md). A formula supplies the text but the Board stores a number. Adding two visits this way can hide the list from other cards | DNA Calc d7d1814c2 |
-| Open | [To table changes which cells a card reads](card-column.md). Every card uses `$F$1`, but the second worksheet row reads F2. Changing F1 leaves 32 instead of 36 after reopening | DNA Calc d7d1814c2 |
-| Open | [Ctrl+Enter can leave a row reading the previous count](enter-rows.md). An existing formula makes a fill total 32 instead of 50. Changing the second count leaves 32 instead of 68 after reopening | DNA Calc 92c2d5a0f |
-| Open | [The Board counts one visit for two cards](card-tags.md). The offered sum for `Finch?` includes `FinchA` and shows 40 instead of 11. To table saves the same error | DNA Calc 92c2d5a0f |
-| Open | [Skip blanks can leave a sparkline reading another row](skip-line.md). Include a blank beside a number and the chart can show a rise to 47 where the count fell to 11. The total stays right | DNA Calc 2784ea83e |
-| Open | [Pasting into B1 again removes B2's hyperlink](link-copies.md) after one paste into B1:B2. Changing the order can lose 30 of 32 links. [Fill Right can remove the source link](link-copies.md#fill-right-can-remove-the-source-link) | DNA Calc 2784ea83e, 14a46e444, 0ed078a29 |
+| Open | [Enter on an unchanged formula switches table columns](shown-field.md) when the headings differ by a nonbreaking space. The first row can look right while 32 added rows give a total of 726 instead of 1,878 | DNA Calc 0ed078a29, b66f46f90, 3c1c35be0, 9b7abea52 |
+| Open | [INDIRECT reads one site's count four times](relative-band.md) when a name refers to a relative whole row or column. Both totals can show 116. After one edit the total reopens at 164 instead of 128 | DNA Calc 8b96da2b2, e89f91945, 2ed9a60e5, b66f46f90, 9b7abea52 |
+| Repaired [996e26f6a][ten] | [A second Save loses a number or makes the workbook unreadable](released-rows.md). Enter 97 below a shortened spill, save, change another cell and save during calculation. Reopening gives 44 instead of 141. With `=97` the workbook will not open | DNA Calc 0ed078a29, 8b96da2b2 |
+| Repaired [996e26f6a][ten] | [Text to Columns overwrites a spill with Replace off](split-guard.md). Writing 29 over a displayed 29 removes 47 from the next row. Writing 76 keeps the sum but drops the count from two to one | DNA Calc 0ed078a29, 27f4a7b22, 8b96da2b2 |
+| Repaired [996e26f6a][ten] | [Fill Right changes a sparkline on a filtered-out row](filter-line.md). One Ctrl+R erased 32 charts without changing any numbers. A hidden chart can also switch inputs and show a rise to 47 instead of a fall to 11 | DNA Calc e69fefc87, 0ed078a29 |
+| Repaired [996e26f6a][ten] | [Pointing at B2 makes a formula read A2](point-column.md) when the headings differ by a space. Both rows can be wrong while their sum stays 40. Changing only A2 makes the sum 58 after reopening | DNA Calc 14a46e444, e69fefc87 |
+| Repaired [996e26f6a][ten] | [Add one for 007 gives the visit to 7](card-visits.md). A formula supplies the text but the Board stores a number. Adding two visits this way can hide the list from other cards | DNA Calc d7d1814c2 |
+| Repaired [996e26f6a][ten] | [To table changes which cells a card reads](card-column.md). Every card uses `$F$1`, but the second worksheet row reads F2. Changing F1 leaves 32 instead of 36 after reopening | DNA Calc d7d1814c2 |
+| Repaired [996e26f6a][ten] | [Ctrl+Enter can leave a row reading the previous count](enter-rows.md). An existing formula makes a fill total 32 instead of 50. Changing the second count leaves 32 instead of 68 after reopening | DNA Calc 92c2d5a0f |
+| Repaired [996e26f6a][ten] | [The Board counts one visit for two cards](card-tags.md). The offered sum for `Finch?` includes `FinchA` and shows 40 instead of 11. To table saves the same error | DNA Calc 92c2d5a0f |
+| Repaired [996e26f6a][ten] | [Skip blanks can leave a sparkline reading another row](skip-line.md). Include a blank beside a number and the chart can show a rise to 47 where the count fell to 11. The total stays right | DNA Calc 2784ea83e |
+| Repaired [996e26f6a][ten] | [Pasting into B1 again removes B2's hyperlink](link-copies.md) after one paste into B1:B2. Changing the order can lose 30 of 32 links. [Fill Right can remove the source link](link-copies.md#fill-right-can-remove-the-source-link) | DNA Calc 2784ea83e, 14a46e444, 0ed078a29 |
 | Repaired [2296bc9f3][tables] | [Paste erases a note from a filtered-out row](filtered-rules.md). The count stays at 29, but its link, highlight and validation can change. A limit of 30 now lets 47 through after reopening | DNA Calc 877249033 |
 | Repaired [2296bc9f3][tables] | [Copying A and C can bring B's result](pending-copy.md). In Manual, `=47` shows 29 and Paste Values makes it permanent. With iteration on, even a full calculation can keep 29 | DNA Calc a0fcdf7bf |
 | Repaired [2296bc9f3][tables] | [Sort A to Z moves a sighting into the filter heading](filter-heading.md) when the whole list is selected. A total falls from 40 to 29. Even when the heading stays first, Reapply can reverse the sort after reopening | DNA Calc c51fa6c64 |
@@ -217,6 +218,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 [names]: https://github.com/DnaCalc/DnaCalc/commit/252a3e103807b6b8b2d397467149f9c188ca8bcc
 [jan2]: https://github.com/DnaCalc/DnaCalc/commit/0571b7d384a64a3753b68b3d6878f7ea4efd30bb
 [tables]: https://github.com/DnaCalc/DnaCalc/commit/2296bc9f3db048d67d355c8e0bad3611d8ae7572
+[ten]: https://github.com/DnaCalc/DnaCalc/commit/996e26f6ac6a0745b29f408348609dcf8b9dc634
 
 ## Calculation progress and parallel results
 
@@ -240,6 +242,7 @@ The [native replay](cases/handoff/revisions.rs) takes 1,443 distinct command seq
 
 | Question | What we checked |
 |---|---|
+| Can unchanged Enter switch a column without changing the count? | The display and input rules suggested a lost space. [TLC](cases/ShownField.tla) found [the switch that survives a rename and reopen](shown-field.md#the-counterexample-with-no-visible-change-in-the-counts). [Lean](cases/ShownField.lean) predicted the shortfall if new rows inherit it. The workbook lost 36 per new row. |
 | Can both endpoints and the total hide every wrong count in between? | Reading the name lookup suggested the problem. [TLC](cases/RelativeBand.tla) found [the two edits that hide it](relative-band.md#what-tlc-found-after-the-first-worksheet-failed). [Lean](cases/RelativeBand.lean) showed why pairs can hide arbitrarily many errors. A sheet with 128 wrong counts still gave 3,770. |
 | Can saving a good file again lose an untouched input? | The first clue was an old spill range in a pending file. [TLC](cases/ReleasedRows.tla) predicted [the second Save](released-rows.md#what-the-model-predicted). It missed 36 calculation timings. After measuring them separately, all 96 new trials agreed. [Lean](cases/ReleasedRows.lean) showed why the sum could stay right even when the average rose from 0.34375 to 22. |
 | Can an overwrite leave both the target and the sum unchanged? | Code inspection suggested a gap and the workbook confirmed the overwrite. [TLC](cases/SplitGuard.tla) found [two ways to miss it](split-guard.md#what-the-models-found). [Lean](cases/SplitGuard.lean) predicted when both checks would miss it. All 132 such trials per build missed the next observation. |
@@ -332,6 +335,25 @@ cp "$cases"/Crossing.{tla,cfg} target/crossing/
 CROSSING_DUMP="$PWD/target/crossing/orders.dump" bash "$cases/entry.sh" handoff::crossing::exchange target/crossing
 ```
 
+### Can a count stay at 29 while its formula changes?
+
+Six cells show 29. Replace a number with `=29`, replace `=29` with a number, and change `=11+18` to `=12+17`. Insert a row before the six cells. Shorten a three-cell spill to one cell and restore it. The sum alone cannot tell whether `ISFORMULA`, `FORMULATEXT` and `ISBLANK` still describe the right cells.
+
+[SameCount](cases/SameCount.tla) starts from that property. TLC checked the location, formula information, spill and eventual completion in 5,806 states. Each edit order and its expected readings go into the [workbook replay](cases/handoff/same_count.rs). It checks five ways to read the cells: directly, with `BYROW` and with `MAP` over `INDEX`, using both a range and a name. [Lean](cases/SameCount.lean) checks why giving the second reading double weight exposes a switch that adding the first two misses.
+
+**All 360 orders passed on 3c1c35be0.** The replay rebuilt a saved copy with one thread after each edit, cancelled 1,080 times between calculation steps and checked Undo and Redo. With the threshold lowered, the final full calculations recorded 11,880 evaluations of the 33 dependent formulas on workers. This does not establish that the array formulas ran on workers.
+
+Set `Forget = TRUE` in the copied configuration to make the model keep the initial formula information. TLC rejects it after just `T`: replace the sum with another sum of the same length. As a separate check, feeding the faulty predictions to the replay failed after `I L`: G1 gave 783 instead of the stale 682. Neither failure was in DNA Calc.
+
+```sh
+cases=docs/reviews/codex/cases
+lean "$cases/SameCount.lean"
+mkdir -p target/same-count
+cp "$cases"/SameCount.{tla,cfg} target/same-count/
+(cd target/same-count && tlc -workers 1 -dump orders SameCount.tla)
+SAME_COUNT="$PWD/target/same-count/orders.dump" bash "$cases/entry.sh" handoff::same_count::facts target/same-count
+```
+
 ## Follow-ups to recorded differences
 
 All three cases passed on January 1 after the repairs to [SCAN](https://github.com/DnaCalc/DnaCalc/commit/0761021e890d0b9c105d6a83cd10c97d737608b1), [iteration](https://github.com/DnaCalc/DnaCalc/commit/4b42de8446b7d0a58f7a4b9feb8027cf6be06236) and [spill placement](https://github.com/DnaCalc/DnaCalc/commit/d964ab0764a2ed59e3cb614102183f4ca8de3610).
@@ -346,6 +368,7 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [Does Enter keep a nonbreaking space in a table heading?](excel-questions/resized-count.md#does-enter-keep-a-nonbreaking-space)
 - [Does INDIRECT move a relative whole column with the caller?](excel-questions/relative-band.md)
 - [Can Excel recover a number or formula entered below a shortened spill?](excel-questions/saving-birds.md#can-excel-recover-an-entry-below-a-shortened-spill)
 - [Does Text to Columns stop at a spill result?](excel-questions/split-guard.md) Separately, [does Date override an existing Text format?](excel-questions/split-guard.md#does-choosing-date-override-the-old-text-format)

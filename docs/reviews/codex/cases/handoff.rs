@@ -7,6 +7,7 @@ use calc_host::{
 
 mod crossing;
 mod revisions;
+mod same_count;
 mod sorted;
 mod visibility;
 
