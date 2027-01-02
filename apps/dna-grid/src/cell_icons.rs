@@ -181,7 +181,7 @@ fn drawing(set: &str, index: usize) -> Option<String> {
 }
 
 /// The icon as a background image: only numbers, letters and the fixed drawings above go into the address.
-pub(crate) fn image(icon: &CellIcon) -> Option<String> {
+pub fn image(icon: &CellIcon) -> Option<String> {
     Some(url(&drawing(&icon.set, usize::from(icon.index))?))
 }
 

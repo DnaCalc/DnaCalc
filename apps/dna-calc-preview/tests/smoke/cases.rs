@@ -26784,6 +26784,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("[data-field='create-table.range']", "\u{e007}"),
             Action::Wait(Check::Absent("[data-dialog]")),
             Action::Click("[data-command='view.board']"),
+            Action::Click("[data-board=make]"),
             Action::Wait(Check::Text("[data-board-lane=New] .dna-board-count", "2")),
             // The view that comes on stage has the keys, not the page around it.
             Action::Wait(Check::Focused("[data-dnacalc=board]")),
@@ -29442,6 +29443,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("formula-bar", "\u{e009}\u{e007}\u{e000}"),
             Action::Wait(Check::Text("[data-cell=C2]", "5")),
             Action::Click("[data-command='view.board']"),
+            Action::Click("[data-board=make]"),
             Action::WaitWorkbook(Check::Text("[data-board-lane=North] .dna-board-count", "1,000")),
             Action::Wait(Check::Text("[data-board=rows]", "3,000 rows")),
             Action::Wait(Check::Count("[data-board-lane=North] [data-board-card]", 20)),
@@ -29836,6 +29838,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-page-tab='0']"),
             Action::Choose("[data-command='forms.add-page-link']", "Bookings"),
             Action::Wait(Check::Rendered("[data-page-part=cell-2]", true)),
+            // The same table as a board, which shows the row that the form adds.
+            Action::Click("[aria-label='Worksheet sources'] details:nth-of-type(3) > summary"),
+            Action::Click("[data-command='forms.add-board']"),
+            Action::Wait(Check::Text("[data-dnacalc=board] [data-board=rows]", "1 row")),
             Action::Click("[data-dnacalc=forms] [data-command='view.app']"),
             Action::Wait(Check::Attr("[data-page-tab='0']", "aria-current", "page")),
             Action::Wait(Check::Js("the list of rooms is a choice", "document.querySelectorAll('[data-page-entry=Room] option').length === 3")),
@@ -29852,6 +29858,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Into("[data-page-entry=Nights] input", "3"),
             Action::Keys("[data-page-entry=Nights] input", "\u{e007}"),
             Action::Wait(Check::TextContains("[data-page-entry-note]", "as row 2")),
+            Action::Wait(Check::Text("[data-dnacalc=board] [data-board=rows]", "2 rows")),
             Action::Wait(Check::Js("the form is ready for the next one", "document.querySelector('[data-page-entry=Name] input').value === '' \
                 && document.activeElement === document.querySelector('[data-page-entry=Name] input')")),
             Action::Click("[data-page-part=cell-2]"),
@@ -29873,6 +29880,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "Task\u{e004}Stage\u{e004}Hours\u{e004}Cost\u{e007}Paint\u{e004}Now\u{e004}5\u{e004}=C2*10\u{e007}Sand\u{e004}Later\u{e004}7\u{e007}"),
             Action::Wait(Check::Text("[data-cell=C3]", "7")),
             Action::Click("[data-command='view.board']"),
+            Action::Click("[data-board=make]"),
             Action::Wait(Check::Count("[data-board-lane]", 2)),
             Action::Choose("[data-board=total]", "Hours"),
             Action::Wait(Check::Text("[data-board-lane=Later] [data-board-total]", "7")),
@@ -30166,11 +30174,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "Roof\u{e004}7\u{e007}Roof\u{e004}1\u{e007}Pump\u{e004}3\u{e007}"),
             Action::Wait(Check::Text("[data-cell=G3]", "3")),
             Action::Click("[data-command='view.board']"),
+            Action::Click("[data-board=make]"),
             Action::Wait(Check::Text("[data-board-lane=New] .dna-board-count", "2")),
             Action::Click("[data-board=figure-menu] > summary"),
             // Without a worksheet's name a reference is about the list's own, and the equals sign may be left out.
             Action::Into("[data-board-figure=head-0] [data-figure=formula]", "F1:G3\u{e007}"),
-            Action::Wait(Check::Text("[data-board-top='0'] tr:nth-child(3) td:nth-child(2)", "3")),
+            // A typed number there is a field.
+            Action::Wait(Check::Value("[data-board-top='0'] [data-board-entry=G3]", "3")),
             Action::Into("[data-board-figure=lane-0] [data-figure=formula]", "=COUNTIFS(B2:B4,Lane)*10\u{e007}"),
             Action::Wait(Check::Text("[data-board-lane=New] [data-board-figures=lane] b", "20")),
             // A column that the list doesn't have is refused, and what was typed stays.
@@ -30191,6 +30201,45 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[
             Check::Text("[data-board-card='3'] [data-board-figures=card] b", "8"),
         ],
+    },
+    // A workbook without a board is asked about first. Its lists are typed cells, and the board stays fixed until its switch is on.
+    Case {
+        name: "The Board asks what to show before there is one, says when cards stay, and shows the rows of another list that belong to a card",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Job\u{e004}Status\u{e007}Gate\u{e004}New\u{e007}Roof\u{e004}Won\u{e007}Pump\u{e004}New\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B4]", "New")),
+            Action::Click("[data-cell=E1]"),
+            Action::Keys("grid", "Job\u{e004}Hours\u{e007}Roof\u{e004}7\u{e007}Roof\u{e004}1\u{e007}Pump\u{e004}3\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=F4]", "3")),
+            Action::Click("[data-command='view.board']"),
+            Action::Wait(Check::Count("[data-board-list]", 2)),
+            Action::Wait(Check::Attr("[data-board-list=Sheet1]", "data-board-fit", "steps")),
+            Action::Wait(Check::Attr("[data-board-list=Sheet1]", "aria-checked", "true")),
+            Action::Wait(Check::Text("[data-board-preview=New] span", "2")),
+            Action::Click("[data-board=can-move]"),
+            Action::Click("[data-board=make]"),
+            Action::Wait(Check::Text("[data-board-lane=New] .dna-board-count", "2")),
+            Action::Click("[data-board-card='3'] h3"),
+            Action::Wait(Check::Attr("[data-board-card='3']", "aria-current", "true")),
+            Action::KeyChord("\u{e009}", "\u{e012}"),
+            Action::Wait(Check::Js("the board says why the card stays", "document.body.textContent.includes('Moving cards is switched off for this board')")),
+            Action::Click("[data-board=card-menu] > summary"),
+            Action::Click("[data-board=move-cards]"),
+            Action::Click("[data-board=card-menu] > summary"),
+            Action::Click("[data-board-card='3'] h3"),
+            Action::KeyChord("\u{e009}", "\u{e012}"),
+            Action::Wait(Check::Text("[data-board-lane=New] .dna-board-count", "3")),
+            Action::Click("[data-board=figure-menu] > summary"),
+            Action::Click("[data-board-offer='Sum of Hours']"),
+            Action::Wait(Check::Text("[data-board-card='3'] [data-board-figures=card] b", "8")),
+            Action::Click("[data-board=figure-menu] > summary"),
+            Action::Click("[data-board-card='3'] h3"),
+            Action::Click("[data-board=row-panel]"),
+            Action::Wait(Check::Count("[data-row-list='Sheet1!E1'] [data-row-of]", 2)),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
     // dc-hdmyw: the box behind the magnifier and Alt+Q.
     Case {
@@ -30238,7 +30287,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 763;
+const DIALOG_CASES: usize = 764;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -35038,5 +35087,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("what-if-slow", 759),
     dialog_single_case("fill-handle-square", 760),
     dialog_single_case("board-figures", 761),
-    dialog_single_case("search-box", 762),
+    dialog_single_case("board-sets-up", 762),
+    dialog_single_case("search-box", 763),
 ];

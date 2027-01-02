@@ -127,7 +127,8 @@ pub(super) fn rail(session: Session, inventory: Watch<query::Inventory>, page: &
                                 let form = format!("Form that adds rows to {}", table.name);
                                 Some(view! {
                                     {add_object(session, "forms.add-table", format!("Add {}", table.name), args.clone())}
-                                    {add_object(session, "forms.add-entry-form", form, args)}
+                                    {add_object(session, "forms.add-entry-form", form, args.clone())}
+                                    {add_object(session, "forms.add-board", format!("{} as a board", table.name), args)}
                                 }.into_any())
                             }
                             InventoryItem::Chart { object: SourceRef::Object { sheet: owner, name } }

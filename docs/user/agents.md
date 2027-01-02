@@ -15,6 +15,7 @@ common way in which agent programs connect to other programs. Claude Code, Codex
 | Read, change, calculate or compare workbook files | `dnacalc`, below | Yes, in the file it was told to write |
 | Write, understand, rename or repair VBA | `vbacli`, below | Yes, in the file |
 | Find out why a macro goes wrong | `calcvba-cli dap`, below | It runs the code |
+| Set up a board for a list, or suggest a view for a workbook | [Which view for what](views.md), then [the Board](board.md#for-an-agent) | Yes, in the file |
 | Change how DNA Calc looks for a workbook | A view file, below | Yes, a file that you import |
 | Know how an Excel function behaves | The Handbook, below | It only reads |
 | Use DNA Calc from a program | The libraries, below | |
@@ -142,6 +143,7 @@ examples are run by the nightly build.
 
 - [The index of this site for agents](https://dnacalc.com/llms.txt)
 - [What is new in DNA Calc if you know Excel](README.md)
+- [Which view for what](views.md) and [the Board](board.md)
 - [DNA Calc on Linux](https://github.com/DnaCalc/DnaCalc/blob/master/docs/guide/LINUX.md), from installing to a first add-in
 - The source: [DNA Calc](https://github.com/DnaCalc/DnaCalc) and [CalcVBA](https://github.com/DnaCalc/CalcVBA), both under the MIT licence. An
   agent that changes them starts with `AGENTS.md`

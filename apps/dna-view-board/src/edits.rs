@@ -1,12 +1,12 @@
 //! How the board changes the workbook. A card is a row of the list: moving it enters a value in the row's own cell,
 //! and a new one is a new row under the last. Each is one step that Undo takes back.
 
-use crate::model::{Axis, Group, Kind};
+use crate::model::{Axis, Group, Hold, Kind, Source};
 use crate::reading::Drawn;
 use crate::sources::BUDGET;
 use crate::state::State;
 use calc_skin::grid::{Area, Key};
-use calc_skin::{Change, ModelChange, TableEdit, TableShift, ValidationAllow, ValidationRule, query};
+use calc_skin::{Change, FillDirection, ModelChange, TableEdit, TableShift, ValidationAllow, ValidationRule, query};
 use dna_kit::Session;
 use dna_kit::changes::{enter, literal, submit, told};
 use leptos::prelude::{GetValue, Set, SetValue, WithUntracked, untrack};
@@ -23,14 +23,32 @@ pub(crate) fn writable(session: Session) -> bool {
     !untrack(|| session.summary()).is_some_and(|summary| summary.capabilities.read_only)
 }
 
-/// Whether a person can put a card in this group.
+/// Why no card can be moved along this axis.
+pub(crate) fn hold(session: Session, drawn: &Drawn, axis: Axis) -> Option<Hold> {
+    if writable(session) { drawn.hold(axis) } else { Some(Hold::Reading) }
+}
+
+/// Why this card stays where it is, when nothing of its place can be changed.
+pub(crate) fn stays(session: Session, drawn: &Drawn, card: &crate::model::Card) -> Option<String> {
+    let one = |axis: Axis| hold(session, drawn, axis).or(card.fields[axis.column].formula.then_some(Hold::Formula)).map(|hold| hold.told(&drawn.source, axis.column));
+    let lanes = one(drawn.plan.lanes)?;
+    match drawn.plan.bands { Some(axis) => one(axis).map(|_| lanes), None => Some(lanes) }
+}
+
+/// Whether the cells of a new card can take what belongs in them.
 pub(crate) fn takes(drawn: &Drawn, axis: Axis) -> bool {
     !drawn.formula(axis)
 }
 
+/// Whether new cards and lanes can be added. A list that a formula makes, or whose titles it makes, takes none.
+pub(crate) fn grows(session: Session, drawn: &Drawn) -> bool {
+    let titles = Axis { column: drawn.plan.title, month: false };
+    writable(session) && !drawn.plan.fixed.new && drawn.source.kind != Kind::Named && !drawn.spilled() && (drawn.source.kind == Kind::Table || takes(drawn, titles))
+}
+
 /// Moves a card to a lane, and to a band where the board has them.
 pub(crate) fn move_card(session: Session, state: State, drawn: &Drawn, row: u32, lane: &Group, band: Option<&Group>) {
-    let changes = match moved(drawn, row, lane, band) {
+    let changes = match moved(session, drawn, row, lane, band) {
         Ok(changes) if changes.is_empty() => return,
         Ok(changes) => changes,
         Err(reason) => return told(session, Err(reason)),
@@ -40,7 +58,7 @@ pub(crate) fn move_card(session: Session, state: State, drawn: &Drawn, row: u32,
 }
 
 /// What a move enters. A card that cannot take every value of the place it is dropped on stays where it is.
-fn moved(drawn: &Drawn, row: u32, lane: &Group, band: Option<&Group>) -> Result<Vec<Change>, String> {
+fn moved(session: Session, drawn: &Drawn, row: u32, lane: &Group, band: Option<&Group>) -> Result<Vec<Change>, String> {
     let (Some(card), Some((own_lane, own_band))) = (drawn.cards.get(&row), drawn.spot(row)) else { return Ok(Vec::new()) };
     let mut changes = Vec::new();
     let mut set = |axis: Axis, group: &Group, own: Option<&Group>| {
@@ -48,8 +66,8 @@ fn moved(drawn: &Drawn, row: u32, lane: &Group, band: Option<&Group>) -> Result<
             return Ok(());
         }
         let column = &drawn.source.columns[axis.column];
-        if axis.month {
-            return Err(format!("The card was not moved: a month is no day for {column}. Change the date in its row."));
+        if let Some(hold) = hold(session, drawn, axis) {
+            return Err(format!("The card was not moved. {}", hold.told(&drawn.source, axis.column)));
         }
         if card.fields[axis.column].formula {
             return Err(format!("The card was not moved: a formula works out its {column}."));
@@ -77,20 +95,20 @@ pub(crate) fn called(text: &str) -> &str {
     if text.is_empty() { "(Blank)" } else { text }
 }
 
-/// Adds a card with this title under the last row of the list.
-pub(crate) fn add_card(session: Session, state: State, drawn: &Drawn, title: &str, lane: &Group, band: Option<&Group>) -> Result<(), String> {
-    let source = &drawn.source;
+/// The row that the next one of a list goes in, and what makes room for it. `free` is a row with nothing in it, and
+/// `blocked` says that other cells come right after the list.
+pub(crate) fn row_under(source: &Source, free: Option<u32>, blocked: bool) -> Result<(u32, Vec<ModelChange>), String> {
     let body = source.body().ok_or("The list has no rows.")?;
     let last = body.1.2;
-    if source.kind == Kind::Plain && drawn.free.is_none() && drawn.blocked {
-        return Err(format!("Row {} is the last free row before other cells, and a card there would join them to this list. Insert rows there first, or make the list a table.", last + 1));
+    if source.kind == Kind::Plain && free.is_none() && blocked {
+        return Err(format!("Row {} is the last free row before other cells, and a row there would join them to this list. Insert rows there first, or make the list a table.", last + 1));
     }
-    let (row, mut changes) = match (drawn.free, source.kind) {
+    Ok(match (free, source.kind) {
         (_, Kind::Named) => return Err(format!("{} is a name for a list, so its rows are added where the list is.", source.name)),
         (Some(row), _) => (row, Vec::new()),
         (None, Kind::Plain) => (last + 1, Vec::new()),
         // A table takes in the row under it, as when its corner is dragged, so nothing else on the sheet moves.
-        (None, Kind::Table) if source.totals == 0 && !drawn.blocked => {
+        (None, Kind::Table) if source.totals == 0 && !blocked => {
             let Area(top, end) = source.area;
             (last + 1, vec![ModelChange::ChangeTable { at: top, change: TableEdit::Resize(Area(top, Key(end.0, end.1, end.2 + 1, end.3))) }])
         }
@@ -98,7 +116,34 @@ pub(crate) fn add_card(session: Session, state: State, drawn: &Drawn, title: &st
             let at = source.cell(last, 0);
             (last + 1, vec![ModelChange::ShiftTable { selected: Area(at, at), shift: TableShift::RowBelow }])
         }
-    };
+    })
+}
+
+/// Writes a formula as a new column at the end of the table, so that Excel shows it too.
+pub(crate) fn add_column(session: Session, source: &Source, name: &str, formula: &str, then: impl FnOnce(String) + 'static) -> Result<(), String> {
+    let body = source.body().filter(|_| source.kind == Kind::Table).ok_or("Only an Excel table gets a new column here.")?;
+    let (from, mut name, mut number) = (name.trim(), name.trim().to_owned(), 2);
+    while source.column(&name).is_some() || name.is_empty() {
+        name = if from.is_empty() { format!("Column{number}") } else { format!("{from} {number}") };
+        number += 1;
+    }
+    let called = name.clone();
+    let (at, column) = (source.cell(body.1.2, source.columns.len() - 1), source.columns.len());
+    let first = source.cell(body.0.2, column);
+    let mut batches = vec![
+        vec![Change::Model(ModelChange::ShiftTable { selected: Area(at, at), shift: TableShift::ColumnRight })],
+        vec![enter(source.cell(source.area.0.2, column), name), enter(first, formula)],
+    ];
+    if source.rows() > 1 {
+        batches.push(vec![Change::Model(ModelChange::FillRange { selected: Area(first, source.cell(body.1.2, column)), direction: FillDirection::Down })]);
+    }
+    dna_kit::changes::in_turn(session, "New column", batches, Box::new(move || then(called)))
+}
+
+/// Adds a card with this title under the last row of the list.
+pub(crate) fn add_card(session: Session, state: State, drawn: &Drawn, title: &str, lane: &Group, band: Option<&Group>) -> Result<(), String> {
+    let source = &drawn.source;
+    let (row, mut changes) = row_under(source, drawn.free, drawn.blocked)?;
     let mut changes: Vec<Change> = changes.drain(..).map(Change::Model).collect();
     changes.push(enter(source.cell(row, drawn.plan.title), title));
     let mut filled = vec![drawn.plan.title];
