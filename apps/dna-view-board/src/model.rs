@@ -48,13 +48,12 @@ pub struct Source {
 }
 
 impl Source {
-    /// What the workbook knows this list by when its name changes. A defined name is all there is of a named list.
+    /// What the workbook knows this list by when its name changes: the table, or the first cell.
     pub fn place(&self) -> Option<SourceRef> {
         let at = self.area.0;
         match self.kind {
             Kind::Table => Some(SourceRef::Table { name: self.name.clone(), part: TablePart::All }),
-            Kind::Plain => Some(SourceRef::Cells { sheet: Sheet(at.0, at.1), areas: vec![Area(at, at)] }),
-            Kind::Named => None,
+            Kind::Plain | Kind::Named => Some(SourceRef::Cells { sheet: Sheet(at.0, at.1), areas: vec![Area(at, at)] }),
         }
     }
 
@@ -119,54 +118,73 @@ pub fn sheet_prefix(name: &str) -> String {
     format!("'{}'!", name.replace('\'', "''"))
 }
 
-/// The header row of a list that nobody made a table of, from the top cells of a worksheet: the first row with the
-/// most texts side by side, with something under it. The end of the list is not known yet.
-pub fn plain(used: Area, cells: &[WorkbookCell]) -> Option<(Area, Vec<String>)> {
+/// The lists on a worksheet that nobody made a table of, from its top cells: a row of texts side by side with rows under
+/// it. Cells of the lists `taken` are left out. Without one of those the widest row of headers comes first, however it
+/// stands; any other list has to stand apart, with empty cells around its headers. A formula can have made the headers,
+/// the rows or both. Where each list ends is not known yet.
+pub fn plains(used: Area, cells: &[WorkbookCell], taken: &[Area]) -> Vec<(Area, Vec<String>)> {
     let mut rows = BTreeMap::<u32, BTreeMap<u32, &WorkbookCell>>::new();
-    for cell in cells.iter().filter(|cell| !cell.text.is_empty()) {
+    for cell in cells.iter().filter(|cell| !cell.text.is_empty() && !taken.iter().any(|area| within(*area, cell.at))) {
         rows.entry(cell.at.2).or_default().insert(cell.at.3, cell);
     }
-    let heading = |cell: &WorkbookCell| matches!(cell.shown.value, RawValue::Text(_)) && !cell.input.starts_with('=');
-    let mut best: Option<(u32, u32, u32)> = None;
+    let count = |row: u32, first: u32, last: u32| rows.get(&row).map_or(0, |held| held.range(first..=last).count() as u32);
+    let mut heads: Vec<(u32, u32, u32)> = Vec::new();
     for (row, held) in &rows {
-        let mut from = None;
-        let ends: Vec<u32> = held.keys().copied().collect();
-        for column in ends {
-            let start = match (heading(held[&column]), from) {
-                (false, _) => { from = None; continue }
-                (true, Some((start, last))) if last + 1 == column => start,
-                (true, _) => column,
+        let mut run = None;
+        let mut best: Option<(u32, u32, u32)> = None;
+        for (column, cell) in held {
+            let start = match (matches!(cell.shown.value, RawValue::Text(_)), run) {
+                (false, _) => { run = None; continue }
+                (true, Some((start, last))) if last + 1 == *column => start,
+                (true, _) => { heads.extend(best.take()); *column }
             };
-            from = Some((start, column));
-            let under = |below: u32| rows.get(&(row + below)).map_or(0, |next| next.range(start..=column).count() as u32);
+            run = Some((start, *column));
             let wide = column - start + 1;
-            let filled = under(1) * 2 >= wide && under(2) > 0;
-            if wide >= 2 && filled && best.is_none_or(|(_, first, last)| wide > last - first + 1) {
-                best = Some((*row, start, column));
+            if wide >= 2 && count(row + 1, start, *column) * 2 >= wide && count(row + 2, start, *column) > 0 {
+                best = Some((*row, start, *column));
             }
         }
+        heads.extend(best);
     }
-    let (row, first, last) = best?;
-    let mut columns: Vec<String> = (first..=last).map(|column| rows[&row][&column].text.clone()).collect();
-    // Two headers alike are told apart by their letters.
-    for index in 1..columns.len() {
-        if columns[..index].iter().any(|before| before.eq_ignore_ascii_case(&columns[index])) {
-            columns[index] = format!("{} ({})", columns[index], column_letters(first + index as u32));
+    heads.sort_by_key(|(row, first, last)| (std::cmp::Reverse(last - first), *row));
+    let mut found: Vec<(u32, u32, u32, u32)> = Vec::new();
+    for (row, first, last) in heads {
+        let apart = count(row, first.saturating_sub(1), last + 1) == last - first + 1 && row.checked_sub(1).is_none_or(|above| count(above, first, last) <= 1);
+        let bottom = (row + 1..).take_while(|below| count(*below, first, last) > 0).last().unwrap_or(row);
+        let meets = found.iter().any(|(top, end, left, right)| row <= *end && *top <= bottom && first <= *right && *left <= last);
+        if !meets && (apart || found.is_empty() && taken.is_empty()) {
+            found.push((row, bottom, first, last));
         }
     }
     let at = |row, column| Key(used.0.0, used.0.1, row, column);
-    Some((Area(at(row, first), at(used.1.2, last)), columns))
+    found.into_iter().map(|(row, _, first, last)| {
+        (Area(at(row, first), at(used.1.2, last)), titles(first, (first..=last).map(|column| rows[&row][&column].text.clone()).collect()))
+    }).collect()
+}
+
+pub(crate) fn within(Area(first, last): Area, at: Key) -> bool {
+    (first.0, first.1) == (at.0, at.1) && (first.2..=last.2).contains(&at.2) && (first.3..=last.3).contains(&at.3)
+}
+
+/// Headers as the columns are called: two alike are told apart by their letters, and an empty one is called by its own.
+pub(crate) fn titles(first: u32, mut columns: Vec<String>) -> Vec<String> {
+    for index in 0..columns.len() {
+        let letters = || column_letters(first + index as u32);
+        if columns[index].trim().is_empty() {
+            columns[index] = letters();
+        } else if columns[..index].iter().any(|before| before.eq_ignore_ascii_case(&columns[index])) {
+            columns[index] = format!("{} ({})", columns[index], letters());
+        }
+    }
+    columns
 }
 
 /// The columns of a list, from the cells of its first row.
 pub fn headers(area: Area, cells: &[WorkbookCell]) -> Vec<String> {
     let Area(first, last) = area;
-    (first.3..=last.3)
-        .map(|column| {
-            cells.iter().find(|cell| cell.at == Key(first.0, first.1, first.2, column))
-                .map_or_else(|| column_letters(column), |cell| cell.text.clone())
-        })
-        .collect()
+    titles(first.3, (first.3..=last.3)
+        .map(|column| cells.iter().find(|cell| cell.at == Key(first.0, first.1, first.2, column)).map_or_else(String::new, |cell| cell.text.clone()))
+        .collect())
 }
 
 /// Asks how many rows each of these lists has before the first empty row, for lists that reach to the end of what is
@@ -252,7 +270,7 @@ pub fn facts_of(source: &Source) -> String {
     format!(
         "=LET(all,{whole},VSTACK({}))",
         [
-            each("ROWS(UNIQUE(c))"), each("COUNT(c)"), each("SUM(--(IFERROR(c,1)=\"\"))"),
+            each("ROWS(UNIQUE(c))"), each("COUNT(c)"), each("SUM(--IF(ISERROR(c),FALSE,c=\"\"))"),
             each(&format!("TEXT(MIN(c),{number})")), each(&format!("TEXT(MAX(c),{number})")),
             each(&format!("TEXT(MIN(c),{day})")), each(&format!("TEXT(MAX(c),{day})")),
         ].join(",")
@@ -280,10 +298,12 @@ pub fn facts(source: &Source, literal: &str, sample: &[Card]) -> Vec<Fact> {
     }).collect()
 }
 
+/// What a column is called whose values are steps.
+const STEPS: [&str; 9] = ["status", "stage", "state", "phase", "step", "progress", "priority", "done", "outcome"];
+
 /// The column that makes the best lanes: a few values that repeat, typed rather than worked out. `None` leaves the
 /// choice to the person.
 pub fn suggested(source: &Source, facts: &[Fact]) -> Option<usize> {
-    const STEPS: [&str; 7] = ["status", "stage", "state", "phase", "step", "progress", "priority"];
     let step = |column: usize| {
         let name = source.columns[column].to_lowercase();
         STEPS.iter().position(|step| name.split(|letter: char| !letter.is_alphabetic()).any(|word| word == *step)).unwrap_or(STEPS.len())
@@ -303,6 +323,50 @@ pub fn suggested(source: &Source, facts: &[Fact]) -> Option<usize> {
         .or_else(|| facts.iter().enumerate()
             .filter(|(column, fact)| step(*column) < STEPS.len() && !fact.formula && fact.numbers == 0 && fact.different <= LANES as u32)
             .min_by_key(|(column, _)| step(*column)).map(|(column, _)| column))
+}
+
+/// What a list is worth as a board.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Fit {
+    /// A column says how far each row is.
+    Steps,
+    /// A column has a few values that repeat.
+    Groups,
+    Poor(&'static str),
+}
+
+/// Whether the name of a column says that its values are steps.
+pub fn is_step(name: &str) -> bool {
+    name.to_lowercase().split(|letter: char| !letter.is_alphabetic()).any(|word| STEPS.contains(&word))
+}
+
+/// The columns that could make lanes, the best first: typed values that repeat, then formulas that do, then months.
+pub fn choices(source: &Source, facts: &[Fact]) -> Vec<Axis> {
+    let value = |column: usize| Axis { column, month: false };
+    let mut all: Vec<Axis> = suggested(source, facts).map(value).into_iter().collect();
+    let mut add = |more: &dyn Fn(usize, &Fact) -> bool, month: bool| for (column, fact) in facts.iter().enumerate() {
+        if more(column, fact) && !all.iter().any(|axis| axis.column == column) {
+            all.push(Axis { column, month });
+        }
+    };
+    let repeats = |fact: &Fact| (2..=LANES as u32).contains(&fact.different) && fact.different < fact.rows && fact.blanks * 2 <= fact.rows && !fact.date;
+    add(&|column, fact| repeats(fact) && !fact.formula && (fact.numbers == 0 || is_step(&source.columns[column])), false);
+    add(&|_, fact| repeats(fact) && fact.formula && fact.numbers == 0, false);
+    add(&|_, fact| fact.date && fact.number() && fact.rows > 1, true);
+    all
+}
+
+pub fn fit(source: &Source, facts: &[Fact], choices: &[Axis]) -> Fit {
+    let filled = || facts.iter().filter(|fact| fact.filled() > 0);
+    match choices {
+        // A list with one row for each step, such as the limits of the lanes, begins with that column.
+        [first, ..] if first.column == 0 && !first.month && facts[0].rows > 1 && facts[0].different == facts[0].rows => Fit::Poor("Each row has a value of its own, so every lane would have one card."),
+        [first, ..] if !first.month && is_step(&source.columns[first.column]) => Fit::Steps,
+        [_, ..] => Fit::Groups,
+        _ if source.rows() < 3 => Fit::Poor("It has too few rows to form groups."),
+        _ if filled().filter(|fact| fact.number()).count() * 2 > filled().count() => Fit::Poor("It is mostly numbers, and no column says where a row belongs."),
+        _ => Fit::Poor("No column has a few values that come back, so nothing makes lanes."),
+    }
 }
 
 /// Whether the list is a header and one empty row, as a table is that was just made.
@@ -335,6 +399,35 @@ pub fn title(facts: &[Fact], taken: &[usize]) -> usize {
 pub fn fields(facts: &[Fact], taken: &[usize]) -> Vec<usize> {
     let bare = facts.iter().all(|fact| fact.filled() == 0);
     facts.iter().enumerate().filter(|(column, fact)| !taken.contains(column) && (bare || fact.filled() > 0)).map(|(column, _)| column).take(FIELDS).collect()
+}
+
+/// Why a card keeps its value of a column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    /// The workbook is open for reading only.
+    Reading,
+    /// The person wants it so for this board.
+    Off,
+    Month,
+    Formula,
+    /// A formula makes the whole list.
+    Spilled,
+    /// The worksheet is protected, and the cells are locked.
+    Locked,
+}
+
+impl Hold {
+    pub fn told(self, source: &Source, column: usize) -> String {
+        let name = &source.columns[column];
+        match self {
+            Self::Reading => "This workbook is open for reading only, so the cards stay where they are.".into(),
+            Self::Off => "Moving cards is switched off for this board. Cards, in the bar above, switches it on.".into(),
+            Self::Month => format!("A month is no day, so a card can't be dropped on one. Change {name} in the card's row, and the card moves."),
+            Self::Formula => format!("{name} is worked out by a formula, so the cards move by themselves when its inputs change."),
+            Self::Spilled => "A formula makes these rows, so the cards move by themselves when its inputs change. To move cards by hand, make a board of the list that the formula reads.".into(),
+            Self::Locked => format!("The worksheet is protected and {name} is locked, so the cards stay where they are. Unprotect the sheet or unlock that column to move them."),
+        }
+    }
 }
 
 /// What a board groups by: the values of a column, or the months of its dates.
@@ -623,17 +716,43 @@ pub fn places(source: &Source, literal: &str, bands: usize) -> Vec<Vec<Place>> {
     }).collect()).collect()
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Field {
     pub text: String,
     /// What gives the same value when it is entered in another row.
     pub entry: String,
     pub formula: bool,
+    /// The formula fills more cells than this one.
+    pub spilled: bool,
     pub date: bool,
     pub fill: Option<[u8; 3]>,
+    /// What the worksheet's conditional formatting makes of the cell.
+    pub rule: Option<Box<Rule>>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rule {
+    pub fill: Option<[u8; 3]>,
+    pub ink: Option<[u8; 3]>,
+    pub bar: Option<calc_skin::DataBar>,
+    pub icon: Option<calc_skin::CellIcon>,
+    pub hides_text: bool,
+}
+
+impl Rule {
+    fn of(cell: &WorkbookCell) -> Option<Box<Self>> {
+        let mark = cell.mark.as_deref().filter(|mark| mark.bar.is_some() || mark.icon.is_some());
+        (cell.conditional_fill.is_some() || mark.is_some()).then(|| Box::new(Self {
+            fill: cell.conditional_fill,
+            ink: cell.font_color.filter(|_| cell.conditional_fill.is_some()),
+            bar: mark.and_then(|mark| mark.bar.clone()),
+            icon: mark.and_then(|mark| mark.icon.clone()),
+            hides_text: mark.is_some_and(|mark| mark.hides_text),
+        }))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Card {
     pub row: u32,
     pub fields: Vec<Field>,
@@ -651,8 +770,10 @@ pub fn cards(source: &Source, cells: &[WorkbookCell]) -> Vec<Card> {
             text: cell.text.clone(),
             entry: cell.input.clone(),
             formula: cell.input.starts_with('=') || cell.spill.is_some(),
+            spilled: cell.spill.is_some(),
             date: cell.entered_date,
             fill: cell.conditional_fill.or(cell.solid_fill),
+            rule: Rule::of(cell),
         };
     }
     rows.into_iter().map(|(row, fields)| Card { row, fields }).collect()

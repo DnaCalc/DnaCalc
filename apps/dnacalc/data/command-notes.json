@@ -1,5 +1,8 @@
 {
   "add-in.press": "Uses a control that an add-in put on the ribbon. The arguments name the control, and what was chosen or typed.",
+  "agent.connect": "Lets the person's own agent program in to this workbook. Only the person can do this, and the card of the star in the title bar says what the agent may read.",
+  "agent.disconnect": "Shuts the way in for the person's agent program.",
+  "agent.icon": "Shows the star in the title bar that says whether an agent can come in, or hides it with the argument false. While one can come in, it shows all the same.",
   "app.apply-inputs": "Enters every drafted input of the page into the workbook.",
   "app.close-print": "Closes the report's print preview.",
   "app.commit-input": "Enters the draft of the page input named in the argument into its cell.",
@@ -286,6 +289,7 @@
   "file.replace-workbook": "Answers the question asked before an edited workbook is replaced: its changes are dropped and the other workbook opens.",
   "file.save": "Saves to the file the workbook came from. A browser page cannot and says so; Save As downloads a copy there.",
   "file.save-as": "Saves under a name the person gives. In a browser page it downloads a copy.",
+  "forms.add-board": "Puts the chosen worksheet table on the App page as a board of cards, drawn as the workbook's own board of that list.",
   "forms.add-cell": "Adds a control for the selected cell to the App page, with the label given as the argument; or for the cell that the rail offers, given as an object.",
   "forms.add-chart": "Adds the worksheet chart given as the argument to the App page.",
   "forms.add-entry-form": "Adds a form to the App that adds a row to the worksheet table given as the argument.",

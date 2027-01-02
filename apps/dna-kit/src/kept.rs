@@ -111,6 +111,11 @@ impl Kept {
         self.part(session).map(|part| self.names(&part.body)).unwrap_or_default()
     }
 
+    /// The documents themselves, in the same order.
+    pub fn documents(self, session: Session) -> Vec<ViewDocumentFacts> {
+        self.part(session).map(|part| self.of(&part.body).cloned().collect()).unwrap_or_default()
+    }
+
     /// The one that the view shows: the one that was chosen, or the first. `None` when the workbook has none, or only
     /// some of a later version.
     pub fn open(self, session: Session) -> Option<ViewDocumentFacts> {

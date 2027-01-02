@@ -51,7 +51,7 @@ pub use read::{
     CellRead, CellRun, ReadContractError, AreaCells, AreaSum, LineSearch, ReferenceReader, SpillExtent, read_cell_by_area,
     read_cells, read_cells_with,
 };
-pub use structured::{
+pub use structured::{column_index, table_column_of, 
     TableColumnContext, TableInfo, TableLookup, change_table_columns, display_table_references, lose_table, quote_table_column, rename_table,
     rename_table_column, stored_table_references, table_as_range,
 };

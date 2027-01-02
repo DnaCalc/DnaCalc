@@ -87,6 +87,14 @@ fn panel(session: Session, side: DockSide) -> impl IntoView {
             _ => before.filter(|(row, _)| *row == place.row).cloned().unwrap_or_default(),
         }
     });
+    // The way back from a row of another list is there until the person goes somewhere else.
+    let from = session.local::<crate::links::From>().0;
+    Effect::new(move |_| {
+        let now = place.with(|place| place.as_ref().map(|place| place.table.name.clone()));
+        if now.is_some() && from.with_untracked(|from| from.as_ref().map(|(_, _, list)| list.clone())) == now {
+            from.set(None);
+        }
+    });
     // The fields are made anew for another table or row, and stay while their values change.
     let columns = Memo::new(move |_| place.with(|place| place.as_ref().map(|place| place.table.columns.clone()).unwrap_or_default()));
     let entering = StoredValue::new(false);
@@ -116,6 +124,9 @@ fn panel(session: Session, side: DockSide) -> impl IntoView {
                 <span role="status">{heading}</span>
                 {dock::controls(session, PANEL, side)}
             </header>
+            {move || from.get().map(|(at, name, _)| view! {
+                <button type="button" data-row="back" on:click=move |_| { from.set(None); session.navigate_cell(at); }>{format!("‹ Back to {name}")}</button>
+            })}
             <Show when=move || place.get().is_some() fallback=|| view! {
                 <p class="dna-board-note">"Select a cell in a table to see its row here."</p>
             }>
@@ -134,6 +145,7 @@ fn panel(session: Session, side: DockSide) -> impl IntoView {
                     {move || columns.get().into_iter().enumerate()
                         .map(|(column, name)| field(session, place, read, entering, column, name)).collect_view()}
                 </div>
+                {crate::links::rows(session, Memo::new(move |_| place.get().map(|place| (place.table, place.row))), tables)}
             </Show>
         </aside>
     }

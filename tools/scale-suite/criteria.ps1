@@ -1,3 +1,4 @@
+. "$PSScriptRoot/product.ps1"
 # C has a single 1 and otherwise contains 2. D contains fixed-width
 # text IDs, E contains amounts 7,8,... . Only the first row can qualify.
 $CriteriaShapes=foreach($op in 'count','sum','mean','counts','sums','means'){
@@ -18,6 +19,7 @@ $CriteriaShapes=foreach($op in 'count','sum','mean','counts','sums','means'){
 }
 
 function New-CriteriaBook($Job){
+    if($Job.shape.StartsWith('product-')){New-ProductBook $Job;return}
     $n=[int]$Job.rows
     $m=[int]$Job.cols
     $op,$kind,$level=$Job.shape.Split('-')

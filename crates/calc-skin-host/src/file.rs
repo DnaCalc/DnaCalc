@@ -193,7 +193,7 @@ fn save_session(
         drop_macros,
         ..SavePolicy::default()
     };
-    let written = match session.save_without_after_event(&policy, &mut bytes) {
+    let written = match session.save_under(&policy, &mut bytes, full_name, macro_enabled) {
         Err(SaveFailed::Cancelled) => return Ok(false),
         Err(error) => Err(error.to_string()),
         Ok(_) => write(&bytes),
@@ -201,6 +201,9 @@ fn save_session(
     if written.is_ok() && session.host().calculate_before_save() && session.calc_mode() == CalcMode::Manual {
         // The calculation before a save is the application's (Excel, probe P06).
         runtime.calculate_beside(workbook, &SkinIntent::Recalculate, None);
+    }
+    if written.is_err() {
+        session.take_back_file();
     }
     session.notify_after_save(written.is_ok());
     written?;

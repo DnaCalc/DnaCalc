@@ -217,6 +217,9 @@ impl HostState {
         let cut = cut && own;
         let same_sheet = own && from.sheet() == to.sheet();
         let mut original = if same_sheet || cut { self.merged_areas(from.sheet()) } else { Vec::new() };
+        // One row copied to several leaves the rows that a filter hides as they are.
+        let hidden = if !cut && !transpose && snapshot.named_area().row_count() == 1 { crate::paste::rows_left_out(self, to) } else { Default::default() };
+        let stays = |rect: GridArea| (rect.first().row()..=rect.last().row()).all(|row| hidden.contains(&row));
         let mut moved = Vec::new();
         let (height, width) = if transpose {
             (from.column_count(), from.row_count())
@@ -233,7 +236,7 @@ impl HostState {
                 return Err(crate::tables::says::TEARS_A_MERGE.into());
             }
             let Some(packed) = packed.filter(|packed| packed.cell_count() > 1) else { continue };
-            for row in (to.first().row()..=to.last().row()).step_by(height as usize) {
+            for row in (to.first().row()..=to.last().row()).step_by(height as usize).filter(|row| !hidden.contains(row)) {
                 for col in (to.first().column()..=to.last().column()).step_by(width as usize) {
                     let tile = CellKey::new(to.sheet(), row, col).expect("inside destination");
                     let target = crate::copy_metadata::map_area(packed, from, tile, transpose);
@@ -263,7 +266,7 @@ impl HostState {
                 return Err(crate::tables::says::TEARS_A_MERGE.into());
             }
         }
-        destination.retain(|rect| !meets(to, *rect));
+        destination.retain(|rect| !meets(to, *rect) || stays(*rect));
         if !moved.is_empty() || destination.len() != before {
             destination.extend(moved);
             plan.edits_mut().push(finish(to.sheet(), destination));

@@ -1,9 +1,9 @@
 //! What the board is drawn from: each answer of the engine leads to the next question. An answer stays on the
 //! screen until the one after it is there.
 
-use crate::model::{self, Ask, Axis, Card, Fact, Group, Kind, Only, Place, Source};
-use crate::sources::{Asked, BUDGET, Lists, lists};
-use crate::state::{Named, Setting, State};
+use crate::model::{self, Ask, Axis, Card, Fact, Group, Hold, Kind, Only, Place, Source};
+use crate::sources::{Asked, BUDGET, Lists, Locks, lists};
+use crate::state::{Fixed, Named, Setting, State};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{Interest, query};
 use dna_kit::{Following, Live, Session};
@@ -36,6 +36,7 @@ pub(crate) struct Plan {
     pub fields: Vec<usize>,
     pub hide_empty: bool,
     pub added: Vec<String>,
+    pub fixed: Fixed,
 }
 
 /// The board as it is drawn.
@@ -56,6 +57,8 @@ pub(crate) struct Drawn {
     /// A row with nothing in it, that the first card of a new table goes in.
     pub free: Option<u32>,
     pub blocked: bool,
+    /// Whether the worksheet's protection keeps the values of the lanes and of the bands.
+    pub locked: [bool; 2],
 }
 
 impl Drawn {
@@ -70,6 +73,28 @@ impl Drawn {
             Kind::Named => self.cards.values().any(held),
             // A formula in one row says nothing of the others.
             Kind::Table | Kind::Plain => self.source.calculated.get(axis.column).copied().unwrap_or(false) || !self.cards.is_empty() && self.cards.values().all(held),
+        }
+    }
+
+    /// Whether a formula makes all there is of the cards, so that nothing of them can be typed.
+    pub(crate) fn spilled(&self) -> bool {
+        self.source.kind != Kind::Table && !self.cards.is_empty()
+            && self.cards.values().all(|card| card.fields.iter().all(|field| field.formula || field.text.is_empty()))
+    }
+
+    /// Why no card can be given another value here, apart from what the workbook allows.
+    pub(crate) fn hold(&self, axis: Axis) -> Option<Hold> {
+        let at = usize::from(axis != self.plan.lanes);
+        if self.plan.fixed.cards {
+            Some(Hold::Off)
+        } else if axis.month {
+            Some(Hold::Month)
+        } else if self.spilled() && self.cards.values().any(|card| card.fields.iter().any(|field| field.spilled)) {
+            Some(Hold::Spilled)
+        } else if self.formula(axis) {
+            Some(Hold::Formula)
+        } else {
+            self.locked[at].then_some(Hold::Locked)
         }
     }
 
@@ -92,7 +117,7 @@ pub(crate) struct Reading {
 }
 
 /// The number format of a cell, once it is known.
-fn format_of(formats: Following<query::CellFormatFor>, at: Option<Key>) -> Option<String> {
+pub(crate) fn format_of(formats: Following<query::CellFormatFor>, at: Option<Key>) -> Option<String> {
     match formats.at(at.map(|at| query::CellFormatFor { areas: vec![Area(at, at)], active: at })) {
         Live::Ready(facts) => Some(facts.body.common.number_format.unwrap_or_else(|| "General".into())),
         _ => None,
@@ -167,6 +192,7 @@ fn plan(read: &Read, setting: &Setting, settled: Option<&Named>) -> Option<Plan>
         },
         hide_empty: setting.hide_empty,
         added: setting.added.clone(),
+        fixed: setting.fixed,
     })
 }
 
@@ -179,6 +205,9 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
     });
     // The chosen list, else the one on the active sheet, else the first.
     let source = Memo::new(move |_| {
+        if state.asks.get() {
+            return None;
+        }
         let lists = lists.get()?.all;
         let sheet = session.active_sheet();
         let chosen = state.source.get();
@@ -191,7 +220,9 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
             .cloned()
     });
     Effect::new(move |_| if let Some(lists) = lists.get() {
+        state.firsts.set(lists.all.iter().filter_map(|list| Some((list.name.clone(), list.body()?.0))).collect());
         state.places.set(lists.all.iter().filter_map(|list| Some((list.name.clone(), list.place()?))).collect());
+        state.known.set(lists.known);
     });
     // The list stays the one it is while the person goes over its cards or to another worksheet.
     Effect::new(move |_| if let Some(source) = source.get() && state.source.get_untracked().is_none() {
@@ -257,6 +288,7 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
     /// All that is settled before the engine says where the rows are.
     #[derive(Clone, PartialEq)]
     struct Frame { drawn: Drawn, formula: String }
+    let locks = [Locks::new(session), Locks::new(session)];
     let frame = Memo::new(move |_| {
         let (read, plan) = (read.get()?, shown.get()?);
         let (source, facts) = (read.source, read.facts);
@@ -277,9 +309,12 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
         let formula = model::places_of(&Ask {
             source: &source, lanes: (plan.lanes, &lanes), bands: plan.bands.map(|axis| (axis, &bands[..])), only: &only, total, most: &limits,
         });
+        let body = source.body()?;
+        let column = |axis: Axis| Area(source.cell(body.0.2, axis.column), source.cell(body.1.2, axis.column));
+        let locked = [locks[0].hold(Some(column(plan.lanes))), locks[1].hold(plan.bands.map(column))];
         let free = model::begins(&facts).then(|| source.body().map(|body| body.0.2)).flatten();
         Some(Frame { formula, drawn: Drawn {
-            source, plan, lanes, other, bands, other_bands, places: Vec::new(), lane_sums: Vec::new(), band_sums: Vec::new(), cards: BTreeMap::new(), free, blocked: read.blocked,
+            source, plan, lanes, other, bands, other_bands, places: Vec::new(), lane_sums: Vec::new(), band_sums: Vec::new(), cards: BTreeMap::new(), free, blocked: read.blocked, locked,
         } })
     });
     let answer = Memo::new(move |_| {

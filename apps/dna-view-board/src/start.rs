@@ -2,7 +2,7 @@
 //! ordinary Excel table with a list of allowed values, so the workbook is the same in Excel.
 
 use crate::reading::Reading;
-use crate::state::{BOARDS, Setting, Spot, State};
+use crate::state::{Setting, Spot, State};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{Change, ModelChange, ValidationAllow, ValidationRule};
 use dna_kit::Session;
@@ -104,10 +104,8 @@ fn make(session: Session, state: State, reading: Reading, name: &str, columns: V
     }
 }
 
-pub(crate) fn page(session: Session, state: State, reading: Reading) -> impl IntoView {
-    let none = Memo::new(move |_| reading.lists.with(|lists| lists.as_ref().is_none_or(|lists| lists.all.is_empty())));
-    let lists = Memo::new(move |_| reading.lists.with(|lists| lists.as_ref().map(|lists| lists.all.iter().map(|list| list.name.clone()).collect::<Vec<_>>())).unwrap_or_default());
-    let writable = crate::edits::writable(session);
+/// The ready boards, and one with lanes of the person's own.
+pub(crate) fn ready(session: Session, state: State, reading: Reading) -> impl IntoView {
     let (name, lanes) = (RwSignal::new(String::new()), RwSignal::new(String::new()));
     let own = move || {
         let called = Some(name.get_untracked().trim().to_owned()).filter(|name| !name.is_empty()).unwrap_or_else(|| "Board".into());
@@ -122,54 +120,29 @@ pub(crate) fn page(session: Session, state: State, reading: Reading) -> impl Int
         }
     };
     view! {
-        <div class="dna-board-start" data-board="start">
-            <div class="dna-board-heading"><h2>"Start a board"</h2>{(!state.own).then(|| dna_kit::kept::switcher(session, BOARDS))}</div>
-            <p>{move || if none.get() {
-                "A board shows the rows of a list as cards, in lanes by status or by any other column. This workbook has no list yet."
-            } else {
-                "A board shows the rows of a list as cards, in lanes by status or by any other column. A new list is an Excel table on a worksheet of its own, or on one that is empty."
-            }}</p>
-            {move || lists.with(|lists| !lists.is_empty()).then(|| view! {
-                <div class="dna-board-lists" role="group" aria-label="Lists in this workbook">
-                    <span>"Show a list that is in the workbook:"</span>
-                    {lists.get().into_iter().map(|name| view! {
-                        <button type="button" data-board-list=name.clone() on:click=move |_| { state.choose(name.clone()); state.keep(session); }>{name.clone()}</button>
-                    }).collect_view()}
-                </div>
-                <h3>"Or make a new one"</h3>
-            })}
-            {writable.then(|| view! {
-                <div class="dna-board-ready">
-                    {READY.iter().map(|ready| view! {
-                        <button type="button" data-board-ready=ready.id on:click=move |_| told(session, make(
-                            session, state, reading, ready.name, ready.columns.iter().map(|&name| name.into()).collect(),
-                            ready.lanes.iter().map(|&lane| lane.into()).collect(), ready.total,
-                        ))>
-                            <span class="dna-board-picture" aria-hidden="true">
-                                {ready.lanes.iter().enumerate().map(|(at, _)| view! { <i>{(0..3 - (at * 2) % 3).map(|_| view! { <b></b> }).collect_view()}</i> }).collect_view()}
-                            </span>
-                            <strong>{ready.name}</strong>
-                            <span>{ready.what}</span>
-                            <small>{ready.lanes.join(", ")}</small>
-                        </button>
-                    }).collect_view()}
-                </div>
-                <fieldset class="dna-board-own">
-                    <legend>"Lanes of your own"</legend>
-                    <label>"Name" <input type="text" data-board="own-name" placeholder="Board" on:keydown=key
-                        on:input=move |event| name.set(event_target_value(&event)) /></label>
-                    <label>"Lanes" <input type="text" data-board="own-lanes" placeholder="Idea, Draft, Review, Published" on:keydown=key
-                        on:input=move |event| lanes.set(event_target_value(&event)) /></label>
-                    <button type="button" data-board="own-make" on:click=move |_| own()>"Make this board"</button>
-                </fieldset>
-            })}
-            <p class="dna-board-aside">
-                "A list that is on a worksheet comes up here by itself: headers in one row, and the rows under it. It needs no table."
-            </p>
-            {move || (!none.get() && !state.unset.get()).then(|| view! {
-                <button type="button" class="dna-board-quiet" data-board="back" on:click=move |_| state.back()>"Back to the board"</button>
-            })}
+        <div class="dna-board-ready">
+            {READY.iter().map(|ready| view! {
+                <button type="button" data-board-ready=ready.id on:click=move |_| told(session, make(
+                    session, state, reading, ready.name, ready.columns.iter().map(|&name| name.into()).collect(),
+                    ready.lanes.iter().map(|&lane| lane.into()).collect(), ready.total,
+                ))>
+                    <span class="dna-board-picture" aria-hidden="true">
+                        {ready.lanes.iter().enumerate().map(|(at, _)| view! { <i>{(0..3 - (at * 2) % 3).map(|_| view! { <b></b> }).collect_view()}</i> }).collect_view()}
+                    </span>
+                    <strong>{ready.name}</strong>
+                    <span>{ready.what}</span>
+                    <small>{ready.lanes.join(", ")}</small>
+                </button>
+            }).collect_view()}
         </div>
+        <fieldset class="dna-board-own">
+            <legend>"Lanes of your own"</legend>
+            <label>"Name" <input type="text" data-board="own-name" placeholder="Board" on:keydown=key
+                on:input=move |event| name.set(event_target_value(&event)) /></label>
+            <label>"Lanes" <input type="text" data-board="own-lanes" placeholder="Idea, Draft, Review, Published" on:keydown=key
+                on:input=move |event| lanes.set(event_target_value(&event)) /></label>
+            <button type="button" data-board="own-make" on:click=move |_| own()>"Make this board"</button>
+        </fieldset>
     }
 }
 
