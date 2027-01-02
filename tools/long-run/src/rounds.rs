@@ -67,7 +67,9 @@ fn nothing(program: &mut Program) -> Result<()> {
     let sheet = program.top("ActiveSheet")?;
     program.put("Range", &program.range(&sheet, "A1")?, "Value2", VARIANT::from(1.0))?;
     let application = program.application()?;
-    program.put("Application", &application, "DisplayAlerts", VARIANT::from(false))
+    program.put("Application", &application, "DisplayAlerts", VARIANT::from(false))?;
+    // A change from outside that the page hears of only while the first number is typed ends that edit.
+    program.page()?.until("the 1 in A1", "document.querySelector('[data-cell=A1]')?.textContent.trim() === '1'", 20)
 }
 
 fn workbook(program: &Program) -> Result<IDispatch> {

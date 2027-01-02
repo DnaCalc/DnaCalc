@@ -204,7 +204,7 @@
    "bead": "dc-mdn6p.12",
    "decided": "2026-12-27",
    "reader": "When points of the timeline lie closer together than the rounding of their numbers, Excel's answer depends on that rounding, and DNA Calc can give another number or another error.",
-   "why": "Gaps below the last digit of the times: no timeline of dates or steps has them.",
+   "why": "Gaps below the last digit of the times: no timeline of dates or steps has them. The 16 of 1 January 2027 are of this kind, some with times of 1E+15 and more, or -1.8E+308, among them.",
    "match": [
     {
      "case": "functions/ets-nearly-equal-times *"
@@ -232,9 +232,33 @@
     },
     {
      "case": "functions/fuzz-20261226T0733-3 0008"
+    },
+    {
+     "case": "functions/fuzz-20270101T1223-3 *"
+    },
+    {
+     "case": "functions/fuzz-20270101T1223-12 0002"
+    },
+    {
+     "case": "functions/fuzz-20270101T1223-12 0003"
+    },
+    {
+     "case": "functions/fuzz-20270101T1223-12 0004"
+    },
+    {
+     "case": "functions/fuzz-20270101T1223-12 0007"
+    },
+    {
+     "case": "functions/fuzz-20270101T1223-12 0008"
+    },
+    {
+     "case": "functions/fuzz-20270101T1223-23 *"
+    },
+    {
+     "case": "functions/fuzz-20270101T1223-31 *"
     }
    ],
-   "cases": 26
+   "cases": 42
   },
   {
    "id": "ets-stat-short-season",
@@ -245,13 +269,19 @@
    "bead": "dc-diiqt",
    "decided": "2026-12-27",
    "reader": "For four points with uneven gaps and a season of 2 given, the smoothing value differs from Excel's.",
-   "why": "=FORECAST.ETS.STAT(B1:B4,C1:C4,1,2) over month ends (43890, 43920, 43950, 44000): Excel 0.998, ours 0.501. An ordinary question, found by the fuzzer on 26 December.",
+   "why": "=FORECAST.ETS.STAT(B1:B4,C1:C4,1,2) over month ends (43890, 43920, 43950, 44000): Excel 0.998, ours 0.501. An ordinary question, found by the fuzzer on 26 December. The values with their missing step lie on a line, so the fit follows errors of about 1E-15. The set largest-values-and-prob asks it for other dates and statistics: 42 of its answers differ.",
    "match": [
     {
      "case": "functions/fuzz-20261226T0733-3 0006"
+    },
+    {
+     "case": "functions/fuzz-20270101T1223-12 0006"
+    },
+    {
+     "formula": "=FORECAST.ETS.STAT({29;28.7;28.4;27.8},*,2)"
     }
    ],
-   "cases": 1
+   "cases": 44
   },
   {
    "id": "ets-close-seasons",

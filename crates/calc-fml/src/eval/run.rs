@@ -2126,23 +2126,20 @@ impl Run<'_, '_> {
                 continue;
             }
             let value = self.operand(target, start + index);
-            // A 3-D reference that a branch, a LET name or a LAMBDA gives is here what it is when written here
-            // (Excel 16.0.20729, engine cases ms-inorder-*: `=SUM(IF(North!B1,North:East!A1,0))` sums both sheets,
-            // `=IF(North!B1,North:East!A1,0)+0` is #VALUE!).
+            // A 3-D reference that a branch, a LET name or a LAMBDA gives: the sheets for a function that takes one
+            // (Excel 16.0.20729, engine cases ms-inorder-*: `=SUM(IF(North!B1,North:East!A1,0))` sums both sheets),
+            // #VALUE! for any other, also one that reads #REF! for a 3-D reference written in the call itself
+            // (cases threed-130 to threed-132: `=ERROR.TYPE(IF(FALSE,1,Ja:Ma!A1))` is 3).
             if let CoreRef::Reference(reference) = value.core_ref()
                 && reference.area_count() > 1
                 && reference.spans_sheets()
             {
-                use calc_func::ThreeDPlace::{ReferenceError, Spread, Take};
+                use calc_func::ThreeDPlace::{Spread, Take};
                 match target.0.three_d_place(index, argc) {
                     Take => {}
                     Spread => {
                         plain = false;
                         arguments.extend(reference.areas().iter().map(|area| CalcValue::reference(ReferenceLike::area(*area))));
-                        continue;
-                    }
-                    ReferenceError => {
-                        arguments.push(CalcValue::error(WorksheetErrorCode::Ref));
                         continue;
                     }
                     _ => {
