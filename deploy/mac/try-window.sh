@@ -48,11 +48,11 @@ ours 'set size of window 1 to {1000, 540}' >/dev/null
 sleep 2
 picture 3-smaller 1
 read -r x y < <(free)
-"$mouse" drag "$x" "$y" $((x - 60)) $((y + 40))
+"$mouse" drag "$x" "$y" "$x" $((y + 80))
 sleep 2
 read -r x y < <(ours 'get position of window 1' | tr -d ,)
-# The window starts to move after a few pixels.
-if [ "$x" -ge -46 ] && [ "$x" -le -34 ] && [ "$y" -ge 74 ] && [ "$y" -le 86 ]; then say ok "the bar takes the window along"; else say WRONG "the bar took the window to $x, $y, and not to about -40, 80"; fi
+# Straight down, since a screen's side holds a window back. The window starts to move after a few pixels.
+if [ "$x" = 20 ] && [ "$y" -ge 112 ] && [ "$y" -le 124 ]; then say ok "the bar takes the window along"; else say WRONG "the bar took the window to $x, $y, and not to about 20, 120"; fi
 ours 'set position of window 1 to {20, 40}' >/dev/null
 sleep 1
 small=$(frame)
@@ -63,8 +63,10 @@ picture 3-zoomed 1
 "$mouse" double $(free)
 sleep 3
 is "another one gives it its size back" "$(frame)" "$small"
-"$mouse" click $(at 757 20)
+picture 4-bar 1
+"$mouse" click $(at 895 20)
 picture 4-views 2
+cmp -s "$out/4-bar.png" "$out/4-views.png" && say WRONG "a press on the views in the bar did nothing" || say ok "a press on the views in the bar shows something"
 "$mouse" key 53
 sleep 1
 
