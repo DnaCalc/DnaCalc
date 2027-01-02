@@ -8,6 +8,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
+| Open | [Paste erases a note from a filtered-out row](filtered-rules.md). The count stays at 29, but its link, highlight and validation can change. A limit of 30 now lets 47 through after reopening | DNA Calc 877249033 |
 | Open | [Copying A and C can bring B's result](pending-copy.md). In Manual, `=47` shows 29 and Paste Values makes it permanent. With iteration on, even a full calculation can keep 29 | DNA Calc a0fcdf7bf |
 | Open | [Sort A to Z moves a sighting into the filter heading](filter-heading.md) when the whole list is selected. A total falls from 40 to 29. Even when the heading stays first, Reapply can reverse the sort after reopening | DNA Calc c51fa6c64 |
 | Open | [One paste across two tables changes 40 to 58](paired-headings.md) in a defined name, a spill and a fixed array. After an edit they reopen at 58 instead of 84. Pasting one table at a time keeps both references | DNA Calc 1036da549 |
@@ -227,6 +228,7 @@ The [native replay](cases/handoff/revisions.rs) takes 1,443 distinct command seq
 
 | Question | What we checked |
 |---|---|
+| Can two pastes into different groups change what you can enter later? | Code inspection suggested checking the destination. [TLC](cases/FilteredRules.tla) predicted 47 would pass despite the old limit of 30. [Lean](cases/FilteredRules.lean) predicted [reversing the pastes](filtered-rules.md#the-last-paste-sets-both-groups-limits) would reverse every decision despite identical counts. All 28 pairs did. |
 | Can the first pair and the total both be right when Paste gets the order wrong? | The worksheet first showed [a skipped column supplying a result](pending-copy.md#what-the-model-found). [TLC](cases/PendingCopy.tla) then predicted that a single paste repeating the pair would exchange the last two counts. [Lean](cases/PendingCopy.lean) generalized the pattern. All 192 trials agreed. |
 | Can Reapply change an already sorted list without an edit? | The [worksheet first showed a heading move](filter-heading.md#what-the-model-found). [TLC](cases/FilterHeading.tla) then found a different failure: sort one cell Z to A, the full list A to Z, then Reapply. The worksheet confirmed the reversal even after reopening. |
 | Does one paste do the same as changing each table separately? | The [one-table search passed](paired-headings.md#what-exposed-the-failure). Code inspection suggested two tables. After the worksheet failed, [TLC](cases/PairHeadings.tla) exposed a switch hidden by equal counts. [Lean](cases/PairHeadings.lean) then predicted exactly which 60 of 294 three-table combinations would fail. |
@@ -292,6 +294,7 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [What does a filtered-out destination keep on Paste?](excel-questions/filtered-rules.md)
 - [Which result accompanies a formula copied across a gap?](excel-questions/pending-copy.md)
 - [Does Sort A to Z keep the filter heading and the new direction?](excel-questions/filter-heading.md)
 - [Does a visible total follow the same heading as a hidden one?](excel-questions/resized-count.md#does-a-visible-total-follow-the-same-heading-as-a-hidden-one)
