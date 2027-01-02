@@ -24,8 +24,9 @@ See the measurements and reproduction commands for
 [What-If Analysis data tables](TRIALS.md),
 [structured references in Excel tables](RECORDS.md),
 [extracting characters from shared text](EXTRACT.md),
-[implicit intersection and recalculation](IMPLICIT.md) and
-[dependency levels around array formulas](LEVELS.md).
+[implicit intersection and recalculation](IMPLICIT.md),
+[dependency levels around array formulas](LEVELS.md) and
+[LET bindings around a LAMBDA](CAPTURES.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -1500,3 +1501,45 @@ There are M + 4N formula anchors.
 Use 4–4,096 rows, 1–16,384 seeds, K ≤ N, L < M, W ≤ 4,096 and
 N × W ≤ 1,048,576. N × M (N × (M + N) for `climb`) must be at most
 33,554,432.
+
+## LET bindings around a LAMBDA
+
+Change how many local names exist when Excel or DNA creates a callback
+while keeping its calculation and all the surrounding LET assignments
+intact. See [measurements](CAPTURES.md).
+
+```powershell
+./tools/scale-suite/run.ps1 -Captures -Shapes 'fold-first,fold-last,map-first,map-last' -Readers '128,1024,8192' -Inputs '1,32,124,248' -Runs 3 -Excel -Out target/captures
+```
+
+Use `method-placement[-text|-blockK]`. N (`-Readers`) controls the number
+of elements and M (`-Inputs`) the number of LET assignments after
+`seed = A1`, excluding the callback. Each assignment adds one to the
+previous value. The formula uses the final value once outside the
+callback and subtracts the expected value, seed + M. With M above 124
+the remaining assignments are in a second, nested LET.
+
+* `first` defines the callback just after seed. `last` defines it after
+  all M assignments. `afterJ` places it after assignment J. `inline`
+  writes the LAMBDA directly where the helper expects it.
+* `text` builds a string of length seed + M by appending one character
+  per assignment and checks its length. `blockK` starts with a K-row
+  SEQUENCE, increments all elements at each step and checks the first.
+* All callbacks except `identity` read seed. None uses the M additional
+  names. The formula compensates for seed and adds A1 to the final
+  sequence, giving the row number plus A1 in every output cell.
+
+| Method | Calculation | Outputs |
+| --- | --- | ---: |
+| `map`, `identity` | MAP over SEQUENCE(N), adding seed or returning the input unchanged | N |
+| `vector` | Pass SEQUENCE(N) to the same adding callback once | N |
+| `rows`, `cols` | BYROW on a column or BYCOL on a row, transposing the latter | N |
+| `make` | MAKEARRAY returning row number plus seed | N |
+| `scan` | SCAN adding seed to the accumulator at each step | N |
+| `reduce`, `fold` | REDUCE adding seed N times, then check the total alongside a sequence | N or 4 |
+| `sum` | SUM of MAP adding seed, then check the total alongside a sequence | 4 |
+
+The four-output cases isolate repeated calls from the cost of publishing
+a large spill. All cases check the A1 edit cycle 1 → 2 → 1 → 2. Use
+4 ≤ N ≤ 32,768 (16,384 for `cols`), 1 ≤ M ≤ 248, 1 ≤ J < M,
+1 ≤ K ≤ 4,096 and M × K ≤ 131,072.
