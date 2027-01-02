@@ -8,3 +8,11 @@ Use a new worksheet in Excel for Windows. Record the build, region, selection, a
 4. Compare with copying B2 into B3 and B5 individually, Fill Down on B2:B5 and Paste Values. In the saved file check the note, link, validation and formatting at B4 separately from the number.
 
 [DNA Calc results](../filtered-rules.md)
+
+[Windows sets 35 and 36](../../codex-answers.md#L134-L138) confirm the ordinary Paste repair. Paste Special writes the filtered rows, including Paste Values on the ribbon.
+
+## Does Transpose change which rows get a single formula?
+
+Use the same sites but no notes or formatting. Put 11 in D2, `=$D$2` in B2 and literal 11 in B3:B5. Put `=SUM(B3:B5)` in E1. Filter to Lake. Copy B2 and select B3:B5 with Shift+Down from B3. Confirm the selection.
+
+In the Ctrl+Alt+V dialog choose **All using source theme**. Record B4's formula and the sum after reopening, removing the filter and changing D2 to 47. Repeat with Transpose on, then with Formulas, plain All and ordinary Paste. Does one cell transposed have a different set of destinations? Record the build, region and any refusal. [DNA Calc comparison](../theme-rows.md)

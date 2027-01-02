@@ -34,7 +34,7 @@ The [grid](../../../apps/dna-grid/src/lib.rs#L1600-L1606) asks for a reference c
 
 The XLSX still contains both distinct headings. Both C cells and the `Seen` column's `calculatedColumnFormula` contain `Birds[[#This Row],[Count]]`. The nested control stores `Birds[[#This Row],[Count ]]`. In the same file the [whole-column path](../../../apps/dna-formula-ui/src/editor.rs#L239-L245) correctly generates `Birds[[Count ]]`. The same-row path returns before that protection. It could use the heading's own brackets too. There is no need to change the meaning of a formula someone typed.
 
-This differs from [Resize Table](resized-count.md) and [Total Row](total-heading.md), where a later change redirected an existing formula. [Excel sets 34 and 35](../codex-answers.md#copied-tables-filters-headings-and-save-as-answered-on-2-january-2027-sets-34-and-35) cover whole columns. [Pointing within a row](excel-questions/resized-count.md#what-does-pointing-at-the-second-count-insert) is still a separate Excel question.
+This differs from [Resize Table](resized-count.md) and [Total Row](total-heading.md), where a later change redirected an existing formula. [Excel sets 34 and 35](../codex-answers.md#copied-tables-filters-headings-and-save-as-answered-on-2-january-2027-sets-34-and-35) cover whole columns. [Set 37](../codex-answers.md#L144) confirms the repair for [pointing within a row](excel-questions/resized-count.md#what-does-pointing-at-the-second-count-insert). The native case passed on `10abf90b0`.
 
 ## Checks against the worksheet and the saved file
 

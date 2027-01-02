@@ -100,7 +100,9 @@ fn review_link_copies() {
         println!("Separate first fills: {split}. After filling C1 from B1, links: {links:?}");
         seen.push(links);
     }
-    assert_eq!(seen, vec![both; 4]);
+    // Excel set 37: a partial overwrite removes the whole shared link.
+    // Separate copies are independent. Filling from the shared link also loses the source.
+    assert_eq!(seen, [both.clone(), [both[0].clone(), None], both, [None, None]]);
 }
 RS
 run_case link_copies review_link_copies

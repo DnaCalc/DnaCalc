@@ -1,5 +1,7 @@
 # Pasting into B1 again removes B2's hyperlink
 
+**No fault.** [Excel for Windows, set 37](../codex-answers.md#entries-links-and-text-to-columns-answered-on-2-january-2027-set-37) also makes one link over the pasted range. Replacing part removes the whole link. The model correctly predicted the loss. The assumption that every pasted cell acquired an independent link was wrong.
+
 **B2 keeps its number and loses the link to the field notes.** This happens after pasting one linked cell into B1:B2 in one go, then pasting the same cell into B1 alone. The loss survives saving and reopening. Pasting into B1 and B2 separately the first time kept both links.
 
 ## Two pastes show the difference
@@ -13,13 +15,13 @@
 | B1:B2 together | B1, B2 | B1 only | 22 |
 | B1 then B2 separately | B1, B2 | B1, B2 | 22 |
 
-Repeating a copy in B1 should leave an independent copy in B2 alone. There was no range link in the source. Neither a filter nor Skip blanks is involved. Reopening between the pastes makes no difference.
+Only the separate pastes make independent links. There was no range link in the source. Neither a filter nor Skip blanks is involved. Reopening between the pastes makes no difference.
 
 ## One link record replaces two copies
 
 [Paste](../../../crates/calc-host/src/copy_metadata.rs#L953-L958) uses the same [area calculation](../../../crates/calc-host/src/copy_metadata.rs#L139-L194) as formatting rules. It [joins adjacent copies](../../../crates/calc-host/src/copy_metadata.rs#L80-L117). One paste produces a single hyperlink with `ref="B1:B2"`. Two pastes produce `ref="B1"` and `ref="B2"`. At first the [grid](../../../crates/calc-skin-host/src/query.rs#L1082-L1100) finds a link for either cell in both versions.
 
-The next paste [deliberately removes a whole hyperlink on any overlap](../../../crates/calc-host/src/copy_metadata.rs#L943-L951). That removes B2's link with B1's only in the first version. The question for repair is whether to join independent copies in the first place. The model can keep the whole-link rule unchanged. The [existing test for a partly selected link](../../../crates/calc-host/tests/round_trip.rs#L28223-L28262) exercises Sort. The [filtered Paste case](filtered-rules.md) concerns rows excluded from a destination.
+The next paste [deliberately removes a whole hyperlink on any overlap](../../../crates/calc-host/src/copy_metadata.rs#L943-L951). That removes B2's link with B1's only in the first version. The [existing test for a partly selected link](../../../crates/calc-host/tests/round_trip.rs#L28223-L28262) exercises Sort. The [filtered Paste case](filtered-rules.md) concerns rows excluded from a destination.
 
 In eight scratch files I exchanged only the destination hyperlink elements, in both directions, with two targets and both axes. Every other byte in each uncompressed part agreed. All eight outcomes reversed on the next paste. Counts, notes, tooltips on surviving links and totals agreed. An independent reader, openpyxl, also found the missing neighbor in both the vertical and horizontal examples after the second paste.
 
@@ -27,7 +29,7 @@ In eight scratch files I exchanged only the destination hyperlink elements, in b
 
 Reading the code suggested checking the grouping. [TLC](cases/LinkCopies.tla) chose a two-command counterexample before the native run. It tried six intervals across three sites with two linked sources and one plain source. `Selected` checks only pasted cells. `Repeat` also checks the other cells when the second paste repeats the same source inside the first selection.
 
-| Command | Numbers | Expected links | Model links |
+| Command | Numbers | Independent links assumed | Shared link in the model |
 |---|---|---|---|
 | Start | 13, 17, 19 | none | none |
 | Paste Lake at sites 1 and 2 | 11, 11, 19 | Lake, Lake, none | Lake, Lake, none |
@@ -50,7 +52,7 @@ I tried 2, 4, 6, 10, 16 and 32 cells in both directions on both axes, with and w
 
 ## Fill Right can remove the source link
 
-Start on a fresh sheet with only the linked 11 in A1 and its target in D1. Select A1:C1 and press Ctrl+R. All three cells now link to D1. Select B1:C1 and press Ctrl+R again. **B1 supplies the link to C1 and loses its own.** All three cells still show 11 after reopening. If the first two copies are made with Ctrl+R on A1:B1 and then B1:C1, the repeat leaves all three links working.
+Start on a fresh sheet with only the linked 11 in A1 and its target in D1. Select A1:C1 and press Ctrl+R. All three cells now link to D1. Select B1:C1 and press Ctrl+R again. **Neither B1 nor C1 keeps the shared link.** A1 keeps its own. All three cells still show 11 after reopening. If the first two copies are made with Ctrl+R on A1:B1 and then B1:C1, the repeat leaves all three links working.
 
 The [updated case](cases/link-copies.sh) reproduced both losses and both controls on [master 0ed078a29](https://github.com/DnaCalc/DnaCalc/commit/0ed078a29fc2a4199319a66cc44d5dbf0733a7f8). This time a property check exposed the symptom. TLC generated pairs of Fill Right and Fill Down commands without modeling hyperlink records. The native replay checked that each formula brought its own link, kept the destination note and left its source alone. Only the workbook showed the missing link.
 
@@ -66,8 +68,8 @@ cp docs/reviews/codex/cases/LinkCopies.{tla,cfg} target/link-model/
 (cd target/link-model && tlc -workers 1 LinkCopies.tla)
 ```
 
-The [Classic case](cases/link-copies.sh) expects both links to survive. On fresh builds of `2784ea83e` and [master 14a46e444](https://github.com/DnaCalc/DnaCalc/commit/14a46e444dfdaa5fbd30361caa8a61d8a09269cc) the final comparison failed: the second target was absent only after the combined paste.
+The [Classic case](cases/link-copies.sh) now checks all four results against Excel. On [10abf90b0](https://github.com/DnaCalc/DnaCalc/commit/10abf90b034915b23d7bcfaa5bf08f82cdead75f), only B1 retained the link after the combined paste and repeat. Neither B1 nor C1 retained it after the combined fill and repeat. Both separate-copy controls retained both links after reopening.
 
 TLC reports `Repeat` violated. To enumerate all pairs, leave just `Selected` on the invariant line in the copied configuration. To check the alternative, set `Separate = TRUE` and list `Selected Repeat Local`.
 
-Native Linux, using Classic's page and clipboard bridge for the short case and workbook commands for the wider checks. No physical clipboard, browser or live Excel. The [Windows Excel question](excel-questions/link-copies.md) distinguishes repeated copies from an original range hyperlink.
+Native Linux, using Classic's page and clipboard bridge for the short case and workbook commands for the wider checks. No physical clipboard, browser or live Excel. The [Windows Excel question](excel-questions/link-copies.md) and its answer distinguish repeated copies from an original range hyperlink.

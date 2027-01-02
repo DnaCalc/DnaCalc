@@ -11,7 +11,8 @@ vars == <<settings,step,wrote>>
 Count(i) == 11+18*(i-1)
 Original(i) == IF i<=height THEN Count(i) ELSE 0
 Occupied == row<=height
-Allow == replace \/ skip \/ ~Occupied \/ (spill /\ ~CheckShown)
+(* Excel set 37: Replace can overwrite a separate formula, never part of a spill. *)
+Allow == skip \/ ~Occupied \/ (IF spill THEN ~CheckShown ELSE replace)
 Blocked == wrote /\ spill /\ Occupied
 Value(i) == IF wrote /\ i=row THEN incoming ELSE IF Blocked THEN 0 ELSE Original(i)
 Total(v) == v[2]+v[3]+v[4]+v[5]
@@ -28,7 +29,7 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 Done == <>(step=4)
 Restore == step=2 => Now=Before /\ ~Blocked
 Skipped == skip => Now=Before /\ ~Blocked
-Stop == ~replace /\ Occupied => ~wrote
+Stop == (~replace \/ spill) /\ Occupied => ~wrote
 SameNumber == step=4 /\ ~replace /\ incoming=Original(row) => Total(Now)=Total(Before)
 SameSum == step=4 /\ ~replace /\ Total(Now)=Total(Before) => Now=Before
 ===========================================================================

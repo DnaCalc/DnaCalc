@@ -25,7 +25,9 @@ All three files still contain the 97. The first and last describe B1 as filling 
 - With a pending result in Automatic, [the host omits the value](../../../crates/calc-host/src/save.rs#L524-L542) before adding the current spill range. [The writer](../../../crates/calc-doc/src/save/sheet.rs#L1687-L1703) changes the existing `ref` only if it receives a range.
 - [The reader](../../../crates/calc-doc/src/load/sheet.rs#L635-L692) treats a number within that range as a cached result, not an input. It rejects another formula there. Eight normal window opens gave 44 and eight returned the formula refusal, even without the test's forced rebuild.
 
-This differs from [old totals left in a file](saving-birds.md). Here recalculation cannot recover the missing input. The [earlier shrink test](../../../crates/calc-host/tests/round_trip.rs#L36524-L36545) saves after calculation and does not enter a new value in the released cells. Check horizontal spills, changes of sheet layout and other save formats separately. [Excel for Windows](excel-questions/saving-birds.md#can-excel-recover-an-entry-below-a-shortened-spill) remains untested for this case.
+This differs from [old totals left in a file](saving-birds.md). Here recalculation cannot recover the missing input. The [earlier shrink test](../../../crates/calc-host/tests/round_trip.rs#L36524-L36545) saves after calculation and does not enter a new value in the released cells. Check horizontal spills, changes of sheet layout and other save formats separately.
+
+In Automatic, [Windows Excel set 37](../codex-answers.md#L148) finished calculation before saving. DNA Calc can save earlier. The repaired case passed on `10abf90b0`. Whether [Excel can recover B3 from an affected file](excel-questions/saving-birds.md#can-excel-recover-an-entry-below-a-shortened-spill) remains open.
 
 ## What the model predicted
 

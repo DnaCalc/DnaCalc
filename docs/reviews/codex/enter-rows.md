@@ -64,7 +64,9 @@ bash docs/reviews/codex/cases/enter-rows.sh target/enter-rows
 lean docs/reviews/codex/cases/EnterRows.lean
 ```
 
-The [native case](cases/enter-rows.sh) drives Classic's editor and workbook service. Only the final comparison failed, for the two exact matches with an existing formula. The four controls passed. This reproduced on clean isolated Linux master `92c2d5a0feafcd35ac27a8bb86f9211e8ebddd35` and the earlier `a340cdad0` and `a0fcdf7bf` builds. The existing Classic selection test passed on `92c2d5a0f`. All 640 XLSX pairs from the first and last builds matched part for part. No browser or live Excel. [The Windows Excel comparison](excel-questions/enter-rows.md) is separate.
+The [native case](cases/enter-rows.sh) drives Classic's editor and workbook service. Only the final comparison failed, for the two exact matches with an existing formula. The four controls passed. This reproduced on clean isolated Linux master `92c2d5a0feafcd35ac27a8bb86f9211e8ebddd35` and the earlier `a340cdad0` and `a0fcdf7bf` builds. The existing Classic selection test passed on `92c2d5a0f`. All 640 XLSX pairs from the first and last builds matched part for part. No browser or live Excel.
+
+[Windows Excel set 37](../codex-answers.md#L144) confirms the repair for [Ctrl+Enter over an existing formula](excel-questions/enter-rows.md). The native case passed on `10abf90b0`.
 
 For [TLC 2.19](README.md#calculation-progress-and-parallel-results), set `TLA2TOOLS_JAR` to the absolute jar path. Each single-invariant run should give a counterexample. The last run checks the alternative rule only in the model.
 

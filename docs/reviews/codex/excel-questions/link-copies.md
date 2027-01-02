@@ -1,5 +1,7 @@
 # Does repeating a paste in B1 remove B2's link?
 
+**Yes, if they share one link.** [Windows set 37](../../codex-answers.md#entries-links-and-text-to-columns-answered-on-2-january-2027-set-37) confirms the entire range loses its link when partly overwritten. Filling C1 from B1 when both share a link leaves neither linked.
+
 Use Excel for Windows. Record the build, region, prompts, displayed counts and the cells from which the link opens. Save each stage to a separate XLSX. In the worksheet XML record each hyperlink's `ref` and `location`.
 
 1. Put 11 in A1 and `Lake notes` in D1. Give A1 a link to D1 on this sheet, keeping the number. Enter `=SUM(B1:B2)` in C1. Copy A1, select B1:B2 and paste once. Do both links work? Is there one link over the range or one per cell?

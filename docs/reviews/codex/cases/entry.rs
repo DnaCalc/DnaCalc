@@ -4855,11 +4855,11 @@ fn skip_line() {
     assert_eq!(results, vec![vec![Some(29.), Some(29.), Some(11.)]; 2]);
 }
 
-// With Replace off, Text to Columns must stop before the occupied C2, including a spill result.
+// Excel set 37: Text to Columns asks about a separate formula but refuses part of an array.
 #[test]
 fn split_guard() {
     let mut results = Vec::new();
-    for spill in [false, true] {
+    for (spill, expected) in [(false, SPLIT_REPLACES), (true, "You can't change part of an array.")] {
         for count in [29, 76] {
             let (h, s) = blank();
             let p = h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
@@ -4886,7 +4886,7 @@ fn split_guard() {
                 split: TextSplit::Delimited { delimiters: ";".into(), join: false, qualifier: Some('"') },
                 reads: vec![],
             })]);
-            let stopped = matches!(&result, Err(Refusal::Excel { reason }) if reason == SPLIT_REPLACES);
+            let stopped = matches!(&result, Err(Refusal::Excel { reason }) if reason == expected);
             let after = read(&h);
             println!("spill={spill} Lake;{count}: {result:?}, sum, count and blocked {after:?}");
             if result.is_ok() {

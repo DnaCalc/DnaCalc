@@ -53,4 +53,4 @@ cp docs/reviews/codex/cases/SkipLine.{tla,cfg} target/skip-model/
 
 The native case expects both lines to end at 11. TLC should report `Trend` violated. To check the reference immediately, replace `Trend` with `Binding` in the copied configuration. To check the alternative, set `PerCell = TRUE` and list `Numbers Neighbour Binding Trend`.
 
-Native Linux workbook commands, without driving a browser or a physical clipboard. The comparison establishes a discrepancy between two DNA Calc pastes. The [exact Windows Excel behavior](excel-questions/skip-line.md) remains a question.
+Native Linux workbook commands, without driving a browser or a physical clipboard. [Windows Excel set 37](../codex-answers.md#L144) confirms the repair for [Skip blanks beside a sparkline](excel-questions/skip-line.md). On `10abf90b0` both lines ended at 11.

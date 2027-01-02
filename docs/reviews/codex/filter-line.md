@@ -27,7 +27,7 @@ In the last case C3 now reads `F9:H9`, the range from B3 moved right by one colu
 
 ## The count and the chart follow different row selections
 
-The [recorded Fill Right cases](../../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md#L111) and [the command's own rule](../../../crates/calc-host/src/paste.rs#L755-L794) say to leave the filtered rows alone when some rows show. The recordings establish this for cell contents. [This specific sparkline question](excel-questions/filter-line.md) still needs Excel for Windows.
+The [recorded Fill Right cases](../../../crates/calc-host/tests/fixtures/engine/STATEMENTS.md#L111) and [the command's own rule](../../../crates/calc-host/src/paste.rs#L755-L794) say to leave the filtered rows alone when some rows show. [Windows Excel set 37](../codex-answers.md#L144) confirms the repair for [sparklines](excel-questions/filter-line.md) too. The native case passed on `10abf90b0`.
 
 Fill Right trims the selection to the first and last visible rows. It copies a **column** between them. [The sparkline copy](../../../crates/calc-host/src/copy_metadata.rs#L836-L846) receives the rows to skip only for a **one-row** source. That covers the repaired [single-cell Paste](filtered-rules.md) but misses this fill. [Both adding and removing lines](../../../crates/calc-host/src/sparklines.rs#L1516-L1563) use that empty exclusion list. The later checks [skip cell writes](../../../crates/calc-host/src/paste.rs#L830-L847) and [preserve notes, links and rules](../../../crates/calc-host/src/copy_metadata.rs#L354-L466) without restoring the charts. No [Skip blanks](skip-line.md) option is involved.
 

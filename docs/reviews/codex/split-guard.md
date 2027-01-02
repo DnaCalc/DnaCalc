@@ -1,5 +1,7 @@
 # Text to Columns overwrites a spill with Replace off
 
+**Repaired.** [Excel for Windows, set 37](../codex-answers.md#entries-links-and-text-to-columns-answered-on-2-january-2027-set-37) refuses to write part of an array even with Replace on. [DNA Calc now does too](../../../crates/calc-host/src/split_text.rs#L68-L74). On [10abf90b0](https://github.com/DnaCalc/DnaCalc/commit/10abf90b034915b23d7bcfaa5bf08f82cdead75f) all 144 attempts to write inside a spill stopped without writing either field. The following describes the original fault.
+
 **Splitting `Lake;29` into two cells can remove a 47 from the row below.** The destination still shows 29, but a fixed number now blocks the formula that supplied both counts. Undo restores the results. So does clearing the new number after reopening. To avoid the overwrite, choose an empty destination or skip the count field.
 
 ## One split changes a cell outside the destination
@@ -14,7 +16,7 @@
 | One spill | 29 | Lake | `#SPILL!` | 29 | Empty | **29** | **1** |
 | One spill | 76 | Lake | `#SPILL!` | 76 | Empty | 76 | **1** |
 
-DNA Calc should stop before writing either field. Its [command contract](../../../crates/calc-skin/src/workbook.rs#L2247-L2256) says a cell that would lose what it holds stops the operation unless `replace` is set. A typed number and a separate formula both stop it with “There's already data here.” [Excel's prompt and behavior](excel-questions/split-guard.md) still need a Windows check.
+DNA Calc should stop before writing either field. Its [command contract](../../../crates/calc-skin/src/workbook.rs#L2247-L2256) says a cell that would lose what it holds stops the operation unless `replace` is set. A typed number and a separate formula both stop it with “There's already data here.” For a spill the [expected refusal](excel-questions/split-guard.md) is “You can't change part of an array.”
 
 ## The check misses results below the formula
 
@@ -52,4 +54,4 @@ cp "$cases"/SplitGuard.{tla,cfg} target/split-model/
 
 The [short case](cases/entry.rs#L4858-L4903) uses the native workbook port on Linux, not browser input or live Excel. Only its final comparison failed, including on a clean build of [8b96da2b2](https://github.com/DnaCalc/DnaCalc/commit/8b96da2b2efd2419010211e0041321c3b2ecec32). Undo restored both observations. Redo and reopening reproduced both losses.
 
-TLC reports `SameNumber` violated. In the copied configuration replace `SameNumber` with `SameSum` for the second trace. Set `CheckShown = TRUE` and list `Restore Skipped Stop SameNumber SameSum` to check the alternative. All five invariants and completion passed in 2,880 states. This tests the proposed rule, not a repair in DNA Calc.
+TLC reports `SameNumber` violated. In the copied configuration replace `SameNumber` with `SameSum` for the second trace. Set `CheckShown = TRUE` and list `Restore Skipped Stop SameNumber SameSum` to check the Windows rule. All five invariants and completion passed in 2,880 states. The 1,152 native replays on `10abf90b0` agreed: 936 accepted splits, 72 warnings about separate formulas and 144 array refusals. All 3,456 saved summary results matched.

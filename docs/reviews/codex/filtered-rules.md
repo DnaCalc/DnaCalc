@@ -57,7 +57,7 @@ Classic [prepares the transfer](../../../crates/calc-skin-host/src/batch.rs#L168
 
 [Fill Down](../../../crates/calc-host/src/paste.rs#L787-L798) also [keeps the attachments](../../../crates/calc-host/src/copy_metadata.rs#L352-L460) of the skipped cells. Apply that same exclusion when a one-row paste skips destinations. Preserve the existing distinctions for multiple source rows, manually hidden rows and entirely hidden destinations. The earlier repairs cover [Fill Down](../findings.tsv#L303) and [Skip Blanks](../findings.tsv#L265), neither of which the failing paste uses.
 
-The finding is the split within DNA Calc and the resulting loss of a saved note. The [recorded behavior for a copied row](../../../crates/calc-host/src/paste.rs#L956-L962) does not establish how Windows Excel treats each attachment. [The exact Excel question is open](excel-questions/filtered-rules.md).
+[Windows Excel sets 35 and 36](../codex-answers.md#L134-L138) confirm the repair for [ordinary Paste](excel-questions/filtered-rules.md). Paste Special writes the filtered rows, including Paste Values from the ribbon. In Classic, [All using source theme](theme-rows.md) can still skip a formula on one of those rows.
 
 ## Run the checks
 

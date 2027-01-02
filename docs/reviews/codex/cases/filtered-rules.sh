@@ -125,5 +125,109 @@ fn review_filtered_rules() {
     }
     assert!(differences.is_empty(), "A skipped row changed: {differences:?}");
 }
+
+// Set 36: Paste Special writes the filtered rows. Ordinary Paste leaves them alone.
+#[test]
+fn review_theme_rows() {
+    use calc_skin::{Change, Interest, ModelChange, Provenance, SelectionCause,
+        WorkbookPort, query::{Cells, Query}};
+    use dna_kit::dialog::{self, Value};
+
+    let mut missed = Vec::new();
+    for (part, transpose) in [("ordinary", false), ("formulas", false), ("no-borders", false),
+                              ("source-theme", true), ("source-theme", false)] {
+        let p = Page::open();
+        let held = clipboard(&p);
+        let press = |key| {
+            assert!(p.press(key, Focus::Stage));
+            p.settle();
+        };
+        let change = |op| {
+            dna_kit::changes::submit(p.session, "Bird survey", vec![Change::Model(op)], || {}).unwrap();
+            p.settle();
+        };
+        enter(&p, 2, 4, "11");
+        for (i, (site, count)) in [("Site", "Count"), ("Lake", "=$D$2"), ("Lake", "11"),
+                                   ("Grove", "11"), ("Lake", "11")].into_iter().enumerate() {
+            enter(&p, i as u32 + 1, 1, site);
+            enter(&p, i as u32 + 1, 2, count);
+        }
+        enter(&p, 1, 5, "=SUM(B3:B5)");
+        change(ModelChange::ToggleAutoFilter { selected: Area(p.at(1, 1), p.at(5, 2)) });
+        let filter = |clear| change(ModelChange::SetColumnFilter {
+            at: p.at(1, 1), values: if clear { vec![] } else { vec!["Lake".into()] }, blank: false, clear,
+        });
+        filter(false);
+        let read = |hidden, total: &str| {
+            let q = Cells { interest: Interest::Area(Area(p.at(1, 2), p.at(5, 5))) };
+            let cells = Cells::decode(p.port.ask(q.request(), page::BUDGET).unwrap()).unwrap().body.cells;
+            let cell = |r, c| cells.iter().find(|x| x.at == p.at(r, c)).unwrap();
+            let sheet = p.at(4, 2).cell().unwrap().sheet();
+            p.host.read_session(|s| {
+                let g = s.host().sheet_geometry(sheet).unwrap();
+                assert_eq!([3, 4, 5].map(|r| g.row_hidden(r)), [false, hidden, false]);
+            }).unwrap();
+            assert!(matches!(cell(1, 5).shown.provenance, Provenance::Calculated { .. }));
+            assert_eq!(cell(1, 5).shown.value.display(), total);
+            [3, 4, 5].map(|r| (cell(r, 2).input.clone(), cell(r, 2).shown.value.display().to_string()))
+        };
+        let before = read(true, "33");
+        select(&p, (2, 2), (2, 2));
+        press("Ctrl+C");
+        let text = held.borrow().clone().unwrap();
+        assert_eq!(text, "11\r\n");
+        select(&p, (3, 2), (3, 2));
+        press("Shift+ArrowDown");
+        assert_eq!(selected(&p), [Area(p.at(3, 2), p.at(5, 2))]);
+        if part == "ordinary" {
+            paste(&p, &text);
+        } else {
+            press("Ctrl+Alt+V");
+            dialog::poll(p.session);
+            assert_eq!(dialog::open(p.session), Some("paste-special"));
+            assert!(dialog::is_ready(p.session));
+            dialog::change(p.session, "paste.part", Value::Choice(Some(part.into())));
+            dialog::change(p.session, "paste.transpose", Value::Flag(Some(transpose)));
+            assert_eq!(dialog::state(p.session).unwrap().choice("paste.part"), Some(part));
+            dialog::accept(p.session).unwrap();
+            p.settle();
+            assert_eq!(dialog::open(p.session), None);
+        }
+        assert!(p.session.last_refusal().is_none());
+        let after = read(true, "33");
+        assert!(after.iter().all(|(_, v)| v == "11"));
+        press("Ctrl+z");
+        assert_eq!(read(true, "33"), before);
+        press("Ctrl+y");
+        assert_eq!(read(true, "33"), after);
+        let reopen = || {
+            let mut bytes = vec![];
+            p.host.with_session(SelectionCause::Open, |s| s.save_copy(&Default::default(), &mut bytes).unwrap());
+            p.session.open("Birds.xlsx".into(), bytes);
+            p.settle();
+        };
+        reopen();
+        assert_eq!(read(true, "33"), after);
+        filter(true);
+        assert_eq!(read(false, "33"), after);
+        enter(&p, 2, 4, "47");
+        let total = if after[1].0 == "11" { "105" } else { "141" };
+        let end = read(false, total);
+        reopen();
+        assert_eq!(read(false, total), end);
+        println!("{part}, transpose {transpose}: {end:?}, sum {total}");
+        let expected = [3, 4, 5].map(|r| if r == 4 && part == "ordinary" {
+            ("11".into(), "11".into())
+        } else {
+            ("=$D$2".into(), "47".into())
+        });
+        if end != expected { missed.push((part, transpose, end)); }
+    }
+    assert!(missed.is_empty(), "Paste did not reach the expected rows: {missed:?}");
+}
 RS
-run_case filtered_rules review_filtered_rules
+case ${2:-ordinary} in
+    ordinary) run_case filtered_rules review_filtered_rules ;;
+    theme) run_case filtered_rules review_theme_rows ;;
+    *) echo 'Choose ordinary or theme.' >&2; exit 2 ;;
+esac
