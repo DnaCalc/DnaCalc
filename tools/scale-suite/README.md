@@ -25,8 +25,9 @@ See the measurements and reproduction commands for
 [structured references in Excel tables](RECORDS.md),
 [extracting characters from shared text](EXTRACT.md),
 [implicit intersection and recalculation](IMPLICIT.md),
-[dependency levels around array formulas](LEVELS.md) and
-[LET bindings around a LAMBDA](CAPTURES.md).
+[dependency levels around array formulas](LEVELS.md),
+[LET bindings around a LAMBDA](CAPTURES.md) and
+[reading blanks near array formulas](REACH.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -1543,3 +1544,58 @@ The four-output cases isolate repeated calls from the cost of publishing
 a large spill. All cases check the A1 edit cycle 1 → 2 → 1 → 2. Use
 4 ≤ N ≤ 32,768 (16,384 for `cols`), 1 ≤ M ≤ 248, 1 ≤ J < M,
 1 ≤ K ≤ 4,096 and M × K ≤ 131,072.
+
+## Reading blanks near array formulas
+
+The `-ArrayReach` family varies N readers (`-Readers`) and M independent
+one-cell formulas (`-Inputs`). See [results and commands](REACH.md).
+
+```powershell
+./tools/scale-suite/run.ps1 -ArrayReach -Shapes 'read-array-right,read-array-left,literal-array-right,read-array-right-once' -Readers '8,32,128' -Inputs '4,32,128' -Runs 3 -Excel -Out target/reach
+./tools/scale-suite/run.ps1 -ArrayReach -Shapes 'is-cse-right-r64-here63,is-cse-right-r64-here64,is-cse-right-r64-away64' -Readers 1024 -Inputs '128,2048' -Runs 3 -Excel -Out target/reach-height
+```
+
+Use `operation-kind-position[-rR][-(here|away|spill)H][-audit|-wall|-fill|-once|-spreadKatL|-packKatL]`.
+The probe is the cell the readers test. It is empty unless the operation
+specifies a zero. Every reader in B must equal its row number plus A1
+through the edit cycle 1 → 2 → 1 → 2.
+
+| Operation | What the reader tests |
+| --- | --- |
+| `read`, `literal`, `calc` | Direct addition of an empty cell, a stored zero or a formula returning zero |
+| `blank`, `total`, `count` | ISBLANK, SUM or COUNTBLANK on the empty cell |
+| `indirect`, `offset`, `row` | INDIRECT of its address, OFFSET by zero or ROW |
+| `is`, `value`, `has` | ISFORMULA on the empty cell, stored zero or zero formula |
+| `text`, `shown` | FORMULATEXT on the empty cell with IFNA, or length of the formula `=0` |
+
+The M independent formulas return 1. They begin in E1 and occupy alternate
+columns, leaving room for a probe in each gap.
+
+* `plain`, `cse` and `array` store the same expression as ordinary,
+  legacy array and dynamic array formulas. `one` uses SEQUENCE(1).
+* `lower` puts the dynamic array formulas in row 2. `stack` puts them
+  in a single column. `tileK` uses K occupied columns and M/K rows.
+* `left` selects column D. `right` selects column 4 + 2M even when
+  the formulas are stacked. `pJ` selects the gap after occupied column
+  J. `xL` selects absolute column number L past all the formulas.
+  `rR` selects the row (default 1).
+* An additional array in C5 returns 1 through H. `hereH` uses a legacy
+  array (default H = 1). `awayH` moves it to another sheet. `spillH`
+  uses a dynamic SEQUENCE on the original sheet.
+* B1 also reads a check in C2 that verifies the two endpoints and the
+  additional array total. `audit` checks the sum of the entire block of
+  M formulas instead of its endpoints. `wall` stores a zero just past
+  the last occupied column in the first row of that block. `fill` puts
+  a zero after every formula. `once` computes A1 plus the probe test
+  once in C3 for all B readers.
+* With a probe at XFD1, `spreadKatL` puts K zeros in row L starting in
+  column 273, one every 16 columns. `packKatL` puts the same K zeros
+  side by side from column 273. Use 1–999 zeros, row 2–999, M ≤ 128
+  and zeros × N × M ≤ 2,097,152.
+
+Use N from 4 to 8,192, M from 1 to 4,096 and N × M up to 16,777,216.
+For `tileK`, K must divide M and be at most 999. J must be within the occupied
+column count. R and H are 1 to 4,096. The probe column is at most
+16,384 and must be beyond any added zeros. For dynamic one-cell
+formulas M is at most 512 (256 with `audit`), N × M at most 65,536
+and N × M × (probe column + probe row) at most 33,554,432.
