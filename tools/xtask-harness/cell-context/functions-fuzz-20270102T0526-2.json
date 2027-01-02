@@ -1,0 +1,3 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"fuzz-20270102T0526-2 0000":{"names":{},"sheets":[{"cells":{"B1":"0x3f9000000000006b"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=AMORDEGRC(14271.36,36585,36794,1427,B1,0.2,0)","function":"AMORDEGRC","id":"fuzz-20270102T0526-2 0000","layout":"fuzz-20270102T0526-2 0000","layout_sha":"5368afb6b8f5e3ce50479f8b156025934cded1c7d8393057573ffc9e49033355"}
+]}

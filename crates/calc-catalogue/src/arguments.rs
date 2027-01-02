@@ -126,12 +126,24 @@ pub fn refuses_a_blank_value(spelling: &str, index: usize, count: usize) -> bool
         "TOROW" | "TOCOL" | "CHOOSECOLS" | "CHOOSEROWS" | "TAKE" | "DROP" | "FILTER" | "WRAPROWS" | "WRAPCOLS" | "BYROW"
         | "BYCOL" => index == 0,
         "REDUCE" | "SCAN" => index == 1,
-        "FREQUENCY" | "PROB" | "CORREL" | "PEARSON" | "COVAR" | "COVARIANCE.P" | "COVARIANCE.S" | "SLOPE" | "INTERCEPT"
-        | "RSQ" | "STEYX" | "SUMX2MY2" | "SUMX2PY2" | "SUMXMY2" | "TTEST" | "T.TEST" | "FTEST" | "F.TEST" | "CHITEST"
-        | "CHISQ.TEST" => index < 2,
         "FORECAST" | "FORECAST.LINEAR" => index == 1 || index == 2,
-        _ => false,
+        "FREQUENCY" => index < 2,
+        _ => index < 2 && compares_two_lists(spelling),
     }
+}
+
+/// Whether `spelling` works on two lists side by side. Given a blank value it can't take
+/// ([`refuses_a_blank_value`]), such a function is the error of a cell given before it, where there is one:
+/// `=SUMXMY2(A1,IFERROR(B1,0))` and `=CORREL(A1,+B1)` are #N/A while A1 is #N/A and B1 blank. A range of two cells
+/// says nothing: `=CORREL(A1:A2,+B1)` is #VALUE! (Excel 16.0.20729, docs/reviews/smart-fuzzer/earlier-error.md).
+/// FREQUENCY is #VALUE! in both (engine case ms-histedit-priority).
+pub fn compares_two_lists(spelling: &str) -> bool {
+    matches!(
+        spelling,
+        "PROB" | "CORREL" | "PEARSON" | "COVAR" | "COVARIANCE.P" | "COVARIANCE.S" | "SLOPE" | "INTERCEPT"
+            | "RSQ" | "STEYX" | "SUMX2MY2" | "SUMX2PY2" | "SUMXMY2" | "TTEST" | "T.TEST" | "FTEST" | "F.TEST"
+            | "CHITEST" | "CHISQ.TEST" | "FORECAST" | "FORECAST.LINEAR"
+    )
 }
 
 /// Whether `spelling` returns an array: such a call reads what an operator worked out over an array
