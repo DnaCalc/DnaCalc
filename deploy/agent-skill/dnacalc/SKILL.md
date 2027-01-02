@@ -46,6 +46,7 @@ document on standard output. `dnacalc --help` lists all options.
 | calculate a file that a script wrote | `dnacalc recalc book.xlsx --out book.xlsx` |
 | check a file's saved values | `dnacalc diff book.xlsx` |
 | make a PDF or a picture | `dnacalc print book.xlsx --out book.pdf` |
+| show a list as a board of cards in lanes, or suggest another view | `dnacalc view list book.xlsx`, `dnacalc view set book.xlsx board.json --out new.xlsx --json`; read <https://dnacalc.com/help/board/index.md> and <https://dnacalc.com/help/views/index.md> first |
 | run a macro | `dnacalc run book.xlsm --macro Module1.Update --macro-level guarded --out new.xlsm --json` |
 
 ## Rules

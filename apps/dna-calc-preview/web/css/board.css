@@ -236,3 +236,69 @@
 .dna-board-figure { display: grid; grid-template-columns: 8rem 1fr auto auto; gap: 0.35rem; }
 .dna-board-figure input { min-width: 0; min-height: 1.75rem; }
 .dna-board-figure input[data-figure="formula"] { font-family: var(--dna-mono, monospace); font-size: 0.85rem; }
+
+/* Setting up a board: what it is for, and three questions. */
+.dna-board-when { display: flex; flex-wrap: wrap; gap: 0.4rem 2.5rem; max-width: 62rem; margin-bottom: 0.6rem; }
+.dna-board-when section { flex: 1 1 20rem; }
+.dna-board-start .dna-board-when h3 { margin: 0 0 0.2rem; font-size: 0.9rem; }
+.dna-board-when ul { margin: 0; padding-inline-start: 1.1rem; color: var(--dna-ink-2); }
+.dna-board-question { max-width: 68rem; margin-top: 1.2rem; }
+.dna-board-question > h3 { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0.2rem; font-size: 1rem; }
+.dna-board-question > h3 > b { display: grid; place-items: center; width: 1.45rem; height: 1.45rem; border-radius: 50%; background: var(--dna-accent-ink); color: var(--dna-paper); font-size: 0.8rem; }
+.dna-board-question > p { max-width: 42rem; margin: 0 0 0.6rem; color: var(--dna-ink-2); }
+.dna-board-looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.6rem; }
+.dna-workbook .dna-board .dna-board-look {
+    display: grid;
+    align-content: start;
+    gap: 0.15rem;
+    padding: 0.6rem 0.75rem;
+    border-radius: 7px;
+    text-align: start;
+    white-space: normal;
+}
+.dna-board-look small { color: var(--dna-ink-2); }
+.dna-board-look b { font-weight: 600; }
+.dna-board-look[data-board-fit="poor"] :is(strong, b, span) { color: var(--dna-ink-2); font-weight: 400; }
+.dna-workbook .dna-board :is(.dna-board-look, .dna-board-by button)[aria-checked="true"] { border-color: var(--dna-accent-ink); box-shadow: 0 0 0 1px var(--dna-accent-ink); }
+.dna-board-by { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+.dna-workbook .dna-board .dna-board-by button { min-height: 1.9rem; padding: 0.2rem 0.8rem; border-radius: 1rem; }
+.dna-board-by select { min-height: 1.9rem; }
+.dna-board-preview { display: flex; gap: 0.5rem; margin-top: 0.7rem; overflow-x: auto; }
+.dna-board-preview > div { display: grid; flex: 1 1 8rem; align-content: start; gap: 0.3rem; min-width: 7rem; max-width: 12rem; min-height: 6rem; padding: 0.5rem; border-radius: 6px; background: var(--dna-paper-2); }
+.dna-board-preview header { display: flex; gap: 0.4rem; font-size: 0.85rem; }
+.dna-board-preview header strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dna-board-preview header span { color: var(--dna-ink-2); }
+.dna-board-preview p { display: grid; margin: 0; padding: 0.3rem 0.4rem; border: 1px solid var(--dna-line); border-radius: 4px; background: var(--dna-paper); font-size: 0.8rem; overflow-wrap: anywhere; }
+.dna-board-preview small { color: var(--dna-ink-2); }
+.dna-board-preview i { height: 1.5rem; border: 1px solid var(--dna-line); border-radius: 4px; background: var(--dna-paper); }
+.dna-board-make { display: flex; flex-wrap: wrap; align-items: center; gap: 0.9rem; margin-top: 1.1rem; color: var(--dna-ink-2); }
+.dna-board-make > span { flex: 1; min-width: 14rem; max-width: 42rem; }
+.dna-workbook .dna-board .dna-board-primary { min-height: 2.1rem; padding: 0.3rem 1.2rem; border-color: var(--dna-accent-ink); background: var(--dna-accent-ink); color: var(--dna-paper); font-weight: 600; }
+.dna-board-point { margin-top: 0.7rem; color: var(--dna-ink-2); }
+.dna-board-point summary { cursor: pointer; }
+.dna-board-point input { min-height: 1.75rem; width: 12rem; }
+.dna-board-point p { max-width: 42rem; margin: 0.3rem 0 0; }
+.dna-workbook .dna-board .dna-board-point button { min-height: 1.75rem; padding: 0.2rem 0.7rem; }
+
+/* What a conditional format makes of a field, values that can be changed above the lanes, and rows of other lists. */
+.dna-board-card dd.dna-board-rule { position: relative; display: flex; justify-content: end; align-items: center; gap: 0.3rem; min-height: 1.1em; padding: 0 0.3rem; border-radius: 3px; overflow: hidden; }
+.dna-board-rule > i { position: absolute; inset-block: 1px; opacity: 0.45; }
+.dna-board-rule > b { position: relative; width: 0.85rem; height: 0.85rem; background: center / contain no-repeat; }
+.dna-board-rule > span { position: relative; }
+.dna-workbook .dna-board .dna-board-entry { max-width: 100%; padding: 0 0.15rem; border: 0; border-bottom: 1px dashed var(--dna-accent-ink); border-radius: 0; background: transparent; color: inherit; font: inherit; text-align: inherit; }
+.dna-workbook .dna-board .dna-board-entry:focus { border-bottom-style: solid; background: var(--dna-paper-2); }
+.dna-board-band .dna-board-figures { margin-inline-start: 0.1rem; font-weight: 400; }
+.dna-board-offers { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.dna-workbook .dna-board .dna-board-offers button { min-height: 1.6rem; padding: 0.1rem 0.6rem; border-radius: 1rem; }
+.dna-board-figure { grid-template-columns: 8rem 1fr auto auto auto; }
+.dna-row-belongs { display: grid; gap: 0.3rem; padding-top: 0.5rem; border-top: 1px solid var(--dna-line); }
+.dna-row-belongs header { display: flex; gap: 0.5rem; }
+.dna-row-belongs :is(header span, small, th) { color: var(--dna-ink-2); font-weight: 400; }
+.dna-row-belongs table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+.dna-row-belongs th { padding: 0.1rem 0.3rem; text-align: start; }
+.dna-row-belongs td { padding: 0.15rem 0.3rem; border-top: 1px solid var(--dna-line); overflow-wrap: anywhere; }
+.dna-row-belongs tr { cursor: pointer; }
+.dna-row-belongs td button { padding: 0; border: 0; background: none; color: var(--dna-accent-ink); font: inherit; text-align: start; cursor: pointer; }
+.dna-row-belongs > button { justify-self: start; }
+.dna-board-start a { color: var(--dna-accent-ink); }
+.dna-board-looks + .dna-board-looks:not(:empty), .dna-board-looks + details { margin-top: 0.625rem; }

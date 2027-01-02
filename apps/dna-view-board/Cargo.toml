@@ -12,6 +12,7 @@ portability = "portable"
 [dependencies]
 calc-skin = { path = "../../crates/calc-skin" }
 dna-formula-ui = { path = "../dna-formula-ui" }
+dna-grid = { path = "../dna-grid" }
 dna-kit = { path = "../dna-kit" }
 leptos = { version = "=0.8.19", default-features = false, features = ["csr"] }
 serde = { version = "=1.0.229", features = ["derive"] }
@@ -25,7 +26,6 @@ wasm-bindgen-test = "=0.3.67"
 any_spawner = { version = "=0.3.0", features = ["futures-executor"] }
 calc-host = { path = "../../crates/calc-host" }
 calc-skin-host = { path = "../../crates/calc-skin-host" }
-dna-grid = { path = "../dna-grid" }
 dna-shell = { path = "../dna-shell" }
 dna-view-app = { path = "../dna-view-app" }
 dna-view-board = { path = "../dna-view-board" }

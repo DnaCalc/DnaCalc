@@ -55,6 +55,7 @@ mod mounts;
 pub mod serve;
 mod skin;
 mod tui;
+mod view;
 
 use serde_json::{Value, json};
 use std::io::Write;
@@ -76,6 +77,8 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
   skin blocks                                        list the blocks a page can place
   skin catalogue                                     print the catalogue of blocks, commands and panels
   skin schema <dna.view/1|dna.arrangement/1|dna.skin/1|dna.page/1>   print a document's JSON Schema
+  view list <book>                                   print the boards, What-if models and maps that a workbook keeps
+  view set <book> <view.json> --out <file>           put one in, or change the one of that name: {\"view\":\"board\",\"name\":\"Jobs\",\"body\":{...}}
   recalc <book> [--out <file>]            recalculate; save the result with --out,
                                           whose name says the format: .xlsx and .xltx hold no macros, .xlsm does
   diff   <book> [--cells]                 recalculate; compare every formula cell, and the cells its result fills, with the file's cached values
@@ -364,6 +367,9 @@ pub fn run(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
             }
             (json, false, report, 0)
         })
+    } else if args.first().is_some_and(|command| command == "view") {
+        // What a view keeps is a JSON document: there is no other way to print it.
+        view::run(&args[1..]).map(|report| (true, false, report, 0))
     } else {
         parse(args).and_then(|cli| {
             if cli.sandbox {

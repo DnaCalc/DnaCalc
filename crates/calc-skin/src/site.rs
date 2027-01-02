@@ -78,10 +78,14 @@ pub enum SitePage {
     AddinsGuide,
     /// Where DNA Calc differs from Excel, and what a person can choose about it.
     CompatibilityGuide,
+    /// When each view helps, and how to set it up.
+    ViewsGuide,
+    /// How a board works.
+    BoardGuide,
 }
 
 impl SitePage {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 17] = [
         Self::Home,
         Self::Views,
         Self::Automation,
@@ -97,6 +101,8 @@ impl SitePage {
         Self::MacrosGuide,
         Self::AddinsGuide,
         Self::CompatibilityGuide,
+        Self::ViewsGuide,
+        Self::BoardGuide,
     ];
 
     /// The path on the content host, starting and ending with `/`.
@@ -117,6 +123,8 @@ impl SitePage {
             Self::MacrosGuide => "/help/macros/",
             Self::AddinsGuide => "/help/add-ins/",
             Self::CompatibilityGuide => "/help/compatibility/",
+            Self::ViewsGuide => "/help/views/",
+            Self::BoardGuide => "/help/board/",
         }
     }
 
