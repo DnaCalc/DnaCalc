@@ -22,6 +22,57 @@
     return (style & 2 ? "italic " : "") + (style & 1 ? "bold " : "") + size + "px " + (FACES[face] || FACE);
   }
 
+  // DNA Calc's own windows are written in Segoe UI. A desktop's theme can have another font for them (--dna-ui-font), and
+  // a workbook's forms keep theirs. The theme's font is drawn smaller where its letters are higher or wider, because the
+  // places in our windows are made for Segoe UI.
+  var theme = { family: "", fit: 1, font: null, widths: null, of: null };
+  function themed() {
+    var family = getComputedStyle(document.documentElement).getPropertyValue("--dna-ui-font").trim();
+    var name = family && [family, (window.__dnacalcHostDesktop || {}).letters || 0].join();
+    if (theme.name === name) { return theme; }
+    theme = { name: name, family: family, fit: 1, font: null, widths: null, of: null };
+    if (!family) { return theme; }
+    theme.font = function (style, size) {
+      return (style & 2 ? "italic " : "") + (style & 1 ? "bold " : "") + size + "px " + family + ", " + FACES[OWN];
+    };
+    var canvas = document.createElement("canvas").getContext("2d");
+    canvas.fontKerning = "none";
+    function sizes(font) {
+      canvas.font = font;
+      var line = canvas.measureText("The quick brown fox jumps over the lazy dog 0123456789");
+      return [line.fontBoundingBoxAscent + line.fontBoundingBoxDescent, line.width];
+    }
+    var own = sizes(fontOf(OWN, 0, 1000)), its = sizes(theme.font(0, 1000));
+    theme.fit = Math.min(1, Math.max(own[0], 1330) / its[0], 1.12 * own[1] / its[1]);
+    return theme;
+  }
+  // The letter widths for our own windows, and a name for them that changes when they do.
+  function ownWidths() {
+    var widths = letterWidths(), theme = themed();
+    if (!theme.family) { return widths; }
+    if (theme.of !== widths) {
+      var canvas = document.createElement("canvas").getContext("2d"), tables = widths.tables.slice();
+      canvas.fontKerning = "none";
+      var mine = [0, 1, 2, 3].map(function (style) {
+        canvas.font = theme.font(style, 1000);
+        return tables.push(numbersOf(canvas, theme.fit)) - 1;
+      });
+      theme.widths = { ranges: widths.ranges, tables: tables, faces: widths.faces.map(function (face) { return face[0] === OWN ? [OWN, mine] : face; }) };
+      theme.of = widths;
+    }
+    return theme.widths;
+  }
+  function ownLetters() { return themed().name; }
+  function numbersOf(canvas, fit) {
+    function part(number) { return Math.round(number * 10 * fit); }
+    var line = canvas.measureText("Hg");
+    var numbers = [part(line.fontBoundingBoxAscent), part(line.fontBoundingBoxDescent), part(canvas.measureText("\u4e00").width)];
+    RANGES.forEach(function (range) {
+      for (var code = range[0]; code <= range[1]; code++) { numbers.push(part(canvas.measureText(String.fromCharCode(code)).width)); }
+    });
+    return numbers;
+  }
+
   // The width of each letter: the runtime lays text out with them. Numbers are ten-thousandths of
   // the font size. Faces and styles that this computer draws alike share a table. Measuring every letter
   // of every face takes seconds, and one text in every font still half a second, because the computer reads
@@ -53,11 +104,7 @@
         marks[face] = markOf(face);
         of[face] = [0, 1, 2, 3].map(function (style) {
           canvas.font = fontOf(face, style, 1000);
-          var line = canvas.measureText("Hg");
-          var numbers = [part(line.fontBoundingBoxAscent), part(line.fontBoundingBoxDescent), part(canvas.measureText("\u4e00").width)];
-          RANGES.forEach(function (range) {
-            for (var code = range[0]; code <= range[1]; code++) { numbers.push(part(canvas.measureText(String.fromCharCode(code)).width)); }
-          });
+          var numbers = numbersOf(canvas, 1);
           var words = numbers.join();
           if (!known.has(words)) { known.set(words, tables.push(numbers) - 1); }
           return known.get(words);
@@ -166,7 +213,8 @@
   // Shows a form, `width` by `height` points large. Each pixel of the canvas is one of the screen: the canvas is
   // a whole number of them, and the margins make up for what the form has more or less. `redraw` is called when
   // the form has to be shown again.
-  function show(canvas, state, pictures, redraw) {
+  // `own`: one of DNA Calc's own windows, in the font of the desktop's theme where that has one.
+  function show(canvas, state, pictures, redraw, own) {
     var ratio = window.devicePixelRatio || 1, scale = ZOOM * ratio;
     var width = Math.round(state.width * scale), height = Math.round(state.height * scale);
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
@@ -174,14 +222,14 @@
     canvas.style.height = height / ratio + "px";
     canvas.style.marginRight = state.width * ZOOM - width / ratio + "px";
     canvas.style.marginBottom = state.height * ZOOM - height / ratio + "px";
-    draw(canvas, state.steps, scale, pictures);
+    draw(canvas, state.steps, scale, pictures, own ? themed() : null);
     keepSharp(canvas, redraw);
   }
 
   // Everything is drawn in pixels of the screen, and what has straight edges begins and ends at whole ones.
   // Without `alpha` the browser gives letters the same colored edges as the page's own text; a form fills all
   // of its canvas.
-  function draw(canvas, steps, scale, pictures) {
+  function draw(canvas, steps, scale, pictures, theme) {
     var c = canvas.getContext("2d", { alpha: false });
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.fontKerning = "none";
@@ -275,7 +323,7 @@
       text: function (text, x, base, size, color, key, font) {
         // Letters stand on a whole pixel, as in the page's own text.
         var left = Math.round(px(x)), foot = Math.round(py(base)), high = size * now.sy, stretch = now.sx / now.sy;
-        c.font = fontOf(font[0], font[1], high);
+        c.font = theme && theme.font && font[0] === OWN ? theme.font(font[1], high * theme.fit) : fontOf(font[0], font[1], high);
         c.fillStyle = color;
         if (Math.abs(stretch - 1) < 0.001) { c.fillText(text, left, foot); }
         else {
@@ -619,5 +667,5 @@
     function paint() { show(canvas, shown, pictures, paint); }
   }
 
-  window.__dnacalcCalcForms = { letterWidths: letterWidths, followLetters: followLetters, open: open, show: show };
+  window.__dnacalcCalcForms = { letterWidths: letterWidths, ownWidths: ownWidths, ownLetters: ownLetters, followLetters: followLetters, open: open, show: show };
 })();

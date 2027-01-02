@@ -34,12 +34,40 @@ in its name, its packaging and its presentation page.
   itself light and has white text on blue.
 - Omarchy's super-themes (version 4.7, not released on 2 January 2027) are one file, `theme.toml`. Omarchy writes `colors.toml` and
   `shell.toml` from it when the theme is set ([theming.md](https://github.com/omacom/omarchy/blob/quattro/docs/theming.md#themetoml)),
-  so their colors arrive as any theme's do. Omarchy draws the title bars of floating windows itself. What DNA Calc does not take yet is in
-  `shell.toml`: the font and the borders of controls, menus and panels.
+  so their colors arrive as any theme's do. For the title bars of floating windows see "The title bar" below.
+
+### Font and edges
+
+From the theme's `shell.toml` (`apps/dna-calc-desktop/src/desktop_shell.rs`), again at each change of theme:
+
+- The font of the desktop's menus (`[font]`) writes everything of DNA Calc's own outside the cells and the formula bar. A theme can bring the file;
+  the page opens it from the message with the theme. Letters that are higher or wider than Segoe UI's are drawn smaller, because the places in
+  DNA Calc's windows are made for that font (`web/calcforms.js`, `themed`). Workbook forms (UserForms) keep the fonts of their author.
+- The ground of its menus (`[popups] background`) is the ground of ribbon and panels, where the theme's text reads on it.
+- The edges of buttons, pressed buttons, fields and menus (`[controls]`, `[popups]`): a line, or light and shade as in
+  Omarchy 95. CalcForms draws them (`OxUseLook`). On a desktop with round corners light and shade become a line, as Omarchy does it.
+- Omarchy writes a `shell.toml` for every theme. What only repeats its template is no wish of the theme, and DNA Calc keeps its own look.
+- Edges made for menus that are light in a dark theme (Bound) are left out. Gradients, textures and pictures are not taken.
 - The order is: the look of the view, then what the person set under Colors and spacing, then the desktop, then DNA Calc's own.
 - A cell with a fill keeps its colors. On a dark worksheet black text without a fill takes the theme's text color, and another color
   that would not read there its nearest lighter shade (`apps/dna-grid/src/ink.rs`). The file does not change.
 - Customize, "Use the desktop's colors" turns it off and on.
+
+### The title bar
+
+DNA Calc draws its own title bar, with commands, the workbook's name, Views and search in it. A window has one bar, and it is ours:
+
+- Omarchy puts a bar over each floating window (its plugin `omarchy-hyprland-titlebars`). DNA Calc asks Hyprland, for its own windows only,
+  to leave that bar off: the window rule `hyprbars:no_bar`, sent over Hyprland's socket at the start and after each reading of its settings.
+  Nothing is written to the person's settings (`calc-platform-desktop`, `window/gtk/desktop.rs`, `draw_own_title_bar`).
+- While the window floats, our bar moves it, a double click makes it large and small again, and the bar has the buttons that the theme
+  lists, on the side the theme puts them (`apps/dna-calc-desktop/src/title-bar.js`). They do what Omarchy's buttons do, "tile" included.
+  In a row of tiles there are no buttons, as Omarchy has none there.
+- A super-theme's `[windows.titlebar]` in `theme.toml` gives the bar its colors, active and inactive, its picture, its font and the
+  pictures of its buttons (`apps/dna-calc-desktop/src/desktop_bar.rs`). The bar stays 40 pixels high and keeps its order.
+  Where the theme puts a plate under the title (Omac OS 9, Omiga Workbench), the picture fills the bar's free room only.
+- If Hyprland doesn't take the rule, Omarchy's bar stays and ours has no buttons.
+- Other desktops keep their own title bar.
 
 ### The small form
 

@@ -3,7 +3,7 @@
 use super::App;
 use crate::desktop_look::{Theme, current_folder};
 use calc_platform_desktop::{WebView, desktop};
-use std::{cell::RefCell, path::PathBuf, rc::Rc};
+use std::{cell::{Cell, RefCell}, path::PathBuf, rc::Rc};
 
 /// The mark of a message with a new theme (`web/desktop-bridge.js`).
 const LOOK: &str = "desktop:look:";
@@ -33,6 +33,7 @@ pub(super) fn before_the_page(web: &WebView) -> Result<(), String> {
 /// Sends each new theme to the page, for as long as the answer is held.
 pub(super) fn follow(app: &Rc<App>) -> Option<desktop::FolderWatch> {
     let app = Rc::downgrade(app);
+    let windows_of = app.clone();
     let last = RefCell::new(theme());
     let look = Rc::new(move || {
         // A theme that is being replaced is not there for a moment.
@@ -48,7 +49,20 @@ pub(super) fn follow(app: &Rc<App>) -> Option<desktop::FolderWatch> {
         }
     });
     let anew = look.clone();
-    desktop::on_settings_read(move || anew());
+    let leaves_bar = Cell::new(desktop::draw_own_title_bar());
+    let bars = move |leaves_bar: bool| {
+        for window in windows_of.upgrade().iter().flat_map(|app| app.open_windows()) {
+            window.shell.look_at_desktop(leaves_bar);
+        }
+    };
+    bars(leaves_bar.get());
+    desktop::on_change(move |change| {
+        if change == desktop::Change::Settings {
+            leaves_bar.set(desktop::draw_own_title_bar());
+            anew();
+        }
+        bars(leaves_bar.get());
+    });
     desktop::watch_folder(&themes()?, move || look())
         .inspect_err(|why| eprintln!("dna-calc-desktop: the desktop's theme is not followed: {why}"))
         .ok()

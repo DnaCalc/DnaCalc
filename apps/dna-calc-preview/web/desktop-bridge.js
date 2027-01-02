@@ -46,14 +46,32 @@
       try { window.localStorage.setItem(FOLLOW, follows ? "on" : "off"); } catch (error) { /* For this window only. */ }
       hostDesktop.wear();
     };
+    // A font that the theme brings with it. The page shows itself before it has read the font, and once more then.
+    var font = null;
+    function bring(wanted) {
+      if (font && wanted && font.data === wanted.data) { return; }
+      if (font) { document.fonts.delete(font.face); }
+      font = null;
+      if (!wanted) { return; }
+      var mine = font = { data: wanted.data, face: new FontFace(wanted.family, decode(wanted.data).buffer) };
+      mine.face.load().then(function () {
+        if (font !== mine) { return; }
+        document.fonts.add(mine.face);
+        hostDesktop.letters = (hostDesktop.letters || 0) + 1;
+        window.dispatchEvent(new Event("dnacalc-look"));
+      }, function (why) { console.warn("The font of the desktop's theme: " + why); });
+    }
     hostDesktop.wear = function () {
       var root = document.documentElement, look = hostDesktop.follows() ? hostDesktop.look : null;
+      bring(look && look.font);
       if (look) {
         root.style.cssText = look.style;
         root.setAttribute("data-dna-theme", look.base);
+        if (look.bar) { root.setAttribute("data-dna-theme-bar", look.bar); } else { root.removeAttribute("data-dna-theme-bar"); }
       } else if (wears) {
         root.style.cssText = "";
         root.removeAttribute("data-dna-theme");
+        root.removeAttribute("data-dna-theme-bar");
       }
       wears = Boolean(look);
       window.dispatchEvent(new Event("dnacalc-look"));

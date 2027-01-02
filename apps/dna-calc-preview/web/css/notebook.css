@@ -32,7 +32,7 @@
     border-block-end-width: 2px;
     border-radius: 4px;
     background: var(--dna-paper-2);
-    font: .85em/1.5 system-ui, sans-serif;
+    font: .85em/1.5 var(--dna-ui-font, system-ui), sans-serif;
     white-space: nowrap;
 }
 
@@ -142,7 +142,7 @@
 .dna-notebook-cell:not([data-notebook-output-name]) > header:has(.dna-notebook-name) { grid-column: 3; justify-self: end; z-index: 1; visibility: hidden; }
 .dna-notebook-cell:not([data-notebook-output-name]):is(:hover, .dna-notebook-selected) > header:has(.dna-notebook-name) { visibility: visible; }
 .dna-notebook-cell:not([data-notebook-output-name]) > header::after { display: none; }
-.dna-workbook .dna-notebook .dna-notebook-name::placeholder { color: var(--dna-ink-3); font: .8rem/1.5 system-ui, sans-serif; }
+.dna-workbook .dna-notebook .dna-notebook-name::placeholder { color: var(--dna-ink-3); font: .8rem/1.5 var(--dna-ui-font, system-ui), sans-serif; }
 
 .dna-notebook-cell > .dna-notebook-input, .dna-notebook-cell > .dna-notebook-empty { grid-column: 3; grid-row: 1; }
 .dna-notebook-cell > .dna-notebook-meta { grid-column: 4; grid-row: 1; display: flex; gap: var(--dna-gap-2); align-items: baseline; padding-inline: var(--dna-gap-2); }
@@ -151,7 +151,7 @@
     border: 0;
     background: none;
     color: var(--dna-ink-3);
-    font: .75rem/1.5 system-ui, sans-serif;
+    font: .75rem/1.5 var(--dna-ui-font, system-ui), sans-serif;
     cursor: pointer;
 }
 .dna-workbook .dna-notebook .dna-notebook-meta button:first-child:not(.dna-notebook-kind) { color: var(--dna-accent-ink); }
@@ -226,7 +226,7 @@
     border: 0;
     background: none;
     color: var(--dna-ink-2);
-    font: .78rem/1.35rem system-ui, sans-serif;
+    font: .78rem/1.35rem var(--dna-ui-font, system-ui), sans-serif;
     cursor: pointer;
 }
 .dna-workbook .dna-notebook :is(.dna-notebook-toolbar, .dna-notebook-insert) button:hover { color: var(--dna-accent-ink); background: var(--dna-accent-soft); }

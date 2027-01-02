@@ -17,7 +17,7 @@
     height: 100dvh;
     background: var(--dna-bg);
     color: var(--dna-ink);
-    font: 0.875rem / 1.4 system-ui, sans-serif;
+    font: 0.875rem / 1.4 var(--dna-ui-font, system-ui), sans-serif;
 }
 .dna-book-mast, .dna-book-deck, .dna-book-bridge,
 .dna-book-sheets, .dna-book-strip {
@@ -52,6 +52,40 @@
    menu or card: a paler part is a layer of its own, and what it opened would lie under the ribbon. */
 :root[data-dna-inactive] .dna-book-mast > :not(.dna-view-menu, .dna-book-divider, :has([aria-expanded="true"], [role="menu"])),
 :root[data-dna-inactive] .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item { opacity: 0.6; }
+/* On Omarchy the bar looks as the title bars of the desktop's theme do (apps/dna-calc-desktop/src/desktop_bar.rs). Its
+   picture is the same all the way along, and as high as the bar. Where the theme puts a plate under the title, its picture
+   is too busy for text, and fills the free room only. */
+:root[data-dna-theme-bar] .dna-book-mast {
+    --dna-chrome: var(--dna-bar);
+    --dna-chrome-2: var(--dna-bar-2);
+    --dna-chrome-ink: var(--dna-bar-ink);
+    --dna-chrome-ink-2: var(--dna-bar-ink);
+    background: var(--dna-bar-image, none) 0 0 / 8px 100% repeat-x var(--dna-bar-ground);
+    font-family: var(--dna-bar-font, system-ui), var(--dna-ui-font, system-ui), sans-serif;
+}
+/* The quick buttons are drawn on a ground of one color. Over the picture only their signs show. */
+:root[data-dna-theme-bar] .dna-book-mast .dna-quick-access canvas { mix-blend-mode: var(--dna-bar-blend); }
+:root[data-dna-theme-bar=plate] .dna-book-mast { background: var(--dna-bar); }
+:root[data-dna-theme-bar=plate] .dna-book-mast::after { content: ""; order: 1; flex: 1 1 1.5rem; align-self: stretch; margin-inline: var(--dna-gap-1); background: var(--dna-bar-image, none) 0 0 / 8px 100% repeat-x; }
+:root[data-dna-theme-bar=plate] .dna-book-mast > :is(.dna-view-menu, .dna-view-menu ~ *) { order: 2; }
+:root[data-dna-theme-bar=plate] .dna-book-mast > .dna-view-menu { margin-inline-start: 0; padding-inline-start: 0; }
+:root[data-dna-theme-bar][data-dna-inactive] .dna-book-mast {
+    --dna-chrome-ink: var(--dna-bar-ink-away);
+    background: var(--dna-bar-image-away, none) 0 0 / 8px 100% repeat-x var(--dna-bar-ground-away);
+}
+:root[data-dna-theme-bar=plate][data-dna-inactive] .dna-book-mast { background: var(--dna-bar-ground-away); }
+:root[data-dna-theme-bar=plate][data-dna-inactive] .dna-book-mast::after { background-image: var(--dna-bar-image-away, none); }
+:root[data-dna-theme-bar][data-dna-inactive] .dna-book-mast > *, :root[data-dna-theme-bar][data-dna-inactive] .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item { opacity: 1; }
+/* The window's buttons there, which apps/dna-calc-desktop/src/title-bar.js puts over the bar's ends. */
+:root[data-dna-own-bar] .dna-workbook > .dna-book-mast { padding-inline-start: calc(var(--dna-window-buttons-left, 0px) + var(--dna-gap-3)); }
+.dna-window-buttons { position: fixed; z-index: 60; inset-block-start: 0; display: flex; block-size: var(--dna-window-top); padding-inline: 6px; color: var(--dna-bar-ink, var(--dna-chrome-ink)); }
+.dna-window-buttons[data-side=left] { inset-inline-start: 0; }
+.dna-window-buttons[data-side=right] { inset-inline-end: 0; flex-direction: row-reverse; }
+.dna-window-buttons > button { display: grid; place-items: center; inline-size: calc(var(--size) + 8px); block-size: 100%; margin: 0; padding: 0; border: 0; background: var(--image, none) center / auto var(--size) no-repeat; color: inherit; }
+.dna-window-buttons > button > svg { inline-size: var(--size); block-size: var(--size); fill: none; stroke: currentColor; stroke-width: 1.2; }
+:root[data-dna-inactive] .dna-window-buttons > button { background-image: var(--image-away, var(--image, none)); }
+.dna-window-buttons > button:hover { background-image: var(--image-under, var(--image, none)) !important; }
+.dna-window-buttons > button:has(svg):hover { background-color: color-mix(in srgb, currentColor 16%, transparent); }
 /* A window in which nothing opens can still be moved. */
 :root[data-dna-own-bar] .dna-workbook[data-closed] > .dna-book-mast > :not(.dna-book-logo, .dna-book-program) { display: none; }
 /* A newer version waits: the one thing in the title bar that stands out. */
@@ -142,11 +176,13 @@
 .dna-workbook :is(button, input, .dna-book-formula), .dna-workbook .dna-page select {
     font: inherit;
     border: 1px solid var(--dna-line);
+    /* A desktop's theme can have raised and sunken edges (apps/dna-strand/src/desktop.rs). */
+    border-color: var(--dna-edge-field-sides, var(--dna-line));
     border-radius: var(--dna-radius-chip);
     color: var(--dna-ink);
     background: var(--dna-paper);
 }
-.dna-workbook button { cursor: pointer; padding: 0 var(--dna-gap-2); }
+.dna-workbook button { border-color: var(--dna-edge-button-sides, var(--dna-line)); cursor: pointer; padding: 0 var(--dna-gap-2); }
 .dna-workbook button:hover { background: var(--dna-paper-2); }
 /* The title bar's own buttons are part of the bar. What opens from it is paper again. */
 .dna-workbook .dna-book-mast button { border-color: transparent; background: none; color: inherit; }
@@ -1917,7 +1953,7 @@ details > .dna-agent-rules legend { display: none; }
 .dna-steps { margin: 0; padding-inline-start: 24px; max-block-size: 40vh; overflow-y: auto; }
 .dna-steps:empty { display: none; }
 .dna-notice-foot { display: flex; align-items: center; justify-content: space-between; }
-.dna-ribbon-flyout { position: absolute; inset-block-start: 100%; z-index: 30; inline-size: max-content; padding: 2px; border: 1px solid var(--dna-line); background: var(--dna-bg); box-shadow: 0 4px 12px rgb(0 0 0 / 0.2); }
+.dna-ribbon-flyout { position: absolute; inset-block-start: 100%; z-index: 30; inline-size: max-content; padding: 2px; border: 1px solid var(--dna-line); border-color: var(--dna-edge-popup-sides, var(--dna-line)); background: var(--dna-bg); box-shadow: 0 4px 12px rgb(0 0 0 / 0.2); }
 .dna-ribbon-flyout[data-side=start] { inset-inline-start: 0; }
 .dna-ribbon-flyout[data-side=end] { inset-inline-end: 0; }
 /* A low window has no room for three lines (LOW_WINDOW in command_bar.rs). */

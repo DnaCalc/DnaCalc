@@ -25,9 +25,6 @@ pub(crate) type Result<T> = std::result::Result<T, String>;
 /// After this many steps, minutes of work, a call of the forms library fails rather than hold the page for good.
 const MOST_STEPS: u64 = 10_000_000_000;
 
-/// The radius of the corners of buttons and fields, in points.
-const CORNER: f64 = 2.25;
-
 struct Quiet;
 impl HostCallbacks for Quiet {
     fn on_msg_box(&self, _: &str, _: i32) -> i32 {
@@ -56,6 +53,8 @@ thread_local! {
     static SHAPER: RefCell<SharedShaper> = RefCell::new(Arc::new(PageLetters));
     #[cfg(feature = "page")]
     static READY: ArcRwSignal<bool> = ArcRwSignal::new(false);
+    #[cfg(feature = "page")]
+    static LETTERS: ArcRwSignal<u32> = ArcRwSignal::new(0);
 }
 
 /// Measure text with `shaper` in place of the page's letters. For a program that draws forms in windows of its own,
@@ -72,6 +71,20 @@ fn shaper() -> SharedShaper {
 #[cfg(feature = "page")]
 pub fn ready() -> bool {
     READY.with(Clone::clone).get()
+}
+
+/// The page writes our windows with other letters from now on: what was placed by the size of its text is placed anew.
+#[cfg(all(target_arch = "wasm32", feature = "page"))]
+pub(crate) fn letters_changed() {
+    use leptos::prelude::Update as _;
+    LETTERS.with(|letters| letters.update(|letters| *letters += 1));
+}
+
+/// A number that changes with the page's letters. Tracked like a signal.
+#[cfg(feature = "page")]
+pub(crate) fn letters() -> u32 {
+    use leptos::prelude::GetUntracked as _;
+    LETTERS.with(|letters| if leptos::reactive::graph::Observer::get().is_some() { letters.get() } else { letters.get_untracked() })
 }
 
 /// Compile the library now, which holds the page for a moment.
@@ -117,6 +130,8 @@ const BELOW_LINES: f64 = 1.5;
 
 /// The width and height of a text in points, broken into lines no wider than `wrap`. A label this large shows all of it.
 pub fn text_size(text: &str, bold: bool, wrap: Option<f64>) -> (f64, f64) {
+    #[cfg(feature = "page")]
+    letters();
     let key = TextKey {
         font: FontFace::id(FONT, u8::from(bold)),
         size_milli_pt: (FONT_SIZE * 1000.0) as _,
@@ -216,7 +231,8 @@ impl Runtime {
             look.pressed_button,
         ];
         let mut list: Vec<String> = colors.iter().map(u32::to_string).collect();
-        list.push(((CORNER * 10.0) as u32).to_string());
+        list.push(look.corner.to_string());
+        list.extend(look.edges.iter().map(i32::to_string));
         self.look.set(look);
         self.call("Look", &[text(&list.join(","))]).map(drop)
     }
