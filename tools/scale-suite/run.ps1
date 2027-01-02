@@ -608,7 +608,10 @@ foreach($sample in 1..$Runs){
         }
         if($LineScan){
             $job.lineScan=$true
-            if($point.shape -clike 'fact-*'){
+            if($point.shape -clike 'list-*'){
+                $job.anchors=if($point.shape -match '-(once|map)-'){1}else{$point.rows}
+                $job.helpers=[int]($point.shape -match '-rule-')
+            }elseif($point.shape -clike 'fact-*'){
                 $job.anchors=Get-FactCount $point.shape $point.rows $point.cols
             }elseif($point.shape -match '^(probe|chain)-'){
                 $job.helpers=$job.optional=(Get-LineCount $point.shape)+[int]$point.shape.StartsWith('chain-')

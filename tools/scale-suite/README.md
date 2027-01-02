@@ -39,6 +39,7 @@ See the measurements and reproduction commands for
 [forecasts over shared history](FIT.md),
 [choosing among alternatives](CHOICES.md),
 [reading formula metadata](FACTS.md),
+[database functions and the last used row](LIST-SCAN.md),
 [spill placement and line scans](LINES.md),
 [occupied ranges beside a dynamic array](OCCUPANCY.md),
 [dynamic reads beside fixed references](FOOTPRINT.md),
@@ -2031,6 +2032,43 @@ to 8,192. With live or mixed data, cap M at 8,192 and the number of
 B formulas times M at 1,048,576. The spill and shrink layouts
 also cap M at 8,192. For pair, twice, double, turn, bytwo and byboth,
 cap N at 16,384. See [results and commands](FACTS.md).
+
+## Database functions and the last used row
+
+[Results and commands](LIST-SCAN.md) · [Generator](list-scan.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -LineScan -Shapes 'list-rows-step256,list-field-step256,list-rows-down,list-rows-step256-away' -Readers '64,1024' -Inputs '32,2048' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -LineScan -Shapes 'list-rows-pack16,list-rows-tile16,list-map-tile16,list-once-tile16' -Readers 512 -Inputs '256,2048' -Runs 3 -Excel
+```
+
+For `list-OP-LAYOUT[-away]`, N (`-Readers`) counts answers on Sheet1
+and M (`-Inputs`) counts unrelated numeric cells on Ledger. Use
+`-away` to move them to Spare at the same addresses. Both sheets
+always contain 1 in IG1048576, so their last used row and column
+stay fixed. The database on Ledger has a heading in C1, one number
+in C2 and two blank records. E1 repeats the heading and E2 is empty.
+B1 through BN on Sheet1 must equal the row number plus A1 as A1
+changes from 1 to 2, back to 1 and again to 2.
+
+* `rows` uses DCOUNT without a field. `all` uses DCOUNTA without a
+  field. Both count three records. `field` names field 1 in DCOUNT
+  and `sum` uses DSUM on that field. Both return one.
+* `short` ends the database at C2. `one` ends it at C3. `filled`
+  fills C3 and C4 with ones. `match` uses E2 = 1 to reject blank
+  rows. `rule` uses DSUM with the computed criterion `=C2>0` in F2
+  below a blank heading.
+* `switch` uses the omitted field at A1 = 1 and field 1 at A1 = 2.
+  `reverse` exchanges the branches. `once` adds a single DCOUNT
+  difference to SEQUENCE. `map` calls DCOUNT inside MAP.
+* `down` fills H65 onward. `stepS` uses H at rows 64 + S, 64 + 2S,
+  and so on. S ranges from 1 to 999. `pack4` and `pack16` put 4 or
+  16 values per row beginning in column A, every 256 rows from row
+  320. `tile4` and `tile16` keep those rows and put 16 columns
+  between consecutive starting positions (A, Q, AG and so on).
+
+N must be 4 through 8192, M from 1 through 8192, and N × M at most
+8388608. The last stepped row must be at most 1048575.
 
 ## Spill placement and line scans
 
