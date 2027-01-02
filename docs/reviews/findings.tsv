@@ -154,6 +154,10 @@ function-fuzzer	indirect-dots	functions	repaired	engine thread	31d49ed4	indirect
 function-fuzzer	xml-code-position	functions	repaired	engine thread	31d49ed4	filterxml_compares_and_orders_as_excel	An imported total is 8 instead of 5	
 function-fuzzer	short-time	functions	repaired	engine thread	31d49ed4	function_fuzzer_findings_give_excels_answers	A time code that Excel rejects lets a report show a value	
 function-fuzzer	flag-pairs	functions	repaired	engine thread	31d49ed4	fn1_excel_regex_unicode_and_newline_controls	Two flags become one incomplete result	
+function-fuzzer	earlier-error	functions	repaired	results thread	5a700aa8f	function_fuzzer_findings_give_excels_answers	A blank forecast hides an earlier error	
+function-fuzzer	let-names	functions	repaired	results thread	5a700aa8f	function_fuzzer_findings_give_excels_answers	A check reports a change to a formula that still uses the same quantity	
+function-fuzzer	table-labels	functions	repaired	results thread	5a700aa8f	function_fuzzer_findings_give_excels_answers	A case-sensitive total loses both sales in a GROUPBY table	
+function-fuzzer	prepend-symbol	functions	repaired	results thread	5a700aa8f	function_fuzzer_findings_give_excels_answers	REGEXEXTRACT loses a column after an Arabic number sign	
 calcvba-reviewer	byref-array-index	macros	repaired	engine thread	74d800aed	CalcVBA:crates/calcvba-differential/tests/it/byref_arguments.rs#a_copied_byref_argument_returns_to_its_own_element	A ByRef call can replace a different array element	CalcVBA d6eaf8dfa
 calcvba-reviewer	member-arguments	macros	repaired	CalcVBA thread	74d800aed	CalcVBA:crates/calcvba-differential/tests/it/byref_arguments.rs#a_failed_member_argument_stops_the_reads_after_it	JIT reads a later property after a failed argument	CalcVBA 7b168006e
 calcvba-reviewer	build-comment	macros	repaired	engine thread	2495f158d	CalcVBA:crates/calcvba-cli/tests/it/build_errors.rs#a_refused_procedure_is_found_where_it_is_declared	A build error points to the wrong file when a comment mentions Sub Main	repaired in CalcVBA 625fef3b9, test a_refused_procedure_is_found_where_it_is_declared; DNA Calc uses it since this commit

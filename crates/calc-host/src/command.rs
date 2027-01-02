@@ -1699,6 +1699,7 @@ fn stage_slice<T>(
     }
     host.calculation_cancelled = false;
     host.keep_calc_events([calc_engine::CalcEvent::Committed { revision: host.model.revision() }]);
+    host.note_cell_writes(&batch.operations);
     let superseded_recalc = host.work.as_ref().map(|work| work.tick());
     if changes_inputs
         || batch.operations.iter().any(|op| matches!(op, WorkbookOp::RetargetExternalBook { .. }))
@@ -1731,13 +1732,7 @@ fn stage_slice<T>(
         input_writes: batch
             .operations
             .iter()
-            .filter_map(|op| match op {
-                WorkbookOp::SetCell { at, .. } => Some(GridArea::cell(*at)),
-                WorkbookOp::Clear { area } => Some(*area),
-                WorkbookOp::SetArray { array, .. } => Some(array.area()),
-                WorkbookOp::SetDataTable(table) => Some(table.area()),
-                _ => None,
-            })
+            .filter_map(crate::state::written_area)
             .collect(),
         pending,
         superseded_recalc,

@@ -1,0 +1,3 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"fuzz-20270102T0526-1 0000":{"names":{},"sheets":[{"cells":{"B1":"=#NULL!"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=CORREL(B1,IFERROR(#N/A,C1))","function":"CORREL","id":"fuzz-20270102T0526-1 0000","layout":"fuzz-20270102T0526-1 0000","layout_sha":"62d544973f763974b6b12c0d2a0b6116ea3d972455a74475ac321fa96c44a28d"}
+]}

@@ -347,6 +347,8 @@ pub struct HostState {
     /// The latest [`crate::recalc::MOST_CALC_EVENTS`] at least, and no more than twice as many.
     pub(crate) calc_events: Vec<calc_engine::CalcEvent>,
     pub(crate) last_calculation_admission: Option<calc_engine::contract::AdmissionReceipt>,
+    /// The latest revisions that changed only what cells hold, each with those cells ([`Self::cells_written_since`]).
+    pub(crate) cell_writes: std::collections::VecDeque<(AuthoredRevision, Vec<GridArea>)>,
     pub(crate) called_values: std::cell::RefCell<crate::conditional::CalledValues>,
     /// What `Worksheet.EnableSelection` keeps a person from selecting while a sheet is protected: locked cells, and
     /// unlocked ones. No file keeps it. The last says that it was set while the sheet was protected.
@@ -998,6 +1000,7 @@ impl HostState {
             resume_requested: false,
             calc_events: Vec::new(),
             last_calculation_admission: None,
+            cell_writes: Default::default(),
             called_values: Default::default(),
             unselectable: Default::default(),
             published: None,
@@ -1081,6 +1084,45 @@ impl HostState {
             model: self.revision().get().into(),
             view: self.skin_view.into(),
             calc: self.skin_calc.into(),
+        }
+    }
+
+    /// The cells that the edits after revision `before` wrote, whoever made them: `None` when one of them changed
+    /// anything else, or is too long ago to tell. Many cells of one sheet count as the area around them.
+    pub fn cells_written_since(&self, before: u64) -> Option<Vec<GridArea>> {
+        let mut written = Vec::new();
+        let mut known = before;
+        for (revision, areas) in self.cell_writes.iter().filter(|(revision, _)| revision.get() > before) {
+            known += 1;
+            if revision.get() != known {
+                return None;
+            }
+            written.extend_from_slice(areas);
+        }
+        (known == self.revision().get()).then_some(written)
+    }
+
+    /// Keeps what the edit that made the present revision wrote, when it wrote nothing but what cells hold.
+    pub(crate) fn note_cell_writes(&mut self, operations: &[calc_doc_model::WorkbookOp]) {
+        /// As many edits as a program makes while a person types an entry, and as many areas of each.
+        const MOST: usize = 256;
+        let mut areas: Vec<GridArea> = Vec::new();
+        for operation in operations {
+            let Some(area) = written_area(operation) else { return };
+            if areas.len() < MOST {
+                areas.push(area);
+                continue;
+            }
+            // From here on one area for each sheet.
+            if areas.len() == MOST {
+                let all = std::mem::take(&mut areas);
+                all.into_iter().for_each(|area| join_area(&mut areas, area));
+            }
+            join_area(&mut areas, area);
+        }
+        self.cell_writes.push_back((self.model.revision(), areas));
+        if self.cell_writes.len() > MOST {
+            self.cell_writes.pop_front();
         }
     }
 
@@ -2477,4 +2519,28 @@ impl Drop for HostState {
     fn drop(&mut self) {
         self.references.close();
     }
+}
+
+/// The cells whose content `operation` sets, when it does nothing else.
+pub(crate) fn written_area(operation: &calc_doc_model::WorkbookOp) -> Option<GridArea> {
+    use calc_doc_model::WorkbookOp as Op;
+    match operation {
+        Op::SetCell { at, .. } => Some(GridArea::cell(*at)),
+        Op::Clear { area } => Some(*area),
+        Op::SetArray { array, .. } => Some(array.area()),
+        Op::SetDataTable(table) => Some(table.area()),
+        _ => None,
+    }
+}
+
+/// Widens the area that `areas` has on the sheet of `area`, or adds the first.
+fn join_area(areas: &mut Vec<GridArea>, area: GridArea) {
+    let Some(held) = areas.iter_mut().find(|held| held.sheet() == area.sheet()) else {
+        areas.push(area);
+        return;
+    };
+    let corner = |row, column| CellKey::new(area.sheet(), row, column).expect("between cells of the sheet");
+    let first = corner(held.first().row().min(area.first().row()), held.first().column().min(area.first().column()));
+    let last = corner(held.last().row().max(area.last().row()), held.last().column().max(area.last().column()));
+    *held = GridArea::new(first, last).expect("one sheet");
 }
