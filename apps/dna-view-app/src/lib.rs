@@ -309,6 +309,9 @@ impl View for Surface {
                     state.add_prose(text, link)
                 })
             .args(dna_kit::commands::Args::Any).when("writable"),
+                ViewCommand::new(&id, "forms.add-range-chart", "Add a chart of the selected cells", &[], move |_| {
+                    state.add_range_chart()
+                }).when("writable"),
                 ViewCommand::new(&id, "forms.add-excerpt", "Add notebook excerpt", &[], move |_| {
                     state.add_excerpt()
                 }).when("writable"),
@@ -509,6 +512,12 @@ impl State {
             #[serde(default)]
             text: String,
             at: Option<Area>,
+            #[serde(default)]
+            bars: bool,
+            #[serde(default)]
+            table: String,
+            #[serde(default)]
+            by: String,
         }
         let kept: Kept = serde_json::from_value(args.clone()).map_err(|_| "This is no page that an App can hold.".to_owned())?;
         let (stamp, current) = self.snapshot()?;
@@ -540,13 +549,27 @@ impl State {
                 "table" => ("data-frame", "rows"),
                 "input" => ("input", "value"),
                 "value" => ("value", "value"),
+                "chart" => ("range-chart", "rows"),
+                "board" => ("board", "rows"),
                 other => return Err(format!("An App has no part {other}.")),
             };
-            let area = part.at.ok_or("Every part but a text needs its cells.")?;
-            let source = SourceRef::Cells { sheet: Sheet(area.0.0, area.0.1), areas: vec![area] };
+            let source = if component == "board" {
+                SourceRef::Table { name: part.table, part: calc_skin::TablePart::All }
+            } else {
+                let area = part.at.ok_or("Every part but a text needs its cells.")?;
+                SourceRef::Cells { sheet: Sheet(area.0.0, area.0.1), areas: vec![area] }
+            };
             let address = source_address(self.session, &source).ok_or("The source worksheet is unavailable")?;
             let anchor = anchors.next().expect("fewer anchors than u128 identifiers");
-            children.push(bound_part(id, component, slot, Bound { anchor, address }, part.label));
+            let mut node = bound_part(id, component, slot, Bound { anchor, address }, part.label);
+            if let PageNode::Part { props, .. } = &mut node {
+                match component {
+                    "range-chart" => { props.insert("as".into(), if part.bars { "bar" } else { "line" }.into()); }
+                    "board" => { props.insert("group".into(), part.by.into()); }
+                    _ => {}
+                }
+            }
+            children.push(node);
             changes.push(PresentationChange::Bind { anchor, source });
         }
         if children.is_empty() {
@@ -816,6 +839,17 @@ impl State {
             },
             change,
         )
+    }
+
+    /// A chart of cells that stands on no sheet.
+    fn add_range_chart(self) -> Result<(), String> {
+        let selection = self.session.selection().ok_or_else(|| "Select the cells to draw.".to_owned())?;
+        if let SourceRef::Cells { areas, .. } = selection.target
+            && let [area] = areas.as_slice() && area.0 != area.1
+        {
+            return self.append_bound("Add a chart of cells to the App", "Chart", "range-chart", "rows", *area);
+        }
+        Err("Select one range: the labels in its first column, and numbers beside them.".into())
     }
 
     fn add_excerpt(self) -> Result<(), String> {
@@ -1386,6 +1420,7 @@ fn reader_tools(session: Session) -> impl IntoView {
                 <button type="submit" data-command="forms.add-prose">"Add text"</button>
             </form>
             <div class="dna-page-tools">
+                {button(session, "forms.add-range-chart", "Chart of the selected cells")}
                 {button(session, "forms.add-excerpt", "Add selected Notebook results")}
                 {button(session, "forms.add-scenario-picker", "Add scenario picker")}
             </div>

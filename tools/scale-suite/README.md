@@ -27,6 +27,7 @@ See the measurements and reproduction commands for
 [matching text with SEARCH and FIND](TEXTSCAN.md),
 [extracting delimited fields](DELIMITER.md),
 [What-If Analysis data tables](TRIALS.md),
+[formula checks away from What-If tables](ISOLATED.md),
 [structured references in Excel tables](RECORDS.md),
 [extracting characters from shared text](EXTRACT.md),
 [concatenating text with ampersands](JOIN.md),
@@ -38,6 +39,7 @@ See the measurements and reproduction commands for
 [forecasts over shared history](FIT.md),
 [choosing among alternatives](CHOICES.md),
 [reading formula metadata](FACTS.md),
+[database functions and the last used row](LIST-SCAN.md),
 [spill placement and line scans](LINES.md),
 [occupied ranges beside a dynamic array](OCCUPANCY.md),
 [dynamic reads beside fixed references](FOOTPRINT.md),
@@ -1474,6 +1476,44 @@ stacks and grids. For stacks keep N × M at most 262,144.
 Limit grids to 512 columns and N × H to 65,536.
 For the extra formulas in G keep N × M at most 131,072.
 
+## Formula checks away from What-If tables
+
+[Results and commands](ISOLATED.md) · [Generator](isolated.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Trials -Shapes 'isolated-audit-other-tables,isolated-audit-other-plain,isolated-vacant-other-tables' -Readers '4096,131072' -Inputs '1,512' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -Trials -Shapes 'isolated-audit-empty-t1,isolated-audit-empty-t32,isolated-audit-empty-t512' -Readers 131072 -Inputs 512 -Runs 3 -Excel
+```
+
+For `isolated-OP-DATA-LAYOUT`, N (`-Readers`) counts cells inspected in
+column H. M (`-Inputs`) counts **results**, independent of the number
+of What-If tables. A1 changes from 1 to 2, back to 1 and then to 2.
+The first formula in B spills a sequence plus A1 and a correction
+that must evaluate to zero. The next M formulas each read one result
+in E, add the spill height and add A1. Every B value must equal its
+row number plus A1.
+
+* DATA can be `empty` (blank H), `numbers` (row numbers), `spill` (row
+  numbers plus A1 from one SEQUENCE) or `other` (blank H on a separate,
+  empty sheet, for the four-output operations only).
+* OP with four outputs reduces ISFORMULA (`audit`), the lengths of
+  available FORMULATEXT strings (`length`), ISBLANK (`vacant`) or the
+  values (`total`) to a sum and subtracts the expected answer. `off`
+  omits the read. `pulse` runs the audit only at A1 = 1, `reverse` only
+  at A1 = 2. `swap` switches from audit to vacant at A1 = 2.
+* OP with N outputs checks each position using ISFORMULA (`kind`),
+  FORMULATEXT length (`text`), ISBLANK (`blank`), direct values (`value`),
+  BYROW with ISFORMULA (`by`) or MAP with INDEX (`map`). Controls broadcast
+  a SUM or COUNT difference (`sum`, `count`) or zero (`bare`).
+* LAYOUT uses M single-result What-If tables (`tables`), ordinary
+  formulas in the same cells (`plain`), or only the first K tables
+  with ordinary formulas for the rest (`kK`, e.g. `k32`). Use `tT`
+  (e.g. `t8`) for T tables of M/T results each.
+
+Use N from 4 to 262144 and M from 1 to 512. K and T range from 1 to M
+and T must divide M. N is capped at 65536 for N outputs, numbers or
+spill data, and at 16384 for BYROW and MAP.
+
 ## Structured references in Excel tables
 
 [Results and commands](RECORDS.md) · [Generator](records.ps1)
@@ -1992,6 +2032,43 @@ to 8,192. With live or mixed data, cap M at 8,192 and the number of
 B formulas times M at 1,048,576. The spill and shrink layouts
 also cap M at 8,192. For pair, twice, double, turn, bytwo and byboth,
 cap N at 16,384. See [results and commands](FACTS.md).
+
+## Database functions and the last used row
+
+[Results and commands](LIST-SCAN.md) · [Generator](list-scan.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -LineScan -Shapes 'list-rows-step256,list-field-step256,list-rows-down,list-rows-step256-away' -Readers '64,1024' -Inputs '32,2048' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -LineScan -Shapes 'list-rows-pack16,list-rows-tile16,list-map-tile16,list-once-tile16' -Readers 512 -Inputs '256,2048' -Runs 3 -Excel
+```
+
+For `list-OP-LAYOUT[-away]`, N (`-Readers`) counts answers on Sheet1
+and M (`-Inputs`) counts unrelated numeric cells on Ledger. Use
+`-away` to move them to Spare at the same addresses. Both sheets
+always contain 1 in IG1048576, so their last used row and column
+stay fixed. The database on Ledger has a heading in C1, one number
+in C2 and two blank records. E1 repeats the heading and E2 is empty.
+B1 through BN on Sheet1 must equal the row number plus A1 as A1
+changes from 1 to 2, back to 1 and again to 2.
+
+* `rows` uses DCOUNT without a field. `all` uses DCOUNTA without a
+  field. Both count three records. `field` names field 1 in DCOUNT
+  and `sum` uses DSUM on that field. Both return one.
+* `short` ends the database at C2. `one` ends it at C3. `filled`
+  fills C3 and C4 with ones. `match` uses E2 = 1 to reject blank
+  rows. `rule` uses DSUM with the computed criterion `=C2>0` in F2
+  below a blank heading.
+* `switch` uses the omitted field at A1 = 1 and field 1 at A1 = 2.
+  `reverse` exchanges the branches. `once` adds a single DCOUNT
+  difference to SEQUENCE. `map` calls DCOUNT inside MAP.
+* `down` fills H65 onward. `stepS` uses H at rows 64 + S, 64 + 2S,
+  and so on. S ranges from 1 to 999. `pack4` and `pack16` put 4 or
+  16 values per row beginning in column A, every 256 rows from row
+  320. `tile4` and `tile16` keep those rows and put 16 columns
+  between consecutive starting positions (A, Q, AG and so on).
+
+N must be 4 through 8192, M from 1 through 8192, and N × M at most
+8388608. The last stepped row must be at most 1048575.
 
 ## Spill placement and line scans
 

@@ -4,7 +4,7 @@
 //! workbook's App. Closed, it is gone.
 use crate::commands::{CommandId, Invocation};
 use crate::{Live, Session};
-use calc_skin::{AgentCell, AgentDoor, AgentLine, AgentPage, AgentPart, AgentPartBody, AgentTry, Batch, Budget, Change, ModelChange, Operation, query};
+use calc_skin::{AgentCase, AgentCell, AgentCompared, AgentDoor, AgentLane, AgentLine, AgentOffer, AgentPage, AgentPart, AgentPartBody, AgentSent, AgentTry, Batch, Budget, Change, ModelChange, Operation, query};
 use leptos::prelude::*;
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -66,21 +66,27 @@ impl Shown {
 
     fn keep(self) {
         let Some(page) = self.page.get_untracked() else { return };
-        let charts = page.parts.iter().filter(|part| matches!(part.body, AgentPartBody::Chart { .. })).count();
+        let mut left: Vec<&str> = Vec::new();
         let parts: Vec<_> = page.parts.iter().filter_map(|part| {
-            let kind = match &part.body {
+            let mut kept = match &part.body {
                 AgentPartBody::Text { text } => return Some(json!({ "as": "text", "text": text })),
-                AgentPartBody::Value { .. } => "value",
-                AgentPartBody::Input { .. } => "input",
-                AgentPartBody::Table { .. } => "table",
-                AgentPartBody::Chart { .. } | AgentPartBody::Missing { .. } => return None,
+                AgentPartBody::Value { .. } => json!({ "as": "value" }),
+                AgentPartBody::Input { .. } => json!({ "as": "input" }),
+                AgentPartBody::Table { .. } => json!({ "as": "table" }),
+                AgentPartBody::Chart { bars, .. } => json!({ "as": "chart", "bars": bars }),
+                AgentPartBody::Board { by, table: Some(table), .. } => json!({ "as": "board", "table": table, "by": by }),
+                AgentPartBody::Board { .. } => { left.push("A board stayed out, because its list is not a table."); return None }
+                AgentPartBody::Compare { .. } => { left.push("The comparison stayed out: an App shows the workbook as it is."); return None }
+                AgentPartBody::Record { .. } | AgentPartBody::Missing { .. } => return None,
             };
-            Some(json!({ "as": kind, "label": part.label, "at": part.area }))
+            kept["label"] = json!(part.label);
+            kept["at"] = json!(part.area);
+            Some(kept)
         }).collect();
+        left.dedup();
         let kept = self.session.run(&Invocation { command: CommandId::new(KEEP), args: json!({ "title": page.title, "parts": parts }) });
         self.kept.set(Some(match kept {
-            Ok(()) if charts > 0 => "This is now a page of the workbook’s App, in the Views menu. Its chart stayed out: an App shows charts that stand on a sheet.".into(),
-            Ok(()) => "This is now a page of the workbook’s App, in the Views menu.".into(),
+            Ok(()) => std::iter::once("This is now a page of the workbook’s App, in the Views menu.").chain(left).collect::<Vec<_>>().join(" "),
             Err(reason) => self.session.command_error(&reason),
         }));
     }
@@ -96,6 +102,9 @@ fn kind(body: &AgentPartBody) -> &'static str {
         AgentPartBody::Input { .. } => "input",
         AgentPartBody::Table { .. } => "table",
         AgentPartBody::Chart { .. } => "chart",
+        AgentPartBody::Compare { .. } => "compare",
+        AgentPartBody::Board { .. } => "board",
+        AgentPartBody::Record { .. } => "record",
         AgentPartBody::Missing { .. } => "missing",
     }
 }
@@ -121,7 +130,7 @@ fn head(shown: Shown, at: usize, part: Memo<Option<AgentPart>>) -> impl IntoView
     let label = Memo::new(move |_| part.with(|part| part.as_ref().map(|part| part.label.clone()).unwrap_or_default()));
     view! {
         <div class="dna-agent-part-head">
-            <button type="button" class="dna-agent-part-name" title=move || part.with(|part| part.as_ref().map(|part| format!("Go to {}", part.place)))
+            <button type="button" class="dna-agent-part-name" title=move || part.with(|part| part.as_ref().filter(|part| part.area.is_some()).map(|part| format!("Go to {}", part.place)))
                 on:click=move |_| if let Some(at) = part.with_untracked(|part| part.as_ref()?.area) { shown.session.navigate_cell(at.0); }>{move || label.get()}</button>
             <button type="button" class="dna-agent-part-ask" data-dnacalc="agent-page-about" aria-label=move || format!("Ask about {}", label.get()) on:click=move |_| {
                 shown.about.set(part.with_untracked(|part| part.as_ref().map(|part| (at + 1, part.label.clone()))));
@@ -338,32 +347,138 @@ fn plot(bars: bool, labels: Vec<String>, lines: Vec<AgentLine>, name: String) ->
     }
 }
 
+/// A chart with the names of its lines and its numbers as a table.
+pub(crate) fn chart_body(bars: bool, labels: Vec<String>, lines: Vec<AgentLine>, name: String, open: RwSignal<bool>) -> impl IntoView {
+    let plain = |text: &str| AgentCell { text: text.into(), number: None };
+    let rows: Vec<Vec<AgentCell>> = std::iter::once(std::iter::once(plain("")).chain(lines.iter().map(|line| plain(&line.name))).collect())
+        .chain(labels.iter().enumerate().map(|(at, label)| std::iter::once(plain(label))
+            .chain(lines.iter().map(|line| line.points.get(at).cloned().unwrap_or_default())).collect())).collect();
+    let legend = (lines.len() > 1).then(|| view! {
+        <div class="dna-agent-legend">{lines.iter().enumerate().map(|(at, line)| view! {
+            <span><i style:background=format!("var(--dna-agent-{at})")></i>{line.name.clone()}</span>
+        }).collect_view()}</div>
+    });
+    view! {
+        {legend}
+        {plot(bars, labels, lines, name.clone())}
+        <details prop:open=open.get_untracked() on:toggle=move |event| open.set(event_target::<leptos::web_sys::Element>(&event).has_attribute("open"))>
+            <summary>"Show the numbers"</summary>{grid(rows, name)}
+        </details>
+    }
+}
+
 fn chart(shown: Shown, at: usize, part: Memo<Option<AgentPart>>) -> impl IntoView {
     let open = RwSignal::new(false);
     view! {
         <section data-part="chart">
             {head(shown, at, part)}
             {move || part.get().and_then(|part| match part.body {
-                AgentPartBody::Chart { bars, labels, lines } => {
-                    let plain = |text: &str| AgentCell { text: text.into(), number: None };
-                    let rows: Vec<Vec<AgentCell>> = std::iter::once(std::iter::once(plain("")).chain(lines.iter().map(|line| plain(&line.name))).collect())
-                        .chain(labels.iter().enumerate().map(|(at, label)| std::iter::once(plain(label))
-                            .chain(lines.iter().map(|line| line.points.get(at).cloned().unwrap_or_default())).collect())).collect();
-                    let legend = (lines.len() > 1).then(|| view! {
-                        <div class="dna-agent-legend">{lines.iter().enumerate().map(|(at, line)| view! {
-                            <span><i style:background=format!("var(--dna-agent-{at})")></i>{line.name.clone()}</span>
-                        }).collect_view()}</div>
-                    });
-                    let name = part.label.clone();
-                    Some(view! {
-                        {legend}
-                        {plot(bars, labels, lines, part.label)}
-                        <details prop:open=open.get_untracked() on:toggle=move |event| open.set(event_target::<leptos::web_sys::Element>(&event).has_attribute("open"))>
-                            <summary>"Show the numbers"</summary>{grid(rows, name)}
-                        </details>
-                    })
-                }
+                AgentPartBody::Chart { bars, labels, lines } => Some(chart_body(bars, labels, lines, part.label, open)),
                 _ => None,
+            })}
+        </section>
+    }
+}
+
+/// The cases beside each other. The name of a case tries its values on the page.
+fn cases(shown: Shown, name: String, cases: Vec<AgentCase>, rows: Vec<AgentCompared>) -> impl IntoView {
+    let session = shown.session;
+    let tries = move |set: &[(String, String)]| {
+        let tried = shown.page.with_untracked(|page| page.as_ref().map(|page| page.tried.clone())).unwrap_or_default();
+        let mut all: Vec<(String, String)> = tried.into_iter().filter(|one| set.iter().all(|(place, _)| *place != one.place))
+            .map(|one| (one.place, one.entry)).collect();
+        all.extend_from_slice(set);
+        shown.tried.set(Some(all));
+    };
+    let about = name.clone();
+    view! {
+        <div class="dna-agent-table dna-agent-cases" tabindex="0" role="group" aria-label=about>
+            <table aria-label=name>
+                <thead><tr><th></th>{cases.into_iter().map(|case| {
+                    let said = case.set.iter().map(|(place, entry)| format!("{place} = {entry}")).collect::<Vec<_>>().join(", ");
+                    let set = case.set;
+                    view! { <th class="is-number">{if set.is_empty() { case.name.into_any() } else {
+                        view! { <button type="button" title=format!("Try {said}") on:click=move |_| tries(&set)>{case.name}</button> }.into_any()
+                    }}</th> }
+                }).collect_view()}</tr></thead>
+                <tbody>{rows.into_iter().map(|row| {
+                    let first = row.cells.first().map(|cell| cell.text.clone());
+                    let at = row.at;
+                    view! { <tr>
+                        <th scope="row"><button type="button" title=format!("Go to {}", row.place) on:click=move |_| { session.navigate_cell(at); }>{row.label}</button></th>
+                        {row.cells.into_iter().map(|cell| {
+                            let other = first.as_ref() != Some(&cell.text);
+                            view! { <td class:is-number=cell.number.is_some() class:is-other=other>{cell.text}</td> }
+                        }).collect_view()}
+                    </tr> }
+                }).collect_view()}</tbody>
+            </table>
+        </div>
+    }
+}
+
+fn lanes(shown: Shown, by: String, lanes: Vec<AgentLane>) -> impl IntoView {
+    let session = shown.session;
+    view! {
+        <div class="dna-agent-board" tabindex="0" role="group" aria-label=format!("Lanes by {by}")>
+            {lanes.into_iter().map(|lane| {
+                let name = if lane.name.is_empty() { "(empty)".to_owned() } else { lane.name };
+                let title = name.clone();
+                let more = lane.count as usize - lane.cards.len().min(lane.count as usize);
+                view! {
+                    <section aria-label=name>
+                        <h3>{title}<span>{lane.count}</span></h3>
+                        <ul>{lane.cards.into_iter().map(|card| {
+                            let at = card.at;
+                            view! { <li><button type="button" on:click=move |_| { session.navigate_cell(at); }>
+                                <b>{if card.title.is_empty() { "(empty)".to_owned() } else { card.title }}</b>
+                                {card.facts.into_iter().map(|(head, text)| view! { <span><i>{head}</i>" "{text}</span> }).collect_view()}
+                            </button></li> }
+                        }).collect_view()}</ul>
+                        {(more > 0).then(|| view! { <p class="dna-agent-quiet">{format!("and {more} more")}</p> })}
+                    </section>
+                }
+            }).collect_view()}
+        </div>
+    }
+}
+
+fn outcome(offer: &AgentOffer) -> String {
+    [(offer.accepted, "accepted"), (offer.dismissed, "dismissed"), (offer.waiting, "waiting for you")].into_iter()
+        .filter(|(count, _)| *count > 0).map(|(count, what)| if offer.accepted + offer.dismissed + offer.waiting == 1 { what.to_owned() } else { format!("{count} {what}") })
+        .collect::<Vec<_>>().join(", ")
+}
+
+fn record(read: Vec<AgentSent>, offered: Vec<AgentOffer>) -> impl IntoView {
+    let none = read.is_empty() && offered.is_empty();
+    view! {
+        <div class="dna-agent-record">
+            {none.then(|| view! { <p class="dna-agent-quiet">"Your agent has read nothing and offered no changes."</p> })}
+            {(!offered.is_empty()).then(|| view! {
+                <h3>"Changes it offered"</h3>
+                <ul>{offered.into_iter().map(|offer| view! { <li>{offer.intent.clone()}<span>{outcome(&offer)}</span></li> }).collect_view()}</ul>
+            })}
+            {(!read.is_empty()).then(|| view! {
+                <h3>"What it read"</h3>
+                <ul>{read.iter().rev().map(|one| view! { <li>{crate::agent_mark::sent_line(one)}</li> }).collect_view()}</ul>
+            })}
+        </div>
+    }
+}
+
+/// A part without controls of its own state: it is drawn anew when it changes.
+fn plain(shown: Shown, kind: &'static str, at: usize, part: Memo<Option<AgentPart>>) -> impl IntoView {
+    view! {
+        <section data-part=kind>
+            {head(shown, at, part)}
+            {move || part.get().map(|part| match part.body {
+                AgentPartBody::Compare { cases: all, rows } => cases(shown, part.label, all, rows).into_any(),
+                AgentPartBody::Board { by, lanes: all, .. } => view! {
+                    {lanes(shown, by, all)}
+                    {part.more.then(|| view! { <p class="dna-agent-quiet">"More rows follow in the workbook."</p> })}
+                }.into_any(),
+                AgentPartBody::Record { read, offered } => record(read, offered).into_any(),
+                _ => ().into_any(),
             })}
         </section>
     }
@@ -376,6 +491,7 @@ fn drawn(shown: Shown, kind: &'static str, at: usize) -> AnyView {
         "input" => input(shown, at, part).into_any(),
         "table" => table(shown, at, part).into_any(),
         "chart" => chart(shown, at, part).into_any(),
+        "compare" | "board" | "record" => plain(shown, kind, at, part).into_any(),
         _ => (move || part.get().map(|part| match &part.body {
             AgentPartBody::Text { text } => view! { <p data-part="text">{text.clone()}</p> }.into_any(),
             AgentPartBody::Missing { reason } => view! { <p class="dna-agent-quiet" data-part="missing">{called(&part).map(|name| format!("{name}: "))}{reason.clone()}</p> }.into_any(),

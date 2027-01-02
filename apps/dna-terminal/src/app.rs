@@ -341,7 +341,7 @@ impl Layouter<'_> {
                         self.put(x, y, width, format!("[ {label} ]"), if item.is_some() { PLAIN } else { QUIET }, item);
                         y + 1
                     }
-                    "chart" => {
+                    "chart" | "range-chart" => {
                         self.put(x, y, width, format!("{label}: a chart, which shows in a window"), QUIET, None);
                         y + 1
                     }

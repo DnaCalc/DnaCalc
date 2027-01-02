@@ -328,6 +328,11 @@ impl Blocks {
                 .states(&bound_states)
                 .example(json!({ "object": bound("Chart 1") }), json!({ "label": "Trend" })),
             {
+                let mut spec = BlockSpec::page("range-chart", "Chart of cells", vec![SlotSpec::read("rows", Rows)]).states(&bound_states);
+                spec.props_schema = props(&[("label", "string"), ("as", "string")], &[]);
+                spec.example(json!({ "rows": bound("Model!A1:B12") }), json!({ "label": "Trend", "as": "line" }))
+            },
+            {
                 let mut spec = BlockSpec::page(
                     "rich-prose",
                     "Text",
@@ -800,7 +805,7 @@ mod tests {
             assert_eq!(found, Vec::<String>::new(), "{}", spec.id);
             seen += 1;
         }
-        assert_eq!(seen, 12);
+        assert_eq!(seen, 13);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

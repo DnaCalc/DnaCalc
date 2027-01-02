@@ -119,7 +119,7 @@ fn board(mut part: PartContext) -> impl IntoView {
     let state = match (part.bind.remove("rows"), given("table")) {
         (Some(rows), _) => {
             let state = State { own: true, ..State::default() };
-            bound(session, state, rows, stays);
+            bound(session, state, rows, given("group"), stays);
             state
         }
         (None, Some(table)) => {
@@ -180,11 +180,14 @@ fn board(mut part: PartContext) -> impl IntoView {
 }
 
 /// Shows the table that a page is bound to, also when it gets another name, as the Board view of this workbook draws it.
-fn bound(session: Session, state: State, rows: calc_skin::Bound, stays: state::Fixed) {
+fn bound(session: Session, state: State, rows: calc_skin::Bound, group: Option<String>, stays: state::Fixed) {
     let source = dna_kit::page::resolve_bound(session, rows);
     let drawn = Memo::new(move |_| match source.get() {
         Live::Ready(SourceRef::Table { name, .. }) => {
             let mut setting = state::drawn(session, state, &name).unwrap_or_default();
+            if let Some(column) = &group {
+                setting.lanes = Some(Named { column: column.clone(), month: false });
+            }
             setting.fixed = state::Fixed {
                 cards: stays.cards || setting.fixed.cards, new: stays.new || setting.fixed.new, values: stays.values || setting.fixed.values,
             };

@@ -5,6 +5,7 @@ use crate::{Following, Live, Session};
 use calc_skin::grid::Key;
 use calc_skin::query;
 use calc_skin::{
+    AgentCell,
     BindingKind, BindingSnapshot, BindingValue, Bound, Budget, ChartImage, Coverage, DocId,
     ErrorOrigin, Evidence, Page, PageNode, PageTab, TablePart,
     PartialWhy, Provenance, RawValue, RowWindow, SourceRef, InventoryItem, InventoryKind, RowPage,
@@ -178,7 +179,7 @@ fn root(session: Session, item: PageNode, mode: PageMode) -> AnyView {
         PageNode::Stack { children: items } if mode.report.is_none()
             && items.iter().all(|item| part(item).is_some())
             && items.iter().any(|item| matches!(part(item).as_deref(), Some("input" | "entry-form")))
-            && items.iter().any(|item| matches!(part(item).as_deref(), Some("value" | "chart" | "data-frame"))) =>
+            && items.iter().any(|item| matches!(part(item).as_deref(), Some("value" | "chart" | "range-chart" | "data-frame"))) =>
         {
             let lead = items.iter().take_while(|item| part(item).as_deref() == Some("rich-prose")).count();
             let mut words = items;
@@ -393,6 +394,7 @@ const PARTS: &[(&str, fn(PagePart) -> AnyView)] = &[
     ("data-frame", bound_part),
     ("notebook-excerpt", bound_part),
     ("chart", bound_part),
+    ("range-chart", bound_part),
     ("rich-prose", prose_part),
     ("scenario-picker", |part| scenarios(part.session, part.label, part.mode.scenario)),
     ("action-button", action_part),
@@ -416,11 +418,80 @@ fn bound_part(mut part: PagePart) -> AnyView {
         _ => "rows",
     };
     match part.bind.remove(slot) {
+        Some(bound) if part.component == "range-chart" => {
+            let bars = part.props.get("as").and_then(|kind| kind.as_str()) == Some("bar");
+            let (session, label) = (part.session, part.label);
+            let contents = match part.mode.snapshot {
+                Some(snapshot) => snapshot.with_value(|snapshot| match snapshot.get(&bound, RANGE_CHART) {
+                    Some(BindingValue::Rows(page)) => range_lines(page.clone(), bars, label.clone(), RwSignal::new(false)),
+                    _ => missing(),
+                }),
+                None => range_chart(session, bound, bars, label.clone()),
+            };
+            view! { <section class="dna-page-card dna-range-chart" data-page-part=part.id><h2>{label}</h2>{contents}</section> }.into_any()
+        }
         Some(bound) => {
             let summary = if part.component == "data-frame" { part.bind.remove("summary") } else { None };
             self::part(part.session, part.id, part.label, part.component, bound, summary, part.mode)
         }
         None => missing(),
+    }
+}
+
+/// The rows one question brings, and the most that a chart of cells draws with its heading.
+const RANGE_WINDOW: u32 = 200;
+const RANGE_ROWS: u32 = 3 * RANGE_WINDOW;
+const RANGE_CHART: BindingKind = BindingKind::Rows { limit: Some(RANGE_ROWS) };
+
+/// A chart of cells, which needs no chart on a sheet. The first column holds the labels, and each other column is a line.
+fn range_chart(session: Session, bound: Bound, bars: bool, label: String) -> AnyView {
+    let source = resolve_bound(session, bound);
+    let windows: [_; (RANGE_ROWS / RANGE_WINDOW) as usize] =
+        std::array::from_fn(|_| session.following_with_budget::<query::Rows>(crate::DRAWING_BUDGET));
+    let open = RwSignal::new(false);
+    let reading = Memo::new(move |_| {
+        let source = match source.get() {
+            // A table has its headings above the rows, and its totals are no points.
+            Live::Ready(SourceRef::Table { name, part: TablePart::All }) => SourceRef::Table { name, part: TablePart::Data },
+            Live::Ready(source) => source,
+            Live::Refused(reason) => return Live::Refused(reason),
+            _ => return Live::Loading,
+        };
+        let mut all: Option<RowPage> = None;
+        for (rows, offset) in windows.into_iter().zip((0..).step_by(RANGE_WINDOW as usize)) {
+            let wanted = all.as_ref().is_none_or(|page| page.matched_rows > offset);
+            let window = RowWindow { offset, limit: RANGE_WINDOW };
+            match (rows.at(wanted.then(|| query::Rows { source: source.clone(), filter: Vec::new(), sort: Vec::new(), window })), &mut all) {
+                _ if !wanted => break,
+                (Live::Ready(answer), Some(all)) => all.rows.extend(answer.body.rows),
+                (Live::Ready(answer), all) => *all = Some(answer.body),
+                (Live::Refused(reason), _) => return Live::Refused(reason),
+                _ => return Live::Loading,
+            }
+        }
+        all.map_or(Live::Loading, Live::Ready)
+    });
+    (move || match reading.get() {
+        Live::Ready(page) => range_lines(page, bars, label.clone(), open),
+        Live::Refused(_) => missing(),
+        _ => view! { <p aria-busy="true">"Reading source…"</p> }.into_any(),
+    }).into_any()
+}
+
+fn range_lines(page: RowPage, bars: bool, label: String, open: RwSignal<bool>) -> AnyView {
+    let more = page.matched_rows > RANGE_ROWS;
+    let first = page.bounds.0;
+    let heads = page.headers.map(|heads| heads.into_iter().map(|text| AgentCell { text, number: None }).collect::<Vec<_>>());
+    let rows = heads.into_iter().chain(page.rows.into_iter().map(|row| row.cells.into_iter().map(|cell| AgentCell {
+        number: match cell.shown.value { RawValue::Number { bits } => Some(f64::from_bits(bits)), _ => None },
+        text: cell.text.trim().into(),
+    }).collect())).collect();
+    match calc_skin::chart_lines(first, rows) {
+        Some((labels, lines)) => view! {
+            {crate::agent_page::chart_body(bars, labels, lines, label, open)}
+            {more.then(|| view! { <p>"More rows follow in the workbook."</p> })}
+        }.into_any(),
+        None => view! { <p>"These cells hold no numbers to draw. The first column is for the labels."</p> }.into_any(),
     }
 }
 

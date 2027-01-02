@@ -12,7 +12,7 @@ use crate::{SkinHost, State};
 use calc_doc_model::CellInput;
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query;
-use calc_skin::{AgentAccess, AgentCell, AgentLine, AgentPage, AgentPart, AgentPartBody, AgentRules, AgentTry, Interest, RawValue, SourceRef, TrialAnswer};
+use calc_skin::{AgentAccess, AgentCard, AgentCase, AgentCell, AgentCompared, AgentLane, AgentOffer, AgentPage, AgentPart, AgentPartBody, AgentRules, AgentTry, Interest, ProposalStatus, RawValue, SourceRef, TrialAnswer};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
@@ -29,6 +29,12 @@ const ROWS: u32 = 200;
 const COLUMNS: u32 = 20;
 const POINTS: u32 = 500;
 const LINES: u32 = 6;
+const CASES: usize = 6;
+const COMPARED: usize = 20;
+const LANES: usize = 12;
+/// Cards that a lane shows, and the columns on a card beside its title.
+const CARDS: usize = 20;
+const FACTS: usize = 3;
 
 pub(super) fn resource() -> Value {
     json!({
@@ -48,7 +54,7 @@ pub(super) fn tool() -> Value {
     json!({
         "name": "show_page",
         "title": "Show a page",
-        "description": "Shows the person a small page of this workbook: results, tables, a chart, and values they can try, with the workbook's formulas working out the rest. DNA Calc reads the cells and draws them, so name cells and give no numbers. Nothing is written by it. It stands in your own window where that can show pages, and otherwise beside the workbook in DNA Calc; there the person can also ask you about one part, which wait_for_message brings, and you show the page again with that part changed. When you may not read the cells, it is always in DNA Calc: the person sees it and you don't. Use it when looking or trying is better than reading; keep it to what the question needs.",
+        "description": "Shows the person a small page of this workbook: results, tables, a chart, a list as a board, cases beside each other, and values they can try, with the workbook's formulas working out the rest. DNA Calc reads the cells and draws them, so name cells and give no numbers. Nothing is written by it. It stands in your own window where that can show pages, and otherwise beside the workbook in DNA Calc; there the person can also ask you about one part, which wait_for_message brings, and you show the page again with that part changed. When you may not read the cells, it is always in DNA Calc: the person sees it and you don't. Use it when looking or trying is better than reading; keep it to what the question needs.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -57,7 +63,7 @@ pub(super) fn tool() -> Value {
                     "type": "array", "minItems": 1, "maxItems": PARTS, "description": "From top to bottom.",
                     "items": {
                         "type": "object",
-                        "description": "Give one of text, value, input, table or chart.",
+                        "description": "Give one of text, value, input, table, chart, compare, board or record.",
                         "properties": {
                             "text": { "type": "string", "description": "A sentence or two of yours. No results: those change." },
                             "value": { "type": "string", "description": format!("Shows a result large. {cell}") },
@@ -68,6 +74,29 @@ pub(super) fn tool() -> Value {
                             "table": { "type": "string", "description": format!("The first row is its heading. {range}") },
                             "chart": { "type": "string", "description": format!("The first column holds the labels, and each other column is a line. The first row can name them. {range}") },
                             "as": { "type": "string", "enum": ["line", "bar"], "description": "How a chart is drawn: line for what goes on in time, bar for things beside each other." },
+                            "compare": {
+                                "type": "array", "minItems": 1, "maxItems": COMPARED, "description": "Results to see beside each other in several cases. The first column is the workbook with what the person tries.",
+                                "items": {
+                                    "type": "object",
+                                    "properties": { "value": { "type": "string", "description": cell }, "label": { "type": "string" } },
+                                    "required": ["value"], "additionalProperties": false,
+                                },
+                            },
+                            "cases": {
+                                "type": "array", "minItems": 1, "maxItems": CASES, "description": "For compare.",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "name": { "type": "string", "description": "Such as Higher rate." },
+                                        "set": { "type": "object", "description": "The values of this case, such as {\"Loan!B2\": 0.06}." },
+                                    },
+                                    "required": ["name", "set"], "additionalProperties": false,
+                                },
+                            },
+                            "board": { "type": "string", "description": "A list as cards in lanes: the name of a table, or a range with its sheet whose first row is the heading." },
+                            "lanes": { "type": "string", "description": "For board: the heading of the column that makes the lanes, such as Stage." },
+                            "card": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": FACTS + 1, "description": "For board: the headings of the columns on a card, its title first. Without it, the first columns." },
+                            "record": { "type": "boolean", "enum": [true], "description": "What you read and offered in this workbook, and what the person accepted." },
                             "label": { "type": "string", "description": "What to call it. Without it, its address." },
                         },
                         "additionalProperties": false,
@@ -90,7 +119,7 @@ fn number(value: &RawValue) -> Option<f64> {
     }
 }
 
-const KINDS: [&str; 5] = ["text", "value", "input", "table", "chart"];
+const KINDS: [&str; 8] = ["text", "value", "input", "table", "chart", "compare", "board", "record"];
 
 fn kind(asked: &Value) -> Result<&'static str, String> {
     let mut given = KINDS.into_iter().filter(|kind| asked.get(*kind).is_some());
@@ -120,13 +149,30 @@ fn keys(area: Area) -> impl Iterator<Item = Key> {
     (first.2..=last.2).flat_map(move |row| (first.3..=last.3).map(move |column| Key(first.0, first.1, row, column)))
 }
 
+fn table_named(state: &State, name: &str) -> Option<calc_skin::TableInfo> {
+    let held = state.session();
+    let name = name.trim().to_lowercase();
+    held.host().model().definitions().tables().iter().map(|table| crate::inventory::table_info(held.host(), table))
+        .find(|table| table.name.to_lowercase() == name)
+}
+
 fn placed(state: &State, reach: &Reach, asked: &Value) -> Result<Option<Place>, String> {
     let kind = kind(asked)?;
-    if kind == "text" {
+    if matches!(kind, "text" | "compare" | "record") {
         return Ok(None);
     }
     let named = asked[kind].as_str();
-    let (sheet, mut area) = reached_in(state, reach, named, None)?;
+    // A table is shown with its headings and without its totals.
+    let table = named.filter(|_| !matches!(kind, "value" | "input")).and_then(|name| table_named(state, name))
+        .map(|table| (Sheet(table.area.0.0, table.area.0.1), table))
+        .filter(|(sheet, _)| !matches!(reach.0.access, AgentAccess::Sheets { .. }) || reach.reads(*sheet));
+    let (sheet, mut area) = match table {
+        Some((sheet, table)) => {
+            let Area(first, last) = table.area;
+            (sheet, Area(first, Key(last.0, last.1, last.2 - table.totals, last.3)))
+        }
+        None => reached_in(state, reach, named, None)?,
+    };
     let mut more = false;
     if matches!(kind, "value" | "input") {
         if area.0 != area.1 {
@@ -186,6 +232,116 @@ fn typed(value: &Value) -> String {
     }
 }
 
+type Entries = Vec<(Key, RawValue)>;
+
+fn one_cell(state: &State, at: Key) -> Result<AgentCell, String> {
+    Ok(ask_in(state, query::Cells { interest: Interest::Area(Area(at, at)) })?.cells.into_iter().next()
+        .map(|cell| AgentCell { number: number(&cell.shown.value), text: cell.text.trim().into() }).unwrap_or_default())
+}
+
+fn shown(answer: TrialAnswer, calls: bool) -> AgentCell {
+    match answer {
+        TrialAnswer::Shows { value, text } => AgentCell { number: number(&value), text: text.trim().into() },
+        TrialAnswer::Withheld { reason } => AgentCell { number: None, text: format!("Not known: {}", uncalled(reason, calls)) },
+    }
+}
+
+/// The results of each case. What the person tries on the page holds in every case that says nothing else of that cell.
+fn compared(state: &State, reach: &Reach, asked: &Value, tried: &Entries) -> Result<AgentPartBody, String> {
+    let results = asked["compare"].as_array().filter(|all| (1..=COMPARED).contains(&all.len())).ok_or_else(|| format!("Give 1 to {COMPARED} results to compare."))?;
+    let wanted = asked["cases"].as_array().filter(|all| (1..=CASES).contains(&all.len())).ok_or_else(|| format!("Give 1 to {CASES} cases to compare."))?;
+    let whole = |at: Key| format!("{}!{}", sheet_in(state, Sheet(at.0, at.1)), cell_text(at));
+    let mut rows = results.iter().map(|one| {
+        let named = one["value"].as_str().ok_or("Each result to compare needs its cell, as value.")?;
+        let (_, area) = reached_in(state, reach, Some(named), None)?;
+        if area.0 != area.1 {
+            return Err(format!("{named} is more than one cell. Compare single results."));
+        }
+        let place = whole(area.0);
+        let label = one["label"].as_str().map(str::trim).filter(|label| !label.is_empty()).map_or_else(|| place.clone(), str::to_owned);
+        Ok(AgentCompared { label, place, at: area.0, cells: Vec::new() })
+    }).collect::<Result<Vec<_>, String>>()?;
+    let mut cases = vec![AgentCase { name: if tried.is_empty() { "Workbook" } else { "What you try" }.into(), set: Vec::new() }];
+    let mut states = Vec::new();
+    for case in wanted {
+        let set = case["set"].as_object().filter(|set| !set.is_empty()).ok_or("Each case needs its values, as set.")?;
+        let name = case["name"].as_str().map(str::trim).filter(|name| !name.is_empty()).ok_or("Each case needs a name.")?;
+        let mut entries = tried.clone();
+        let mut said = Vec::new();
+        for (place, value) in set {
+            let (at, raw) = entry(state, reach, place, value)?;
+            entries.retain(|(own, _)| *own != at);
+            entries.push((at, raw));
+            said.push((whole(at), typed(value)));
+        }
+        states.push(entries);
+        cases.push(AgentCase { name: name.into(), set: said });
+    }
+    if tried.is_empty() {
+        for row in &mut rows {
+            row.cells.push(one_cell(state, row.at)?);
+        }
+    } else {
+        states.insert(0, tried.clone());
+    }
+    let (calls, count) = (reach.0.calls, states.len());
+    let answers = ask_in(state, query::TrialsOf { states, results: rows.iter().map(|row| row.at).collect(), calls, anyway: false })?;
+    if answers.len() < count {
+        return Err("This takes too long to work out here. Compare fewer cases.".into());
+    }
+    for answer in answers {
+        rows.iter_mut().zip(answer).for_each(|(row, answer)| row.cells.push(shown(answer, calls)));
+    }
+    Ok(AgentPartBody::Compare { cases, rows })
+}
+
+/// The rows of a list as cards. Lanes stand in the order in which the list first has them.
+fn board(asked: &Value, first: Key, rows: &[Vec<AgentCell>], table: Option<String>) -> Result<AgentPartBody, String> {
+    let heads: Vec<&str> = rows.first().into_iter().flatten().map(|cell| cell.text.as_str()).collect();
+    let column = |name: &str| heads.iter().position(|head| head.to_lowercase() == name.trim().to_lowercase())
+        .ok_or_else(|| format!("There is no column {name}. The columns are {}.", heads.join(", ")));
+    let by = column(asked["lanes"].as_str().ok_or("A board needs lanes: the heading of the column that makes them.")?)?;
+    let own: Vec<usize> = match asked["card"].as_array() {
+        Some(names) => names.iter().take(FACTS + 1).map(|name| column(name.as_str().unwrap_or_default())).collect::<Result<_, _>>()?,
+        None => (0..heads.len()).filter(|at| *at != by).take(FACTS + 1).collect(),
+    };
+    let mut lanes: Vec<AgentLane> = Vec::new();
+    for (row, cells) in rows.iter().enumerate().skip(1).filter(|(_, cells)| cells.iter().any(|cell| !cell.text.is_empty())) {
+        let name = &cells[by].text;
+        let at = lanes.iter().position(|lane| lane.name == *name).unwrap_or_else(|| {
+            lanes.push(AgentLane { name: name.clone(), count: 0, cards: Vec::new() });
+            lanes.len() - 1
+        });
+        lanes[at].count += 1;
+        if lanes[at].cards.len() < CARDS {
+            lanes[at].cards.push(AgentCard {
+                at: Key(first.0, first.1, first.2 + u32::try_from(row).unwrap_or(0), first.3),
+                title: own.first().map(|at| cells[*at].text.clone()).unwrap_or_default(),
+                facts: own.iter().skip(1).filter(|at| !cells[**at].text.is_empty()).map(|at| (heads[*at].to_owned(), cells[*at].text.clone())).collect(),
+            });
+        }
+    }
+    if lanes.len() > LANES {
+        return Err(format!("{} has {} different values. A board shows at most {LANES} lanes.", heads[by], lanes.len()));
+    }
+    Ok(AgentPartBody::Board { by: heads[by].into(), table, lanes })
+}
+
+/// What the agent read and offered. It knows all of it already.
+fn record(state: &State) -> AgentPartBody {
+    let offered = state.chat.lines.iter().filter_map(|said| match &said.what {
+        super::What::Line { proposal: Some(id), .. } => state.proposals.get(id),
+        _ => None,
+    }).map(|staged| {
+        let count = |status: ProposalStatus| u32::try_from(staged.review.units.iter().filter(|unit| unit.status == status).count()).unwrap_or(u32::MAX);
+        AgentOffer {
+            intent: staged.review.intent.clone(),
+            accepted: count(ProposalStatus::Accepted), dismissed: count(ProposalStatus::Rejected), waiting: count(ProposalStatus::Pending),
+        }
+    }).collect();
+    AgentPartBody::Record { read: state.chat.sent.clone(), offered }
+}
+
 /// The page with what it shows now, and why some of it can't be shown. Only an agent that may read hears the reason.
 fn draw(state: &State, reach: &Reach, number_of_it: u64, arguments: &Value, tried: Option<&[(String, String)]>) -> Result<(AgentPage, Option<String>), String> {
     let (title, asked) = checked(arguments)?;
@@ -223,21 +379,23 @@ fn draw(state: &State, reach: &Reach, number_of_it: u64, arguments: &Value, trie
     let whole = |at: Key| format!("{}!{}", sheet_in(state, Sheet(at.0, at.1)), cell_text(at));
     let mut trying = Vec::new();
     let mut trouble = None;
+    let mut tries = Entries::new();
     if !set.is_empty() {
         let worked = set.iter().map(|(place, value)| {
             let (at, raw) = entry(state, reach, place, value)?;
             trying.push(AgentTry { place: whole(at), at, entry: typed(value) });
             Ok((at, raw))
         }).collect::<Result<Vec<_>, String>>().and_then(|values| {
+            tries.clone_from(&values);
+            if areas.is_empty() {
+                return Ok(());
+            }
             let results: Vec<Key> = areas.iter().flat_map(|area| keys(*area)).collect();
             let calls = reach.0.calls;
             let answers = ask_in(state, query::TrialsOf { states: vec![values], results: results.clone(), calls, anyway: false })?;
             let answers = answers.into_iter().next().ok_or("This takes too long to work out here. Try it in DNA Calc.")?;
             for (at, answer) in results.into_iter().zip(answers) {
-                cells.insert(at, match answer {
-                    TrialAnswer::Shows { value, text } => AgentCell { number: number(&value), text: text.trim().into() },
-                    TrialAnswer::Withheld { reason } => AgentCell { number: None, text: format!("Not known: {}", uncalled(reason, calls)) },
-                });
+                cells.insert(at, shown(answer, calls));
             }
             Ok(())
         });
@@ -252,6 +410,16 @@ fn draw(state: &State, reach: &Reach, number_of_it: u64, arguments: &Value, trie
         let missing = |reason: String| AgentPart {
             label: label.unwrap_or(named).into(), place: named.into(), area: None, more: false, body: AgentPartBody::Missing { reason },
         };
+        if matches!(kind, "compare" | "record") {
+            let (plain, body) = match kind {
+                "compare" => ("Cases beside each other", compared(state, reach, asked, &tries)),
+                _ => ("What happened", Ok(record(state))),
+            };
+            return match body {
+                Ok(body) => AgentPart { label: label.unwrap_or(plain).into(), place: String::new(), area: None, more: false, body },
+                Err(reason) => missing(note(reason)),
+            };
+        }
         let place = match place {
             Err(reason) => return missing(note(reason)),
             Ok(None) => return AgentPart { label: String::new(), place: String::new(), area: None, more: false, body: AgentPartBody::Text { text: named.into() } },
@@ -264,29 +432,28 @@ fn draw(state: &State, reach: &Reach, number_of_it: u64, arguments: &Value, trie
             "value" => AgentPartBody::Value { cell: one(first) },
             "input" if fixed.contains(&first) => return missing(note(format!("{text} holds a formula, so nobody can try another value there. Show it as a value."))),
             "input" => AgentPartBody::Input { cell: one(first), min: asked["min"].as_f64(), max: asked["max"].as_f64(), step: asked["step"].as_f64() },
-            "table" => AgentPartBody::Table { rows: (first.2..=last.2).map(|row| (first.3..=last.3).map(|column| at(row, column)).collect()).collect() },
             _ => {
-                let labels = (first.3 < last.3).then_some(first.3);
-                let columns: Vec<u32> = (first.3 + u32::from(labels.is_some())..=last.3).collect();
-                let heads = first.2 < last.2 && columns.iter().all(|column| at(first.2, *column).number.is_none());
-                let rows: Vec<u32> = (first.2 + u32::from(heads)..=last.2).collect();
-                let lines: Vec<AgentLine> = columns.iter().map(|column| AgentLine {
-                    name: if heads { at(first.2, *column).text } else { cell_text(Key(first.0, first.1, rows[0], *column)) },
-                    points: rows.iter().map(|row| at(*row, *column)).collect(),
-                }).collect();
-                if lines.iter().flat_map(|line| &line.points).all(|point| point.number.is_none()) {
-                    return missing(note(format!("{text} holds no numbers to draw. Its first column is for the labels.")));
-                }
-                AgentPartBody::Chart {
-                    bars: asked["as"] == "bar",
-                    labels: rows.iter().map(|row| labels.map_or_else(|| row.to_string(), |column| at(*row, column).text)).collect(),
-                    lines,
+                let rows: Vec<Vec<AgentCell>> = (first.2..=last.2).map(|row| (first.3..=last.3).map(|column| at(row, column)).collect()).collect();
+                match kind {
+                    "table" => AgentPartBody::Table { rows },
+                    "board" => match board(asked, first, &rows, table_named(state, named).map(|table| table.name)) {
+                        Ok(body) => body,
+                        Err(reason) => return missing(note(reason)),
+                    },
+                    _ => match calc_skin::chart_lines(first, rows) {
+                        Some((labels, lines)) => AgentPartBody::Chart { bars: asked["as"] == "bar", labels, lines },
+                        None => return missing(note(format!("{text} holds no numbers to draw. Its first column is for the labels."))),
+                    },
                 }
             }
         };
         AgentPart { label: label.map_or_else(|| text.clone(), str::to_owned), place: text, area: Some(place.area), more: place.more, body }
     }).collect();
     Ok((AgentPage { number: number_of_it, title: title.into(), parts, tried: trying, trouble }, fault))
+}
+
+fn lane_name(lane: &AgentLane) -> &str {
+    if lane.name.is_empty() { "(empty)" } else { &lane.name }
 }
 
 /// The page for the agent's own window, and the same in words.
@@ -297,7 +464,11 @@ fn told(host: &SkinHost, page: &AgentPage) -> (Value, String) {
             words.push(text.clone());
             return json!({ "kind": "text", "text": text });
         }
-        host.agent_got(part.place.clone());
+        match &part.body {
+            AgentPartBody::Compare { rows, .. } => rows.iter().for_each(|row| host.agent_got(format!("{}, in several cases", row.place))),
+            AgentPartBody::Record { .. } => {}
+            _ => host.agent_got(part.place.clone()),
+        }
         let named = part.label != part.place;
         let called = |plain: &str| if named { format!("{} ({})", part.label, part.place) } else { format!("{plain} in {}", part.place) };
         let mut facts = json!({ "at": part.place, "label": part.label });
@@ -334,6 +505,32 @@ fn told(host: &SkinHost, page: &AgentPage) -> (Value, String) {
                     "name": line.name,
                     "points": line.points.iter().map(|point| point.number).collect::<Vec<_>>(),
                     "texts": line.points.iter().map(|point| point.text.as_str()).collect::<Vec<_>>(),
+                })).collect();
+            }
+            AgentPartBody::Compare { cases, rows } => {
+                let names: Vec<&str> = cases.iter().map(|case| case.name.as_str()).collect();
+                words.push(format!("{}: {}", part.label, names.join(" | ")));
+                words.extend(rows.iter().map(|row| format!("{}: {}", row.label, row.cells.iter().map(|cell| cell.text.as_str()).collect::<Vec<_>>().join(" | "))));
+                facts["kind"] = json!("compare");
+                facts["cases"] = cases.iter().map(|case| json!({ "name": case.name, "set": case.set.iter().cloned().collect::<HashMap<_, _>>() })).collect();
+                facts["rows"] = rows.iter().map(|row| json!({
+                    "at": row.place, "label": row.label, "cells": row.cells.iter().map(|cell| cell.text.as_str()).collect::<Vec<_>>(),
+                })).collect();
+            }
+            AgentPartBody::Board { by, lanes, .. } => {
+                words.push(format!("{}, by {by}: {}", called("Board"), lanes.iter().map(|lane| format!("{} {}", lane_name(lane), lane.count)).collect::<Vec<_>>().join(", ")));
+                facts["kind"] = json!("board");
+                facts["lanes"] = lanes.iter().map(|lane| json!({
+                    "name": lane_name(lane), "count": lane.count,
+                    "cards": lane.cards.iter().map(|card| json!({ "title": card.title, "facts": card.facts })).collect::<Vec<_>>(),
+                })).collect();
+            }
+            AgentPartBody::Record { read, offered } => {
+                words.push(format!("{}: {} things read, {} proposals.", part.label, read.len(), offered.len()));
+                facts["kind"] = json!("record");
+                facts["read"] = read.iter().map(|one| json!({ "what": one.what, "times": one.times })).collect();
+                facts["offered"] = offered.iter().map(|one| json!({
+                    "why": one.intent, "accepted": one.accepted, "dismissed": one.dismissed, "waiting": one.waiting,
                 })).collect();
             }
             AgentPartBody::Text { .. } | AgentPartBody::Missing { .. } => {}

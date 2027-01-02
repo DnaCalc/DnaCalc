@@ -103,6 +103,7 @@
     box-sizing: border-box;
     padding: var(--dna-gap-4);
     border: 1px solid var(--dna-line);
+    border-color: var(--dna-edge-popup-sides, var(--dna-line));
     background: var(--dna-paper);
     color: var(--dna-ink);
 }
