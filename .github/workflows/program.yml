@@ -205,6 +205,8 @@ jobs:
       - run: deploy/mac/package.sh target/result
         env:
           DNACALC_CALC_PAGE: target/page/calc-page.block
+      - name: The window's own tests
+        run: cargo test --locked -p calc-platform-desktop --features window --test mac_loop --test mac_page
       # macOS 27 refuses a library whose table of names starts elsewhere (.cargo/config.toml). Older ones take it.
       - name: The C library's table of names starts at a multiple of 8
         run: |
