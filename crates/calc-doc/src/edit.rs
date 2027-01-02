@@ -78,9 +78,8 @@ pub enum EditError {
         /// The table's first cell.
         anchor: CellKey,
     },
-    /// The operation at this index sets an error constant a save could not write: #BUSY!, whose value metadata
-    /// is not known. A cell holds the other newer errors (#SPILL!, #CALC!, #FIELD!, #BLOCKED!, #CONNECT!,
-    /// #GETTING_DATA) once their value is pasted (Excel 16.0.20625, dc-v3ikr.56); typed too, all but
+    /// The operation at this index sets an error constant a save could not write; there is none now. A cell holds the
+    /// newer errors (#SPILL!, #CALC!, #FIELD!, #BLOCKED!, #CONNECT!, #BUSY!, #GETTING_DATA) once their value is pasted (Excel 16.0.20625, dc-v3ikr.56); typed too, all but
     /// #GETTING_DATA only by a person (Excel 16.0.20729).
     ErrorConstant {
         /// Index of the operation in the batch.

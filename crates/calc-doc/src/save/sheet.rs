@@ -719,8 +719,7 @@ fn styled(element: &XmlElement) -> bool {
 
 /// A value as a cell's cache: its `t`, the text of its `<v>` and its `vm`. A newer error is
 /// `t="e"`, the `#VALUE!` fallback Excel writes, and the `vm` of its value metadata record in
-/// `error_vm`; `None` for a newer error without one (#BUSY!), which is left for Excel to
-/// calculate.
+/// `error_vm`; `None` for #BUSY!, which is left for Excel to calculate.
 fn cache_xml(
     value: &CachedValue,
     error_vm: &BTreeMap<u32, u32>,
@@ -744,6 +743,7 @@ fn cache_xml(
         CachedValue::Logical(logical) => {
             (Some("b"), u8::from(*logical).to_string().into_bytes(), None)
         }
+        CachedValue::Error(code) if super::array_metadata::left_to_excel(*code) => return None,
         CachedValue::Error(code) if crate::edit::error_constant_writable(*code) => (
             Some("e"),
             ERRORS
