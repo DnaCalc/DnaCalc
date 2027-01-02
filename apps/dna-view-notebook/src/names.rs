@@ -53,11 +53,11 @@ pub(super) fn follow(session: Session, part: Watch<query::ViewPartOf>) -> Memo<C
             _ => None,
         }).collect();
         let lost = functions.into_iter().filter(|(_, given, formula)| {
-            !defined.iter().any(|(name, now)| name.to_lowercase() == *given && still_defines(now, formula.as_deref()))
+            !defined.iter().any(|(name, now)| calc_skin::names::defined_names_equal(name, given) && still_defines(now, formula.as_deref()))
         }).map(|(id, ..)| id).collect();
         let names: Vec<(String, String)> = defined.into_iter().map(|(name, formula)| (name, place(&formula))).collect();
         Current::Changed(named.into_iter().filter_map(|(id, given, at)| {
-            let own = names.iter().find(|(name, _)| name.to_lowercase() == given.to_lowercase());
+            let own = names.iter().find(|(name, _)| calc_skin::names::defined_names_equal(name, &given));
             let name = match at {
                 Some(at) => {
                     let sheet = author::sheet_name(session, Sheet(at.0, at.1)).ok()?;

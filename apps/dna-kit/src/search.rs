@@ -1,6 +1,7 @@
 //! Go To (Alt+Q): the commands and the ribbon's places that match what is typed.
 
 use crate::commands::CommandId;
+use calc_skin::names::defined_names_equal;
 use crate::{Invocation, Session, ribbon::Leaf};
 
 /// How many lines the list has at most.
@@ -70,7 +71,7 @@ pub fn marked(lines: &[Found], names: &[String], text: &str) -> Option<usize> {
     if let Some(run) = exact(lines, text) {
         return lines.iter().position(|line| line.run == run);
     }
-    let place = is_address(text) || names.iter().any(|name| name.eq_ignore_ascii_case(text));
+    let place = is_address(text) || names.iter().any(|name| defined_names_equal(name, text));
     (!place && !lines.is_empty()).then_some(0)
 }
 

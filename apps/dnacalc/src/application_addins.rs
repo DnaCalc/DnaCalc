@@ -368,12 +368,13 @@ impl ApplicationAddins {
         Vec::new()
     }
 
-    /// How many of the topics they read have given no value yet.
-    pub(crate) fn unanswered_topics(&self) -> usize {
+    /// How many of the topics they read have given no answer yet. `calls` are those behind the cells' values.
+    pub(crate) fn unanswered_topics(&self, calls: &std::collections::BTreeSet<u64>) -> usize {
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         if let Some(rtd) = &self.rtd {
-            return rtd.unanswered();
+            return rtd.unanswered(calls);
         }
+        let _ = calls;
         0
     }
 
@@ -410,16 +411,16 @@ impl ApplicationAddins {
         let _ = sheets;
     }
 
-    /// Tells the native add-ins' C API that the workbook with these sheets is now called `workbook`; the active sheet stays.
-    /// A macro or an add-in's VBA gives addresses with the new name, which the C API has to find.
-    pub(crate) fn rename_workbook(&self, workbook: &str, sheets: &[(calc_host::value::SheetId, String)]) {
+    /// Tells the native add-ins what the workbook of `session` and its sheets are called now.
+    pub(crate) fn name_workbook(&self, session: &calc_host::HostSession) {
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         if let Some(host) = &self.native {
-            for (id, name) in sheets {
-                host.native().set_sheet(*id, format!("[{workbook}]{name}"), false);
-            }
+            let sheets: Vec<_> = session.host().sheets().iter().map(|sheet| (sheet.id(), sheet.name().text().to_string_lossy())).collect();
+            let active = session.selection().active.map(|at| at.sheet()).or_else(|| session.host().loaded().active_sheet());
+            let full = session.file_full_name();
+            host.name_workbook(full.rsplit(['/', '\\']).next().unwrap_or(full), &sheets, active);
         }
-        let _ = (workbook, sheets);
+        let _ = session;
     }
 
     /// Whether the native add-ins' threads queued macros (Excel-DNA's QueueAsMacro).

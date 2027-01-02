@@ -4,6 +4,7 @@
 use crate::dialog::{Commit, Family, Field, FieldId, Kind, Picks, Spec, State, Tab, Target};
 use crate::{Live, Session, Watch};
 use calc_skin::grid::Area;
+use calc_skin::names::defined_names_equal;
 use calc_skin::{InventoryItem, InventoryKind, ModelChange, SpecialCells, TableInfo, query};
 use leptos::prelude::*;
 
@@ -99,7 +100,7 @@ fn unwatch(session: Session) {
 /// The first of Table1, Table2 and so on that nothing in the workbook is called.
 fn free_name(taken: &[InventoryItem]) -> String {
     let taken = |name: &str| taken.iter().any(|item| match item {
-        InventoryItem::Table(TableInfo { name: own, .. }) | InventoryItem::Name { name: own, .. } => own.eq_ignore_ascii_case(name),
+        InventoryItem::Table(TableInfo { name: own, .. }) | InventoryItem::Name { name: own, .. } => defined_names_equal(own, name),
         _ => false,
     });
     (1..).map(|n| format!("Table{n}")).find(|name| !taken(name)).expect("an unused name")

@@ -507,7 +507,7 @@ pub(crate) fn prepare(
             continue;
         }
         let shadowed = |own: &calc_doc_model::DefinedName| {
-            local(own) && calc_value::workbook_names_equal(&own.name, &shared.name)
+            local(own) && calc_value::defined_names_equal(&own.name, &shared.name)
         };
         if let Some(formula) = copied(&shared.formula)
             && !names.iter().any(shadowed)
@@ -580,7 +580,7 @@ pub(crate) fn of_copied_tables(text: &str, renamed: &[(String, String)]) -> Opti
 }
 
 pub(crate) fn names_hold(host: &HostState, name: &str) -> bool {
-    host.model().definitions().names().iter().any(|own| calc_value::workbook_names_equal(&own.name, name))
+    host.model().definitions().names().iter().any(|own| calc_value::defined_names_equal(&own.name, name))
 }
 
 /// What the formats of another workbook are here: this workbook's style table with them added.

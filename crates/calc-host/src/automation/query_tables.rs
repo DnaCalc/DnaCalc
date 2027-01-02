@@ -735,7 +735,7 @@ impl WorkbookAutomation {
             let Access::Session(session, _) = access else { return Err(failed()) };
             let host = session.host();
             let held = [NameScope::Sheet(sheet), NameScope::Workbook].into_iter().find_map(|scope| {
-                host.defined_names().iter().find(|own| own.scope == scope && calc_value::workbook_names_equal(&own.name, &name))
+                host.defined_names().iter().find(|own| own.scope == scope && calc_value::defined_names_equal(&own.name, &name))
             });
             let anchor = CellKey::new(sheet, 1, 1).map_err(|_| failed())?;
             found = held.and_then(|own| match host.resolve_reference_text(anchor, &own.formula) {
