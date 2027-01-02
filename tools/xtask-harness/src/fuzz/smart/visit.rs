@@ -398,7 +398,12 @@ impl Visitor<'_, '_> {
                     }
                     continue;
                 }
-                Verdict::LastBits => self.visit.last_bits += 1,
+                Verdict::LastBits => {
+                    self.visit.last_bits += 1;
+                    if !self.excel.rounds_as_ours() {
+                        continue;
+                    }
+                }
                 _ => self.visit.differed += 1,
             }
             let key = (sort_of(excel, &answer.ours, verdict), route(&answer.candidate.case, self.explorer.context));
@@ -464,7 +469,7 @@ impl Visitor<'_, '_> {
             };
             let ours = ours_alone(&cells, &formula, self.excel.settings());
             let now = judge(&reading.answer, &ours);
-            if now != Verdict::Same {
+            if now > Verdict::LastBits || now == Verdict::LastBits && self.excel.rounds_as_ours() {
                 self.record(&answered.candidate, &case, "same answer as Excel", reading.answer, ours, now.max(verdict.min(now)));
                 return;
             }

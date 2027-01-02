@@ -7,6 +7,7 @@
 //! | [`traits`] | What makes a function hard, and what is new for it because of that |
 //! | [`explore`] | Runs thousands of cases on our side and picks those worth asking |
 //! | [`excel`] | Asks Excel and us the same sheet and compares |
+//! | [`mac`] | The same of the Excel on a Mac |
 //! | [`shrink`] | A failing case made simple |
 //! | [`visit`] | One function from first look to recorded findings |
 //! | [`queue`] | Which function is next |
@@ -20,6 +21,7 @@ mod excel;
 pub use excel::ours_alone;
 mod explore;
 mod fitting;
+mod mac;
 mod make;
 mod ordinary;
 mod queue;
@@ -46,6 +48,7 @@ const USAGE: &str = "\
 cargo xtask fuzz smart run [--minutes N] [--excel-seconds N] [--folder F] [--endpoint E] [--culture en-ZA] [--reserved FILE] [--seed N] [FUNCTION...]
 cargo xtask fuzz smart explore [--looks N] [--seed N] [FUNCTION...]    our side alone: what would be asked
 cargo xtask fuzz smart run --against PROGRAM --folder F [--seed N] FUNCTION...    another build answers for Excel
+cargo xtask fuzz smart run --excel-for-mac --folder F [--minutes N] [--culture en-US] [FUNCTION...]    the Excel of this Mac answers; quit it first
 cargo xtask fuzz smart region --culture de-DE --out SET [--seed N] [FUNCTION...]    questions for an Excel started under another region
 cargo xtask fuzz smart questions --out QUESTIONS [--looks N] [--seed N] [FUNCTION...]    questions to compare two machines with
 cargo xtask fuzz smart answer < QUESTIONS > ANSWERS    our answers to them on this machine, without Excel
@@ -77,6 +80,8 @@ struct Options {
     reserved: Option<PathBuf>,
     /// The harness of another build, which answers in Excel's place.
     against: Option<PathBuf>,
+    /// Whether the Excel of this Mac answers.
+    for_mac: bool,
     /// The culture Excel has to answer with.
     culture: String,
     looks: usize,
@@ -95,7 +100,8 @@ fn options(args: &[String]) -> Result<Options, String> {
         seed: None,
         reserved: Some(home.join("codex-runs/EXCEL-RESERVED")),
         against: None,
-        culture: "en-ZA".to_owned(),
+        for_mac: false,
+        culture: String::new(),
         looks: 20_000,
         out: None,
         functions: Vec::new(),
@@ -105,6 +111,10 @@ fn options(args: &[String]) -> Result<Options, String> {
     while let Some(arg) = args.next() {
         if !arg.starts_with("--") {
             out.functions.push(arg.to_uppercase());
+            continue;
+        }
+        if arg == "--excel-for-mac" {
+            out.for_mac = true;
             continue;
         }
         let value = args.next().ok_or_else(|| format!("{arg} needs a value"))?;
@@ -123,8 +133,11 @@ fn options(args: &[String]) -> Result<Options, String> {
             _ => return Err(format!("unknown option {arg}\n{USAGE}")),
         }
     }
-    if out.against.is_some() && out.folder == usual {
-        return Err("--against needs a --folder of its own: its answers are not Excel's".to_owned());
+    if (out.against.is_some() || out.for_mac) && out.folder == usual {
+        return Err("--against and --excel-for-mac need a --folder of its own: the answers are not those of Excel for Windows".to_owned());
+    }
+    if out.culture.is_empty() {
+        out.culture = if out.for_mac { mac::region() } else { "en-ZA".to_owned() };
     }
     Ok(out)
 }
@@ -284,8 +297,14 @@ fn run_visits(root: &Path, options: &Options) -> Result<(), String> {
     let designed = make::designed(root)?;
     let all = if options.functions.is_empty() { functions(&hints) } else { options.functions.clone() };
     let mut excel: Box<dyn excel::Excel> = if let Some(program) = &options.against {
+        mac::refuse_marked(&store.folder)?;
         Box::new(stand_in::StandIn::new(program)?)
+    } else if options.for_mac {
+        mac::mark(&store.folder)?;
+        let misses = excel::Misses(store.folder.join("misses.txt"));
+        Box::new(mac::ForMac::new(mac::Program::new()?, store.folder.clone(), &options.culture, mac::hangs(root)?, misses)?)
     } else {
+        mac::refuse_marked(&store.folder)?;
         let holds: Vec<PathBuf> = std::iter::once(store.folder.join("PAUSE")).chain(options.reserved.clone()).collect();
         if let Some(file) = holds.iter().find(|file| file.exists()) {
             println!("{} is there: nothing is asked", file.display());
@@ -403,6 +422,7 @@ fn recheck(options: &Options) -> Result<(), String> {
 /// differences and repairs are tested: the questions here, Excel's answers in the evidence repository.
 fn keep(root: &Path, options: &Options) -> Result<(), String> {
     let store = Store::open(options.folder.clone())?;
+    mac::refuse_marked(&store.folder)?;
     let done = store.published();
     let mut groups: BTreeMap<String, Vec<Record>> = BTreeMap::new();
     for record in store.findings() {

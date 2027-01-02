@@ -509,18 +509,9 @@ cargo xtask fuzz smart run --against target/x86_64-apple-darwin/release/xtask-ha
 differ and makes each as simple as it can. That searches where step 2 only samples. Differences of the four
 instructions are expected; anything else is ours. `PROGRAM` can also be a small script that runs `ssh linux-box .../xtask-harness "$@"`.
 
-**9. The smart fuzzer with Excel for Mac (needs Excel and new code).** The fuzzer asks through the trait `Excel` in
-`tools/xtask-harness/src/fuzz/smart/excel.rs`: a sheet of up to 128 cases in, answers out. Write a second implementation
-beside `Live` that makes a workbook (`Case::place` lays a case out, `cell_book.rs` shows how to write and read one), has
-Excel open, calculate and save it, and reads it. To drive Excel try AppleScript first (`osascript`; Script Editor shows the
-commands Excel offers). macOS asks once whether the terminal may control Excel. Excel for Mac is sandboxed and may ask before it opens a file outside its
-own folders, so keep the files in one folder and allow that once. Before the first run:
-
-- Decide what is compared. If step 4 says "rounds once", long calculations (interest, distributions) will often differ from ours
-  in the last bit, and those findings would bury the others. Count last bits apart then, and hunt for answers that are really different.
-- Keep the answers in a store of their own, with `Excel for Mac`, its version and the Mac's processor in the settings. **Never** put them among
-  Excel's recorded answers: those are Excel for Windows, which stays the reference.
-- One Excel at a time, and never the formulas in `crates/calc-func/excel-hangs.json`.
+**9. The smart fuzzer with Excel for Mac (needs Excel).** `cargo xtask fuzz smart run --excel-for-mac --folder ~/fuzz-excel-for-mac`, with Excel
+closed before. [The design](../design/function-fuzzer.md#with-excel-for-mac) says how it asks and what it leaves out. Last bits are counted apart,
+and the answers stay in that folder: **never** put them among Excel's recorded answers. Those are Excel for Windows, which stays the reference.
 
 ### What to watch for
 

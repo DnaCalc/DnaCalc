@@ -139,8 +139,19 @@ Default, Amd and Intel. `fuzz smart answer < Q.jsonl > A.jsonl` answers them on 
 lists where two machines differ in any bit; a difference under Amd or Intel is an error. On 24 December 2026 an emulated ARM build and an x86-64 one
 gave the same bits on 52,409 questions ([MAC_PLAN.md](../plan/MAC_PLAN.md), section 4).
 
-An Excel that no program of ours reaches, such as Excel for Mac, can be asked with a workbook: `cargo xtask cells book`
-(`tools/arm-batch/README.md`).
+An Excel that no program of ours reaches can be asked with a workbook: `cargo xtask cells book` (`tools/arm-batch/README.md`).
+
+## With Excel for Mac
+
+`fuzz smart run --excel-for-mac --folder F FUNCTION...` asks the Excel of the Mac it runs on. Each sheet of questions is a workbook that
+Excel opens, calculates and saves; the answers and the spills are read from the file (`tools/xtask-harness/src/fuzz/smart/mac.rs`).
+
+- Quit Excel first, and leave it to the run: a question that takes longer than 30 seconds ends it. macOS asks once whether the terminal may control Excel.
+- The region is the Mac's, unless `--culture` says otherwise. System Settings can give dates another order than the region has; the run then
+  stops and asks for a region that has it.
+- Differences in the last bits are counted and not followed up, because Excel for Mac rounds otherwise (`tools/mac-batch/README.md`).
+- The folder is marked with the file `EXCEL-FOR-MAC`, and `keep` refuses it: these answers are no reference.
+- Questions that are known to keep Excel for Windows busy are not asked.
 
 ## Other regions
 

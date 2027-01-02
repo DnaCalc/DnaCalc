@@ -243,6 +243,19 @@ impl LaidOut {
         self.dispatch("enter", SkinIntent::EnterEntries { entries, form: calc_host::FormulaForm::Legacy, regional: false })
     }
 
+    /// Enters all `formulas` as a person types them, so that an answer may spill. Says of each whether it was taken.
+    pub(crate) fn enter_dynamic(&mut self, formulas: &[(String, String)]) -> Result<Vec<bool>, String> {
+        let entries = formulas
+            .iter()
+            .map(|(at, formula)| Ok((GridArea::cell(self.key(at)?), formula.as_str().into())))
+            .collect::<Result<_, String>>()?;
+        let all = SkinIntent::EnterEntries { entries, form: calc_host::FormulaForm::Dynamic, regional: false };
+        if self.dispatch("enter", all).is_ok() {
+            return Ok(vec![true; formulas.len()]);
+        }
+        formulas.iter().map(|(at, formula)| self.enter(at, formula)).collect()
+    }
+
     /// The workbook as a package whose formulas have no values: Excel calculates them when it opens it.
     pub(crate) fn save_uncalculated(&self, out: &mut Vec<u8>) -> Result<(), String> {
         let host = self.session.host();

@@ -24,7 +24,7 @@ const WAIT: Duration = Duration::from_secs(1800);
 /// One formula more stands below the last case. An answer of more rows than a case has meets the next formula and
 /// is `#SPILL!`; without that one the last case alone would show such an answer, and a case asked again at another
 /// place would seem to have changed.
-fn sheet(cases: &[Case]) -> (Map<String, Value>, Vec<(String, String)>) {
+pub(super) fn sheet(cases: &[Case]) -> (Map<String, Value>, Vec<(String, String)>) {
     let mut cells = Map::new();
     let formulas = cases.iter().enumerate().map(|(i, case)| {
         let top = i * BAND + 1;
@@ -124,7 +124,7 @@ pub fn judge(excel: &Value, ours: &Value) -> Verdict {
     }
 }
 
-/// What gives Excel's answers: the shared service, or a stand-in in tests.
+/// What gives Excel's answers: the shared service, the Excel of a Mac, or a stand-in.
 pub trait Excel {
     /// Excel's answers to at most [`MOST`] cases on one sheet; for a case it could not read, why.
     fn sheet(&mut self, cases: &[Case]) -> Result<Vec<Result<Value, String>>, Failure>;
@@ -143,6 +143,10 @@ pub trait Excel {
     }
     /// The seconds of Excel's time used so far.
     fn spent(&self) -> f64;
+    /// Whether its last bits are to be ours. If not, a difference in them is counted and not followed up.
+    fn rounds_as_ours(&self) -> bool {
+        true
+    }
 }
 
 pub struct Live {
@@ -164,7 +168,7 @@ impl Misses {
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
     }
 
-    fn add(&self, function: &str) {
+    pub(super) fn add(&self, function: &str) {
         use std::io::Write;
         let file = std::fs::OpenOptions::new().create(true).append(true).open(&self.0);
         if let Err(why) = file.and_then(|mut file| writeln!(file, "{} {function}", Self::now())) {
@@ -172,7 +176,7 @@ impl Misses {
         }
     }
 
-    fn last_hour(&self, function: Option<&str>) -> usize {
+    pub(super) fn last_hour(&self, function: Option<&str>) -> usize {
         let text = std::fs::read_to_string(&self.0).unwrap_or_default();
         let lines = text.lines().map(|line| line.split_once(' ').unwrap_or((line, "")));
         let recent = lines.filter(|(at, _)| at.parse::<u64>().is_ok_and(|at| at + 3600 > Self::now()));
