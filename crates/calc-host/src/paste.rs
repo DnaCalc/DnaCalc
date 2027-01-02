@@ -787,6 +787,8 @@ pub fn prepare_fill(host: &HostState, selected: GridArea, down: bool, back: bool
         plan => plan,
     }?;
     leave_rows(&mut plan.edits, &hidden);
+    // A fill takes links along but no notes, and leaves those that are there (Excel 16.0.20729, set 35 of 2 January 2027).
+    plan.edits.retain(|edit| !matches!(edit, CellEdit::ReviewNotes { .. }));
     // The rules, notes and links of hidden cells stay too.
     crate::copy_metadata::keep_attached(host, to, &in_rows(to, &hidden), &mut plan.edits).map_err(|why| why.to_string())?;
     Ok(Some(plan))

@@ -552,10 +552,12 @@ fn tables(host: &HostState, own: &HostState, source: SheetId, added: SheetId) ->
     for held in host.model().definitions().tables().iter().filter(|table| table.sheet == source) {
         let id = own.next_table_id(&all);
         let free = |name: &str| foreign && !all.iter().any(|table| crate::tables::table_has_name(table, name)) && !names_hold(own, name);
-        let named = |name: &str| if free(name) { name.to_owned() } else { crate::tables::name_of_copy(own, &all, id, name) };
         let mut table = held.clone();
         (table.id, table.sheet, table.area) = (id, added, on_sheet(held.area, added));
-        (table.name, table.display_name) = (named(&held.name), named(&held.display_name));
+        if !free(&held.name) || !free(&held.display_name) {
+            table.name = crate::tables::name_of_copy(own, &all, id, &held.display_name);
+            table.display_name = table.name.clone();
+        }
         if let Some(filter) = &mut table.filter {
             filter.area = on_sheet(filter.area, added);
         }
