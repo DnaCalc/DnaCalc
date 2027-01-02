@@ -9,6 +9,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | State | What goes wrong | Reproduced on |
 |---|---|---|
 | Open | [A second Save loses a number or makes the workbook unreadable](released-rows.md). Enter 97 below a shortened spill, save, change another cell and save during calculation. Reopening gives 44 instead of 141. With `=97` the workbook will not open | DNA Calc 0ed078a29, 8b96da2b2 |
+| Open | [INDIRECT reads one site's count four times](relative-band.md) when a name refers to a relative whole row or column. Both totals can show 116. After one edit the total reopens at 164 instead of 128 | DNA Calc 8b96da2b2, e89f91945, 2ed9a60e5, b66f46f90 |
 | Open | [Text to Columns overwrites a spill with Replace off](split-guard.md). Writing 29 over a displayed 29 removes 47 from the next row. Writing 76 keeps the sum but drops the count from two to one | DNA Calc 0ed078a29, 27f4a7b22, 8b96da2b2 |
 | Open | [Fill Right changes a sparkline on a filtered-out row](filter-line.md). One Ctrl+R erased 32 charts without changing any numbers. A hidden chart can also switch inputs and show a rise to 47 instead of a fall to 11 | DNA Calc e69fefc87, 0ed078a29 |
 | Open | [Pointing at B2 makes a formula read A2](point-column.md) when the headings differ by a space. Both rows can be wrong while their sum stays 40. Changing only A2 makes the sum 58 after reopening | DNA Calc 14a46e444, e69fefc87 |
@@ -239,6 +240,7 @@ The [native replay](cases/handoff/revisions.rs) takes 1,443 distinct command seq
 
 | Question | What we checked |
 |---|---|
+| Can both endpoints and the total hide every wrong count in between? | Reading the name lookup suggested the problem. [TLC](cases/RelativeBand.tla) found [the two edits that hide it](relative-band.md#what-tlc-found-after-the-first-worksheet-failed). [Lean](cases/RelativeBand.lean) showed why pairs can hide arbitrarily many errors. A sheet with 128 wrong counts still gave 3,770. |
 | Can saving a good file again lose an untouched input? | The first clue was an old spill range in a pending file. [TLC](cases/ReleasedRows.tla) predicted [the second Save](released-rows.md#what-the-model-predicted). It missed 36 calculation timings. After measuring them separately, all 96 new trials agreed. [Lean](cases/ReleasedRows.lean) showed why the sum could stay right even when the average rose from 0.34375 to 22. |
 | Can an overwrite leave both the target and the sum unchanged? | Code inspection suggested a gap and the workbook confirmed the overwrite. [TLC](cases/SplitGuard.tla) found [two ways to miss it](split-guard.md#what-the-models-found). [Lean](cases/SplitGuard.lean) predicted when both checks would miss it. All 132 such trials per build missed the next observation. |
 | Can a fill that changes no numbers still lose data? | Replaying model-generated fills first exposed [the source hyperlink loss](link-copies.md#fill-right-can-remove-the-source-link). Code inspection suggested checking charts. [TLC](cases/FilterLine.tla) chose [a missed edit](filter-line.md#what-the-models-predicted). [Lean](cases/FilterLine.lean) predicted why any split between two visible endpoints would save every hidden chart. All 150 splits did. |
@@ -313,6 +315,23 @@ cp "$cases"/SortedPairs.{tla,cfg} target/sorted/
 SORTED_PAIRS="$PWD/target/sorted/pairs.dump" bash "$cases/entry.sh" handoff::sorted::paired target/sorted
 ```
 
+### Which formula supplies B2 after a cancellation?
+
+A2 fills across and B1 fills down. A switch determines which one reaches B2. Both initially give 29 there. [TLC](cases/Crossing.tla) chooses when to switch twice, change each starting count and define a missing name for B2. Each switch also reverses three lookups. [Lean](cases/Crossing.lean) shows why their sum misses a reversal and why repeating the first lookup twice can expose it. The model checks the two changing lookups, a fixed middle value, both repeats and eventual completion after the five edits.
+
+**The [workbook replay](cases/handoff/crossing.rs) passed all 120 orders on both 2ed9a60e5 and b66f46f90.** It checks which formula fills B2, even when the counts agree. It compares `MAP` and five individual formulas with the model after rebuilding a saved copy at each edit, and checks the live result at completion, Undo, Redo and full calculation. On each build it cancelled 480 times between calculation steps. With the worker threshold lowered, the full calculations recorded 3,960 dependent evaluations on workers per build. This does not establish that `INDIRECT` itself ran on a worker.
+
+Set `Miss = TRUE` in the copied configuration to keep treating the third name as missing. TLC finds `N V`: define the name, then change the vertical count. The model reads 29 instead of 61. As a separate check I fed the replay predictions from that faulty model. It rejected 199 in F3 after `H N S`. The real workbook gave 217.
+
+```sh
+cases=docs/reviews/codex/cases
+lean "$cases/Crossing.lean"
+mkdir -p target/crossing
+cp "$cases"/Crossing.{tla,cfg} target/crossing/
+(cd target/crossing && tlc -workers 1 -dump orders Crossing.tla)
+CROSSING_DUMP="$PWD/target/crossing/orders.dump" bash "$cases/entry.sh" handoff::crossing::exchange target/crossing
+```
+
 ## Follow-ups to recorded differences
 
 All three cases passed on January 1 after the repairs to [SCAN](https://github.com/DnaCalc/DnaCalc/commit/0761021e890d0b9c105d6a83cd10c97d737608b1), [iteration](https://github.com/DnaCalc/DnaCalc/commit/4b42de8446b7d0a58f7a4b9feb8027cf6be06236) and [spill placement](https://github.com/DnaCalc/DnaCalc/commit/d964ab0764a2ed59e3cb614102183f4ca8de3610).
@@ -327,6 +346,7 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [Does INDIRECT move a relative whole column with the caller?](excel-questions/relative-band.md)
 - [Can Excel recover a number or formula entered below a shortened spill?](excel-questions/saving-birds.md#can-excel-recover-an-entry-below-a-shortened-spill)
 - [Does Text to Columns stop at a spill result?](excel-questions/split-guard.md) Separately, [does Date override an existing Text format?](excel-questions/split-guard.md#does-choosing-date-override-the-old-text-format)
 - [Does Fill Right change a filtered-out sparkline?](excel-questions/filter-line.md)

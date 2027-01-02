@@ -5,6 +5,7 @@ use calc_host::{
     ProjectionRequest, SkinIntent, WorkBudget, project, value::GridArea,
 };
 
+mod crossing;
 mod revisions;
 mod sorted;
 mod visibility;

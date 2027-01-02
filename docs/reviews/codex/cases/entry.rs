@@ -4969,3 +4969,49 @@ fn released_rows() {
     });
     assert_eq!(early, [Ok(141.), Ok(141.)]);
 }
+
+// The names describe the same relative column, once in full and once as H:H.
+#[test]
+fn relative_band() {
+    let (h, s) = blank();
+    let port = h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut edit = edits(&h, &port);
+    let put = |r, c, text: &str| Change::Model(ModelChange::Enter {
+        at: Key(s.0, s.1, r, c), text: text.into(), over: false,
+    });
+    let define = |name: &str, formula: &str| Change::Model(ModelChange::Name {
+        scope: NameScope::Workbook,
+        change: NameChange::Define { name: name.into(), formula: formula.into(), comment: None },
+    });
+    edit(vec![put(1, 8, "29"), put(1, 9, "29"), put(1, 10, "29"), put(1, 11, "29"), put(6, 6, "BirdFull")]).unwrap();
+    edit(vec![define("BirdBand", "=Sheet1!H:H"), define("BirdFull", "=Sheet1!H$1:H$1048576")]).unwrap();
+    let mut formulas = vec![put(1, 5, "=SUM(A1:D1)"), put(2, 5, "=SUM(A2:D2)")];
+    for c in 1..=4 {
+        formulas.push(put(1, c, "=SUM(BirdBand)"));
+        formulas.push(put(2, c, "=SUM(INDIRECT($F$6))"));
+    }
+    edit(formulas).unwrap();
+    let rows = |h: &SkinHost| h.read_session(|b| {
+        let sheet = b.host().sheets()[0].id();
+        [1, 2].map(|r| [1, 2, 3, 4, 5].map(|c| calculated(b, CellKey::new(sheet, r, c).unwrap())))
+    }).unwrap();
+    let initial = [[29., 29., 29., 29., 116.]; 2];
+    assert_eq!(rows(&h), initial);
+    edit(vec![put(6, 6, "BirdBand")]).unwrap();
+    assert_eq!(rows(&h), initial);
+    edit(vec![put(1, 9, "11")]).unwrap();
+    edit(vec![put(1, 10, "47")]).unwrap();
+    let first = rows(&h);
+    assert_eq!(first[0], [29., 11., 47., 29., 116.]);
+    assert_eq!(rows(&reopen_survey(&h)), first);
+    edit(vec![put(1, 8, "41")]).unwrap();
+    port.run(Operation::CalculateFull).unwrap();
+    while h.advance() {}
+    let next = rows(&h);
+    assert_eq!(next[0], [41., 11., 47., 29., 128.]);
+    assert_eq!(rows(&reopen_survey(&h)), next);
+    edit(vec![put(6, 6, "BirdFull")]).unwrap();
+    assert_eq!(rows(&reopen_survey(&h)), [next[0]; 2]);
+    println!("Direct and INDIRECT, with totals: {first:?}; after editing H1: {next:?}");
+    assert_eq!([first[1], next[1]], [first[0], next[0]]);
+}
