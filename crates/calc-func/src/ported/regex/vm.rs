@@ -307,6 +307,8 @@ impl<'a> Vm<'a> {
         let before = |ascii| pos > 0 && self.word_at(pos - 1, ascii);
         match assertion {
             Assertion::Start => pos == 0,
+            // Also after a newline that ends the text, as with PCRE2_ALT_CIRCUMFLEX, which PCRE2 leaves off by default:
+            // REGEXREPLACE("a"&CHAR(10),"(?m)^","-") is "-a", the newline and "-" (Excel 16.0.20729, 2 January 2027).
             Assertion::StartLine => pos == 0 || newline.before(text, pos),
             Assertion::End => pos == len,
             Assertion::EndOrFinalNewline => pos == len || newline.at(text, pos).is_some_and(|n| pos + n == len),
@@ -680,8 +682,10 @@ impl<'a> Vm<'a> {
                 }
                 Inst::LoopEnd { reg, test, min, unbounded } => {
                     let count = self.regs[*reg];
-                    if *unbounded && count >= *min as usize && pos == self.regs[reg + 1] {
-                        // An iteration that matched nothing ends an unbounded loop.
+                    if *unbounded && count + 1 >= *min as usize && pos == self.regs[reg + 1] {
+                        // An iteration that matched nothing ends an unbounded loop once the least number is reached: no
+                        // other is tried, though it might match more now that a group is set (PCRE2 10.45: `(\1a|)+`
+                        // matches nothing at the start of "a").
                         pc += 1;
                     } else {
                         self.set_reg(*reg, count + 1);
@@ -689,8 +693,9 @@ impl<'a> Vm<'a> {
                     }
                 }
                 Inst::AtomicStart(reg) => {
-                    self.stack.push(Frame::Reg { reg: *reg, old: self.regs[*reg] });
-                    self.regs[*reg] = self.stack.len();
+                    // The stack with the register's own frame on it. A call has registers of its own: a possessive repeat of
+                    // one holds all it took (Excel: REGEXTEST("aabbcb","a(\w(?1)?+)b") is FALSE).
+                    self.set_reg(*reg, self.stack.len() + 1);
                     pc += 1;
                 }
                 Inst::AtomicEnd { reg, hold } => {
