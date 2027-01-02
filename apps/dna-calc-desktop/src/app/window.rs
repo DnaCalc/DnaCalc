@@ -33,7 +33,7 @@ pub(super) struct Window {
     pub(super) next_copy: Cell<Instant>,
     pub(super) title: RefCell<String>,
     /// The process that ran the page ended, and the window is blank.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     pub(super) page_ended: Cell<bool>,
     /// When a page last took the place of one that ended.
     #[cfg(target_os = "macos")]
@@ -90,7 +90,7 @@ impl Window {
             unjournaled: Cell::default(),
             next_copy: Cell::new(Instant::now()),
             title: RefCell::default(),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             page_ended: Cell::default(),
             #[cfg(target_os = "macos")]
             page_again: Cell::default(),
@@ -243,10 +243,11 @@ impl App {
         }
         #[cfg(windows)]
         if let Some(web) = &window.web {
-            let of = Rc::downgrade(&window.shell);
+            let of = Rc::downgrade(window);
             web.on_page_ended(move || {
-                if let Some(shell) = of.upgrade() {
-                    shell.title_bar_stands_in();
+                if let Some(window) = of.upgrade() {
+                    window.page_ended.set(true);
+                    window.shell.title_bar_stands_in();
                 }
             })?;
         }

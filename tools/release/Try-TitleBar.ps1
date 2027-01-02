@@ -34,9 +34,24 @@ Add-Type -Namespace Bar -Name Native -MemberDefinition @'
 [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
 [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point point);
 [DllImport("user32.dll")] public static extern bool SystemParametersInfoW(uint action, int value, IntPtr with, uint how);
+[DllImport("user32.dll")] static extern int ChangeDisplaySettingsW(byte[] mode, uint how);
+// The screen in this size, in pixels (DEVMODEW: its size at 68, what it tells at 72, width at 172, height at 176).
+public static bool SetScreen(int width, int height) {
+    var mode = new byte[220];
+    BitConverter.GetBytes((ushort)220).CopyTo(mode, 68);
+    BitConverter.GetBytes(0x180000).CopyTo(mode, 72);
+    BitConverter.GetBytes(width).CopyTo(mode, 172);
+    BitConverter.GetBytes(height).CopyTo(mode, 176);
+    return ChangeDisplaySettingsW(mode, 0) == 0;
+}
 '@
 # Pixels as the screen has them.
 [void][Bar.Native]::SetProcessDpiAwarenessContext([IntPtr]-4)
+
+# 200 % needs a large screen.
+foreach ($size in @(2560, 1440), @(1920, 1080)) { if ([Bar.Native]::SetScreen($size[0], $size[1])) { break } }
+Start-Sleep -Seconds 2
+Write-Host "INSTALLER note    the screen is $([Windows.Forms.SystemInformation]::PrimaryMonitorSize)"
 
 function Start-Calc {
     $arguments = '--app', '--assets', "`"$Page`"", '--debug-port', $port, '--size', '1100x700'
@@ -76,7 +91,8 @@ function Move-From($from, [int]$right, [int]$down) {
 function Test-Menu { @([Seen.Native]::Top() | Where-Object Class -eq '#32768').Count -gt 0 }
 function Assert([bool]$so, [string]$what) { if (-not $so) { Save-Picture "wrong-$([DateTime]::Now.ToString('HHmmss'))"; throw $what } }
 $large = { [Bar.Native]::IsZoomed($window) }
-$free = { Get-Place 600 20 }
+# Between the quick buttons and the view menu, in a window 900 wide too.
+$free = { Get-Place 450 20 }
 
 function Test-Bar([string]$name) {
     Check "$name`: one bar" {
@@ -92,7 +108,8 @@ function Test-Bar([string]$name) {
         $before = Get-Rect
         Move-From (& $free) 60 40
         $now = Get-Rect
-        Assert ([Math]::Abs($now.Left - $before.Left - 60) -le 3 -and [Math]::Abs($now.Top - $before.Top - 40) -le 3) "moved by $($now.Left - $before.Left), $($now.Top - $before.Top)"
+        # The window follows from the mouse's first step.
+        Assert ([Math]::Abs($now.Left - $before.Left - 60) -le 14 -and [Math]::Abs($now.Top - $before.Top - 40) -le 10) "moved by $($now.Left - $before.Left), $($now.Top - $before.Top)"
         Assert ($now.Right - $now.Left -eq $before.Right - $before.Left) 'another width'
     }
     Check "$name`: the top edge makes it higher" {
@@ -129,6 +146,10 @@ function Test-Bar([string]$name) {
         Save-Picture "$name-3-menu"
         Send-Key 0x1B
         Wait-Until 'the menu gone' { -not (Test-Menu) } 5
+        Move-Mouse (Get-Place -190 20); Send-Mouse 8; Send-Mouse 16
+        Wait-Until 'the same menu at a button of the bar' { Test-Menu } 5
+        Send-Key 0x1B
+        Wait-Until 'that menu gone' { -not (Test-Menu) } 5
         Set-Press (Get-Place 300 400)
         Send-Key 0x12, 0x20
         Wait-Until 'the menu by Alt+Space' { Test-Menu } 5

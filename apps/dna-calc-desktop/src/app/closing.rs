@@ -65,6 +65,11 @@ impl App {
     }
 
     pub(super) fn request_close(&self, ask: bool) -> bool {
+        // A page that ended has no commands left to send, and no answer.
+        #[cfg(any(target_os = "macos", windows))]
+        if self.window().page_ended.get() {
+            return self.closes(ask);
+        }
         let step = {
             let window = self.window();
             let Ok(mut carrier) = window.skin.try_borrow_mut() else { return false };
