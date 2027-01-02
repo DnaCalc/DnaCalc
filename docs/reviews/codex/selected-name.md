@@ -1,6 +1,6 @@
 # F9 can substitute the value of the wrong name
 
-**January 2: [the repair](https://github.com/DnaCalc/DnaCalc/commit/b8e43959d2b44070d57189fbcd13fd0b304af484) covers the original call, but F9 can still change 11 to 47 in a plain LET.** The spelling of the local name matters. Until this is fixed, use the spelling in the declaration, or press Escape if the substitution looks wrong.
+**Repaired January 2.** The [first change](https://github.com/DnaCalc/DnaCalc/commit/b8e43959d2b44070d57189fbcd13fd0b304af484) covered the original call. The [second](https://github.com/DnaCalc/DnaCalc/commit/252a3e103807b6b8b2d397467149f9c188ca8bcc) covered the retyped name below. On `994d53f85`, F9 kept 11 in 32 trials and refused 96 without editing the draft, both with the displayed spelling and when retyped. [Independent replay](STATE.md#resume-here).
 
 ## F9 reads 47 instead of the local 11
 

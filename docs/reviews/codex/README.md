@@ -8,6 +8,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
+| Open | [A local `Größe` breaks a reference to the workbook's `GRÖSSE`](let-workbook-name.md). Entry gives `#NAME?` instead of Excel's 198. Apply Names or a rename can turn a working 198 into 0 under IFERROR. It reopens as 0 instead of 94 after an edit | DNA Calc 8af206287 |
 | Open | [Save during calculation keeps 65 old counts after a name edit](saving-birds.md). [Filter or Hide Rows can do the same](saving-birds.md#a-filter-saves-40-for-the-visible-29). The file stores 11 or 40 while the sheet finishes at 29 and reports no unsaved changes. Saving again then writes 29 | DNA Calc 4c5e411b3, 6bdd55688 |
 | Repaired [252a3e103][names] | [F3 lists `été` as A1 but inserts a name that reads A2](pasted-name.md). Paste List replaces a formula on the next row and a total reopens as 0 instead of 76 | DNA Calc fc47beb6d |
 | Repaired [252a3e103][names] | [Changing `Robins` to `ROBINS` and back removes `Sheet1!` from a formula](name-qualifier.md). A name added on Sheet2 then makes it save 47 instead of 11 | DNA Calc 9d5166eb3 |
@@ -243,6 +244,7 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [How does Excel write `GRÖSSE` inside LET after Apply Names or a rename?](excel-questions/let-workbook-name.md)
 - [Does Excel use the old count after the name changes?](excel-questions/saving-birds.md) [What about a filtered subtotal?](excel-questions/saving-birds.md#does-excel-recalculate-the-filtered-subtotal-on-opening)
 - [Does changing a workbook name's case remove a sheet from a formula?](excel-questions/name-qualifier.md)
 - [Does the Name Box go to Æther when you type Aether?](excel-questions/name-box.md)

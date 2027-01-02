@@ -4240,3 +4240,71 @@ fn saving_counts(filter: bool) {
     }
     assert_eq!(old, [0, 0]);
 }
+
+// A local Größe does not hide the workbook's GRÖSSE. Excel 16.0.20326, dc-cpr.
+#[test]
+fn let_workbook_name() {
+    use calc_host::{ProjectedValue, ProjectionRequest};
+
+    let mut results = Vec::new();
+    for route in ["entry", "apply", "rename"] {
+        let (host, sheet) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&host, &port);
+        let at = |col| Key(sheet.0, sheet.1, 1, col);
+        let put = |col, text: &str| Change::Model(ModelChange::Enter { at: at(col), text: text.into(), over: false });
+        let name = |change| Change::Model(ModelChange::Name { scope: NameScope::Workbook, change });
+        let (defined, target) = match route {
+            "entry" => ("Größe", "GRÖSSE"),
+            "apply" => ("GRÖSSE", "A1"),
+            _ => ("Seen", "Seen"),
+        };
+        edit(vec![put(1, "99")]).unwrap();
+        edit(vec![name(NameChange::Define {
+            name: defined.into(), formula: if route == "entry" { "=99" } else { "=Sheet1!$A$1" }.into(), comment: None,
+        })]).unwrap();
+        edit(vec![
+            put(2, &format!("=LET(Größe,21,{target}*2)")),
+            put(3, &format!("=IFERROR(LET(Größe,2,{target}*Größe),0)")),
+            put(4, &format!("={defined}*2")),
+            put(5, "=LET(Größe,21,GRÖßE*2)"),
+            put(6, &format!("=LET(Größe,21,Sheet1!{defined}*2)")),
+        ]).unwrap();
+        let read = |h: &SkinHost, expected| h.read_session(|b| {
+            let cell = |col| CellKey::new(b.host().sheets()[0].id(), 1, col).unwrap();
+            assert_eq!(calculated(b, cell(4)), expected);
+            assert_eq!(calculated(b, cell(5)), 42.);
+            assert_eq!(calculated(b, cell(6)), expected);
+            let page = calc_host::project(b.host(), &ProjectionRequest { cells: vec![cell(2)] }).unwrap();
+            let ProjectedValue::Calculated { value, .. } = page.cells()[0].value() else { panic!("no fresh answer") };
+            (b.host().shown_formula(cell(2)).unwrap(), value.as_number(), value.as_error(), calculated(b, cell(3)))
+        }).unwrap();
+        let before = read(&host, 198.);
+        let run = |op| { port.run(op).unwrap(); while host.advance() {} };
+        if route != "entry" {
+            assert_eq!((before.1, before.2, before.3), (Some(198.), None, 198.));
+            let change = if route == "apply" {
+                Change::Model(ModelChange::ApplyNames {
+                    areas: vec![Area(at(2), at(3))], names: vec!["GRÖSSE".into()], absolute_only: false,
+                })
+            } else {
+                name(NameChange::Rename { name: "Seen".into(), to: "GRÖSSE".into() })
+            };
+            edit(vec![change]).unwrap();
+            let changed = read(&host, 198.);
+            run(Operation::Undo);
+            assert_eq!(read(&host, 198.), before);
+            run(Operation::Redo);
+            assert_eq!(read(&host, 198.), changed);
+        }
+        let live = read(&host, 198.);
+        let expected = if route == "entry" { 198. } else { 94. };
+        edit(vec![put(1, "47")]).unwrap();
+        run(Operation::CalculateFull);
+        let opened = read(&reopen_survey(&host), expected);
+        assert_eq!(opened, read(&host, expected));
+        println!("{route}: before {before:?}, now {live:?}, reopened {opened:?}, expected {expected}");
+        results.push((live.1, live.3, opened.1, opened.3));
+    }
+    assert_eq!(results, [198., 94., 94.].map(|n| (Some(198.), 198., Some(n), n)));
+}

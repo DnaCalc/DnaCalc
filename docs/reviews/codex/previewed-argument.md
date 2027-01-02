@@ -1,6 +1,6 @@
 # Function Arguments can save a reference as text
 
-**January 2: [the repair](https://github.com/DnaCalc/DnaCalc/commit/b8e43959d2b44070d57189fbcd13fd0b304af484) keeps `A1-1` and `Birds` intact. A different spelling of a known name can still become text.** Enter the formula directly or use the name's stored spelling.
+**Repaired January 2.** The [first change](https://github.com/DnaCalc/DnaCalc/commit/b8e43959d2b44070d57189fbcd13fd0b304af484) kept `A1-1` and `Birds` intact. The [second](https://github.com/DnaCalc/DnaCalc/commit/252a3e103807b6b8b2d397467149f9c188ca8bcc) covered alternate spellings. On `994d53f85` all 48 trials matched direct entry, including the 96 saved counts. [Independent replay](STATE.md#resume-here).
 
 ## The dialog quotes STRASSE
 
