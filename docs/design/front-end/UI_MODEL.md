@@ -28,7 +28,7 @@ Two things lie across the levels and hold no parts of their own:
 
 | Plain name | Code name | What it is for | What it is not |
 |---|---|---|---|
-| Title bar | Mast | DNA Calc's sign, File (where the view has no ribbon), the Quick Access Toolbar, the workbook's name and state, the view menu, search, help (where the view has no Help tab or menu), and at the end the place of the one AI icon | A place for a view's own commands |
+| Title bar | Mast | DNA Calc's sign and name, File (where the view has no ribbon), the Quick Access Toolbar, the workbook's name and state, the view menu, search, help (where the view has no Help tab or menu), and at the end the place of the one AI icon | A place for a view's own commands |
 | Quick Access Toolbar | `qat` | The person's own few commands, the same in every built-in view. Save, Undo and Redo until they change it | A second ribbon |
 | View menu | `view-menu` | Which view is in the work area, a second view beside it, the panels, the look, and the list of views | A list of commands that change the workbook |
 | Command bar | Deck | The commands of the view in the work area. Classic has the ribbon. The other built-in views have only commands of their own here (`ViewLayout::contributions`), and no row at all without them | A second home for Save and Undo |
