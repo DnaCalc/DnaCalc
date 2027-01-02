@@ -5015,3 +5015,49 @@ fn relative_band() {
     println!("Direct and INDIRECT, with totals: {first:?}; after editing H1: {next:?}");
     assert_eq!([first[1], next[1]], [first[0], next[0]]);
 }
+
+// Delete may refuse to move a sparkline. It must not separate it from the formula in its cell.
+#[test]
+fn shift_line() {
+    use calc_skin::query::Query;
+    let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut results = Vec::new();
+    for reopen in [true, false] {
+        let (base, s) = blank();
+        let at = |r, c| Key(s.0, s.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        {
+            let p = connect(&base);
+            let mut edit = edits(&base, &p);
+            for row in [10, 11] {
+                let cell = at(row - 8, 5);
+                edit(vec![put(row, 1, "29"), put(row, 2, "29"), put(row, 3, "47"), put(row - 8, 5, &format!("=C{row}"))]).unwrap();
+                edit(vec![Change::Model(ModelChange::InsertSparklines {
+                    data: Area(at(row, 1), at(row, 3)), cells: Area(cell, cell), kind: SparklineKind::Line,
+                })]).unwrap();
+            }
+        }
+        let book = if reopen { reopen_survey(&base) } else { base };
+        let p = connect(&book);
+        let command = edits(&book, &p)(vec![Change::Model(ModelChange::DeleteCells {
+            selected: Area(at(2, 5), at(2, 5)), shift: DeleteShift::Up,
+        })]);
+        let back = reopen_survey(&book);
+        edits(&back, &connect(&back))(vec![put(11, 3, "11")]).unwrap();
+        let saved = reopen_survey(&back);
+        let q = query::Cells { interest: Interest::Area(Area(at(2, 5), at(3, 5))) };
+        let cells = query::Cells::decode(connect(&saved).ask(q.request(), BUDGET).unwrap()).unwrap().body.cells;
+        let ends = [2, 3].map(|r| {
+            let cell = cells.iter().find(|c| c.at == at(r, 5))?;
+            cell.mark.as_ref()?.sparkline.as_ref()?.values[2]
+        });
+        let moved = command.is_ok();
+        let expected = if moved { [Some(11.), None] } else { [Some(47.), Some(11.)] };
+        assert_eq!(cells[0].input, if moved { "=C11" } else { "=C10" });
+        assert_eq!(cells.get(1).map_or("", |cell| cell.input.as_str()), if moved { "" } else { "=C11" });
+        assert_eq!(cells[0].shown.value.display(), if moved { "11" } else { "47" });
+        println!("Reopen first: {reopen}. Delete: {command:?}. E2: {}, E2 and E3 endpoints: {ends:?}", cells[0].input);
+        results.push((ends, expected));
+    }
+    for (ends, expected) in results { assert_eq!(ends, expected); }
+}

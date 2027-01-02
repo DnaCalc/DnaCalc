@@ -1,9 +1,9 @@
-# Independent review · 2027-01-02 14:54 UTC
+# Independent review · 2027-01-02 18:54 UTC
 
-**Check which cells a Board figure reads after To table.** The Board adds the same `$F$1` to each count. The [new column](card-column.md) reads F2 on its second row. Change F1 and the file keeps 32 instead of 36. If inserting the column moves F1, even the first row can lose the adjustment.
+**Enter can switch table columns even when you leave the formula untouched.** Rename Finch to Count followed by a nonbreaking space beside Count. [Pressing Enter](shown-field.md) on the displayed formula changes 29 to 11. Restoring the heading does not restore the reference. Undo does. When the first two counts match, the mistake can stay hidden until you add rows.
 
-**Check the new row after Add one.** When a formula returns `007`, the [new visit](card-visits.md) goes to `7` or no card. Typing `'007` instead kept the visit on the right card. Two other cases remain open: [suggested figures count a visit twice](card-tags.md) and [Ctrl+Enter can keep the previous row's reference](enter-rows.md).
+**A correct total can hide repeated counts.** [INDIRECT](relative-band.md) can read one column four times through a relative name. Both totals start at 116. After one edit the file reopens at 164 instead of 128.
 
-Of 51 original findings since resuming, 47 have repairs. All [eight recent repairs](https://github.com/DnaCalc/DnaCalc/commit/2296bc9f3db048d67d355c8e0bad3611d8ae7572), including the separate Total Row follow-up, passed the original examples on `d7d1814c2`. Filtered Paste preserved the rules in all 504 histories. Native Linux only. The browser build ran out of memory.
+Of 59 original findings since resuming, 57 have repairs. All [ten recent repairs](https://github.com/DnaCalc/DnaCalc/commit/996e26f6ac6a0745b29f408348609dcf8b9dc634) passed their original examples on `9b7abea52`, including [a second Save after a spill shrinks](released-rows.md) and [Text to Columns over a spill](split-guard.md). Native Linux only.
 
-Master's [register](../findings.tsv) lists 199 reviewer reports: 196 repaired, two no-fault and one awaiting Excel. It does not include the four open cases above. [Commit queue](STATE.md#review-queue) at 14:54: 1,493 reviewed, 532 pending.
+Master's [register](../findings.tsv) lists 209 reviewer reports: 206 repaired, two no-fault and one awaiting Excel. It does not include the two open cases above. [Commit queue](STATE.md#review-queue) at 18:54: 1,509 reviewed, 532 pending.
