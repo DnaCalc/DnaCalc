@@ -1,5 +1,7 @@
+. "$PSScriptRoot/route.ps1"
 # M seed formulas precede N rows of C, D and E inputs checked through B.
 function Test-LevelShape($Shape){
+    if($Shape -clike 'route-*'){Test-RouteShape $Shape;return}
     if($Shape -cnotmatch '^(mix|flat|deep|climb|swap)-(plain|array|cse|one|spill)(-(stride|pack|front)[1-9][0-9]{0,3})?(-cut[1-9][0-9]{0,4})?(-work[1-9][0-9]{0,3})?$' -or
         $Shape -match '-plain-(stride|pack|front)'){
         throw "Unknown level shape $Shape"
@@ -7,6 +9,7 @@ function Test-LevelShape($Shape){
 }
 
 function Test-LevelSize($Shape,$N,$M){
+    if($Shape -clike 'route-*'){Test-RouteSize $Shape $N $M;return}
     $spacing=if($Shape -match '-(stride|pack|front)([0-9]+)'){[int]$Matches[2]}else{1}
     $work=if($Shape -match '-work([0-9]+)'){[int]$Matches[1]}else{0}
     $span=if($Shape.StartsWith('climb-')){$N+$M}else{$M}
@@ -19,6 +22,7 @@ function Test-LevelSize($Shape,$N,$M){
 }
 
 function New-LevelBook($Job,$Template){
+    if($Job.shape -clike 'route-*'){New-RouteBook $Job $Template;return}
     $n=$Job.rows
     $m=$Job.cols
     $shape=$Job.shape

@@ -171,7 +171,7 @@ function Read-FanPoint($Job,[string]$Line,$Threads){
     if($Job.span -and ($r.first_published -ne (2*$Job.rows+$Job.cols) -or $r.full_published -ne (2*$Job.rows+$Job.cols))){
         throw 'Expected all active and passive formulas in full calculation'
     }
-    if($Job.occupancy -or $Job.lineScan -or $Job.arrayReach -or $Job.implicit -or $Job.trials){
+    if($Job.levelGrid -or $Job.occupancy -or $Job.lineScan -or $Job.arrayReach -or $Job.implicit -or $Job.trials){
         $expected+=$Job.helpers
     }
     if(($Job.levelGrid -or $Job.choices -or $Job.lineScan -or $Job.occupancy -or $Job.fit -or $Job.arrayReach -or $Job.implicit -or $Job.extract -or $Job.records -or $Job.trials -or $Job.textScan -or $Job.calendar -or $Job.sheetRefs -or $Job.orderStats -or $Job.names -or $Job.rank -or $Job.interleave) -and ($r.first_published -ne $expected -or $r.full_published -ne $expected)){
