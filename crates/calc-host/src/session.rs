@@ -4063,8 +4063,17 @@ impl HostSession {
             .ok()?;
             Some((text, dynamic))
         };
+        // The names as the edit leaves them.
+        let has = |scope, name: &str| match names.get(&calc_doc_model::value::NameKey::new(scope, name)) {
+            Some(changed) => changed.is_some(),
+            None => model.definitions().name_table().lookup(scope, name).is_some(),
+        };
         let stored = |formula: &FormulaText, at| {
             let written = crate::shown::stored_references(model, at, formula).unwrap_or_else(|| formula.clone());
+            let written = String::from_utf16(written.text().utf16_code_units()).ok()
+                .and_then(|text| crate::shown::stored_workbook_names(model, &text, &has))
+                .and_then(|text| crate::shown::retexted(&written, &text))
+                .unwrap_or(written);
             crate::shown::stored_add_in_calls(functions, &written).unwrap_or(written)
         };
         match edit {
@@ -4101,8 +4110,9 @@ impl HostSession {
                 let (equals, text) = formula.strip_prefix('=').map_or(("", formula.as_str()), |text| ("=", text));
                 let numbered = crate::between_books::with_link_numbers(model, text, scope);
                 let text = numbered.as_deref().unwrap_or(text);
-                let written = crate::shown::written_references(model, text).map(|text| format!("{equals}{text}"))
-                    .or_else(|| Some(format!("{equals}{}", numbered.as_deref()?)));
+                let referred = crate::shown::written_references(model, text);
+                let own = crate::shown::stored_workbook_names(model, referred.as_deref().unwrap_or(text), &has);
+                let written = own.or(referred).or(numbered).map(|text| format!("{equals}{text}"));
                 CellEdit::SetName { name, scope, formula: Some(written.unwrap_or(formula)) }
             }
             CellEdit::Controls { sheet, mut controls } => {

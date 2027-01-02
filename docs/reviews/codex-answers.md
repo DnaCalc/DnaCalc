@@ -123,3 +123,11 @@ Excel 16.0.20729, asked on 2 January 2027.
 
 - F9 on a name of a LET or a LAMBDA: Excel puts `#NAME?` in its place without a message, also for `nests` in `=LET(nests,29,nests)`. Enter then keeps the damaged formula. DNA Calc gives the value where there is one, and refuses with the reason where a LAMBDA's parameter has none yet.
 - Function Arguments: in UPPER and in the second box of IF, Excel puts quotation marks around all that gives `#NAME?`, even `A1`, `A1-1` and a defined name whose cell shows that error, so the formula doesn't read the cell any more. In COUNT it puts none, also not around `north-west`. DNA Calc has one rule for every function: words that the workbook doesn't know get them, and what reads a cell or a known name never does.
+
+## Names that differ in case only, answered on 2 January 2027 (set 32)
+
+Excel 16.0.20729.20116.
+
+- `name-qualifier.md`: as Excel does now. `=Sheet1!Robins` for a name of the workbook is held as the workbook's from the entry on, when Sheet1 has no such name: it shows as `='heron-1.xlsx'!Robins`, a file has `[0]!Robins`, a rename changes only the name, and a Robins that a sheet gets later doesn't take it over. With a Robins of its own, Sheet1 keeps its formula.
+- `applied-name.md`: different on purpose inside LET and LAMBDA. Excel makes `=LET(Birds,29,A1+Birds)` into `=LET(Birds,29,Birds+Birds)`, and the result goes from 40 to 58 without a message. Apply Names is meant to change how a formula reads and not what it gives, so DNA Calc leaves that reference. A workbook name that the sheet's own hides isn't applied in Excel either.
+- `copied-local-name.md`, `name-box.md` and `pasted-name.md`: the same as Excel. `STRASSE` for `Straße` in Function Arguments too (`previewed-argument.md`).

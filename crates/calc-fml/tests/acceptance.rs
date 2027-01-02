@@ -992,6 +992,7 @@ impl ReferenceCatalog for LoggingCatalog {
                 .get(&(Some(sheet), key.clone()))
                 .or_else(|| names.get(&(None, key))),
             NameScope::Sheet(sheet) => names.get(&(Some(sheet), key)),
+            NameScope::Workbook(sheet) => names.get(&(None, key.clone())).or_else(|| names.get(&(Some(sheet), key))),
         };
         match found {
             Some(definition) => NameDefinition::Formula(definition.clone()),

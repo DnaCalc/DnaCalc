@@ -589,30 +589,24 @@ impl<'r> SnapshotCatalog<'r> {
     ) -> calc_fml::reference::NameBindingProof {
         use calc_fml::reference::{BoundName, NameBindingProof, NameProbe};
         let table = self.root.definitions().name_table();
-        let sheet = match scope {
-            FmlNameScope::Formula(sheet) | FmlNameScope::Sheet(sheet) => sheet,
+        // A name qualified by a sheet that holds no such name is the workbook's (Excel
+        // 16.0.20625, dc-1nbp.23: `=Sheet1!Box.Input` reads the workbook's Box.Input from
+        // either sheet when only Sheet2 holds its own). One qualified by the workbook is the workbook's first.
+        let scopes = match scope {
+            FmlNameScope::Formula(sheet) | FmlNameScope::Sheet(sheet) => [NameScope::Sheet(sheet), NameScope::Workbook],
+            FmlNameScope::Workbook(sheet) => [NameScope::Workbook, NameScope::Sheet(sheet)],
         };
-        let local = calc_value::NameKey::new(NameScope::Sheet(sheet), name);
-        let found = table.lookup_key(&local);
-        let mut probes = vec![NameProbe {
-            key: local,
-            found: found.map(|node| node.id()),
-        }];
-        let resolved = if let Some(node) = found {
-            Some(node)
-        } else {
-            let global = calc_value::NameKey::new(NameScope::Workbook, name);
-            let node = table.lookup_key(&global);
-            probes.push(NameProbe {
-                key: global,
-                found: node.map(|node| node.id()),
-            });
-            // A name qualified by a sheet that holds no such name is the workbook's (Excel
-            // 16.0.20625, dc-1nbp.23: `=Sheet1!Box.Input` reads the workbook's Box.Input from
-            // either sheet when only Sheet2 holds its own).
-            node
+        let mut probes = Vec::new();
+        let mut resolved = None;
+        for scope in scopes {
+            let key = calc_value::NameKey::new(scope, name);
+            resolved = table.lookup_key(&key);
+            probes.push(NameProbe { key, found: resolved.map(|node| node.id()) });
+            if resolved.is_some() {
+                break;
+            }
         }
-        .map(|node| BoundName {
+        let resolved = resolved.map(|node| BoundName {
             id: node.id(),
             version: node.binding_version(),
             scope: node.definition().scope,

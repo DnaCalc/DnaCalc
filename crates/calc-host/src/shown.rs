@@ -39,12 +39,33 @@ pub fn shown_name(model: &ModelRoot, formula: &str) -> String {
     book_names(model, format!("={}", formula.strip_prefix('=').unwrap_or(formula)))
 }
 
+fn file_of(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+/// The text of a formula, without its `=`, with the workbook's own names that it reads after a sheet without such a name,
+/// or after the workbook, as a file has them (`[0]!Rate`); `None` when nothing changes. `has` says which names there are.
+pub(crate) fn stored_workbook_names(model: &ModelRoot, text: &str, has: &dyn Fn(NameScope, &str) -> bool) -> Option<String> {
+    let own = |before: &str, name: &str| {
+        let sheet = model.sheets().iter().find(|sheet| calc_doc_model::value::workbook_names_equal(&sheet.name().text().to_string_lossy(), before));
+        has(NameScope::Workbook, name) && match sheet {
+            Some(sheet) => !has(NameScope::Sheet(sheet.id()), name),
+            None => model.definitions().workbook_name().is_some_and(|own| calc_doc_model::value::workbook_names_equal(file_of(own), before)),
+        }
+    };
+    calc_fml::reference::stored_workbook_names(&format!("={text}"), &own).map(|text| text[1..].to_owned())
+}
+
 /// The formula `shown` with the names of the other workbooks in place of the numbers a file has for them:
 /// `[Book2.xlsx]Sheet1!A1` while that workbook is open, `'C:\Data\[Book2.xlsx]Sheet1'!A1` while it is closed.
 pub(crate) fn book_names(model: &ModelRoot, shown: String) -> String {
     let book = |number| {
         let book = model.definitions().external_book(number)?;
         Some((book.folder.clone().unwrap_or_default(), book.file_name.clone()?))
+    };
+    let shown = match model.definitions().workbook_name() {
+        Some(own) => calc_fml::reference::shown_workbook_names(&shown, file_of(own)).unwrap_or(shown),
+        None => shown,
     };
     calc_fml::array_form::with_book_names(&shown, &book).unwrap_or(shown)
 }
@@ -152,7 +173,7 @@ pub(crate) fn stored_references(model: &ModelRoot, at: CellKey, formula: &Formul
     stored_tables(model, at, written.as_ref().unwrap_or(formula)).or(written)
 }
 
-fn retexted(formula: &FormulaText, text: &str) -> Option<FormulaText> {
+pub(crate) fn retexted(formula: &FormulaText, text: &str) -> Option<FormulaText> {
     let text = calc_doc_model::value::ExcelText::from_utf16_code_units(text.encode_utf16().collect());
     if formula.is_form_explicit() {
         FormulaText::with_form(text, formula.form()).ok()
