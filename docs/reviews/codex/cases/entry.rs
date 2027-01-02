@@ -4069,3 +4069,59 @@ fn copied_local_name() {
         assert_eq!([copied, edited, reopened], [29.; 3]);
     }
 }
+
+// Changing only the case and changing it back must not redirect a sheet-qualified lookup.
+#[test]
+fn name_qualifier() {
+    let results = [false, true].map(|rename| [false, true].map(|on_second| {
+        let (host, first) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&host, &port);
+        let put = |s: Sheet, row, col, text: &str| Change::Model(ModelChange::Enter {
+            at: Key(s.0, s.1, row, col), text: text.into(), over: false,
+        });
+        let define = |scope, formula: &str| Change::Model(ModelChange::Name {
+            scope, change: NameChange::Define { name: "Robins".into(), formula: formula.into(), comment: None },
+        });
+        edit(vec![Change::Model(ModelChange::InsertWorksheetAfter { after: first })]).unwrap();
+        let second = host.read_session(|b| Sheet::of(b.host().sheets()[1].id())).unwrap();
+        edit(vec![put(first, 1, 1, "11"), put(first, 2, 1, "29")]).unwrap();
+        edit(vec![define(NameScope::Workbook, "=Sheet1!$A$1")]).unwrap();
+        edit(vec![put(second, 1, 2, "=Sheet1!Robins")]).unwrap();
+        let read = |h: &SkinHost| h.read_session(|b| {
+            let at = CellKey::new(b.host().sheets()[1].id(), 1, 2).unwrap();
+            (b.host().shown_formula(at).unwrap(), calculated(b, at))
+        }).unwrap();
+        let before = read(&host);
+        assert_eq!(before, ("=Sheet1!Robins".into(), 11.));
+        let run = |op| { port.run(op).unwrap(); while host.advance() {} };
+        if rename {
+            for (name, to) in [("Robins", "ROBINS"), ("ROBINS", "Robins")] {
+                edit(vec![Change::Model(ModelChange::Name {
+                    scope: NameScope::Workbook, change: NameChange::Rename { name: name.into(), to: to.into() },
+                })]).unwrap();
+                assert_eq!(read(&host).1, 11.);
+            }
+        }
+        let prior = read(&host);
+        let scope = NameScope::Sheet(if on_second { second } else { first });
+        edit(vec![define(scope, "=Sheet1!$A$2")]).unwrap();
+        let live = read(&host);
+        run(Operation::Undo);
+        assert_eq!(read(&host), prior);
+        run(Operation::Redo);
+        assert_eq!(read(&host), live);
+        edit(vec![put(first, 2, 1, "47")]).unwrap();
+        run(Operation::CalculateFull);
+        let opened = read(&reopen_survey(&host));
+        assert_eq!(opened, read(&host));
+        println!("Case changed and restored: {rename}, local on Sheet2: {on_second}, before {prior:?}, local {live:?}, reopened {opened:?}");
+        if rename {
+            edit(vec![put(second, 1, 2, "=Sheet1!Robins")]).unwrap();
+            assert_eq!(read(&reopen_survey(&host)).1, if on_second { 11. } else { 47. });
+        }
+        (live.1, opened.1)
+    }));
+    assert_eq!(results[0], [(29., 47.), (11., 11.)]);
+    assert_eq!(results[1], results[0]);
+}

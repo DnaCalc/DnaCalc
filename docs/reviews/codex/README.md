@@ -9,6 +9,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | State | What goes wrong | Reproduced on |
 |---|---|---|
 | Open | [F3 lists `été` as A1 but inserts a name that reads A2](pasted-name.md). Paste List replaces a formula on the next row and a total reopens as 0 instead of 76 | DNA Calc fc47beb6d |
+| Open | [Changing `Robins` to `ROBINS` and back removes `Sheet1!` from a formula](name-qualifier.md). A name added on Sheet2 then makes it save 47 instead of 11 | DNA Calc 9d5166eb3 |
 | Open | [Typing `Aether` in the Name Box creates a workbook name](name-box.md) instead of going to the sheet's `Æther`. Another sheet changes from 0 to 11 without a cell edit | DNA Calc 39a2e473e |
 | Open | [Apply Names replaces A1 with a local 29](applied-name.md) inside LET and LAMBDA. The sum stays at 58 instead of 76 after an edit. [Even `=A1`](applied-name.md#a-plain-reference-can-also-change) can stop following A1 when the sheet defines `Æther` and the workbook defines `Aether` | DNA Calc 4f0116bda |
 | Open | [Copy Sheet replaces the local definition of `Æther`](copied-local-name.md) when `Aether` refers to the source sheet. Editing the copy saves 94 instead of 58 even when the initial totals agree | DNA Calc c8f390707 |
@@ -200,6 +201,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | Question | What we checked |
 |---|---|
+| Which sheet does a reference search after a rename? | [TLA+](cases/NameQualifier.tla) predicted all [240 command orders and starting conditions](name-qualifier.md#two-actions-suffice). In 160 the reference switched sheets. Equal counts hid 30 of those changes until the next cell edit. |
 | Can navigation change the workbook? | [TLA+](cases/NameBox.tla) predicted all [512 four-command histories](name-box.md#a-zero-hides-the-new-reference). In 175 the Name Box added a definition. In 45 the first change of value came only after editing a zero. |
 | How many rows will Paste List replace? | [Lean](cases/PastedName.lean) predicted the list lengths and totals in [256 trials](pasted-name.md#each-duplicate-takes-one-more-row). Of 3,072 rows, 768 gave a different address from the one a formula read. |
 | Which references still read A1 after Apply Names? | [Lean](cases/ApplyNames.lean) predicted the effect of changing A1 in [2,480 rewritten sums](applied-name.md#equal-opening-values-hide-the-error). Of 1,856 wrong sums, 928 had looked right until the edit. |
@@ -238,6 +240,7 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [Does changing a workbook name's case remove a sheet from a formula?](excel-questions/name-qualifier.md)
 - [Does the Name Box go to Æther when you type Aether?](excel-questions/name-box.md)
 - [Which names does F3 offer on a sheet with its own ÉTÉ?](excel-questions/pasted-name.md)
 - [Does Apply Names keep A1 when a local name would change its meaning?](excel-questions/applied-name.md)
