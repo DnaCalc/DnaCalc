@@ -160,21 +160,39 @@ pub fn selected_with_settings(settings: &[i32], rng: &mut Rng) -> Vec<Value> {
     vec![source, ordinary::records(vec![choices], rng.chance(0.5))]
 }
 
+fn reads_pair(function: &str) -> bool {
+    function == "FREQUENCY" || super::fitting::paired_series(function)
+}
+
 /// Read a selected range before the worksheet can turn its blanks into zeros.
 /// The same cells also work in an ordinary question with `via` removed.
 pub fn reads_selected(function: &str) -> bool {
     matches!(function,
         "AVERAGE" | "COUNT" | "COUNTA" | "MAX" | "MIN" | "MEDIAN" | "PRODUCT" | "SUM" | "SUMSQ" |
-        "STDEV.S" | "VAR.S" | "ISBLANK" | "COUNTBLANK" | "ROWS" | "COLUMNS" | "TOCOL" | "TOROW" |
-        "FREQUENCY" | "CORREL" | "SLOPE" | "STEYX" | "RSQ")
+        "STDEV.S" | "VAR.S" | "ISBLANK" | "COUNTBLANK" | "ROWS" | "COLUMNS" | "TOCOL" | "TOROW")
+        || reads_pair(function)
 }
 
 pub fn selected(function: &str, rng: &mut Rng) -> Vec<Value> {
-    let paired = matches!(function, "FREQUENCY" | "CORREL" | "SLOPE" | "STEYX" | "RSQ");
+    let paired = reads_pair(function);
+    if paired && rng.chance(0.125) {
+        // A fallback can pass a blank value where a direct reference would
+        // pass an empty cell. An error on the other side reveals which wins.
+        let blank = json!({"range": [[null]], "via": rng.pick(&["IFNA", "IFERROR"])});
+        let error = json!({"range": [[{"error": rng.pick(&["NA", "Div0", "Num", "Ref"])}]]});
+        return if rng.chance(0.5) { vec![error, blank] } else { vec![blank, error] };
+    }
     // A zero among positive numbers leaves MAX unchanged. SUM and SUMSQ
     // need a number stored as text, which a reader can count or skip.
     let text = matches!(function, "SUM" | "SUMSQ");
-    let height = if text && rng.chance(0.7) { 1 } else { *rng.pick(&[1, 2, 3, 4, 6]) };
+    let height = if text && rng.chance(0.7) {
+        1
+    } else if paired {
+        // Most lists still give STEYX enough observations after skipping a row.
+        1 + rng.gen_range(12)
+    } else {
+        *rng.pick(&[1, 2, 3, 4, 6])
+    };
     let width = if function == "COLUMNS" || (height > 1 && !paired && rng.chance(0.3)) { 2 } else { 1 };
     let sign = if function == "MAX" { -1.0 } else { 1.0 };
     let numbers = |height, rng: &mut Rng| {
@@ -266,6 +284,37 @@ mod tests {
                 assert!(visit::held_back(&case).is_none(), "{}", case.shown());
             }
             assert_eq!(both, [true, matches!(function, "FREQUENCY" | "CORREL")]);
+        }
+    }
+
+    #[test]
+    fn paired_readers_get_a_blank_fallback_on_either_side_of_an_error_cell() {
+        use crate::fuzz::smart::{excel, visit};
+        let mut rng = Rng::from_seed(827);
+        for function in ["CORREL", "FREQUENCY", "PEARSON", "SUMXMY2", "COVARIANCE.P", "INTERCEPT"] {
+            assert!(reads_selected(function));
+            let mut orders = [false; 2];
+            let mut long_series = false;
+            let mut cases = Vec::new();
+            for _ in 0..128 {
+                let args = selected(function, &mut rng);
+                long_series |= args.iter().any(|a| a["range"].as_array().unwrap().len() > 6);
+                let Some(at) = args.iter().position(|arg| arg["range"][0][0].get("error").is_some()) else { continue };
+                orders[at] = true;
+                let case = Case { function: function.into(), args, typed: 3, edge: false };
+                assert!(visit::held_back(&case).is_none());
+                let (cells, formula) = case.alone().unwrap();
+                assert_eq!(cells.len(), 1);
+                assert!(cells[["B1", "C1"][at]].as_str().unwrap().starts_with("=#"));
+                let blank = ["C1", "B1"][at];
+                assert!(formula.contains(&format!("(#N/A,{blank})")), "{formula}");
+                cases.push(case);
+            }
+            assert_eq!(orders, [true, true], "{function}");
+            assert!(long_series, "{function}");
+            for answer in excel::ours(&cases, &excel::usual_settings()) {
+                assert!(answer["value"].as_str().unwrap().starts_with("error:"), "{function}: {answer}");
+            }
         }
     }
 

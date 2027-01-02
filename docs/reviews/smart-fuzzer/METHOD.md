@@ -19,3 +19,14 @@
 - Replacing four of every 96 questions across nine functions distinguished `590d9a79f` and `69c9f7cb8` 87 times versus zero in 3,456 fresh questions. We dropped ranges of ranks for AGGREGATE. A single middle rank exposed nine changes versus one in 384 questions.
 - With the new `rank-scales` generator, the first 96 per function and seed exposed 30 changes between a number and #NUM! across nine functions versus zero in 3,840 questions each. Excel agreed with the repaired build on the first change for each of the nine. Numeric first cells rose from 2,741 to 2,757. Longer AGGREGATE calls had five entry refusals, up from three.
 - After `78360eb7a`, one filter flag stopped the two-field GROUPBY test before the sort. A flag per sale raised visible ties between regions from 3 to 25 in 576 selected questions, with gains in both sort directions.
+
+## 2 January 2027, round 12
+- Engine visits 1330–1411 asked 20,674 questions in 4,178 Excel seconds and settled 95,265 behaviours. Four records gave one new cause in GROUPBY labels.
+- In questions, Excel seconds and gains, `ordinary` had 10,061 / 1,657 / 177 and found that cause. `related` had 1,755 / 316 / 66,629 and `change` 1,373 / 243 / 11,308. The weights in `arms.tsv` also favoured `related`.
+- Statistics had 5,171 / 1,379 / 40,644, finance 5,318 / 1,099 / 6,188, text 3,605 / 574 / 29,037 and lookup and reference 1,886 / 325 / 1,963.
+- In rounds 9–11, 543 targeted answers took 219 seconds including waits. The 340 independent probes took 150 seconds and gave 89 combinations of function, result shape and kinds. FORMULATEXT and REGEXEXTRACT each gave one new cause.
+- The reviewer’s COUNT through a name and the ERROR.TYPE repair in `ecff5dcc92` need a span of sheets. The stale LEN after a change of error source needs an edit.
+- We tried [changing one expression](https://www.usenix.org/conference/osdi24/presentation/jiang) around a blank (dc-ymjf.2.101) with an error in the other cell. The direct and fallback readings each need their own Excel answer.
+- In 2,496 trial questions, putting the error in a quarter of branch draws cost 94 numeric answers. One eighth and longer series reached the same 52 cases where #VALUE! replaced an earlier error and cost 15. Ignoring redundant typing flags would merge just 12 of 171,399 distinct saved cases.
+- With four fresh seeds and the first 96 questions per seed for each of 13 functions, the earlier error changed to #VALUE! in 91 of 4,992 questions versus two before. Numeric results fell from 3,529 to 3,505. For the five functions both builds could read, 126 questions distinguished `1662237df` from `4134ffefb5` versus 48 before.
+- Excel twice kept the earlier error on the first such question for 12 functions. FREQUENCY and all 13 direct controls agreed with us. These are examples of [one known cause](earlier-error.md).

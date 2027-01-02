@@ -538,6 +538,15 @@ fn month_ends(function: &str, out: &mut [Value], rng: &mut Rng) {
     }
 }
 
+/// Two series with one observation on each side of a pair.
+pub(super) fn paired_series(function: &str) -> bool {
+    matches!(
+        function,
+        "SUMXMY2" | "SUMX2MY2" | "SUMX2PY2" | "CORREL" | "PEARSON" | "COVAR" | "COVARIANCE.P" | "COVARIANCE.S"
+        | "RSQ" | "SLOPE" | "INTERCEPT" | "STEYX"
+    )
+}
+
 /// Two measurements of the same series. A gap on either side should
 /// leave a different pair out. One series may be laid out across a row.
 fn paired(rng: &mut Rng) -> [Value; 2] {
@@ -669,11 +678,7 @@ pub fn fit(spec: &MergedSpec, out: &mut [Value], rng: &mut Rng) {
     if matches!(function, "EDATE" | "EOMONTH" | "DAYS360" | "DATEDIF" | "YEARFRAC") && rng.chance(0.45) {
         month_ends(function, out, rng);
     }
-    if matches!(
-        function,
-        "SUMXMY2" | "SUMX2MY2" | "SUMX2PY2" | "CORREL" | "PEARSON" | "COVAR" | "COVARIANCE.P" | "COVARIANCE.S"
-        | "RSQ" | "SLOPE" | "INTERCEPT" | "STEYX"
-    ) && rng.chance(0.4) {
+    if paired_series(function) && rng.chance(0.4) {
         let [left, right] = paired(rng);
         (out[0], out[1]) = (left, right);
         return;

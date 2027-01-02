@@ -99,6 +99,13 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    answer is compared with Excel independently. Both count towards `branch`.
    A pair shares input values, but each question occupies its own rows on the sheet.
 
+   For functions that read two series, such as SLOPE and SUMXMY2, and for FREQUENCY,
+   one in eight `branch` draws puts an error in one cell and passes an empty cell
+   through IFNA or IFERROR in the other argument. Either can come first.
+   Comparing each formula with Excel shows which error reaches the result.
+   Other draws use up to twelve rows so a calculation can still have enough
+   observations after skipping a blank.
+
    One draw in eight also tries a logical argument both ways on our side.
    If TRUE and FALSE give different values, the fuzzer can spend two places
    in the everyday sample on that argument. It leaves the argument out in
