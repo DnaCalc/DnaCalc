@@ -73,7 +73,7 @@ function New-AggregateBook($Job){
     }
 }
 
-function Write-FanBook($Job,[scriptblock]$WriteRows,[string]$DefinedNames=''){
+function Write-FanBook($Job,[scriptblock]$WriteRows,[string]$DefinedNames='',$ExtraSheets=@(),$SpillTemplate=$null){
     $rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships'
     $ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'
     function Write-Part($Name,$Content){
@@ -88,14 +88,35 @@ function Write-FanBook($Job,[scriptblock]$WriteRows,[string]$DefinedNames=''){
     }
     $zip=[IO.Compression.ZipFile]::Open($Job.path,[IO.Compression.ZipArchiveMode]::Create)
     try {
+        $types=$sheets=$links=''
+        if($SpillTemplate){
+            # Use the same dynamic array metadata as Write-SpillBook.
+            $source=[IO.Compression.ZipFile]::OpenRead($SpillTemplate)
+            try {
+                $reader=[IO.StreamReader]::new($source.GetEntry('xl/metadata.xml').Open())
+                try {Write-Part 'xl/metadata.xml' $reader.ReadToEnd()} finally {$reader.Dispose()}
+            } finally {$source.Dispose()}
+            $types='<Override PartName="/xl/metadata.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml"/>'
+            $links='<Relationship Id="rMeta" Type="'+$rel+'/sheetMetadata" Target="metadata.xml"/>'
+        }
+        $id=1
+        foreach($tab in $ExtraSheets){
+            $id++
+            $file="worksheets/sheet$id.xml"
+            $types+='<Override PartName="/xl/'+$file+'" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+            $sheets+='<sheet name="'+$tab.name+'" sheetId="'+$id+'" r:id="rId'+$id+'"/>'
+            $links+='<Relationship Id="rId'+$id+'" Type="'+$rel+'/worksheet" Target="'+$file+'"/>'
+            Write-Part "xl/$file" ('<worksheet xmlns="'+$ns+'"><sheetData>'+$tab.data+'</sheetData></worksheet>')
+        }
         Write-Part '[Content_Types].xml' ('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'+
             '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'+
             '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'+
-            '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')
+            '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'+$types+'</Types>')
         Write-Relationship '_rels/.rels' 'officeDocument' 'xl/workbook.xml'
         Write-Part 'xl/workbook.xml' ('<workbook xmlns="'+$ns+'" xmlns:r="'+$rel+'">'+
-            '<sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets>'+$DefinedNames+'</workbook>')
-        Write-Relationship 'xl/_rels/workbook.xml.rels' 'worksheet' 'worksheets/sheet1.xml'
+            '<sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/>'+$sheets+'</sheets>'+$DefinedNames+'</workbook>')
+        Write-Part 'xl/_rels/workbook.xml.rels' ('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+            '<Relationship Id="rId1" Type="'+$rel+'/worksheet" Target="worksheets/sheet1.xml"/>'+$links+'</Relationships>')
         $xml=[Text.StringBuilder]::new('<worksheet xmlns="'+$ns+'"><sheetData>')
         & $WriteRows $xml
         Write-Part 'xl/worksheets/sheet1.xml' $xml.Append('</sheetData></worksheet>').ToString()
@@ -118,12 +139,12 @@ function Read-FanPoint($Job,[string]$Line,$Threads){
         if($phase -ne 'save'){$phases[$phase+'_published']=$r.($phase+'_published')}
     }
     # The fan oracle counts checked B cells. Spill cases also publish their C anchors.
-    if($Job.areas -or $Job.branches -or $Job.window -or $Job.wave -or $Job.rank -or $Job.interleave -or $Job.span -or $Job.orderStats -or $Job.roles -or $Job.criteria -or $Job.histogram -or $Job.gather -or $Job.grouping -or $Job.names){
+    if($Job.sheetRefs -or $Job.areas -or $Job.branches -or $Job.window -or $Job.wave -or $Job.rank -or $Job.interleave -or $Job.span -or $Job.orderStats -or $Job.roles -or $Job.criteria -or $Job.histogram -or $Job.gather -or $Job.grouping -or $Job.names){
         $expected=if($Job.wave -or $Job.span){2*$Job.outputs}
             elseif($Job.histogram -or $Job.gather -or $Job.grouping -or $Job.nameSpill){1}
             elseif($Job.names -and ($Job.shape -in 'split','shared' -or $Job.shape.StartsWith('at'))){$Job.outputs+1}
             elseif($Job.names -and $Job.shape.StartsWith('cells')){$Job.outputs+$Job.cols+1}
-            elseif($Job.rank -or $Job.interleave -or $Job.orderStats){$Job.anchors}
+            elseif($Job.sheetRefs -or $Job.rank -or $Job.interleave -or $Job.orderStats){$Job.anchors}
             else{$Job.outputs}
         foreach($phase in 'edit','restore','reedit'){
             $seconds=$r.($phase+'_s')
@@ -138,7 +159,7 @@ function Read-FanPoint($Job,[string]$Line,$Threads){
     if($Job.span -and ($r.first_published -ne (2*$Job.rows+$Job.cols) -or $r.full_published -ne (2*$Job.rows+$Job.cols))){
         throw 'Expected all active and passive formulas in full calculation'
     }
-    if(($Job.orderStats -or $Job.names -or $Job.rank -or $Job.interleave) -and ($r.first_published -ne $expected -or $r.full_published -ne $expected)){
+    if(($Job.sheetRefs -or $Job.orderStats -or $Job.names -or $Job.rank -or $Job.interleave) -and ($r.first_published -ne $expected -or $r.full_published -ne $expected)){
         throw 'Unexpected published formula count in full calculation'
     }
     if($Job.wave -and ($r.first_published -ne $expected -or $r.full_published -ne $expected)){
