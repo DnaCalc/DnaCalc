@@ -1,0 +1,40 @@
+# A saved chart keeps both old counts after the list shrinks to one
+
+**A1 shows 1 and A2 is empty. The live chart agrees. The chart inside the XLSX still says 2 and 3.** A reader using the chart's own copy of the points gets both a wrong count and an extra point. Reopening in DNA Calc hides the difference because the chart reads the worksheet again. I did not test another viewer.
+
+## Only the chart part differs
+
+1. Put `2` in B1 and `=SEQUENCE(B1,1,B1)` in A1. A1:A2 show 2 and 3. Select A1:A2 and insert a column chart.
+2. Save as XLSX and reopen. Change B1 to `1`. The formula now fills just A1. Save again.
+3. Repeat, inserting the chart just **after** reopening while B1 is still 2. Make no other change to the steps.
+
+| When the chart was made | Worksheet and live series after the edit | Points in `xl/charts/dnaChart.xml` |
+|---|---|---|
+| Before reopening | 1, blank | 0 = 2, 1 = 3 |
+| After reopening | 1, blank | 0 = 1, no point at 1 |
+
+Both files have `Sheet1!$A$1:$A$2` and two slots. A blank leaves a slot without a point. Both worksheets save the formula with `ref="A1"`, result 1 and no A2 cell. Every part except the chart matched byte for byte. The same difference occurred with ordinary Save and Save Copy through the native workbook session, without requesting a rebuild on opening.
+
+## One old position prevents the entire series from updating
+
+The [host saves the current spill](../../../crates/calc-host/src/save.rs#L536-L555). After the edit the [array definition](../../../crates/calc-host/src/state.rs#L1752-L1762) still covers the original A1:A2. I checked that it includes A2 even though the current result does not. The [test for an unknown cell](../../../crates/calc-doc/src/save/author.rs#L2048-L2054) accepts **either** extent. For A2, [known_points](../../../crates/calc-doc/src/save/chart/cache.rs#L130-L141) finds no input, no calculated value and a positive answer from that test. It returns no list. The [refresh](../../../crates/calc-doc/src/save/chart/cache.rs#L93-L106) then keeps the old points, even the one for A1 whose new value is known. This also applies to other lists read by the same loop, including categories. I tested numeric values.
+
+Full calculation did not help. Entering 47 in A2 updated both saved points to 1 and 47. Undo brought back 2 and 3 in the file while the live chart showed 1 and a blank. Keeping the chart but replacing two typed counts with the formula **after** opening worked. So did changing two typed counts to 1 and a blank. The [new chart](saved-chart-counts.md) and [text label](saved-chart-code.md) repair cases still pass. The [existing save check](../../../crates/calc-host/tests/kept_in_charts.rs#L665-L699) for dc-8gszy covers edits and hidden rows, without a spill shrinking.
+
+## Run the worksheet case and the model
+
+```sh
+bash docs/reviews/codex/cases/entry.sh shortened_chart_counts target/shortened-chart-review
+```
+
+The [case](cases/entry.rs#L3832-L3887) fails only its final comparison on clean isolated master `4974091d491229201794352fef264aaa77b24990` with Rust 1.94.1, Bash and jq on Linux x86-64. It checks the calculated result, empty cell and uncached live series before and after reopening, then reads the [points from the file](../../../crates/calc-doc-model/src/chart.rs#L36-L43). No browser or live Excel.
+
+Run TLC 2.19 with the [model](cases/ChartExtent.tla) and [configuration](cases/ChartExtent.cfg) together. With `tlc` on the path, run `tlc -workers 1 ChartExtent` in that directory. The shortest failure is `<<0, 1, 0>>`. Here the chart covers A1:A3, B1 starts at 3, and 0 means save and reopen. The first save holds 3, 4 and 5. Change B1 to 1 and save again. The sheet holds just 1, but the chart still holds 3, 4 and 5.
+
+The first model missed four of 189 histories of up to six actions. In all four, after reopening a stale file I changed B1 and typed its opening value back. [Save can leave the file unchanged](../../../crates/calc-doc/src/save/author.rs#L701-L733). All its parts matched the previous save. Including that rule predicted all 189 histories and all **328 further seven-action histories**, 115 of them stale. Across all 517, the live series always agreed and **173 saved series differed**. I checked the worksheet and chart XML for each one. With `UseCurrentExtent = TRUE`, TLC passed agreement and progress in 1,930 states. That tests a change to the model only.
+
+## Sorted counts have the same problem
+
+Compared `SORT(UNIQUE(A1:A4))` and `SORT(TAKE(A1:A4,B1))` with separate SMALL or LARGE formulas. Made a tie or shortened the input, undid, redid, changed a remaining count and grew the list again. Tried ascending and descending order, charts starting on the first or second value, lines and columns, Automatic and Manual with Calculate. With counts 29, 11, 53 and 37, replacing 37 with 11 left 11, 29, 37 and 53 in the saved chart instead of 11, 29 and 53.
+
+On each of `f46b6d427` and `4974091d4`, all 1,152 live and reopened states agreed with the worksheet in 96 trials. In 480 files, 96 of 960 saved series kept old points, all when the chart and the longer formula result had been reopened together. Of 2,592 expected points, 2,424 matched and 168 had the wrong value. There were also 96 extra points. All 6,432 worksheet values and 288 vacated positions were right. All 480 file pairs matched part for part between builds.

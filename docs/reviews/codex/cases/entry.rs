@@ -3828,3 +3828,60 @@ fn calculate_other_sheet() {
     });
     assert_eq!(results, [(52., false); 3]);
 }
+
+// Chart the same two counts just before or just after reopening. Both charts still refer to A1:A2.
+#[test]
+fn shortened_chart_counts() {
+    let points = [false, true].map(|chart_before_open| {
+        let (start, sheet) = blank();
+        let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let put = |c, text: &str| Change::Model(ModelChange::Enter { at: at(1, c), text: text.into(), over: false });
+        let chart = || Change::Model(ModelChange::InsertChart {
+            selected: Area(at(1, 1), at(2, 1)), chart: ChartChoice::Column,
+            shown: Area(at(1, 1), at(26, 15)), by_rows: Some(false),
+        });
+        {
+            let port = connect(&start);
+            let mut edit = edits(&start, &port);
+            edit(vec![put(2, "2"), put(1, "=SEQUENCE(B1,1,B1)")]).unwrap();
+            if chart_before_open { edit(vec![chart()]).unwrap(); }
+        }
+        let host = reopen_survey(&start);
+        let port = connect(&host);
+        let mut edit = edits(&host, &port);
+        if !chart_before_open { edit(vec![chart()]).unwrap(); }
+        let live = |h: &SkinHost| h.with_session(SelectionCause::Open, |b| {
+            let id = b.host().sheets()[0].id();
+            let charts = b.host().charts(id).0;
+            let series = &charts[0].plots[0].series[0];
+            assert!(!series.cached);
+            series.values.clone()
+        });
+        assert_eq!(live(&host), [Some(2.), Some(3.)]);
+        edit(vec![put(2, "1")]).unwrap();
+        let back = reopen_survey(&host);
+        for h in [&host, &back] {
+            h.with_session(SelectionCause::Open, |b| {
+                let id = b.host().sheets()[0].id();
+                assert_eq!(calculated(b, CellKey::new(id, 1, 1).unwrap()), 1.);
+                let request = calc_host::ProjectionRequest { cells: vec![CellKey::new(id, 2, 1).unwrap()] };
+                let page = calc_host::project(b.host(), &request).unwrap();
+                assert!(matches!(page.cells()[0].value(), calc_host::ProjectedValue::Empty));
+            });
+            assert_eq!(live(h), [Some(1.), None]);
+        }
+        let saved = back.with_session(SelectionCause::Open, |b| {
+            let id = b.host().sheets()[0].id();
+            let series = &b.host().model().definitions().charts(id)[0].plots[0].series[0];
+            let data = series.values.as_ref().unwrap();
+            assert_eq!(data.formula.as_deref(), Some("Sheet1!$A$1:$A$2"));
+            assert!(data.cache.len() <= 2);
+            [0, 1].map(|i| data.cache.get(i).and_then(Option::as_deref).map(|s| s.parse::<f64>().unwrap()))
+        });
+        println!("Chart before reopening: {chart_before_open}, live [1, blank], saved {saved:?}");
+        saved
+    });
+    assert_eq!(points[0], [Some(1.), None]);
+    assert_eq!(points[1], points[0]);
+}
