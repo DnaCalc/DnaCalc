@@ -27,6 +27,7 @@ See the measurements and reproduction commands for
 [What-If Analysis data tables](TRIALS.md),
 [structured references in Excel tables](RECORDS.md),
 [extracting characters from shared text](EXTRACT.md),
+[concatenating text with ampersands](JOIN.md),
 [implicit intersection and recalculation](IMPLICIT.md),
 [dependency levels around array formulas](LEVELS.md),
 [scheduling many short formulas](ROUTE.md),
@@ -1451,6 +1452,41 @@ answers. Spill methods take neither suffix.
 
 Use 4–8,192 results and 1–4,096 headings. Limit split to 256 headings.
 Keep N × M at most 1,048,576 or 262,144 for early and late.
+
+## Concatenating text with ampersands
+
+```powershell
+./tools/scale-suite/run.ps1 -Extract -Readers '8,32' -Inputs '256,8192' -Shapes 'join-front-vector-k128,join-last-vector-k128,join-front-vector-k128-once,join-front-cells-k128' -Excel
+```
+
+Each result joins its numeric ID (row number plus A1) to K pieces
+of text. Together the pieces contain M copies of the letter q. Column B
+returns the ID only if Excel's `=` comparison agrees with the ID joined
+to one independent string in D1. A mismatch gives zero. The harness
+checks all N numeric answers as A1 changes from 1 to 2 to 1 to 2.
+
+Use `join-<position>-<form>-kK[-groupG|-tree|-once][-empty|-tailT]`.
+Choose `cells` for N ordinary formulas or `vector` for one spill over
+E1 through EN.
+
+* `front`, `last` and `atP` place the long piece from C1 first, last
+  or at position P (1 < P < K). Each other piece reads one q from C2.
+  Append `-empty` to use literal empty strings and put all M letters in C1.
+* With `front` and K ≥ 3, `-tailT` puts M − T letters in C1, T letters
+  in C2 and K − 2 literal empty strings between them. Use 1 ≤ T < M.
+  Vary T to change only the length carried through those empty strings.
+* `even` divides M evenly among K pieces and requires M divisible by K.
+* By default the formula starts with the ID and appends one piece
+  at a time. `groupG` puts each group of G pieces in parentheses.
+  G must divide K and satisfy 1 < G < K. `once` groups all K pieces.
+  `tree` pairs adjacent terms, including the ID, until one result remains.
+
+N (`-Readers`) ranges from 4 to 8,192. K ranges from 2 to 512 with
+`join-front-cells-k1` and `join-front-vector-k1` as single-piece controls.
+M (`-Inputs`) must be at least K, or 1 with `-empty` and T + 1 with `-tailT`. Leave room for
+the digits of N + 2 within 32,767 characters. Limit N × M to 4,194,304,
+N × K to 131,072 and N × M × K to 134,217,728.
+See [results and reproduction commands](JOIN.md).
 
 ## Extracting characters from shared text
 

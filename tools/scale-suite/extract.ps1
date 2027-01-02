@@ -1,5 +1,7 @@
+. "$PSScriptRoot/join-text.ps1"
 # Read a short piece of one shared string. M counts UTF-16 code units.
 function Test-ExtractShape($Shape){
+    if($Shape -clike 'join-*'){Test-JoinTextShape $Shape;return}
     if($Shape -cnotmatch '^(left|right|rightb|short|head|tail|midb|len|lenb|empty|past|walk|back|at([0-9]|[1-9][0-9]|100))-(cells|vector|map|once)-v[12](-(pair|single|wide|live))?$'){
         throw "Unknown extraction shape $Shape"
     }
@@ -13,12 +15,14 @@ function Test-ExtractShape($Shape){
 }
 
 function Test-ExtractSize($Shape,$N,$M){
+    if($Shape -clike 'join-*'){Test-JoinTextSize $Shape $N $M;return}
     if($N -lt 4 -or $N -gt 16384 -or $M -lt 8 -or $M -gt 32767 -or [long]$N*$M -gt 33554432){
         throw "Invalid extraction sizes, $N readers of $M units"
     }
 }
 
 function New-ExtractBook($Job,$Template){
+    if($Job.shape -clike 'join-*'){New-JoinTextBook $Job $Template;return}
     $n=$Job.rows
     $m=$Job.cols
     $op,$form,$version,$kind=$Job.shape.Split('-')
