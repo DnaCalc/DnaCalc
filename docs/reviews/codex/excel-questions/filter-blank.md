@@ -1,5 +1,7 @@
 # Does Reapply follow site 2 when a list gets shorter?
 
+**[Excel for Windows, set 33](../../codex-answers.md#names-copied-tables-and-saving-answered-on-2-january-2027-set-33):** Yes. Reapply shows row 2 and hides the blank row 3. The list offers 2 checked and blanks unchecked.
+
 Use Excel for Windows in Automatic. Record the build, region, filter choices, hidden rows and E1:G1 at each step.
 
 1. Enter `Site` and `Birds` in A1:B1, 11 and 29 in B2:B3 and 2 in D1. In A2 enter `=SEQUENCE(D1,1,3-D1)`. In E1:G1 enter `=SUBTOTAL(109,B2:B3)`, `=COUNTBLANK(A2:A3)` and `=SUMIF(A2:A3,2,B2:B3)`.

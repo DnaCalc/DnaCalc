@@ -15,7 +15,7 @@
 | Opened with two sites, then opened again with one | Same | 2 | 11 | 11 |
 | Opened with two sites, then shortened | Refused | **3** | **29** | 11 |
 
-SUBTOTAL adds the visible row correctly. **The failure is the refusal to update which row is visible.** The saved file keeps the filter for 2, A2 equal to 2, A3 empty, row 2 hidden, E1 equal to 29 and G1 equal to 11. This differs from [saving during calculation](saving-birds.md), where the visible rows were right but the saved numbers were stale. [Excel for Windows](excel-questions/filter-blank.md) has not been checked for this sequence.
+SUBTOTAL adds the visible row correctly. **The failure is the refusal to update which row is visible.** The saved file keeps the filter for 2, A2 equal to 2, A3 empty, row 2 hidden, E1 equal to 29 and G1 equal to 11. This differs from [saving during calculation](saving-birds.md), where the visible rows were right but the saved numbers were stale. [Excel for Windows](excel-questions/filter-blank.md) and the repaired DNA Calc show row 2 and hide the blank row 3 on Reapply.
 
 ## The filter checks the old rectangle even when the cell is empty
 

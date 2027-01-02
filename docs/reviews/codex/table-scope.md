@@ -23,7 +23,7 @@ One count and one formula suffice. With just 29 under `Count`, `=LET(Finch,11,Bi
 
 For this one-column table, **`SUM(Birds[Count])` kept working** and made the reference visible. Changing the local `Birds` to `Counted` or `Finch` to `Sparrow` also kept the total right.
 
-[Microsoft's rule for a table rename](https://support.microsoft.com/en-us/office/using-structured-references-with-excel-tables-f5ed2452-2337-4f71-bed3-c8ae6d2b276e) says Excel updates the structured references throughout the workbook. The [previous Excel recording](../../../crates/calc-host/tests/fixtures/engine/tableparam-enter/scenario.json#L32-L71) covers entering a displayed formula again. That can turn a table into a parameter in Excel too. **Here the rename alone changes the value.** The exact Excel result with both local names is [a separate question](excel-questions/table-scope.md).
+[Microsoft's rule for a table rename](https://support.microsoft.com/en-us/office/using-structured-references-with-excel-tables-f5ed2452-2337-4f71-bed3-c8ae6d2b276e) says Excel updates the structured references throughout the workbook. The [previous Excel recording](../../../crates/calc-host/tests/fixtures/engine/tableparam-enter/scenario.json#L32-L71) covers entering a displayed formula again. That can turn a table into a parameter in Excel too. **Here the rename alone changed the value.** [Excel set 33](excel-questions/table-scope.md) and the repaired DNA Calc preserve the result on rename.
 
 ## Copy Sheet chooses the conflicting name itself
 

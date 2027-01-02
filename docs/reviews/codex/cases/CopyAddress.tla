@@ -15,7 +15,8 @@ Init == /\ history = <<>> /\ source \in {"K", "K_"} /\ start \in {11, 47}
 
 Done(a) == \E i \in DOMAIN history : history[i] = a
 Candidate == source \o "3"
-Fresh == IF AvoidAddress /\ Candidate = "K3" THEN "K3_" ELSE Candidate
+(* Excel set 33: in this domain K becomes K_3 and K_ becomes K__3. *)
+Fresh == IF AvoidAddress THEN source \o "_3" ELSE Candidate
 Cell == IF Done("E") THEN 53 ELSE start
 CopiedCount == IF Done("M") THEN 29 ELSE 11
 Result == CASE reads = "cell" -> Cell

@@ -1,5 +1,7 @@
 # Does renaming the table alone change the sum?
 
+**[Excel for Windows, set 33](../../codex-answers.md#names-copied-tables-and-saving-answered-on-2-january-2027-set-33):** The rename keeps the table reference, as in the repaired DNA Calc. Entering the displayed formula again is a different operation.
+
 Use Excel for Windows in Automatic. Record the build, region, any refusal and each cell's result and Formula Bar text. Do not re-enter a formula after the rename. The [earlier recording](../../../../crates/calc-host/tests/fixtures/engine/tableparam-enter/scenario.json#L32-L71) tested re-entry.
 
 1. Enter `Count`, `7` and `22` in C1:C3. Create a table with headers called `Birds`.

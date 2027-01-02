@@ -5,6 +5,8 @@ use calc_host::{
     ProjectionRequest, SkinIntent, WorkBudget, project, value::GridArea,
 };
 
+mod revisions;
+
 fn session(bytes: Vec<u8>, threads: usize, small: bool) -> HostSession {
     let options = calc_host::HostOptions {
         locale: calc_host::FormatProfile::for_culture("en-US"),

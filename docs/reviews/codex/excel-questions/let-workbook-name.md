@@ -1,5 +1,7 @@
 # How does Excel write GRÖSSE inside LET after a name change?
 
+**[Excel for Windows, set 33](../../codex-answers.md#names-copied-tables-and-saving-answered-on-2-january-2027-set-33):** Excel agrees with the repaired DNA Calc. `GRÖSSE` still reads the workbook name beside a local `Größe`.
+
 [Excel 16.0 build 20326](../../../../crates/calc-value/src/name_case.rs#L14-L40) gave 198 for `=LET(Größe,21,GRÖSSE*2)` when the workbook name `Größe` held 99. That answers the direct calculation. What do the commands below write when the name refers to a cell?
 
 Use separate workbooks in Excel for Windows. Record the build, region, stored name, formulas, values and any refusal. Distinguish `ß` (U+00DF), `ẞ` (U+1E9E) and two letters `SS`.

@@ -1,5 +1,19 @@
 # How to catch a difference that two paths share
 
+## Start with a property as well as a suspected fault
+
+Keep reading code and trying worksheets. For a separate search, write down what must stay true **before** choosing a faulty implementation. Say which first exposed a failure: code inspection, a worksheet run or a model. A later model that explains an example does not get credit for finding it. If the model generated the commands but only DNA Calc gave the wrong answer, say so.
+
+The [first property](cases/Revisions.tla) asks whether the latest inputs still determine every current answer after edits, Undo, Redo, calculation, cancellation and Save Copy in Automatic. Two sites start with 11 birds each. A reference to the wrong site can look right until one count changes.
+
+**Example from a deliberately broken model.** I allowed Save Copy to write an unfinished calculation's result. TLC chose `S T R W`: switch to the second site, start calculating 11, change that count to 47 and save a copy. TLC reported `Snapshot` violated: the file held 11 where it could hold 47 or no result. The [driver](cases/handoff.sh) keeps that trace in `cache.log`. DNA Calc passed this test.
+
+- Let TLC enumerate valid histories, including returns to identical inputs through different edits. Check the model with deliberate mistakes. A counterexample to a deliberate mistake tests the rule, not DNA Calc.
+- [Replay the commands](cases/handoff/revisions.rs) on real workbooks. Check the inputs at each step, compare current results with fresh single-thread calculations and check the saved values before rebuilding. Check completion before forcing another calculation. Record actual interruptions and worker use separately.
+- Check that the test can fail. In a separate scratch workbook I made only C17 read the first site throughout. C17 doubles the selected count and adds 17. The replay caught 39 instead of 111 on the third command, before Save. The original sheet, model and reference calculation were unchanged.
+
+For each disagreement, shorten the sequence, check the contract and try another independent observation. Record which property failed or which assumption was wrong. [Lean](cases/Revisions.lean) covers any finite ordering of correct replies to immutable revisions. Neither that proof nor a passing bounded search establishes how Rust schedules those replies.
+
 ## Fifth look back, 2027-01-02 00:36 UTC
 
 **Keep reopening before a command that reads saved settings.** In the January 1 rounds at 09:49, 10:19 and 10:49, the extra 376 runs took 16.84 seconds, against 12.83 for the originals, excluding common setup. Reopening only at the end missed [32 changed subtotals and 32 extra refusals](saved-filter-range.md). The appended subtotal trials added nothing. The [comma in a custom list](saved-site-order.md) also changed the order, but Windows Excel did the same. That leaves one confirmed fault in three groups.

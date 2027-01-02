@@ -28,9 +28,9 @@ There is a third way to see the conflict. Enter `=K3` in G1 **before** Copy Shee
 
 ## The copy gets a name that ordinary table creation avoids
 
-[Microsoft's naming rule](https://support.microsoft.com/en-us/office/using-structured-references-with-excel-tables-f5ed2452-2337-4f71-bed3-c8ae6d2b276e) says a table name cannot be a cell reference. [Normal creation](../../../crates/calc-host/src/tables.rs#L1390-L1396) and [renaming](../../../crates/calc-host/src/tables.rs#L2084-L2092) derive a [display name](../../../crates/calc-doc-model/src/table_names.rs#L127-L152) that avoids addresses. Excel's exact choice for the copy is [still a question](excel-questions/copied-table-address.md).
+[Microsoft's naming rule](https://support.microsoft.com/en-us/office/using-structured-references-with-excel-tables-f5ed2452-2337-4f71-bed3-c8ae6d2b276e) says a table name cannot be a cell reference. [Normal creation](../../../crates/calc-host/src/tables.rs#L1398-L1405) and [renaming](../../../crates/calc-host/src/tables.rs#L2084-L2093) derive a [display name](../../../crates/calc-doc-model/src/table_names.rs#L127-L152) that avoids addresses. [Excel set 33](excel-questions/copied-table-address.md) gives `K_3` for `K` and `K__3` for `K_`. The [updated copy rule](../../../crates/calc-host/src/tables.rs#L1264-L1276) follows that spelling.
 
-[Copy Sheet](../../../crates/calc-host/src/sheet_copy.rs#L546-L559) and [whole-table paste](../../../crates/calc-host/src/tables.rs#L1320-L1330) instead [append a free number](../../../crates/calc-host/src/tables.rs#L1265-L1269). With one new table, the next ID is 2 and the first suffix is 3. The check excludes taken names but lets `K3` through as both `name` and `displayName`.
+Before the repair, [Copy Sheet](../../../crates/calc-host/src/sheet_copy.rs#L546-L559) and [whole-table paste](../../../crates/calc-host/src/tables.rs#L1320-L1330) instead appended a free number. With one new table, the next ID was 2 and the first suffix was 3. The check excluded taken names but let `K3` through as both `name` and `displayName`.
 
 - [Delete Sheet](../../../apps/dna-kit/src/dialogs/sheet_tabs.rs#L238-L246) removes the [deleted sheet's table references](../../../crates/calc-engine/src/structural.rs#L125-L138). [The rewrite](../../../crates/calc-fml/src/reference/structured.rs#L260-L267) matches the bare `K3` and replaces it with `#REF!`.
 - [Rename](../../../crates/calc-fml/src/reference/structured.rs#L248-L258) and [Convert to Range](../../../crates/calc-fml/src/reference/structured.rs#L300-L317) also match the bare word when [rewriting formulas across sheets](../../../crates/calc-host/src/tables.rs#L943-L975).
@@ -40,9 +40,9 @@ In four scratch copies I changed **only** the second table's `displayName` from 
 
 This differs from [a table becoming a local name](table-scope.md) and [a copied formula reading the old table](copied-bird-count.md). This formula never used a table, LET, LAMBDA or a sheet qualifier.
 
-## TLC found Copy Sheet followed by Delete Sheet
+## The worksheet lost the reference before I wrote the model
 
-The [TLA+ model](cases/CopyAddress.tla) tracks the reference on the original sheet. In the shortest trace both counts start at 11. TLC reports `Invariant FollowsCell is violated`.
+The native Copy Sheet and Delete Sheet trial gave zero instead of 47. The [TLA+ model](cases/CopyAddress.tla) then reproduced the loss and generated more orders to test. In the shortest trace both counts start at 11. TLC reports `Invariant FollowsCell is violated`.
 
 | State | Copied table | G1 reads | G1 | Expected |
 |---|---|---|---:|---:|

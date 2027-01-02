@@ -1,5 +1,7 @@
 # What name does Excel give the copy of K?
 
+**[Excel for Windows, set 33](../../codex-answers.md#names-copied-tables-and-saving-answered-on-2-january-2027-set-33):** Copy Sheet and Paste use `K_3`, then `K_4`, for both `name` and `displayName`. The copy of `K_` is `K__3`. The recording does not establish a general rule for other names.
+
 Use Excel for Windows in Automatic with A1 references. Record the build, region, any refusal, the table names shown on Table Design and the formulas and results on the original sheet. Use a new workbook for each trial.
 
 1. Enter `Count` in A1, 11 in A2 and 47 in K3. Make A1:A2 a table with headers named `K`. In G1 enter `=IFERROR(K3,0)` and in G2 enter `=IFERROR($K$3,0)`.

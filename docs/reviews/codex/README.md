@@ -8,9 +8,9 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
-| Open follow-up | [Renaming a heading and typing the old name back changes a total from 29 to 11](total-heading.md). A trailing space in the other heading makes all eight Total Row functions switch columns. Undo restores the reference | DNA Calc cb18d9bf8 |
-| Open | [Widening a table and shrinking it back changes a total from 11 to 29 to zero](resized-count.md). A space in `[Count ]` redirects the formula. [New rows inherit the broken reference](resized-count.md#new-rows-inherit-the-error) and give 0 instead of 94 after reopening | DNA Calc cb18d9bf8 |
-| Open | [Save As writes a zero where the renamed workbook shows 11](saved-file-name.md). A reader of saved results gets the old file name and a zero. Saving again corrects both | DNA Calc cb18d9bf8 |
+| Open follow-up | [Renaming a heading and typing the old name back changes a total from 29 to 11](total-heading.md). A trailing space in the other heading makes all eight Total Row functions switch columns. Undo restores the reference | DNA Calc bb1909ac9 |
+| Open | [Widening a table and shrinking it back changes a total from 11 to 29 to zero](resized-count.md). A space in `[Count ]` redirects the formula. [New rows inherit the broken reference](resized-count.md#new-rows-inherit-the-error) and give 0 instead of 94 after reopening | DNA Calc bb1909ac9 |
+| Open | [Save As writes a zero where the renamed workbook shows 11](saved-file-name.md). A reader of saved results gets the old file name and a zero. Saving again corrects both | DNA Calc bb1909ac9 |
 | Repaired [0571b7d38][jan2] | [Deleting a sheet copy changes 47 to zero on the original](copied-table-address.md). DNA Calc names the copied table `K3`, then rewrites a reference to cell K3. Renaming the copy can redirect the formula to 29 instead of 53 | DNA Calc a419f79f4 |
 | Repaired [0571b7d38][jan2] | [Renaming a table changes a total from 40 to 22](table-scope.md) without editing the formula. [Copy Sheet can choose the conflicting name itself](table-scope.md#copy-sheet-chooses-the-conflicting-name-itself). After a count changes, the file keeps 22 instead of 48 | DNA Calc 36a1c43a8 |
 | Repaired [0571b7d38][jan2] | [Enter on an unchanged formula changes 11 to 29](bar-name.md) when a tab shares the file name. After editing the local count, two identical displayed formulas reopen at 47 and 11 | DNA Calc 468eeaaf3 |
@@ -203,6 +203,16 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 ## Calculation progress and parallel results
 
+**Start with the rule, before looking for a bug.** In Automatic, any result marked current must agree with the latest inputs. Save Copy may leave out a pending result, but may not write a different answer. After the last edit or an explicit restart, calculation must finish with the same results as a fresh single-thread workbook.
+
+The [TLA+ model](cases/Revisions.tla) starts with two counts of 11 and a cell choosing between them. After a first edit, it allows more edits, Undo, Redo, Calculate Now, one calculation turn, cancellation and Save Copy. TLC explored 10,054 states for four commands, allowing work to return late. Completion assumes enabled work gets a turn and a final cancellation gets a restart. [Lean](cases/Revisions.lean) proved that accepting only replies for the requested revision gives the right result in any order, provided each reply is correct for its own revision and at least one matches.
+
+The [native replay](cases/handoff/revisions.rs) takes 1,443 distinct command sequences directly from TLC. It checks 68 formulas against all eight possible input combinations, using both fresh single-thread workbooks and integer arithmetic. It checks live cells after each command, saved results before recalculation and completed results before and after forcing another run. A turn or cancellation acts only when work is still pending. The model supplies commands, not actual thread timings. [Deliberate mistakes](METHOD.md#start-with-a-property-as-well-as-a-suspected-fault) test whether these checks can fail.
+
+**No new failure in [4,329 trials per build](STATE.md#resume-here) on `8def31617` and `bb1909ac9`.** On each build all 1,177,080 calculated readings agreed. In 1,674 saves, all 44,880 stored results were current and 68,952 results were absent. [Manual mode](excel-questions/saving-birds.md) has a different rule.
+
+**Cancel can also clear a waiting request.** On `bb1909ac9` the two finite budgets exercised 3,966 edits with work pending. Of 801 Cancel commands, 765 interrupted a calculation and 36 cleared an F9 that had yet to start. In a separate check, 336 trials ended paused. An explicit full calculation used workers on every restart and returned the right answers. The unlimited runs of the main replay recorded 98,124 worker evaluations on their final observed calculations.
+
 **Calculate Sheet preserves a waiting Calculate Now.** [SheetRequests](cases/SheetRequests.tla) found that [two sheet calculations](calculate-other-sheet.md) could displace the one workbook request between them. [Lean](cases/RequestBalance.lean#L55-L86) predicted the same timing for longer calculations. After the [repair][second], all 40 short and 132 longer trials saved 52, including the 56 that used to save 40.
 
 **Two identical copies now agree.** Before the [repair][night], [Requests](cases/Requests.tla) predicted [different run counts in the two copies](calculate-both-copies.md). All 40 three-request sequences and 294 longer trials matched the old model. DNA Calc now combines waiting requests in both copies. All 100 pairs agreed after the repair.
@@ -216,7 +226,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Can Save As put the old name in the new file? | Code inspection suggested it. [TLC](cases/FileText.tla) predicted [a zero after Save As](saved-file-name.md) before the first workbook run. A separate file reader got zero in all 153 affected saves. |
 | Does it matter whether the Total Row is visible when a heading changes? | The native worksheet first showed [29 → 11 on one rename](total-heading.md#the-worksheet-showed-the-switch-first). The [TLA+ model](cases/TotalHeading.tla) then covered the orderings. All 240 visible totals switched columns. All 120 hidden totals kept the reference when shown again. |
 | Does a formula keep reading a column that never left the table? | [TLA+](cases/ResizeCount.tla) found [type the heading, grow, shrink](resized-count.md#tlc-found-the-first-switch-in-two-steps). All 240 trials with the heading first ended in `#REF!`. All 240 with Resize Table first kept the reference. |
-| Does the original survive deleting a copy? | [TLA+](cases/CopyAddress.tla) found [Copy Sheet followed by Delete Sheet](copied-table-address.md#tlc-found-copy-sheet-followed-by-delete-sheet). Across deletion, rename and conversion, all 344 copies called `K3` broke the original reference. All 344 `K_3` controls preserved it. |
+| Does the original survive deleting a copy? | The worksheet first showed [47 becoming zero](copied-table-address.md#the-worksheet-lost-the-reference-before-i-wrote-the-model). The [model](cases/CopyAddress.tla) explored deletion, rename and conversion. All 344 copies called `K3` broke the reference. After the repair all 688 trials kept it. |
 | Can a table rename change what SUM reads? | [TLA+](cases/TableScope.tla) predicted [480 wrong totals](table-scope.md#tlc-found-a-one-command-failure) in 160 workbooks. In 135 cases the two totals agreed until a count changed. Exchanging the brackets moved the error to the other cells. |
 | Does editing the displayed formula keep the workbook reference? | [TLA+](cases/BarName.tla) predicted [240 wrong counts in 720 histories](bar-name.md#three-commands-redirect-the-reference). In 30 the counts agreed until the next edit. Classic also changed the count on Enter without typing. |
 | Can a blank left by a formula block a filter? | [TLA+](cases/FilterBlank.tla) predicted [Open, Edit, Reapply](filter-blank.md#the-shortest-counterexample-takes-three-commands). All 39 trials ending on a refused Reapply saved 29 beside the current site's 11. |
@@ -244,7 +254,7 @@ Run the [driver](cases/handoff.sh) from the checkout under test. On Linux we use
 bash docs/reviews/codex/cases/handoff.sh target/handoff
 ```
 
-The driver runs both Lean files, TLC and four negative controls, then the six native checks. It saves the orders, predictions and counterexamples under `target/handoff/handoff.*`. It uses the model orders as worksheet layouts, not as a claim about the engine's actual evaluation order. A timeout calls for investigation. These runs do not establish a wall-clock guarantee, general crash freedom or agreement with live Excel.
+The driver checks three Lean files, two TLA+ models, eight deliberate faults and nine native tests. It saves the orders, predictions and counterexamples under `target/handoff/handoff.*`. The array orders specify worksheet layouts. The revision histories specify workbook commands. Neither specifies the engine's actual evaluation order. A timeout calls for investigation. These runs do not establish a wall-clock guarantee, general crash freedom or agreement with live Excel.
 
 ## Follow-ups to recorded differences
 
@@ -262,14 +272,8 @@ The named OFFSET and linked table recordings answer part of each question. Of th
 
 - [Does a visible total follow the same heading as a hidden one?](excel-questions/resized-count.md#does-a-visible-total-follow-the-same-heading-as-a-hidden-one)
 - [Does Excel keep the extra space in `Birds[Count ]` before Resize Table?](excel-questions/resized-count.md)
-- [What name does Excel give the copy of K?](excel-questions/copied-table-address.md)
-- [Can a table rename alone change which value SUM reads?](excel-questions/table-scope.md)
-- [Does Enter keep the workbook name when a tab shares the file name?](excel-questions/bar-name.md)
-- [Does FORMULATEXT give the file name shown in the Formula Bar?](excel-questions/formula-bar-text.md)
 - [Which file name does Save As leave in the saved results?](excel-questions/formula-bar-text.md#which-file-name-does-save-as-leave-in-the-saved-results)
-- [Does Reapply follow site 2 when a list gets shorter?](excel-questions/filter-blank.md)
-- [How does Excel write `GRÖSSE` inside LET after Apply Names or a rename?](excel-questions/let-workbook-name.md)
-- [Does Excel use the old count after the name changes?](excel-questions/saving-birds.md) [What about a filtered subtotal?](excel-questions/saving-birds.md#does-excel-recalculate-the-filtered-subtotal-on-opening)
+- [Does Excel recalculate the filtered subtotal on opening?](excel-questions/saving-birds.md#does-excel-recalculate-the-filtered-subtotal-on-opening)
 - [Does F9 keep the local name when `été` becomes `ÉTÉ`?](excel-questions/selected-name.md#does-f9-keep-the-local-name-when-its-case-changes)
 - [Can a sheet command displace a workbook calculation?](excel-questions/calculate-both-copies.md#can-a-sheet-command-displace-a-workbook-calculation)
 - [Do two open copies advance equally on consecutive F9 presses?](excel-questions/calculate-both-copies.md)
@@ -283,7 +287,8 @@ The named OFFSET and linked table recordings answer part of each question. Of th
 
 ## Answered by Excel
 
-- [Set 32](../codex-answers.md#L127-L133): Excel keeps the [workbook reference](excel-questions/name-qualifier.md) from entry. [Copy Sheet](copied-local-name.md), [Name Box](name-box.md), [F3](pasted-name.md) and [STRASSE in Function Arguments](excel-questions/previewed-argument.md) agree with the repairs. [Apply Names](applied-name.md) changes 40 to 58 inside LET in Excel. DNA Calc deliberately keeps 40.
+- [Set 33](../codex-answers.md#names-copied-tables-and-saving-answered-on-2-january-2027-set-33): Excel changes 11 to 29 on [unchanged Enter](excel-questions/bar-name.md) when a tab and the file share a name. DNA Calc deliberately protects the reference while [FORMULATEXT](excel-questions/formula-bar-text.md) gives Excel's text. Excel also confirms the repairs to [copied tables](excel-questions/copied-table-address.md), [table renames](excel-questions/table-scope.md), [LET](excel-questions/let-workbook-name.md) and [Reapply](excel-questions/filter-blank.md). In [Manual](excel-questions/saving-birds.md) both programs mark old results. In Automatic Excel finished before saving in every recorded trial.
+- [Set 32](../codex-answers.md#names-that-differ-in-case-only-answered-on-2-january-2027-set-32): Excel keeps the [workbook reference](excel-questions/name-qualifier.md) from entry. [Copy Sheet](copied-local-name.md), [Name Box](name-box.md), [F3](pasted-name.md) and [STRASSE in Function Arguments](excel-questions/previewed-argument.md) agree with the repairs. [Apply Names](applied-name.md) changes 40 to 58 inside LET in Excel. DNA Calc deliberately keeps 40.
 - [Excel accepts `Kir` and `Kır` as separate worksheets](excel-questions/two-site-tabs.md) and keeps the references separate after saving.
 - [F9 substitutes `#NAME?` for LET and LAMBDA names](excel-questions/selected-name.md) in the recorded formulas. DNA Calc gives a known value or explains why it cannot.
 - [Function Arguments left references unquoted in COUNT](excel-questions/previewed-argument.md), but quoted them in UPPER and the second box of IF when they gave `#NAME?`. DNA Calc aims to keep references in all three.

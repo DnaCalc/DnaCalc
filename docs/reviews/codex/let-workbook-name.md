@@ -6,7 +6,7 @@
 
 Define the workbook name `Größe` as `=99`. Enter `=LET(Größe,21,GRÖSSE*2)`. DNA Calc gives `#NAME?`. [Excel 16.0 build 20326 gave 198](../../../crates/calc-value/src/name_case.rs#L14-L40). The local name contains `ß`. The reference contains two letters, `SS`. Excel treats them as different for a LET parameter, so it reads the workbook name. Change the reference to `GRÖßE` and both give 42.
 
-In a new workbook try either command below. These two examples check whether DNA Calc preserves a working calculation. [How Windows Excel rewrites the formulas](excel-questions/let-workbook-name.md) is a separate question.
+In a new workbook try either command below. These two examples check whether DNA Calc preserves a working calculation. [Windows Excel](excel-questions/let-workbook-name.md) agrees with the repaired DNA Calc.
 
 1. Put 99 in Sheet1!A1. Define the workbook name `GRÖSSE` as `=Sheet1!$A$1`. Enter `=LET(Größe,21,A1*2)` in B1 and `=IFERROR(LET(Größe,2,A1*Größe),0)` in C1. Both show 198.
 2. Select B1:C1 and apply `GRÖSSE` with **Formulas > Define Name > Apply Names**, allowing relative references. Alternatively start with the name `Seen` instead, use `Seen` in place of `A1` in both formulas and rename it to `GRÖSSE` in Name Manager.

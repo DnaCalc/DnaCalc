@@ -1,6 +1,8 @@
 # What does FORMULATEXT return for a workbook name?
 
-Use Excel for Windows in Automatic. Record the build, region and exact spelling, including quotation marks. The [recording of the name](../../codex-answers.md#L127-L133) distinguishes the Formula Bar from the saved formula. It does not give the result of FORMULATEXT.
+**[Excel for Windows, set 33](../../codex-answers.md#names-copied-tables-and-saving-answered-on-2-january-2027-set-33):** FORMULATEXT gives the file name, also when a tab with that name defines its own `Robins`. DNA Calc gives the same result. The [Save As question](#which-file-name-does-save-as-leave-in-the-saved-results) remains open.
+
+Use Excel for Windows in Automatic. Record the build, region and exact spelling, including quotation marks. The [earlier recording](../../codex-answers.md#names-that-differ-in-case-only-answered-on-2-january-2027-set-32) distinguishes the Formula Bar from the saved formula.
 
 1. Save a workbook as `Birds.xlsx` with one sheet. Enter 11 in Sheet1!A1. Define workbook `Robins` as `=Sheet1!$A$1`. Enter `=Robins` in B1 and `=Sheet1!Robins` in B2.
 2. Enter `=FORMULATEXT(B1)` in C1 and `=FORMULATEXT(B2)` in C2. Compare both strings with the Formula Bar for B1 and B2. In D2 enter `=IF(EXACT(C2,"=Birds.xlsx!Robins"),B2,0)`, using the exact displayed text between the double quotes if it differs.

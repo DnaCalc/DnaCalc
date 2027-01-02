@@ -18,7 +18,7 @@ Both B cells returned 11 after Undo and 47 after Redo and reopening. The second 
 
 ## The two display paths differ
 
-[Microsoft's FORMULATEXT documentation](https://support.microsoft.com/en-us/excel/functions/formulatext-function) says the function returns what the formula bar displays for the selected cell. The [Windows Excel recording](../codex-answers.md#L127-L133) distinguishes the displayed file name from the `[0]` in the XLSX. [The exact FORMULATEXT result in Excel](excel-questions/formula-bar-text.md) still needs recording.
+[Microsoft's FORMULATEXT documentation](https://support.microsoft.com/en-us/excel/functions/formulatext-function) says the function returns what the formula bar displays for the selected cell. [Excel set 33](excel-questions/formula-bar-text.md) confirms the file name. In the [repaired version](https://github.com/DnaCalc/DnaCalc/commit/3dd721a4e6e35b043a2deb0006b4159fa5cc3fef) DNA Calc deliberately shows different text for editing when the tab and workbook names conflict. FORMULATEXT still returns Excel's text.
 
 The [Formula Bar](../../../crates/calc-host/src/shown.rs#L25-L35) [uses the file name](../../../crates/calc-host/src/shown.rs#L61-L70) when showing `[0]!`. The [worksheet function](../../../crates/calc-engine/src/read.rs#L3385-L3417) formats the formula without that step. Use the same [conversion of workbook names](../../../crates/calc-fml/src/reference/written.rs#L139-L158) for both displays. Keep `[0]` in the stored formula. It identifies the correct name.
 

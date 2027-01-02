@@ -1,5 +1,7 @@
 # Does Excel use the old count after the name changes?
 
+**[Excel for Windows, set 33](../../codex-answers.md#names-copied-tables-and-saving-answered-on-2-january-2027-set-33):** In Manual without calculation before saving, Excel and DNA Calc keep the old values with `ca="1"` and `calcCompleted="0"`. In Automatic Excel finished before saving, even with 400,000 rows. That leaves no Excel example of saving partway through calculation. Excel calculated the results that DNA Calc omitted on opening the file.
+
 Record the Windows Excel build, region and calculation settings. Use separate local copies. Before opening, inspect the saved files in the [DNA Calc case](../saving-birds.md). Confirm the name points at A2 and B1:B65 contain either 11, no cached values or 29. Record `calcPr` and any formula recalculation flags.
 
 1. With Excel in Automatic and no other workbook open, open each file. Record B1 and B65 after opening and after Calculate Now and full calculation. Does the file with 11 differ from the one with no saved results? Keep the originals unchanged.

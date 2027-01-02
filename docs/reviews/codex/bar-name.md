@@ -22,7 +22,7 @@ In a separate saved copy the edited formula was `Birds.xlsx!Robins` and the unto
 
 ## The displayed file name reads back as a tab
 
-The [January 2 change](https://github.com/DnaCalc/DnaCalc/commit/192a08957cbc3cdc72faffa3c57ba15bc7290b41) correctly keeps the workbook reference when the named sheet has no local definition. That is what [Excel set 32](../codex-answers.md#L127-L133) established for [Name Manager](name-qualifier.md). The recording did not test [a tab named after the file](excel-questions/bar-name.md).
+The [January 2 change](https://github.com/DnaCalc/DnaCalc/commit/192a08957cbc3cdc72faffa3c57ba15bc7290b41) correctly keeps the workbook reference when the named sheet has no local definition. That is what [Excel set 32](../codex-answers.md#names-that-differ-in-case-only-answered-on-2-january-2027-set-32) established for [Name Manager](name-qualifier.md). [Set 33](excel-questions/bar-name.md) then reproduced the silent change on Enter in Excel. DNA Calc now deliberately keeps `[0]!` in the Formula Bar in that case so that Enter preserves the reference.
 
 The [display code](../../../crates/calc-host/src/shown.rs#L61-L70) turns `[0]!` into the [file name](../../../crates/calc-fml/src/reference/written.rs#L139-L158). On Enter the [unchanged-entry check](../../../crates/calc-host/src/session.rs#L3851-L3856) calls [as_shown](../../../crates/calc-host/src/shown.rs#L84-L98), which skips this formula because the displayed text contains neither `@` nor `[`. When the host [stores the formula](../../../crates/calc-host/src/session.rs#L4066-L4078), it [finds the tab first](../../../crates/calc-host/src/shown.rs#L46-L57). That tab has its own `Robins`, so the host leaves the tab reference in place.
 
