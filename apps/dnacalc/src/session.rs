@@ -175,6 +175,7 @@ impl Book {
             let place = windows.then(|| self.files.windows_path(&destination)).flatten();
             session.set_file_identity(&file_name(path), macros);
             session.set_file_location(place.unwrap_or_else(|| destination.to_string_lossy().into_owned()));
+            self.addins.name_workbook(session);
             session.dispatch(SkinIntent::Recalculate);
             self.waiting.set(settle(&self.addins, self.wait, session)?);
         }

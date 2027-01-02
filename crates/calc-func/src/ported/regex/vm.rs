@@ -1078,7 +1078,10 @@ pub(super) fn grapheme_end(text: &[char], pos: usize) -> Option<usize> {
             (Gcb::Cr, Gcb::Lf) => true,
             (Gcb::Cr | Gcb::Lf | Gcb::Control, _) | (_, Gcb::Cr | Gcb::Lf | Gcb::Control) => false,
             (Gcb::L, Gcb::L | Gcb::V | Gcb::Lv | Gcb::Lvt) | (Gcb::Lv | Gcb::V, Gcb::V | Gcb::T) | (Gcb::Lvt | Gcb::T, Gcb::T) => true,
-            (_, Gcb::Extend | Gcb::Zwj | Gcb::SpacingMark) | (Gcb::Prepend, _) => true,
+            (_, Gcb::Extend | Gcb::Zwj | Gcb::SpacingMark) => true,
+            // A number sign takes the digit or letter after it, but no symbol or emoji: U+0600 and © are two (Excel
+            // 16.0.20729, docs/reviews/smart-fuzzer/prepend-symbol.md).
+            (Gcb::Prepend, _) => !unicode::is_extended_pictographic(ch),
             (Gcb::Zwj, _) => joiner && unicode::is_extended_pictographic(ch),
             (Gcb::RegionalIndicator, Gcb::RegionalIndicator) => regional % 2 == 1,
             _ => false,

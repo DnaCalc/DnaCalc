@@ -70,7 +70,7 @@
      "kind": "refused"
     }
    ],
-   "cases": 10
+   "cases": 11
   },
   {
    "id": "text-calendar-month",
@@ -507,9 +507,12 @@
     {
      "function": "GROUPBY",
      "formula": "=GROUPBY(B1:C3,D1:D3,COUNT,2,-1,-1,E1:E3,F1:K1)"
+    },
+    {
+     "case": "functions/fuzz-20270102T0526-3 0001"
     }
    ],
-   "cases": 7
+   "cases": 8
   }
  ]
 }
