@@ -184,7 +184,7 @@ fn authored_dynamic_formula(
             }
             together
                 .iter()
-                .find(|name| name.scope == scope && calc_value::workbook_names_equal(name.name, spelling))
+                .find(|name| name.scope == scope && calc_value::defined_names_equal(name.name, spelling))
                 .map(|name| Some(name.formula.strip_prefix('=').unwrap_or(name.formula)))
         })
     };
@@ -1936,5 +1936,44 @@ mod tests {
         let revision = book.host().revision();
         assert!(!rename(&mut book, another, NameScope::Workbook, "Rate").accepted());
         assert_eq!(book.host().revision(), revision);
+    }
+
+    /// docs/reviews/codex/name-qualifier.md: the worksheet before a name says where the lookup starts.
+    #[test]
+    fn a_rename_keeps_the_worksheet_before_the_name() {
+        let mut book = book();
+        let a = book.host().sheets()[0].id();
+        let own = book.host().sheets()[0].name().text().to_string_lossy();
+        let b = extra_sheet(&mut book, "My Birds");
+        let id = add(&mut book, NameScope::Workbook, "Robins", "=2");
+        let cells = [1, 2, 3].map(|row| CellKey::new(b, row, 1).unwrap());
+        for (at, text) in cells.into_iter().zip([format!("={own}!Robins+Robins"), "='My Birds'!Robins".into(), "=LET(Robins,5,Robins)".into()]) {
+            entered(&mut book, at, &text);
+        }
+        for name in ["ROBINS", "Wrens"] {
+            assert!(rename(&mut book, id, NameScope::Workbook, name).accepted());
+            let texts = cells.map(|at| cell_formula(&book, at));
+            assert_eq!(texts[0], format!("{own}!{name}+{name}"));
+            assert_eq!(texts[1], format!("'My Birds'!{name}"));
+            assert!(texts[2].contains("5,"), "{}", texts[2]);
+        }
+        // The worksheet has that name itself: written before it, it would be read.
+        add(&mut book, NameScope::Sheet(a), "Finches", "=3");
+        let result = rename(&mut book, id, NameScope::Workbook, "Finches");
+        assert!(result.accepted(), "{:?}", result.error);
+        assert_eq!(cell_formula(&book, cells[0]), "Finches+Finches");
+        assert_eq!(cell_formula(&book, cells[1]), "'My Birds'!Finches");
+    }
+
+    /// docs/reviews/codex/copied-local-name.md, beside it: a formula may write a name in another way that Excel takes as the same.
+    #[test]
+    fn a_name_in_use_under_another_spelling_stays_with_the_sheets_that_read_it() {
+        let mut book = book();
+        let a = book.host().sheets()[0].id();
+        let b = extra_sheet(&mut book, "Other");
+        add(&mut book, NameScope::Workbook, "Æther", "=2");
+        add(&mut book, NameScope::Workbook, "Nests", "=3");
+        entered(&mut book, CellKey::new(a, 1, 1).unwrap(), "=Aether");
+        assert_eq!(crate::between_books::unused_names(book.host(), &[b]), ["Nests"]);
     }
 }

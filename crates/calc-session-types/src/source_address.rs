@@ -3,7 +3,7 @@
 use crate::address::{self, SheetNames, quoted_sheet};
 use crate::grid::{Area, Key, Sheet};
 use crate::{NameScope, SourceRef, TablePart};
-use calc_value::{CellKey, GridArea, SheetId, fold_workbook_name};
+use calc_value::{CellKey, GridArea, SheetId, defined_names_equal, workbook_names_equal as same};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AddressBook {
@@ -102,7 +102,6 @@ fn whole_bands(range: &str) -> Option<(String, String)> {
 
 impl SourceRef {
     pub fn parse(text: &str, notation: Notation, book: &AddressBook) -> Result<Self, AddressError> {
-        let same = |left: &str, right: &str| fold_workbook_name(left) == fold_workbook_name(right);
         let object = text.trim_start().strip_prefix("obj:");
         let text = text.trim();
         if text.is_empty() {
@@ -188,7 +187,7 @@ impl SourceRef {
                 NameScope::Workbook => qualifier.is_none(),
                 NameScope::Sheet(local) => Some(*local) == sheet,
             };
-            visible && same(name, reference)
+            visible && defined_names_equal(name, reference)
         });
         if let Some((scope, name)) = names.next() {
             if names.next().is_some() {

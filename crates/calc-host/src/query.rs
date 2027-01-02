@@ -4,7 +4,7 @@ use crate::{CellEdit, HostState, PasteMode};
 use calc_doc::TextQueryTable;
 use calc_func::TextReference;
 use calc_object_model::descriptor::Capability;
-use calc_value::{CellKey, GridArea, NameScope, workbook_names_equal};
+use calc_value::{CellKey, GridArea, NameScope, defined_names_equal};
 
 pub(crate) fn prepare_text_refresh(
     host: &HostState,
@@ -48,7 +48,7 @@ fn output_area(host: &HostState, query: &TextQueryTable) -> Result<GridArea, Str
         .into_iter()
         .find_map(|scope| {
             host.defined_names().iter().find(|name| {
-                name.scope == scope && workbook_names_equal(&name.name, &query.range_name)
+                name.scope == scope && defined_names_equal(&name.name, &query.range_name)
             })
         })
         .ok_or("The text query destination name is unavailable")?;

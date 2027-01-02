@@ -39,6 +39,10 @@ mod surface;
 mod wire;
 mod workbook;
 
+/// How names are compared: defined names, and the names of worksheets and tables.
+pub mod names {
+    pub use calc_value::{defined_names_equal, fold_defined_name, workbook_names_equal};
+}
 pub use calc_session_types::{address, grid, metrics, print};
 pub use calc_session_types::*;
 pub use calc_syntax::{AnchorId, DocId, InvalidId, NoteId};

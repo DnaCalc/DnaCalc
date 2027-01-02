@@ -19,7 +19,7 @@ use calc_fml::assist::{LocalBinding, argument_spans, binding_form, call_at, loca
 use calc_fml::parse_formula;
 use calc_fml::syntax::{SyntaxChild, SyntaxKind, SyntaxNode, SyntaxTree, Token, TokenKind, lex};
 use calc_func::BindingForm;
-use calc_func::value::CalcValue;
+use calc_func::value::{CalcValue, parameter_names_equal};
 
 pub use calc_fml::RecordedNodes;
 pub use calc_skin::parts::{MAX_TRACE_STEPS, PartValue, Trace, TraceStep};
@@ -54,7 +54,7 @@ fn utf16_slice(units: &[u16], start: usize, len: usize) -> Option<String> {
     String::from_utf16(units.get(start..start.checked_add(len)?)?).ok()
 }
 
-/// The names that `text` takes from outside itself, in lower case: not those that a LET or LAMBDA within it declares.
+/// The names that `text` takes from outside itself: not those that a LET or LAMBDA within it declares.
 fn names_from_outside(text: &str) -> Vec<String> {
     let text = format!("={text}");
     let units: Vec<u16> = text.encode_utf16().collect();
@@ -73,13 +73,13 @@ fn names_from_outside(text: &str) -> Vec<String> {
                     None => false,
                 }
         });
-        declares || local_bindings_at(&tree, &text, start).iter().any(|binding| binding.name.eq_ignore_ascii_case(name))
+        declares || local_bindings_at(&tree, &text, start).iter().any(|binding| parameter_names_equal(&binding.name, name))
     };
     let tokens = lex(&text);
     tokens
         .iter()
         .filter(|token| token.kind() == TokenKind::Identifier && !own(token))
-        .map(|token| token.text().to_ascii_lowercase())
+        .map(|token| token.text().to_owned())
         .collect()
 }
 
@@ -91,7 +91,7 @@ fn evaluable(formula: &str, tree: &SyntaxTree, start: usize, text: &str) -> Resu
     let mut scope: Vec<(String, Result<String, String>)> = Vec::new();
     let waits = |scope: &[(String, Result<String, String>)], text: &str| {
         names_from_outside(text).iter().find_map(|name| {
-            let (_, value) = scope.iter().rev().find(|(own, _)| own.eq_ignore_ascii_case(name))?;
+            let (_, value) = scope.iter().rev().find(|(own, _)| parameter_names_equal(own, name))?;
             value.as_ref().err().cloned()
         })
     };
@@ -106,7 +106,7 @@ fn evaluable(formula: &str, tree: &SyntaxTree, start: usize, text: &str) -> Resu
         return Err(format!("{parameter} is a LAMBDA parameter: it has a value only when the LAMBDA is called"));
     }
     let used = names_from_outside(text);
-    if !used.iter().any(|name| scope.iter().any(|(own, _)| own.eq_ignore_ascii_case(name))) {
+    if !used.iter().any(|name| scope.iter().any(|(own, _)| parameter_names_equal(own, name))) {
         return Ok(format!("={text}"));
     }
     let mut wrapped = String::from("=LET(");
