@@ -15,8 +15,9 @@ See the measurements and reproduction commands for
 [many searches in one spill](GATHER.md),
 [histograms and bin counts](HISTOGRAM.md),
 [shared ranges in single-cell arrays](ROLES.md),
-[order statistics in a spill](ORDER.md) and
-[conditional chains and totals](BRANCHES.md).
+[order statistics in a spill](ORDER.md),
+[conditional chains and totals](BRANCHES.md) and
+[unions and intersections](AREAS.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -921,3 +922,78 @@ Append `-stride` to interleave the chains one row at a time.
 | pair, split | Like loop with every other return link removed, or just the middle one removed |
 | flip | Like loop with the other direction selected when A1 is 2 |
 | flat | Keep the unused neighbor but calculate every selected result directly from A1 and ROW |
+
+## Unions and intersections
+
+[Measurements and commands](AREAS.md) · [Workbook generator](areas.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Areas -Shapes 'direct-inline,pick-inline,areas-inline,areas-inline-tree' -Readers '4,16' -Inputs '64,256' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -Areas -Shapes 'cross-one-size,group-one-size' -Readers 4 -Inputs '8,16,32' -Runs 3 -Excel
+```
+
+N readers in B return their row number plus A1. Each formula subtracts
+a known offset or checks an expected result. Verify all N values at
+each calculation and after changing A1 from 1 to 2, back to 1 and
+again to 2. DNA checks N publications and the saved workbook. Excel
+also checks for a blank immediately below the results.
+
+### Lists of references
+
+A contains row numbers through 2M, with A1 changing as above. A comma
+inside parentheses joins references into a list of areas. A space
+between references selects their intersection. For example,
+`SUM((A1,A2,A3) (A1,A5,A6))` sums just A1.
+
+Choose a method followed by `-inline` for references written in the
+formula or `-named` to define the lists as LeftSet and RightSet.
+The left list contains A1 through AM individually. The right starts
+as a copy. The range and direct controls use A1 through AM as a
+single range even when the names are defined.
+
+| Method | Expression before adjustment |
+| --- | --- |
+| list, range, args | SUM of the left list, the range or M separate arguments. Use inline for args |
+| areas, idle | AREAS of the list or SUM of the list in an unused IF branch |
+| first, last | INDEX of the first cell of the first or last area |
+| pick, direct | Switch between those two cells on every edit using the INDEX area number or the row number in a single range |
+| same, reverse | Sum the intersection of both lists in the same or opposite order |
+| one, half, none | Keep just A1, odd positions or no positions in common by moving the other right references down by M |
+| wide, edge | Intersect the list with the whole range or just A1 and sum |
+| count, empty | AREAS of the intersection of identical or disjoint lists |
+
+For empty intersections the expected result of SUM and AREAS is
+`#NULL!`. ERROR.TYPE must return 1. Optional suffixes are as follows.
+
+* Append `-kK` to list, areas, first or idle to cycle the first K
+  addresses until the list has M entries. K must divide M. The sum
+  is divided by the number of copies.
+* Append `-tree` to inline list, areas, first, last, idle or pick to
+  group neighboring pairs recursively while preserving their order.
+  Also available after `-inline-k1`.
+* Append `-pP` to inline list, range, args, first, last, pick, direct or
+  areas to split M consecutive cells into P equal blocks. The direct
+  control switches between A1 and the start of the last block.
+
+Use 4–2,048 readers and M ≥ 2. Limit M to 240 for intersections and
+args, otherwise 1,024 inline or 512 named, with N × M ≤ 65,536.
+For `-pP` use 2–240 blocks with N × P ≤ 65,536, M ≤ 32,768 and
+N × M ≤ 2,097,152 instead.
+
+### Intersecting rows and columns
+
+Use `pair-overlap-use`. M is now the number of bands in each of
+four named lists on a 2M by 2M square starting at C1. Only diagonal
+cells contain numbers, each equal to its row. ColsA and RowsA select
+the first M columns and rows as separate areas. ColsB and RowsB
+retain the first M, rounded-up half, one or zero bands for `all`,
+`half`, `one` or `none`. Remaining bands move M positions forward.
+
+* `cross` intersects each column list with its row list first.
+  `group` intersects columns with columns and rows with rows first.
+  `left` and `right` start at opposite ends of ColsA, RowsA, ColsB, RowsB.
+* `size` counts areas with AREAS. `sum` adds the selected values.
+  Retaining K bands on each axis gives K² areas and sum K(K + 1)/2
+  for K > 0. For zero bands check the same error as above.
+
+Use 4–2,048 readers, 2–64 bands and N × M⁴ ≤ 67,108,864.
