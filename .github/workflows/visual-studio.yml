@@ -1,0 +1,18 @@
+# A trial on a branch of its own: can a COM server tell who calls it? Started by hand.
+name: visual-studio
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  com-callers:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: |
+          cargo build --release
+          ./trial.ps1
