@@ -2,7 +2,7 @@
 //! appended-subtotal.md, saved-filter-range.md, filter-extra-color.md, color-sort-heading.md, pasted-fill-result.md,
 //! solver-spill-maximum.md, seek-length.md, undo-length.md and saved-spill-range.md.
 //! And of 2 January, among them let-workbook-name.md, formula-bar-text.md, table-scope.md, copied-table-address.md,
-//! saving-birds.md and filter-blank.md.
+//! saving-birds.md, filter-blank.md, resized-count.md, total-heading.md, saved-file-name.md and paired-headings.md.
 
 use calc_host::{HostSession, MemorySource, blank_package, value::CellKey};
 use calc_skin::{
@@ -2565,4 +2565,279 @@ fn a_tab_with_the_files_name_keeps_the_workbooks_name_apart() {
         assert_eq!([b.host().shown_formula(at(1, 2)).unwrap(), b.host().shown_formula(at(2, 2)).unwrap()], ["=[0]!Robins", "=Birds.xlsx!Robins"]);
         assert_eq!([(1, 2), (2, 2), (1, 3), (2, 3)].map(|(r, c)| calculated(b, at(r, c))), [11., 29., 1., 1.]);
     }).unwrap();
+}
+
+#[test]
+fn resize_count() {
+    let mut results = Vec::new();
+    for heading_first in [false, true] {
+        let (h, s) = blank();
+        let p = h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&h, &p);
+        let at = |r, c| Key(s.0, s.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        let resize = |last| Change::Model(ModelChange::ChangeTable {
+            at: at(2, 1), change: TableEdit::Resize(Area(at(1, 1), at(2, last))),
+        });
+        let run = |op| { p.run(op).unwrap(); while h.advance() {} };
+        let read = |host: &SkinHost, wide, expected| host.read_session(|b| {
+            let table = &b.host().model().definitions().tables()[0];
+            assert_eq!(table.columns, if wide { vec!["Count", "Count "] } else { vec!["Count"] });
+            let key = |r| CellKey::new(b.host().sheets()[0].id(), r, 6).unwrap();
+            assert_eq!(calculated(b, key(2)), expected);
+            let value = calculated(b, key(1));
+            println!("heading first={heading_first}, wide={wide}: {} gives {value}, Count gives {expected}", b.host().shown_formula(key(1)).unwrap());
+            value
+        }).unwrap();
+        edit(vec![put(1, 1, "Count"), put(1, 2, "Other"), put(2, 1, "11"), put(2, 2, "29")]).unwrap();
+        edit(vec![Change::Model(ModelChange::CreateTable {
+            selected: Area(at(1, 1), at(2, 1)), headers: true, style: None, name: Some("Birds".into()),
+        })]).unwrap();
+        edit(vec![put(1, 6, "=IFERROR(SUM(Birds[Count ]),0)"), put(2, 6, "=SUM(Birds[Count])")]).unwrap();
+        assert_eq!(read(&h, false, 11.), 11.);
+        let heading = put(1, 2, "Count ");
+        for change in if heading_first { [heading, resize(2)] } else { [resize(2), heading] } {
+            edit(vec![change]).unwrap();
+        }
+        let joined = read(&h, true, 11.);
+        edit(vec![resize(1)]).unwrap();
+        let restored = read(&h, false, 11.);
+        run(Operation::Undo);
+        assert_eq!(read(&h, true, 11.), joined);
+        run(Operation::Redo);
+        assert_eq!(read(&h, false, 11.), restored);
+        edit(vec![put(2, 1, "47")]).unwrap();
+        run(Operation::CalculateFull);
+        let last = read(&h, false, 47.);
+        assert_eq!(read(&reopen_survey(&h), false, 47.), last);
+        results.push([joined, restored, last]);
+    }
+    assert_eq!(results, [[11., 11., 47.]; 2]);
+}
+
+#[test]
+fn resize_count_column() {
+    let mut results = Vec::new();
+    for field in ["Count", "Count "] {
+        let (h, s) = blank();
+        let p = h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&h, &p);
+        let at = |r, c| Key(s.0, s.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        let read = |host: &SkinHost, r| host.read_session(|b| {
+            let key = CellKey::new(b.host().sheets()[0].id(), r, 2).unwrap();
+            let count = calculated(b, key);
+            println!("B{r}: {} gives {count}", b.host().shown_formula(key).unwrap());
+            count
+        }).unwrap();
+        edit(vec![put(1, 1, "Count"), put(1, 2, "Double"), put(1, 3, "Count "), put(2, 1, "11"), put(2, 3, "29")]).unwrap();
+        edit(vec![Change::Model(ModelChange::CreateTable {
+            selected: Area(at(1, 1), at(2, 2)), headers: true, style: None, name: Some("Birds".into()),
+        })]).unwrap();
+        edit(vec![put(2, 2, &format!("=IFERROR(Birds[[#This Row],[{field}]]*2,0)"))]).unwrap();
+        assert_eq!(read(&h, 2), 22.);
+        for last in [3, 2] {
+            edit(vec![Change::Model(ModelChange::ChangeTable {
+                at: at(2, 1), change: TableEdit::Resize(Area(at(1, 1), at(2, last))),
+            })]).unwrap();
+        }
+        let back = reopen_survey(&h);
+        let sheet = back.read_session(|b| Sheet::of(b.host().sheets()[0].id())).unwrap();
+        let port = back.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        edits(&back, &port)(vec![Change::Model(ModelChange::Enter {
+            at: Key(sheet.0, sheet.1, 3, 1), text: "47".into(), over: false,
+        })]).unwrap();
+        let pair = [read(&back, 2), read(&back, 3)];
+        let again = reopen_survey(&back);
+        assert_eq!([read(&again, 2), read(&again, 3)], pair);
+        results.push(pair);
+    }
+    assert_eq!(results, [[22., 94.]; 2]);
+}
+
+#[test]
+fn total_heading() {
+    let mut results = Vec::new();
+    for hide in [true, false] {
+        let (h, s) = blank();
+        let p = h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&h, &p);
+        let at = |r, c| Key(s.0, s.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        let show = |on| Change::Model(ModelChange::ChangeTable {
+            at: at(2, 1), change: TableEdit::Set { option: TableOption::TotalRow, on },
+        });
+        let run = |op| { p.run(op).unwrap(); while h.advance() {} };
+        let read = |host: &SkinHost, heading: &str, expected| host.read_session(|b| {
+            let table = &b.host().model().definitions().tables()[0];
+            assert_eq!(table.columns, ["Count ", heading]);
+            let cell = |r, c| CellKey::new(b.host().sheets()[0].id(), r, c).unwrap();
+            assert_eq!(calculated(b, cell(1, 6)), expected);
+            assert_eq!(calculated(b, cell(3, 2)), expected);
+            let value = calculated(b, cell(3, 1));
+            println!("Hidden during rename: {hide}, B1={heading}, A3: {} gives {value}, B3 and F1 give {expected}",
+                b.host().shown_formula(cell(3, 1)).unwrap());
+            value
+        }).unwrap();
+        edit(vec![put(1, 1, "Count "), put(1, 2, "Robin"), put(2, 1, "11"), put(2, 2, "29")]).unwrap();
+        edit(vec![Change::Model(ModelChange::CreateTable {
+            selected: Area(at(1, 1), at(2, 2)), headers: true, style: None, name: Some("Birds".into()),
+        })]).unwrap();
+        edit(vec![show(true)]).unwrap();
+        let formula = "=SUBTOTAL(109,Birds[Robin])";
+        edit(vec![put(3, 1, formula), put(1, 6, formula)]).unwrap();
+        assert_eq!(read(&h, "Robin", 29.), 29.);
+        if hide { edit(vec![show(false)]).unwrap(); }
+        edit(vec![put(1, 2, "Count")]).unwrap();
+        if hide { edit(vec![show(true)]).unwrap(); }
+        let renamed = read(&h, "Count", 29.);
+        if !hide {
+            run(Operation::Undo);
+            assert_eq!(read(&h, "Robin", 29.), 29.);
+            run(Operation::Redo);
+            assert_eq!(read(&h, "Count", 29.), renamed);
+        }
+        edit(vec![put(1, 2, "Robin")]).unwrap();
+        let restored = read(&h, "Robin", 29.);
+        edit(vec![put(2, 2, "47")]).unwrap();
+        run(Operation::CalculateFull);
+        let last = read(&h, "Robin", 47.);
+        assert_eq!(read(&reopen_survey(&h), "Robin", 47.), last);
+        results.push([renamed, restored, last]);
+    }
+    assert_eq!(results, [[29., 29., 47.]; 2]);
+}
+
+#[test]
+fn saved_file_name() {
+    use calc_host::{CalcMode, ProjectedValue, ProjectionRequest, SpreadsheetFormat};
+    let [window] = open_books([("Birds.xlsx", blank_package())]);
+    let h = window.host();
+    h.set_file_location("Birds.xlsx".into());
+    settle(&window);
+    let p = h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut edit = edits(h, &p);
+    let s = h.read_session(|b| Sheet::of(b.host().sheets()[0].id())).unwrap();
+    let put = |c, text: &str| Change::Model(ModelChange::Enter {
+        at: Key(s.0, s.1, 1, c), text: text.into(), over: false,
+    });
+    edit(vec![put(1, "11")]).unwrap();
+    edit(vec![Change::Model(ModelChange::Name {
+        scope: NameScope::Workbook,
+        change: NameChange::Define { name: "Robins".into(), formula: "=Sheet1!$A$1".into(), comment: None },
+    })]).unwrap();
+    edit(vec![put(2, "=Sheet1!Robins"), put(3, "=FORMULATEXT(B1)"),
+        put(4, "=IF(EXACT(C1,\"=Wren.xlsx!Robins\"),B1,0)")]).unwrap();
+    let read = |b: &HostSession, file: &str, check| {
+        assert_eq!(b.calc_mode(), CalcMode::Automatic);
+        assert!(!b.has_pending_calculation());
+        let key = |c| CellKey::new(b.host().sheets()[0].id(), 1, c).unwrap();
+        let text = format!("={file}!Robins");
+        assert_eq!(b.host().shown_formula(key(2)).unwrap(), text);
+        assert_eq!(calculated(b, key(2)), 11.);
+        let page = calc_host::project(b.host(), &ProjectionRequest { cells: vec![key(3)] }).unwrap();
+        let ProjectedValue::Calculated { value, .. } = page.cells()[0].value() else { panic!("no fresh text") };
+        assert_eq!(value.as_text().unwrap().to_string_lossy(), text);
+        assert_eq!(calculated(b, key(4)), check);
+    };
+    let save = |file: &str, check| {
+        let mut bytes = Vec::new();
+        assert!(h.save_as(file, SpreadsheetFormat::Xlsx, |data| { bytes = data.to_vec(); Ok(()) }).unwrap());
+        settle(&window);
+        assert!(!h.file().unwrap().unsaved);
+        h.read_session(|b| read(b, file, check)).unwrap();
+        let mut b = HostSession::open_named(Arc::new(MemorySource::new(bytes)), &Default::default(), Default::default(), file).unwrap();
+        let sheet = b.host().loaded().sheet(b.host().sheets()[0].id()).unwrap();
+        let saved = |c| sheet.formula(1, c).unwrap().cache().map(|v| v.value().to_value());
+        let text = saved(3).map(|v| v.as_text().unwrap().to_string_lossy());
+        let number = saved(4).map(|v| v.as_number().unwrap());
+        println!("{file}: live D1 {check}, saved C1 {text:?}, D1 {number:?}");
+        assert!(b.dispatch(calc_host::SkinIntent::Rebuild).accepted());
+        while b.has_pending_calculation() { b.advance_calculation(); }
+        read(&b, file, check);
+        (text, number)
+    };
+    assert_eq!(save("Birds.xlsx", 0.), (Some("=Birds.xlsx!Robins".into()), Some(0.)));
+    let first = save("Wren.xlsx", 11.);
+    assert_eq!(save("Wren.xlsx", 11.), (Some("=Wren.xlsx!Robins".into()), Some(11.)));
+    assert!(first.0.is_none_or(|text| text == "=Wren.xlsx!Robins") && first.1.is_none_or(|n| n == 11.));
+}
+
+#[test]
+fn paired_headings() {
+    let mut results = Vec::new();
+    let want = |n| [n, n, n + 1., n, n + 1.];
+    for split in [true, false] {
+        let (h, s) = blank();
+        let p = h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&h, &p);
+        let at = |r, c| Key(s.0, s.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        let run = |op| { p.run(op).unwrap(); while h.advance() {} };
+        let read = |host: &SkinHost, expected| host.read_session(|b| {
+            let value = |r| calculated(b, CellKey::new(b.host().sheets()[0].id(), r, 7).unwrap());
+            assert_eq!([value(1), value(3)], [expected; 2]);
+            let name = b.host().model().definitions().names().iter().find(|n| n.name == "Flock").unwrap();
+            let got = [2, 4, 5, 6, 7].map(value);
+            println!("split={split}: G1 and G3 give {expected}, Flock={}, name and arrays {got:?}", name.formula);
+            got
+        }).unwrap();
+        edit(vec![put(1, 1, "Robin"), put(1, 2, "Robin"), put(1, 3, "Finch"),
+            put(2, 1, "11"), put(2, 2, "29"), put(2, 3, "47")]).unwrap();
+        for (name, left, right) in [("Woods", 1, 1), ("Marsh", 2, 3)] {
+            edit(vec![Change::Model(ModelChange::CreateTable {
+                selected: Area(at(1, left), at(2, right)), headers: true, style: None, name: Some(name.into()),
+            })]).unwrap();
+        }
+        let formula = "=SUM(Woods[Robin],Marsh[Robin])";
+        edit(vec![Change::Model(ModelChange::Name {
+            scope: NameScope::Workbook,
+            change: NameChange::Define { name: "Flock".into(), formula: formula.into(), comment: None },
+        })]).unwrap();
+        let array = format!("{formula}+{{0;1}}");
+        edit(vec![put(1, 7, formula), put(2, 7, "=Flock"), put(3, 7, "=A2+B2"), put(4, 7, &array)]).unwrap();
+        edit(vec![Change::Model(ModelChange::EnterLegacyArray {
+            area: Area(at(6, 7), at(7, 7)), text: array,
+        })]).unwrap();
+        assert_eq!(read(&h, 40.), want(40.));
+        let paste = |c, text: &str| Change::Model(ModelChange::PasteText { at: at(1, c), text: text.into() });
+        let mut cells = vec![paste(1, "Wren"), paste(2, "Finch"), paste(3, "Robin")];
+        if split { edit(vec![cells.remove(0)]).unwrap(); }
+        edit(cells).unwrap();
+        let pasted = read(&h, 40.);
+        run(Operation::Undo);
+        assert_eq!(read(&h, 40.), want(40.));
+        run(Operation::Redo);
+        let redone = read(&h, 40.);
+        edit(vec![put(2, 2, "73")]).unwrap();
+        run(Operation::CalculateFull);
+        results.push([pasted, redone, read(&h, 84.), read(&reopen_survey(&h), 84.)]);
+    }
+    assert_eq!(results, [[want(40.), want(40.), want(84.), want(84.)]; 2]);
+}
+
+/// A Save As whose file can't be written leaves the workbook its name, and the formulas that read it what they gave.
+#[test]
+fn a_save_that_fails_takes_the_new_name_back() {
+    let [window] = open_books([("Birds.xlsx", blank_package())]);
+    let h = window.host();
+    h.set_file_location("/data/Birds.xlsx".into());
+    settle(&window);
+    let p = h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let s = h.read_session(|b| Sheet::of(b.host().sheets()[0].id())).unwrap();
+    let put = |c, text: &str| Change::Model(ModelChange::Enter { at: Key(s.0, s.1, 1, c), text: text.into(), over: false });
+    edits(h, &p)(vec![put(1, "=N(ISNUMBER(SEARCH(\"Birds.xlsx\",CELL(\"filename\",A2))))"), put(2, "=A1+1")]).unwrap();
+    let read = || h.read_session(|b| [1, 2].map(|c| calculated(b, CellKey::new(b.host().sheets()[0].id(), 1, c).unwrap()))).unwrap();
+    assert_eq!(read(), [1., 2.]);
+    assert!(h.save_as("/other/Wren.xlsx", calc_host::SpreadsheetFormat::Xlsx, |_| Err("The disk is full.".into())).is_err());
+    settle(&window);
+    assert_eq!((read(), h.file().unwrap().location.as_deref()), ([1., 2.], Some("/data/Birds.xlsx")));
+    assert_eq!(h.file().unwrap().name, "Birds.xlsx");
+    let mut bytes = Vec::new();
+    assert!(h.save_as("/other/Wren.xlsx", calc_host::SpreadsheetFormat::Xlsx, |data| { bytes = data.to_vec(); Ok(()) }).unwrap());
+    settle(&window);
+    assert_eq!((read(), h.file().unwrap().location.as_deref()), ([0., 1.], Some("/other/Wren.xlsx")));
+    let book = HostSession::open(Arc::new(MemorySource::new(bytes)), &Default::default(), Default::default()).unwrap();
+    let sheet = book.host().loaded().sheet(book.host().sheets()[0].id()).unwrap();
+    assert_eq!([1, 2].map(|c| sheet.formula(1, c).unwrap().cache().unwrap().value().to_value().as_number()), [Some(0.), Some(1.)]);
 }

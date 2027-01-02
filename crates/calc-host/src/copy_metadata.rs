@@ -462,8 +462,6 @@ pub(crate) fn keep_attached(host: &HostState, target: GridArea, skipped: &[GridA
         }
     }
     edits.retain(|edit| match edit {
-        // The cell of a sparkline is most often a blank one.
-        CellEdit::Sparklines { .. } => false,
         CellEdit::ReviewNotes { sheet, notes } if *sheet == on => notes != model.definitions().review_notes(on),
         CellEdit::ReviewLinks { sheet, links } if *sheet == on => links != model.definitions().review_links(on),
         CellEdit::ConditionalRules { sheet, rules } if *sheet == on => rules != model.definitions().conditional_rules(on),
