@@ -8,8 +8,10 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
+| Open | [Ctrl+Enter can leave a row reading the previous count](enter-rows.md). An existing formula makes a fill total 32 instead of 50. Changing the second count leaves 32 instead of 68 after reopening | DNA Calc 92c2d5a0f |
 | Open | [Paste erases a note from a filtered-out row](filtered-rules.md). The count stays at 29, but its link, highlight and validation can change. A limit of 30 now lets 47 through after reopening | DNA Calc 877249033 |
 | Open | [Copying A and C can bring B's result](pending-copy.md). In Manual, `=47` shows 29 and Paste Values makes it permanent. With iteration on, even a full calculation can keep 29 | DNA Calc a0fcdf7bf |
+| Open | [The Board counts one visit for two cards](card-tags.md). The offered sum for `Finch?` includes `FinchA` and shows 40 instead of 11. To table saves the same error | DNA Calc 92c2d5a0f |
 | Open | [Sort A to Z moves a sighting into the filter heading](filter-heading.md) when the whole list is selected. A total falls from 40 to 29. Even when the heading stays first, Reapply can reverse the sort after reopening | DNA Calc c51fa6c64 |
 | Open | [One paste across two tables changes 40 to 58](paired-headings.md) in a defined name, a spill and a fixed array. After an edit they reopen at 58 instead of 84. Pasting one table at a time keeps both references | DNA Calc 1036da549 |
 | Open follow-up | [Renaming a heading and typing the old name back changes a total from 29 to 11](total-heading.md). A trailing space in the other heading makes all eight Total Row functions switch columns. Undo restores the reference | DNA Calc bb1909ac9 |
@@ -294,6 +296,7 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [Does Ctrl+Enter move a reference when the destination already shows the draft?](excel-questions/enter-rows.md)
 - [What does a filtered-out destination keep on Paste?](excel-questions/filtered-rules.md)
 - [Which result accompanies a formula copied across a gap?](excel-questions/pending-copy.md)
 - [Does Sort A to Z keep the filter heading and the new direction?](excel-questions/filter-heading.md)

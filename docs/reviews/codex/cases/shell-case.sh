@@ -12,7 +12,7 @@ cargo test --locked --target-dir "$out" --target "$host" --config 'profile.dev.p
 args=()
 while IFS= read -r lib; do args+=(--extern "$lib"); done < <(
     jq -r --arg host "$host" 'select(.reason == "compiler-artifact") | .target.name as $n |
-        select($n | test("^(calc_host|calc_skin|calc_skin_host|dna_kit|dna_shell|dna_grid|dna_skin_runtime|dna_view_.*|leptos|any_spawner|serde|serde_json)$")) |
+        select($n | test("^(calc_host|calc_skin|calc_skin_host|dna_kit|dna_shell|dna_grid|dna_formula_ui|dna_skin_runtime|dna_view_.*|leptos|any_spawner|serde|serde_json)$")) |
         .filenames[] | select(contains("/\($host)/debug/deps/") and endswith(".rlib")) | "\($n)=\(.)"' "$out/recovery-build.json"
 )
 run_case() {
