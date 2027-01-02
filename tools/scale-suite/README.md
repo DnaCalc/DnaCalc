@@ -18,8 +18,9 @@ See the measurements and reproduction commands for
 [order statistics in a spill](ORDER.md),
 [conditional chains and totals](BRANCHES.md),
 [unions and intersections](AREAS.md),
-[looking up worksheets](TABS.md) and
-[working days and holidays](CALENDAR.md).
+[looking up worksheets](TABS.md),
+[working days and holidays](CALENDAR.md) and
+[matching text with SEARCH and FIND](TEXTSCAN.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -1148,3 +1149,61 @@ of holiday entries to 1,048,576, including the optional `-hK` cases.
 For `-hK` also keep N × M × K ≤ 536,870,912. The largest tested
 combination took about five seconds per calculation in Excel.
 Start small, especially for large offsets in Excel.
+
+## Matching text with SEARCH and FIND
+
+[Results and commands](TEXTSCAN.md) · [Generator](textscan.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -TextScan -Shapes 'search-last-vector-k16-u122,search-last-vector-k16-u123,find-last-vector-k16-u123' -Readers 8 -Inputs '16,256,2048' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -TextScan -Shapes 'search-last-cells-k16-u123,search-last-once-k16-u123,search-static-vector-k16-u123' -Readers '4,16,64' -Inputs 512 -Runs 3 -Excel
+```
+
+Use `method-pattern-form-kK` with an optional `-uU` suffix. The
+method is `search` for case-insensitive SEARCH with wildcards or
+`find` for case-sensitive FIND. K is the pattern width. N
+(`-Readers`) counts output rows and M (`-Inputs`) is the initial
+number of characters before the match in the default case.
+
+C1 contains the text to search. D1 contains K − 1 copies of `a`
+followed by `b`. E1 contains the search pattern. A1 changes from
+1 to 2, back to 1, then to 2. Ordinarily the generator prefixes
+D1 with M + A1 − 1 copies of `a`. The first match starts at M + A1.
+The formula subtracts M and adds the row number. Every variant
+must return that row number plus A1 after every calculation.
+
+* `cells` uses one formula per row. `vector` passes start positions
+  as a SEQUENCE array. `map` calls the function inside MAP for each
+  position. Unless specified below, the start is one plus zero
+  times the row index. `once` searches once with index zero and
+  adds SEQUENCE to that scalar.
+* `-uU` changes `b` to a character with decimal code 121, 122, 123,
+  124, 125, 163, 233 or 8211. Use `fill` with a suffix to change
+  the repeated `a` instead. This also accepts code 97 for `a`.
+* `last` uses D1 as written. `first` moves the marker to the front of
+  D1 and E1, keeping the position of the first match fixed. `skip`
+  starts at M + 1. `exact` starts at M + A1. `vary` cycles the start
+  through 1 to M.
+* `static` stores the word at positions 1 and M + 1 in constant
+  text. Only the start argument changes, from 1 to 2 or back.
+  Use M ≥ K. `flip` and `swap` change the prefix length between
+  zero and M in opposite directions.
+* `toggle` and `reverse` switch the final character of both the
+  word and the pattern between `z` and a left brace. `spot` inserts
+  one left brace in place of the middle `a` in the M-character
+  prefix. `stripe` replaces every sixteenth `a` starting at position
+  one. These four use no suffix.
+* For SEARCH, `fold` uses an uppercase pattern. For K ≥ 2, `any`
+  changes the first K − 1 characters to question marks and `cut`
+  changes just the penultimate character. Each question mark
+  matches one character.
+* `gone` removes the match when A1 is 2. For SEARCH with K = 255,
+  `grow` and `shrink` append or remove one `x` to cross the width
+  limit. These three use IFERROR to check recovery. For SEARCH
+  with fixed K above 255 the test requires #VALUE! via ERROR.TYPE.
+
+Use 4–8,192 readers, 1–1,024 pattern characters and M ≥ 1 with
+M + K ≤ 32,766. Keep N × M × K ≤ 33,554,432. For SEARCH with U
+above 122 or with toggle, reverse, spot or stripe keep the product
+≤ 1,048,576. The suite checks all B values and DNA formula counts.
+Excel must leave the next B cell blank.
