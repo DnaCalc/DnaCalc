@@ -213,9 +213,9 @@ In order of how soon a person misses it:
    `application:openURLs:`. Handle it in `Delegate` in `mac/shell.rs`, give it a handler as `set_close_handler` has, and
    in `apps/dna-calc-desktop/src/app.rs` treat it as `--open`. It can arrive before the page is ready: keep it until then.
    *Done, and tested by calling the handler (`platform/calc-platform-desktop/tests/mac_loop.rs`). A double-click in Finder itself is untried.*
-3. **The menu bar.** Now: the application menu, Edit, Window. File (New, Open, Save, Save As, Print) is missing; its items should run
-   the page's own commands. Do not move the ribbon into it.
-   *Done.*
+3. **The menu bar.** The application menu, File, Edit, View, Window and Help, with what a Mac's person looks for there: Settings,
+   Open Recent, Undo, Find, Full Screen, the list of windows. Items run the page's own commands. Do not move the ribbon into it.
+   *Done (`mac/shell.rs`).*
 4. **Alt and Option.** Excel's Alt key tips clash with Option, which types characters on a Mac. Leave the key tips off
    on a Mac until someone decides otherwise, and see that Option still types.
    *Done in code and in a unit test; not tried by hand with each keyboard layout.*
@@ -229,6 +229,12 @@ In order of how soon a person misses it:
    *Done: the page loads Carlito (`web/boot.js`), and Cambria, Consolas and Segoe UI have stand-ins that every Mac has. On a
    Mac without them, AutoFit gave each text its room at 11 points and 100%, on a screen of scale 1. Not compared with a
    Linux computer.*
+
+8. **The window itself.** The page draws the one title bar, as on Windows, and the system's three buttons stand in it
+   (`mac/title_bar.rs`). The red button has a dot while changes are not saved, a question about a workbook hangs on its
+   window, and the window opens where it was left. The icon `apps/dna-strand/icons/dna-calc-mac.svg` has Apple's shape.
+   *Done. `deploy/mac/try-window.sh` tries it with mouse and keys on a Mac that nobody works at, and takes pictures (the part `mac` of
+   `program.yml`).*
 
 ### Step 6: macros, native libraries and add-ins
 
