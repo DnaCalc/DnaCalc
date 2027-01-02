@@ -97,6 +97,40 @@ Check 'DNA Calc over the published 0.3.0: nothing is left in the old folder' {
     Assert-Same 'what opens workbooks' $open "`"$folder\dna-calc-desktop.exe`" --open `"%1`""
 }
 try { Remove-All } catch { Write-Host "$_" }
+Check 'DNA Calc over the published 0.3.0 and the IDE alone, both there: it takes the place of both' {
+    Invoke-Installer '/i' $Before
+    Invoke-Installer '/i' $alone
+    Assert-Same 'both in the list' "$(@(Get-Installed).Count) $(@(Get-Installed 'DNA Calc IDE').Count)" '1 1'
+    Invoke-Installer '/i' $calc
+    Assert-Calc
+    Assert-Same 'the old folder' (Test-Path $old) $false
+}
+try { Remove-All } catch { Write-Host "$_" }
+# CalcVBA's service runs on for 15 minutes after the IDE is closed. Another program without a window stands in for it.
+foreach ($ui in '/qn', '/qb!') {
+    Check "DNA Calc over the IDE alone while CalcVBA's service runs ($ui)" {
+        Invoke-Installer '/i' $alone
+        $service = Join-Path $folder 'CalcVBA\calcvba-service.exe'
+        Copy-Item (Join-Path $env:SystemRoot 'System32\PING.EXE') $service -Force
+        $run = Start-Process $service '-n 600 127.0.0.1' -WindowStyle Hidden -PassThru
+        try {
+            Start-Sleep 2
+            if ($run.HasExited) { throw 'the stand-in for the service ended by itself' }
+            $log = Join-Path $work 'busy.log'
+            $msi = Start-Process msiexec "/i `"$calc`" $ui /norestart /l*v `"$log`"" -PassThru
+            $ended = $msi.WaitForExit(120000)
+            if (-not $ended) { Stop-Process -Id $msi.Id -Force }
+            Write-Host "INSTALLER note    $ui ended: $ended, code $($msi.ExitCode), the service still runs: $(-not $run.HasExited)"
+            Get-Content $log | Select-String 'in use|RESTART|Restart Manager|reboot|PendingFile|calcvba-service' | Select-Object -First 25 | ForEach-Object { Write-Host "    $_" }
+            Get-ChildItem (Join-Path $folder 'CalcVBA') | ForEach-Object { Write-Host "    $($_.Name) $($_.Length)" }
+            # With a window Windows Installer asks: close the program, or start the computer again later. Nobody is here to answer.
+            if ($ui -ne '/qn') { Assert-Same 'it asks' $ended $false; return }
+            if (-not $ended) { throw 'the installer waits' }
+            Assert-Calc
+        } finally { if (-not $run.HasExited) { Stop-Process -Id $run.Id -Force } }
+    }
+    try { Remove-All } catch { Write-Host "$_" }
+}
 
 # Not a check: whether the installer needs REINSTALLMODE for this. On 1 January 2027 it did not.
 try {

@@ -137,7 +137,8 @@ computer. It gets the two MSIs and the published 0.3.0.
 | DNA Calc 0.3.0 with settings, CreateObject registered | DNA Calc | nothing left in `Programs\DNA Calc`; settings there; CreateObject starts the new one after its first start; "Open with", Excel's clock and `InstallDir` name the new folder |
 | the IDE | DNA Calc | one line; the IDE's settings there; one Start menu entry for it |
 | DNA Calc | the IDE | refused, with "already there" |
-| DNA Calc 0.3.0 | the IDE | refused, and points to DNA Calc's new installer |
+| DNA Calc 0.3.0 | the IDE | installs next to it |
+| DNA Calc 0.3.0 and the IDE | DNA Calc | one line; nothing left in `Programs\DNA Calc`; the files of the layout |
 | DNA Calc, new | DNA Calc 0.3.0 | refused: a newer one is installed |
 | the IDE, or 0.3.0 | DNA Calc, made to fail halfway | what was there works as before |
 | DNA Calc, the IDE, the service or Excel with our clock open | DNA Calc | what Windows Installer asks; no file of two versions side by side afterwards |
@@ -154,10 +155,15 @@ does not name `DnaCalc`.
 1. **CalcVBA** in DNA Calc's installer is built from the commit that DNA Calc uses itself. A newer one of the IDE alone is replaced. Tried on
    Windows Server 2025 on 1 January: every file is then DNA Calc's, and none is missing, with `REINSTALLMODE` `amus` in the installer and
    also without it. Each component has a registry value as its key, so Windows Installer does not skip one for a newer file. The setting stays as a safeguard.
+   CalcVBA's service runs on for up to 15 minutes after the IDE is closed. Tried the same evening with a stand-in without a window: a silent
+   installation (`/qn`) closes it and every file is then DNA Calc's; a double-click on the MSI asks the person whether to close it.
 2. **`InstallDir`** in the IDE's key is the full path of the folder `IDE`. DNA Calc's installer writes it (5000) after the IDE alone is removed
    (1501), which takes the key away. Tried too: the key is there afterwards. Folders in the MSI end with a backslash.
-3. **The first version** of the new layout is 0.3.1 at least. The IDE's own installer stops where any DNA Calc is installed, and below
-   0.3.1 points to DNA Calc's new installer.
+3. **The first version** of the new layout is 0.3.1 at least. The IDE's own installer stops where DNA Calc
+   has brought the IDE. It sees that by the value `IdeShortcut` (1) in `HKCU\Software\DNA Calc\DNA Calc`, and not by the version, because a
+   package without `--ide` makes an installer without the IDE. So this value keeps its name and place. Changed on the evening of 1 January, when the owner chose to publish both installers from the start: next to
+   DNA Calc 0.3.0 the IDE installs, so DNA Calc's installer then takes the place of two installations at once. The install locations have to be
+   settled before either of the two goes out, because both use the main folder.
 
 ## Where this stands, 1 January 2027
 
