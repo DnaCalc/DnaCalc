@@ -296,7 +296,8 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
         if($shape -clike 'link-*'){Test-LinkShape $shape}
         elseif($shape -cnotin $BranchShapes -and $shape -cnotin $JoinShapes){throw "Unknown branch shape $shape"}
     }elseif($Window){
-        if($shape -cnotin $WindowShapes){throw "Unknown window shape $shape"}
+        if($shape.StartsWith('pad-')){Test-PaddedWindow $shape}
+        elseif($shape -cnotin $WindowShapes){throw "Unknown window shape $shape"}
     }elseif($Lookup){
         if($shape -cnotin $LookupShapes){throw "Unknown lookup shape $shape"}
     }elseif($Slice){
@@ -440,6 +441,7 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
                     throw "Invalid branch sizes, $c chains of depth $n"
                 }
             }elseif($Window){
+                if($shape.StartsWith('pad-')){Test-PaddedWindowSize $shape $n $c}
                 if($c -lt 1 -or $c -gt 4096 -or $n -lt 4 -or $n -gt 4096 -or [long]$n*$c -gt 4194304){
                     throw "Invalid window sizes, $n readers of width $c"
                 }

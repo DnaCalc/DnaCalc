@@ -5,6 +5,7 @@ See the measurements and reproduction commands for
 [UNIQUE on mixed keys](UNIQUE.md), [sparse range selection](SLICE.md),
 [shared text lookups](LOOKUP.md), [runs of blank cells](GAPS.md),
 [sliding references between formulas](WINDOW.md),
+[empty columns beside a growing range](PADDING.md),
 [blocked spills and linked arrays](WAVE.md),
 [sorting with calculated keys](RANK.md),
 [shared ranges and changing spills](INTERLEAVE.md),
@@ -370,6 +371,40 @@ Both engines check all M + N values after each change. DNA must publish
 M + N results each time and pass both saved-file checks. The three DNA
 `*_dispatch` timings are included in `edit`, `restore` and `reedit`
 respectively. These cases omit navigation.
+
+## Empty columns beside a growing range
+
+```powershell
+./tools/scale-suite/run.ps1 -Window -Readers 512 -Inputs 512 `
+    -Shapes 'pad-blank-1024-from1025,pad-blank-1025-from1025,pad-blank-1025-from4097' `
+    -Runs 3 -Excel -Out target/padding
+```
+
+See [measurements and commands](PADDING.md). These `-Window` shapes
+place M seed formulas (`-Inputs`) in B followed by N independent readers
+(`-Readers`). Every B result must equal its row number plus A1. All
+other cells except A1 are empty. Each successive reader refers to a
+rectangle one row taller, starting at height M−N+1 and ending at M.
+The rectangle starts at B1 unless specified otherwise.
+
+| Shape | Operation for width W |
+| --- | --- |
+| `pad-rows-W` | Add ROWS of the rectangle and subtract the expected height |
+| `pad-skip-W` | Put SUM of the rectangle in an IF branch that never runs |
+| `pad-first-W`, `pad-last-W` | INDEX the first or last seed in the rectangle and add the row distance |
+| `pad-split-W` | Use separate ROWS calls on B and on the remaining columns |
+| `pad-blank-W` | Start at C1 so ROWS sees only blank cells |
+
+Append `-end` to keep the bottom at row M and move the top. A final
+`-back` reverses the order of heights. Use `-fixed` for height M
+throughout. For blank cases, instead of these suffixes use `-fromK`
+for a different first column (A is 1), `-downK` to move the entire
+rectangle down K rows or `-extraK` to add K rows at the bottom.
+
+Use 4 ≤ N ≤ M ≤ 4,096 and N×M ≤ 4,194,304. W is 1 through 4,096
+(at least 2 for split). K is 1 through 9,999 (at least 3 for from).
+The suite checks all M + N outputs and DNA publication counts through
+the edit cycle and checks the DNA save and reopen results.
 
 ## Blocked spills and linked arrays
 
