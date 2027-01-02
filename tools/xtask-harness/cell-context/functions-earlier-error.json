@@ -1,0 +1,14 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"earlier-error":{"names":{},"sheets":[{"cells":{"A1":"=NA()"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=IFNA(SUMXMY2(A1,IFERROR(B1,0)),0)","function":"IFNA","id":"earlier-error 0000","layout":"earlier-error","layout_sha":"eaff90cae8f58f81bc816a1060565601a3c281ffb407a36bbac80ba495fa51e8"},
+{"at":"D!AC1","formula":"=SUMXMY2(A1,IFERROR(B1,0))","function":"SUMXMY2","id":"earlier-error 0001","layout":"earlier-error","layout_sha":"d03c6e89abdc6bcbef7fce968f128bbb0904bdc4d381fc7fbc6da81188194a85"},
+{"at":"D!AC1","formula":"=SUMXMY2(A1,+B1)","function":"SUMXMY2","id":"earlier-error 0002","layout":"earlier-error","layout_sha":"c8ca17958dbba2dd56d0b56841fa7d24abfd01aea01eb48e68c6d39cf4b9ebd6"},
+{"at":"D!AC1","formula":"=CORREL(A1,+B1)","function":"CORREL","id":"earlier-error 0003","layout":"earlier-error","layout_sha":"2d1526c7b04783a48b397429efc2401af14ddc364a4272e0cd65bbf143fa390e"},
+{"at":"D!AC1","formula":"=CORREL(A1,IFERROR(#N/A,B1))","function":"CORREL","id":"earlier-error 0004","layout":"earlier-error","layout_sha":"b4a9ca70ff4ee5b8deeecb6bd6c19f7ddd7b1b9ebe4c60e50e568b88f52da76e"},
+{"at":"D!AC1","formula":"=PEARSON(A1,+B1)","function":"PEARSON","id":"earlier-error 0005","layout":"earlier-error","layout_sha":"32db642e6663b18bd9fb1698046fc3a5ec231098a558e7fc5c46e8fffe187231"},
+{"at":"D!AC1","formula":"=SLOPE(A1,+B1)","function":"SLOPE","id":"earlier-error 0006","layout":"earlier-error","layout_sha":"7ca3e6a27ac8fbba926f7e7e576b32e3790e92566243827a372d74bcc3b4d1a8"},
+{"at":"D!AC1","formula":"=PROB(A1,+B1,0)","function":"PROB","id":"earlier-error 0007","layout":"earlier-error","layout_sha":"91bbe2b0250907cb4e5b8367523ddd83495a80e5356bfc5c1a3db6a8bb6d755c"},
+{"at":"D!AC1","formula":"=CORREL(A1,B1)","function":"CORREL","id":"earlier-error 0008","layout":"earlier-error","layout_sha":"69a63f4b22dd0adcb9b2dbcfc04a317a01deea0d6990873ba017088659dee9a1"},
+{"at":"D!AC1","formula":"=CORREL(#N/A,+B1)","function":"CORREL","id":"earlier-error 0009","layout":"earlier-error","layout_sha":"8d2dedd20f615a68aa59df11a13cbc44dd130c51cc8817826e5c51173380d84e"},
+{"at":"D!AC1","formula":"=CORREL(+B1,A1)","function":"CORREL","id":"earlier-error 0010","layout":"earlier-error","layout_sha":"faa3f82ff0eb5cab18015fd91e7d5c8428a0a19b5675f10dc2a5564463157108"},
+{"at":"D!AC1","formula":"=CORREL(A1:A2,+B1)","function":"CORREL","id":"earlier-error 0011","layout":"earlier-error","layout_sha":"cad9c503f93bf1d34383de16cccf89beed297d76867e570b4b1c507b46b908fb"}
+]}

@@ -268,7 +268,7 @@ impl App {
         let shell = Rc::new(Shell::new(super::files::TITLE)?);
         let (width, height) = client_size(self.window().frame).unwrap_or(self.options.size);
         #[cfg(windows)]
-        shell.start_with(super::window::start_look());
+        super::window::prepare(&shell)?;
         let browser = Window::begin(&shell, &self.options);
         let window = Rc::new(Window::new(shell, browser, &self.options, number)?);
         window.workbook.set(Some(id));

@@ -57,7 +57,7 @@ pub use compile::{
     compile_loaded_traced_with_bindings, compile_traced, compile_traced_with_bindings, compile_with_functions,
 };
 /// The spelling a named call resolves by in the catalogue; the editor assistance resolves by it too.
-pub(crate) use compile::{binding_call, file_unprefixed, without_prefix};
+pub(crate) use compile::{BindingCall, binding_call, declared_spelling, file_unprefixed, own_workbook_name, parameter_key, without_prefix};
 pub(crate) use reading::{Names, names};
 pub(crate) use entry::MAX_ENTRY_NUMBER_DISPLAY_LEN;
 pub use entry::{

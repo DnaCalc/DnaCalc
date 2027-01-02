@@ -251,3 +251,34 @@ impl EngineState {
         self.pending.extend(self.by_anchor.values().copied());
     }
 }
+
+/// The name of the file at `path`.
+pub fn file_of(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+/// The formula `shown` with the names of workbooks as Excel shows them. `[1]Sheet1!A1` becomes `[Book2.xlsx]Sheet1!A1`
+/// while that workbook is open and `'C:\Data\[Book2.xlsx]Sheet1'!A1` while it is closed, and `[0]!Rate` gets the
+/// workbook's own file name. Where a worksheet is called so too and has a name Rate of its own, Excel shows that text all the
+/// same, and Enter without typing then moves the formula to the worksheet's name (16.0.20729, set 33 of 2 January 2027).
+/// With `entered_again` the text keeps `[0]` there, which reads back as it is.
+pub fn shown_books(model: &calc_doc_model::ModelRoot, shown: String, entered_again: bool) -> String {
+    use calc_doc_model::value::{NameScope, workbook_names_equal};
+    if !shown.contains('[') {
+        return shown;
+    }
+    let definitions = model.definitions();
+    let shown = match definitions.workbook_name().map(file_of) {
+        Some(file) => {
+            let sheet = model.sheets().iter().find(|sheet| workbook_names_equal(&sheet.name().text().to_string_lossy(), file));
+            let other = |name: &str| entered_again && sheet.is_some_and(|sheet| definitions.name_table().lookup(NameScope::Sheet(sheet.id()), name).is_some());
+            calc_fml::reference::shown_workbook_names(&shown, file, &other).unwrap_or(shown)
+        }
+        None => shown,
+    };
+    let book = |number| {
+        let book = definitions.external_book(number)?;
+        Some((book.folder.clone().unwrap_or_default(), book.file_name.clone()?))
+    };
+    calc_fml::array_form::with_book_names(&shown, &book).unwrap_or(shown)
+}

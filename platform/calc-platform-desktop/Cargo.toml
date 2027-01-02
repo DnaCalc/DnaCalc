@@ -22,8 +22,6 @@ window = [
 calc-identity = { path = "../../crates/calc-identity" }
 # What a page asks of characters and gets back (characters.rs, dc-bh2hz).
 calc-glyphs = { path = "../../crates/calc-glyphs" }
-# What stands in for a face that isn't installed (characters.rs, dc-wzvrp).
-calc-skin = { path = "../../crates/calc-skin" }
 calc-macro-security = { path = "../../crates/calc-macro-security" }
 # The add-in surrogate's envelope (surrogate.rs): its incarnation and, in the tests, its link ends.
 calc-surrogate-wire = { path = "../../crates/calc-surrogate-wire" }
@@ -61,6 +59,7 @@ windows-sys = { version = "=0.61.2", features = [
     "Win32_System_SystemInformation",
     "Win32_System_Registry",
     "Win32_System_Threading",
+    "Win32_UI_Controls",
     "Win32_UI_Controls_Dialogs",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
@@ -86,6 +85,10 @@ objc2-uniform-type-identifiers = { version = "=0.3.2", optional = true }
 gtk = { version = "=0.19.0", optional = true }
 soup = { package = "soup3", version = "=0.9.0", optional = true }
 webkit2gtk = { version = "=3.1.0", optional = true }
+
+# The programs tell what stands in for a face that isn't installed (characters.rs, dc-wzvrp), and so does its test.
+[target.'cfg(windows)'.dev-dependencies]
+calc-skin = { path = "../../crates/calc-skin" }
 
 # On a Mac the events belong to the program's first thread, where the ordinary test harness runs nothing.
 [[test]]

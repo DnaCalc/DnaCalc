@@ -100,7 +100,7 @@ pub static FAMILY: Family = Family {
             Some(Live::Loading | Live::Idle) => return Live::Loading,
             Some(Live::Ready(answer)) if answer.coverage == Coverage::Complete => {
                 let names = answer.body.iter().filter_map(|item| match item {
-                    InventoryItem::Name { name, .. } | InventoryItem::Table(TableInfo { name, .. }) => Some(name.to_lowercase()),
+                    InventoryItem::Name { name, .. } | InventoryItem::Table(TableInfo { name, .. }) => Some(name.as_str()),
                     _ => None,
                 });
                 names.collect::<Vec<_>>().join("\n")
@@ -351,7 +351,7 @@ fn meant(state: &State, at: usize) -> String {
     let words = text.chars().all(|letter| letter.is_alphanumeric() || " _.-'".contains(letter));
     // A cell or a name can hold #NAME? itself: then `A1-1` and `Birds` are formulas all the same.
     let names = state.text(NAMES);
-    let known = |word: &str| parse_address(word).is_some() || names == "*" || names.lines().any(|name| name == word.to_lowercase());
+    let known = |word: &str| parse_address(word).is_some() || names == "*" || names.lines().any(|name| calc_skin::names::defined_names_equal(name, word));
     let unknown = words && state.text(value_id(at)) == NO_NAME && !text.split([' ', '-', '\'']).any(known) && !within_names(state);
     if unknown || text.starts_with(['<', '>', '=', '*', '?', '~']) && !reads(text) { format!("\"{text}\"") } else { text.to_owned() }
 }

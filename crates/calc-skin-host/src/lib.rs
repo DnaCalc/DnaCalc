@@ -630,8 +630,10 @@ impl State {
         if base == current {
             return Ok(());
         }
+        // Another program or a macro may have written cells that are no step of ours (dc-rzbl7).
+        let written = self.session().host().cells_written_since(base.0);
         if base > current
-            || self
+            || written.is_none() && self
                 .touches
                 .front()
                 .is_none_or(|oldest| oldest.revision.0 > base.0 + 1)
@@ -678,18 +680,22 @@ impl State {
         let mut conflicts = Vec::new();
         for source in expects {
             let areas = query::source_areas(self, &source).ok();
-            let intersects = self
-                .touches
-                .iter()
-                .filter(|touch| touch.revision > base)
-                .any(|touch| match (&touch.areas, &areas) {
-                    (Some(writes), Some(reads)) => reads.iter().any(|read| {
-                        writes
-                            .iter()
-                            .any(|write| write.intersection(*read).is_some())
-                    }),
-                    _ => true,
-                });
+            let meet = |writes: Option<&Vec<GridArea>>| match (writes, &areas) {
+                (Some(writes), Some(reads)) => reads.iter().any(|read| {
+                    writes
+                        .iter()
+                        .any(|write| write.intersection(*read).is_some())
+                }),
+                _ => true,
+            };
+            let intersects = match &written {
+                Some(_) => meet(written.as_ref()),
+                None => self
+                    .touches
+                    .iter()
+                    .filter(|touch| touch.revision > base)
+                    .any(|touch| meet(touch.areas.as_ref())),
+            };
             let target = Target::Source(source);
             if intersects && !conflicts.contains(&target) {
                 conflicts.push(target);

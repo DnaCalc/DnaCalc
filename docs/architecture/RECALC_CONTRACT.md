@@ -1063,7 +1063,8 @@ a direct blank reference. Eager admission now converts that computed Empty to
 zero only on the existing whole scalar-selection route, retaining their origin
 before reading references; the direct-reference ISBLANK controls remain true.
 The same HostSession regression retains IF/IFNA and array observer controls.
-Legacy forms, SWITCH defaults and broader composed origins remain unmeasured.
+A SWITCH default does the same (Excel 16.0.20729, 2 January 2027).
+Legacy forms and broader composed origins remain unmeasured.
 
 The UI ingress delivers Change after an authored cell-write commit, before
 automatic calculation. This remains a DNA policy pending UI recordings. P22

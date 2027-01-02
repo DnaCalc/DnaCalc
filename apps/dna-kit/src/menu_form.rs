@@ -4,7 +4,7 @@
 
 use crate::command_bar::{Bar, is_unbuilt, menu_of};
 use crate::ribbon_form::{Boxes, POINT, picture};
-use crate::{samples, style_gallery};
+use crate::{samples, style_gallery, view_pictures};
 use dna_forms::{Captions, Control, Form, FormView, Handle, KeyFilter, Kind, Place};
 pub use dna_forms::{Event, MenuItem, MenuRow};
 use dna_skin_runtime::commands::{KeyInput, Reading};
@@ -99,6 +99,7 @@ pub fn form(title: &str, rows: Vec<MenuRow>) -> Form {
 /// How many pictures of this size stand side by side.
 fn columns(size: (f64, f64), across: usize) -> usize {
     match size {
+        view_pictures::SIZE => 3,
         style_gallery::CELL => 6,
         style_gallery::TABLE => 7,
         style_gallery::CHART => 4,
@@ -186,7 +187,8 @@ fn mixed_form(title: &str, rows: Vec<Row>, across: usize) -> Form {
         match part {
             Part::Rows(size, rows) => {
                 let kind = size.map_or(Kind::Menu, |size| Kind::Gallery {
-                    columns: columns(size, across), width: size.0 + AROUND, height: size.1 + AROUND, captions: Captions::None,
+                    columns: columns(size, across), width: size.0 + AROUND, height: size.1 + AROUND,
+                    captions: if size == view_pictures::SIZE { Captions::Below } else { Captions::None },
                 });
                 controls.push(Control { menu: rows, marks: vec![mark("aria-label", title)], ..Control::new(id, kind, place) });
                 // Two edges next to each other are one line.

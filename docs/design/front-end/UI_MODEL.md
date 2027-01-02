@@ -28,7 +28,7 @@ Two things lie across the levels and hold no parts of their own:
 
 | Plain name | Code name | What it is for | What it is not |
 |---|---|---|---|
-| Title bar | Mast | The workbook's name and state, File (where the view has no ribbon), the Quick Access Toolbar, the view menu, search and help | A place for a view's own commands |
+| Title bar | Mast | DNA Calc's sign, File (where the view has no ribbon), the Quick Access Toolbar, the workbook's name and state, the view menu, search, help (where the view has no Help tab or menu), and at the end the place of the one AI icon | A place for a view's own commands |
 | Quick Access Toolbar | `qat` | The person's own few commands, the same in every built-in view. Save, Undo and Redo until they change it | A second ribbon |
 | View menu | `view-menu` | Which view is in the work area, a second view beside it, the panels, the look, and the list of views | A list of commands that change the workbook |
 | Command bar | Deck | The commands of the view in the work area. Classic has the ribbon. The other built-in views have only commands of their own here (`ViewLayout::contributions`), and no row at all without them | A second home for Save and Undo |
@@ -47,7 +47,7 @@ Two things lie across the levels and hold no parts of their own:
    The ribbon shows what works. What is planned, with a tracker item of its own, is greyed: its tip says that it isn't built yet, and a right click offers "Tell us about this". Everything else of Excel's ribbon is hidden, also a whole tab such as Automate, and keeps its Office name for add-ins and imported settings (`missing` in `excel-365-win-en-us.ribbon.json`).
    A view with nothing in it yet may offer its ways to start in the work area, and a panel holds its own buttons while it stands beside another view.
 2. **Save, Undo and Redo are in the title bar**, because they act on the workbook and not on a view.
-3. **The view menu changes what you see, never the workbook.**
+3. **The view menu changes what you see, never the workbook.** It is a thing of its own, with a picture of each view (Govert, 2 January 2027: "an identity separate from navigation and help"). The search box finds places, commands and help, and has no list of views.
 4. **All places run the same command.** A button, a key, a menu entry, the search box and an agent give the same command id with the same condition. A place never has a handler of its own.
 5. **Every edit is one batch** that the host previews and commits. That gives one undo step, whichever view it came from.
 
@@ -57,7 +57,7 @@ Govert, 28 December 2026: "We need a bit [of a] principles approach to the menu 
 
 | It acts on | It stands | In every view |
 |---|---|---|
-| The workbook or the window: File, Save, Undo, Redo, Run macro (only in a workbook with macros), the view menu, Go to, Help | In the title bar | The same place |
+| The workbook or the window: File, Save, Undo, Redo, Run macro (only in a workbook with macros), the view menu, Go to, Help (not where the ribbon or a menu has it) | In the title bar | The same place |
 | What this view shows: a new cell of the Notebook, the lanes of the Board, the time of the Model map | In one row directly above it. The view draws the row where it changes with what is shown; else it names the commands and the window draws them. Never both | Its own, and no row when it has none |
 | One thing on the screen: a card, a block, a cell | On that thing, in its right-click menu and on a key | Its own |
 | A state that wants an answer: formulas that wait, macros that are off, a proposal | In the status bar, on the words that tell it, and only while it lasts | The same place |

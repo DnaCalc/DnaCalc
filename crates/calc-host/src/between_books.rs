@@ -217,7 +217,7 @@ impl<'a> Between<'a> {
                 continue;
             };
             let name = name.definition();
-            let key = (name.scope, calc_value::fold_workbook_name(&name.name));
+            let key = (name.scope, calc_value::fold_defined_name(&name.name));
             let held = own.lookup(sheet, &word).or_else(|| own.lookup(NameScope::Workbook, &word));
             if held.is_some() && self.whole.is_none() || self.bringing.borrow().contains(&key) {
                 continue;
@@ -482,7 +482,7 @@ pub(crate) fn unused_names(host: &HostState, gone: &[SheetId]) -> Vec<String> {
     let model = host.model();
     let definitions = model.definitions();
     let stays: Vec<_> = model.sheets().iter().filter(|sheet| !gone.contains(&sheet.id())).map(|sheet| (sheet.id(), sheet.name().text().to_string_lossy())).collect();
-    let fold = |text: &str| calc_value::fold_workbook_name(text);
+    let fold = |text: &str| calc_value::fold_defined_name(text);
     let shared: Vec<_> = definitions.names().iter().filter(|name| name.scope == NameScope::Workbook).collect();
     let mut used = std::collections::BTreeSet::new();
     let mut open: Vec<String> = Vec::new();
@@ -508,7 +508,7 @@ pub(crate) fn unused_names(host: &HostState, gone: &[SheetId]) -> Vec<String> {
     }
     while let Some(text) = open.pop() {
         for word in words(&text) {
-            if let Some(name) = shared.iter().find(|name| workbook_names_equal(&name.name, &word)).filter(|name| used.insert(fold(&name.name))) {
+            if let Some(name) = shared.iter().find(|name| calc_value::defined_names_equal(&name.name, &word)).filter(|name| used.insert(fold(&name.name))) {
                 open.push(name.formula.clone());
             }
         }
@@ -676,13 +676,14 @@ fn folded(formula: &str) -> String {
     calc_fml::syntax::lex(formula).iter().map(fold).collect()
 }
 
-/// The words of a formula outside its texts and quoted sheet names, without what follows a `!`: its names among them.
+/// The words of a formula outside its texts and quoted sheet names, without what follows a `!`, other than
+/// the `[0]!` of the workbook's own names: its names among them.
 fn words(text: &str) -> Vec<String> {
     let mut words: Vec<String> = Vec::new();
     let mut quote = None;
     let mut qualified = false;
     let mut word = String::new();
-    for c in text.chars().chain(std::iter::once(' ')) {
+    for (at, c) in text.char_indices().chain(std::iter::once((text.len(), ' '))) {
         if let Some(end) = quote {
             if c == end {
                 quote = None;
@@ -697,7 +698,7 @@ fn words(text: &str) -> Vec<String> {
         if !whole.is_empty() && !qualified && c != '!' && !words.contains(&whole) {
             words.push(whole);
         }
-        qualified = c == '!';
+        qualified = c == '!' && !text[..at].ends_with("[0]");
         if matches!(c, '"' | '\'') {
             quote = Some(c);
         }

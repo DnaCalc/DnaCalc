@@ -19,7 +19,7 @@
     color: var(--dna-ink);
     font: 0.875rem / 1.4 system-ui, sans-serif;
 }
-.dna-book-mast, .dna-book-deck, .dna-book-bridge, .dna-book-search,
+.dna-book-mast, .dna-book-deck, .dna-book-bridge,
 .dna-book-sheets, .dna-book-strip {
     display: flex;
     align-items: center;
@@ -32,56 +32,104 @@
     background: var(--dna-chrome);
     color: var(--dna-chrome-ink);
 }
+/* The Windows app has no title bar of its own: this one is the window's (apps/dna-calc-desktop/src/title-bar.js). The window
+   draws minimize, maximize and close over its end (platform/calc-platform-desktop/src/title_bar.rs, whose test compares the
+   measures). The short transition and animation tell the script of new colors. */
+:root[data-dna-own-bar] { --dna-window-top: 40px; --dna-window-buttons: 138px; }
+:root[data-dna-own-bar] .dna-workbook > .dna-book-mast {
+    display: flex;
+    box-sizing: border-box;
+    block-size: var(--dna-window-top);
+    min-block-size: 0;
+    padding-inline-end: calc(var(--dna-window-buttons) + var(--dna-gap-2));
+    user-select: none;
+    white-space: nowrap;
+    transition: background-color 1ms, color 1ms;
+    animation: dna-bar-there 1ms;
+}
+@keyframes dna-bar-there { from { outline-color: transparent; } }
+/* While the person works in another window. What opens from the view menu stays as it is. */
+:root[data-dna-inactive] .dna-book-mast > :not(.dna-view-menu, .dna-book-divider),
+:root[data-dna-inactive] .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item { opacity: 0.6; }
+/* A window in which nothing opens can still be moved. */
+:root[data-dna-own-bar] .dna-workbook[data-closed] > .dna-book-mast > :not(.dna-book-logo) { display: none; }
 /* A newer version waits: the one thing in the title bar that stands out. */
 .dna-workbook .dna-book-mast .dna-update-ready { border-color: currentColor; font-weight: 600; white-space: nowrap; }
-.dna-book-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-/* The workbook's name, then in small and quieter letters what state it is in, then a line before the buttons. */
-.dna-book-mast > strong { margin-inline-end: var(--dna-gap-1); font-weight: 400; opacity: 0.75; }
+/* DNA Calc's own sign, as on the taskbar: apps/dna-strand/icons/dna-calc-20.svg, made for this size. */
+.dna-book-logo { flex: none; inline-size: 20px; block-size: 20px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect width='20' height='20' rx='2' fill='%23193F49'/%3E%3Crect x='2' y='2' width='5' height='2' rx='1' fill='%23FFB301'/%3E%3Crect x='9' y='6' width='9' height='5' rx='1' fill='%23318995'/%3E%3Crect x='2' y='13' width='5' height='5' rx='1' fill='%233DB6CF'/%3E%3Crect x='9' y='13' width='9' height='5' rx='1' fill='%233DB6CF'/%3E%3C/svg%3E") center / contain no-repeat; }
+/* After the quick buttons a line, the workbook's name, and in small and quieter letters what state it is in.
+   Who gives way in a narrow window, in this order: a long name keeps to a third of the window, the quick buttons go under
+   More, the keys beside the search go, then the state, and last the name gets shorter still. */
+.dna-book-title { flex: 0 1 auto; min-inline-size: 2.5rem; max-inline-size: max(10rem, 32vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .dna-book-state { font-size: 0.8rem; opacity: 0.75; white-space: nowrap; }
 .dna-book-state:not(:empty)::before { content: "·"; margin-inline-end: var(--dna-gap-2); }
 .dna-book-divider { inline-size: 1px; block-size: 1.4rem; margin-inline: var(--dna-gap-1); background: currentColor; opacity: 0.35; }
-.dna-view-menu { margin-inline-start: auto; }
+/* Always some room to take the window by. */
+.dna-view-menu { flex: none; margin-inline-start: auto; padding-inline-start: 1.5rem; }
+.dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item { max-inline-size: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dna-book-go, .dna-book-mast > button { flex: none; }
+/* The views have a sign of their own, apart from the way to places and help beside them. */
+.dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item::before, .dna-book-go::before { content: ""; display: inline-block; inline-size: 1rem; block-size: 1rem; vertical-align: -0.15rem; background: currentColor; }
+.dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item::before { margin-inline-end: var(--dna-gap-2); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4'%3E%3Crect x='2' y='2.5' width='12' height='11' rx='1.5'/%3E%3Cpath d='M2 6h12M7 6v7.5'/%3E%3C/svg%3E") center / contain no-repeat; }
+.dna-book-go::before { mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='4.5'/%3E%3Cpath d='M10.5 10.5 14 14'/%3E%3C/svg%3E") center / contain no-repeat; }
+.dna-book-agent { flex: none; inline-size: 2rem; }
+@media (max-width: 60rem) { .dna-book-go kbd { display: none; } }
+@media (max-width: 48rem) {
+    .dna-book-state { display: none; }
+}
 .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item { font-weight: 600; }
 .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item::after { content: " ▾"; }
 /* It stands at the end of the title bar, so it opens towards the middle. */
 .dna-view-menu .dna-bar-menu { inset-inline-start: auto; inset-inline-end: 0; }
 .dna-view-menu .dna-bar-menu .dna-bar-menu { inset-inline: auto 100%; }
 .dna-view-menu [aria-checked="true"]::before { content: "✓"; }
-.dna-book-search { position: relative; }
-.dna-book-search > input { flex: 0 1 28rem; min-width: 0; }
-.dna-book-found {
+/* A narrow window has no room before the button: the menu begins at the window's edge, and a menu of it lies over it. */
+@media (max-width: 42rem) {
+    .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-menu { position: fixed; inset: 2rem auto auto 0.5rem; }
+    .dna-view-menu .dna-bar-menu .dna-bar-menu { inset-inline: 7rem auto; }
+}
+/* The box of the search: it lies over what is under the title bar, at the end where its button is, and moves nothing. */
+.dna-book-search {
     position: absolute;
-    z-index: 30;
-    inset-block-start: 100%;
-    inset-inline: var(--dna-gap-3);
-    max-inline-size: 36rem;
-    margin: 0;
-    padding: var(--dna-gap-1);
-    list-style: none;
+    z-index: 40;
+    inset-block-start: 4px;
+    /* Under its button, and never past the other edge. */
+    inset-inline-end: min(calc(var(--dna-window-buttons, 0px) + var(--dna-gap-2)), max(0.5rem, calc(100% - 35.5rem)));
+    inline-size: min(35rem, calc(100% - 1rem));
+    max-block-size: calc(100% - 1rem);
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    padding: var(--dna-gap-3);
     border: 1px solid var(--dna-line);
     border-radius: var(--dna-radius-card);
     background: var(--dna-paper);
+    box-shadow: 0 14px 40px rgb(0 0 0 / 0.3);
 }
-.dna-book-found:empty { display: none; }
+.dna-book-search > input { flex: none; block-size: 2.25rem; padding-inline: var(--dna-gap-3); }
+.dna-book-found { margin: 0; padding: 0; list-style: none; overflow: auto; }
+.dna-book-found-part, .dna-book-found-none { padding: var(--dna-gap-3) var(--dna-gap-2) var(--dna-gap-1); font-size: 0.75rem; font-weight: 600; color: var(--dna-ink-2); }
 .dna-workbook .dna-book-found button {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     inline-size: 100%;
+    min-block-size: 2rem;
     padding: var(--dna-gap-1) var(--dna-gap-2);
     border-color: transparent;
     background: none;
     text-align: start;
 }
-.dna-workbook .dna-book-found [aria-selected=true] > button { background: var(--dna-accent-soft); }
-.dna-book-found small { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dna-book-found kbd { margin-inline-start: auto; white-space: nowrap; }
-.dna-book-found small, .dna-book-found kbd { margin-inline-start: var(--dna-gap-2); font-size: 0.75rem; color: var(--dna-ink-2); }
+.dna-workbook .dna-book-found button:hover, .dna-workbook .dna-book-found [aria-selected=true] > button { background: var(--dna-accent-soft); }
+.dna-book-found span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dna-book-found small { flex: 1; text-align: end; white-space: nowrap; }
+.dna-book-found kbd { margin-inline-start: auto; font-family: inherit; white-space: nowrap; }
+.dna-book-found small, .dna-book-found kbd { padding-inline-start: var(--dna-gap-3); font-size: 0.75rem; color: var(--dna-ink-2); }
 .dna-book-declined, .dna-book-simplified { padding: var(--dna-gap-3); }
 /* A window that nothing can open in shows the reason and nothing else. */
 .dna-workbook[data-closed] > :not(:has([data-dnacalc=nothing-opens])) { display: none; }
 .dna-book-stage:focus { outline: none; }
-.dna-book-mast kbd { margin-inline-start: var(--dna-gap-2); font-size: 0.75rem; }
-.dna-book-deck, .dna-book-bridge, .dna-book-search, .dna-book-sheets {
+.dna-book-mast kbd { margin-inline-start: var(--dna-gap-2); font-family: inherit; font-size: 0.75rem; }
+.dna-book-deck, .dna-book-bridge, .dna-book-sheets {
     min-height: 2rem;
     border-block-end: 1px solid var(--dna-line);
     background: var(--dna-paper-2);
@@ -1189,9 +1237,7 @@
 }
 @media (max-width: 38rem) {
     .dna-book-name { inline-size: 3.5rem; }
-    /* On a phone the bar keeps the mark, and its room goes to the workbook and the view. */
     .dna-book-mast { gap: var(--dna-gap-1); padding-inline: var(--dna-gap-1); }
-    .dna-book-mast > strong { display: none; }
     .dna-book-bridge { flex-wrap: wrap; }
     .dna-book-seam { flex-basis: 100%; }
 }
@@ -1203,7 +1249,7 @@
 .dna-book-deck { grid-row: 2; }
 .dna-book-bridge { grid-row: 3; }
 .dna-book-notices { grid-row: 4; min-inline-size: 0; }
-.dna-book-search { grid-row: 5; }
+.dna-book-search { grid-row: 2 / -1; grid-column: 1; }
 .dna-book-stage { grid-row: 6; }
 .dna-book-sheets { grid-row: 7; }
 .dna-workbook > :is(.dna-book-strip, .dna-steps-card) { grid-row: 8; grid-column: 1; }
@@ -1226,10 +1272,11 @@
 /* The File page stands over the whole window. */
 .dna-file-page {
     inline-size: 100vw;
-    block-size: 100dvh;
+    /* Below the title bar where that is the window's own. */
+    block-size: calc(100dvh - var(--dna-window-top, 0px));
     max-inline-size: none;
     max-block-size: none;
-    margin: 0;
+    margin: var(--dna-window-top, 0px) 0 0;
     padding: 0;
     border: 0;
     background: var(--dna-paper);
@@ -1654,7 +1701,7 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
 /* Classic uses the same sized pages for preview, the print dialog and PDF. */
 .dna-print-preview {
     position: fixed;
-    inset: 0;
+    inset: var(--dna-window-top, 0px) 0 0;
     z-index: 100;
     display: grid;
     grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr);
@@ -1862,9 +1909,11 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
 /* The Quick Access Toolbar (dc-sun2w): in the title bar, or in a row of its own under the ribbon. */
 /* The toolbar asks for the room of all its buttons (the bar measures it) and gives way when the row is too narrow;
    the bar then moves what does not fit under More. */
-.dna-quick-access { display: inline-flex; align-items: center; min-width: 4rem; flex: 0 1000 auto; }
+.dna-quick-access { display: inline-flex; align-items: center; min-width: 6.25rem; flex: 0 1000 auto; }
 /* It gives way before the workbook's name does. Its measuring row takes no room in the title bar. */
 .dna-quick-access .dna-bar { border: 0; padding: 0; background: none; flex: 0 1 auto; inline-size: var(--dna-bar-natural, auto); min-width: 0; }
+/* The arrow with the toolbar's own menu keeps its room, or it would lie over the workbook's name. */
+.dna-quick-access .dna-bar + .dna-bar { flex: none; inline-size: auto; }
 .dna-quick-access .dna-ribbon-form { position: relative; }
 /* On the title bar the controls have its colors. What opens from them is paper again. */
 .dna-book-mast .dna-quick-access .dna-ribbon-form > .dna-form {

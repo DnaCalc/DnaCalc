@@ -444,14 +444,15 @@ impl Walk<'_, '_> {
     /// TAX2026 is a cell.
     fn parameter(&self, name: &str) -> Option<Shape> {
         let plain = calc_catalogue::strip_ascii_prefix(name, calc_catalogue::PARAMETER_PREFIX);
-        let key = plain.unwrap_or(name).to_uppercase();
+        // As the compiler compares them: GRÖSSE is not the parameter Größe (Excel 16.0.20625).
+        let key = crate::eval::parameter_key(name);
         let parameter = self.scopes.iter().rev().find_map(|scope| scope.get(&key))?;
         (plain.is_some() || !parameter.prefixed || !is_cell(name)).then_some(parameter.shape)
     }
 
     fn declare(&mut self, name: &str, shape: Shape, prefixed: bool) {
         let parameter = Parameter { shape, prefixed };
-        self.scopes.last_mut().expect("a scope").insert(name.to_uppercase(), parameter);
+        self.scopes.last_mut().expect("a scope").insert(crate::eval::parameter_key(name), parameter);
     }
 
     /// Writes the file prefix before the use of a parameter, unless the text has it.
@@ -685,6 +686,10 @@ impl Walk<'_, '_> {
             SyntaxKind::QualifiedReferenceExpr | SyntaxKind::SheetSpan3DReferenceExpr => {
                 if node.kind() == SyntaxKind::QualifiedReferenceExpr {
                     self.number_external_book(node);
+                    // So is one after the workbook itself.
+                    if let Some(name) = crate::eval::own_workbook_name(node) {
+                        return Ok(self.name_shape(Some("[0]"), name.text()));
+                    }
                     if let Some((sheet, name)) = crate::reference::qualified_name(node)
                     {
                         // A sheet-qualified identifier is a cell or a defined name, never a bare

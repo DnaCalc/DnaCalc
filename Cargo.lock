@@ -3089,6 +3089,7 @@ dependencies = [
  "calc-host",
  "calc-skin",
  "calc-skin-host",
+ "dna-formula-ui",
  "dna-grid",
  "dna-kit",
  "dna-shell",

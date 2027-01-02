@@ -1,12 +1,12 @@
 //! What the reviewer of docs/reviews/codex found in the formula bar and in Function Arguments on 2 January 2027, with the
-//! reviewer's own cases: selected-name.md and previewed-argument.md.
+//! reviewer's own cases: selected-name.md, previewed-argument.md, applied-name.md, name-box.md, pasted-name.md and bar-name.md.
 #![cfg(not(target_arch = "wasm32"))]
 
 use calc_skin::{
-    Change, Evidence, Interest, ModelChange, NameChange, NameScope, Operation, Provenance, SourceRef, WorkbookPort, grid::Area,
+    Change, Evidence, Interest, ModelChange, NameChange, NameScope, Operation, Provenance, SelectionCause, SourceRef, WorkbookPort, grid::{Area, Key},
     query::{Cells, EvaluateDraftPart, ExpressionTree, Query},
 };
-use dna_kit::{Focus, KeyInput, changes::{enter, submit}, dialog, dialog::Value};
+use dna_kit::{Focus, KeyInput, changes::{enter, submit}, dialog::{self, Value}, dialogs::define_name::enter_name_box};
 use std::{cell::Cell, rc::Rc};
 
 #[allow(dead_code)]
@@ -24,6 +24,9 @@ fn selected_name() {
         ("=LAMBDA(birds,LET(nests,birds,[nests]))(11)", "11", false),
         ("=LET(birds,29,LAMBDA(birds,LET(nests,birds,[nests]))(11))", "11", false),
         ("=LET(birds,29,SUM(MAP({11;13},LAMBDA(birds,LET(nests,birds,[nests])))))", "24", false),
+        ("=LET(été,11,[été])", "11", true),
+        ("=LET(été,11,[ÉTÉ])", "11", true),
+        ("=LET(été,29,LAMBDA(été,LET(nests,ÉTÉ,[nests]))(11))", "11", false),
     ] {
         let page = page::Page::open();
         let s = page.session;
@@ -31,8 +34,15 @@ fn selected_name() {
         let (prefix, rest) = marked.split_once('[').unwrap();
         let (part, suffix) = rest.split_once(']').unwrap();
         let formula = format!("{prefix}{part}{suffix}");
+        if part == "été" || part == "ÉTÉ" {
+            let change = NameChange::Define { name: "été".into(), formula: "=47".into(), comment: None };
+            submit(s, "Summer", vec![Change::Model(ModelChange::Name { scope: NameScope::Workbook, change })], || {}).unwrap();
+            page.settle();
+        }
         submit(s, "Birds", vec![enter(a, &formula), enter(b, &formula)], || {}).unwrap();
         page.settle();
+        // The formula shows a local name as it is declared. The typed spelling is tested in calc-formula-kernel's parts.rs.
+        let [prefix, part, suffix, formula] = [prefix, part, suffix, &formula].map(|text| text.replace("ÉTÉ", "été"));
         let read = || [a, b].map(|at| {
             let query = Cells { interest: Interest::Area(Area(at, at)) };
             let reply = page.port.ask(query.request(), page::BUDGET).unwrap();
@@ -79,7 +89,6 @@ fn selected_name() {
             continue;
         };
         let draft = s.edit().unwrap().text;
-        if independent { assert_eq!(draft, format!("{prefix}7{suffix}")); }
         assert_eq!(press("z", true, replaced), Some(selection));
         assert_eq!(s.edit().unwrap().text, formula);
         assert_eq!(press("F9", false, selection), Some(replaced));
@@ -106,7 +115,9 @@ fn selected_name() {
         page.settle();
         assert_eq!(read(), after);
         println!("{marked}: {expected} -> {:?}", after[0]);
-        if after[0].1 != expected { changed.push(marked); }
+        if after[0].1 != expected || (independent && draft != format!("{prefix}{expected}{suffix}")) {
+            changed.push(marked);
+        }
     }
     assert!(changed.is_empty(), "F9 substituted a different value: {changed:?}");
 }
@@ -114,9 +125,15 @@ fn selected_name() {
 #[test]
 fn previewed_argument() {
     let mut differences = Vec::new();
-    for parts in [["A1-1", "A1-2"], ["A1+1", "A1+2"], ["Birds", "A1"]] {
-        // 0: accept without a preview; 1 or 2: let the previews arrive after that box.
-        for wait in 0..=2 {
+    for (name, parts) in [
+        (None, &["A1-1", "A1-2"][..]),
+        (None, &["A1+1", "A1+2"]),
+        (Some("Birds"), &["Birds", "A1"]),
+        (Some("Straße"), &["Straße"]),
+        (Some("Straße"), &["STRASSE"]),
+    ] {
+        // 0: accept without a preview. Otherwise deliver the replies after that box.
+        for wait in 0..=parts.len() {
             let page = page::Page::open();
             let session = page.session;
             let [a, b, c] = [1, 2, 3].map(|col| page.at(1, col));
@@ -132,12 +149,13 @@ fn previewed_argument() {
                 (cell.input, cell.shown.value.display())
             });
             apply(vec![enter(a, "=MissingBird")]);
-            if parts[0] == "Birds" {
-                let change = NameChange::Define { name: "Birds".into(), formula: "=Sheet1!$A$1".into(), comment: None };
+            if let Some(name) = name {
+                let change = NameChange::Define { name: name.into(), formula: "=Sheet1!$A$1".into(), comment: None };
                 apply(vec![Change::Model(ModelChange::Name { scope: NameScope::Workbook, change })]);
             }
             let control = format!("=COUNT({})", parts.join(","));
-            apply(vec![enter(b, "=COUNT(0,0)"), enter(c, &control)]);
+            let initial = format!("=COUNT({})", vec!["0"; parts.len()].join(","));
+            apply(vec![enter(b, &initial), enter(c, &control)]);
             let before = read();
             session.select_cell(b);
             page.settle();
@@ -182,7 +200,7 @@ fn previewed_argument() {
             page.settle();
             let [edited, direct] = read();
             assert_eq!([&edited, &direct], corrected.each_ref());
-            assert_eq!(direct, (control, "2".into()));
+            assert_eq!(direct, (control, parts.len().to_string()));
             println!("Preview after box {wait}: {edited:?} versus {direct:?}");
             if edited != direct { differences.push((wait, edited, direct)); }
         }
@@ -215,4 +233,310 @@ fn a_word_gets_quotes_unless_the_workbook_knows_it() {
         let input = Cells::decode(reply).unwrap().body.cells.remove(0).input;
         assert_eq!(input.to_lowercase(), format!("=count({entered},0)").to_lowercase(), "{word}");
     }
+}
+
+fn define(page: &page::Page, scope: NameScope, name: &str, formula: &str) {
+    let change = NameChange::Define { name: name.into(), formula: formula.into(), comment: None };
+    submit(page.session, "Define Name", vec![Change::Model(ModelChange::Name { scope, change })], || {}).unwrap();
+    page.settle();
+}
+
+fn exercise(page: &page::Page, formulas: [&str; 4], initial: [&str; 4]) -> [[(String, String); 4]; 2] {
+    let session = page.session;
+    let cells = [2, 3, 4, 5].map(|col| page.at(1, col));
+    let edit = |changes| {
+        submit(session, "Bird counts", changes, || {}).unwrap();
+        page.settle();
+    };
+    edit(vec![enter(page.at(1, 1), "11"), enter(page.at(2, 1), "7")]);
+    edit(cells.into_iter().zip(formulas).map(|(at, f)| enter(at, f)).collect());
+    let read = || cells.map(|at| {
+        let request = Cells { interest: Interest::Area(Area(at, at)) };
+        let reply = page.port.ask(request.request(), page::BUDGET).unwrap();
+        let cell = Cells::decode(reply).unwrap().body.cells.remove(0);
+        assert!(matches!(cell.shown.provenance, Provenance::Calculated { .. }));
+        (cell.input, cell.shown.value.display())
+    });
+    let before = read();
+    assert_eq!(before.each_ref().map(|pair| pair.1.as_str()), initial);
+    // A single selected cell applies the command to the worksheet.
+    session.select_cell(cells[0]);
+    page.settle();
+    session.command("classic.apply-names").unwrap();
+    page.settle();
+    dialog::poll(session);
+    page.settle();
+    assert_eq!(dialog::open(session), Some("apply-names"));
+    dialog::accept(session).unwrap();
+    page.settle();
+    let after = read();
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(read(), before);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    assert_eq!(read(), after);
+    edit(vec![enter(page.at(1, 1), "47")]);
+    let edited = read();
+    let file = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save_copy(&Default::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Birds.xlsx".into(), file);
+    page.settle();
+    page.port.run(Operation::CalculateFull).unwrap();
+    page.settle();
+    let reopened = read();
+    println!("Before: {before:?}\nAfter: {after:?}\nA1 = 47: {edited:?}\nReopened: {reopened:?}");
+    assert_eq!(reopened, edited);
+    [after, reopened]
+}
+
+#[test]
+fn applied_name() {
+    let page = page::Page::open();
+    define(&page, NameScope::Workbook, "Birds", "=Sheet1!$A$1");
+    let initial = ["11", "40", "40", "40"];
+    let states = exercise(&page, ["=A1", "=LET(Birds,29,A1+Birds)", "=LAMBDA(Birds,A1+Birds)(29)", "=LET(Nests,29,A1+Nests)"], initial);
+    assert_eq!(states[0][0].0, "=Birds");
+    assert_eq!(states[0][3].0, "=LET(Nests,29,Birds+Nests)");
+    assert_eq!(states.each_ref().map(|row| row.each_ref().map(|p| p.1.as_str())), [initial, ["47", "76", "76", "76"]]);
+}
+
+#[test]
+fn applied_sheet_name() {
+    for global in ["Æther", "Aether"] {
+        let page = page::Page::open();
+        define(&page, NameScope::Workbook, global, "=Sheet1!$A$1");
+        define(&page, NameScope::Sheet(page.sheet), "Æther", "=29");
+        define(&page, NameScope::Workbook, "Nests", "=Sheet1!$A$2");
+        let initial = ["11", "7", "18", "29"];
+        let states = exercise(&page, ["=A1", "=A2", "=A1+A2", "=Æther"], initial);
+        assert_eq!(states[0][1].0, "=Nests");
+        assert_eq!(states.each_ref().map(|row| row.each_ref().map(|p| p.1.as_str())), [initial, ["47", "7", "54", "29"]]);
+    }
+}
+
+#[test]
+fn name_box() {
+    for typed in ["Æther", "Aether"] {
+        let page = page::Page::open();
+        let session = page.session;
+        let edit = |changes| {
+            submit(session, "Bird counts", changes, || {}).unwrap();
+            page.settle();
+        };
+        let a1 = page.at(1, 1);
+        let a2 = page.at(2, 1);
+        edit(vec![enter(a1, "11"), enter(a2, "29")]);
+        let change = NameChange::Define {
+            name: "Æther".into(), formula: "=Sheet1!$A$2".into(), comment: None,
+        };
+        edit(vec![Change::Model(ModelChange::Name { scope: NameScope::Sheet(page.sheet), change })]);
+        edit(vec![enter(page.at(1, 2), "=Aether")]);
+        assert!(page.press("Shift+F11", Focus::Stage));
+        // Sheet order and internal sheet identifiers can change on reopening.
+        let at = |name: &str, col| {
+            let tabs = session.summary().unwrap().sheets;
+            let tab = tabs.iter().find(|tab| tab.name == name).unwrap().sheet;
+            Key(tab.0, tab.1, 1, col)
+        };
+        edit(vec![enter(at("Sheet2", 1), "=IFERROR(Aether,0)")]);
+        let read = || [at("Sheet1", 2), at("Sheet2", 1)].map(|key| {
+            let query = Cells { interest: Interest::Area(Area(key, key)) };
+            let reply = page.port.ask(query.request(), page::BUDGET).unwrap();
+            let cell = Cells::decode(reply).unwrap().body.cells.remove(0);
+            assert!(matches!(cell.shown.provenance, Provenance::Calculated { .. }));
+            cell.shown.value.display()
+        });
+        session.select_cell(a1);
+        page.settle();
+        let before = read();
+        assert_eq!(before, ["29", "0"]);
+        let revision = session.stamp().unwrap().model;
+        enter_name_box(session, typed.into());
+        page.settle();
+        let active = session.active();
+        let changed = session.stamp().unwrap().model != revision;
+        let after = read();
+        if changed {
+            assert!(page.press("Ctrl+z", Focus::Stage));
+            assert_eq!(read(), before);
+            assert!(page.press("Ctrl+y", Focus::Stage));
+            assert_eq!(read(), after);
+        }
+        let file = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+            let mut bytes = Vec::new();
+            book.save_copy(&Default::default(), &mut bytes).unwrap();
+            bytes
+        });
+        session.open("Birds.xlsx".into(), file);
+        page.settle();
+        page.port.run(Operation::CalculateFull).unwrap();
+        page.settle();
+        let reopened = read();
+        println!("{typed}: active {active:?}, changed {changed}, before {before:?}, after {after:?}, reopened {reopened:?}");
+        assert_eq!(reopened, after);
+        assert_eq!((active, changed, reopened), (Some(a2), false, before));
+    }
+}
+
+#[test]
+fn pasted_name() {
+    for global in ["ÉTÉ", "été"] {
+        let page = page::Page::open();
+        let session = page.session;
+        let edit = |changes| {
+            submit(session, "Bird counts", changes, || {}).unwrap();
+            page.settle();
+        };
+        edit(vec![enter(page.at(1, 1), "11"), enter(page.at(2, 1), "29"),
+            enter(page.at(2, 4), "=A1+A2"), enter(page.at(1, 2), "=SUM(D1:D2)")]);
+        for (scope, name, formula) in [(NameScope::Workbook, global, "=Sheet1!$A$1"),
+            (NameScope::Sheet(page.sheet), "ÉTÉ", "=Sheet1!$A$2")] {
+            let change = NameChange::Define { name: name.into(), formula: formula.into(), comment: None };
+            edit(vec![Change::Model(ModelChange::Name { scope, change })]);
+        }
+        let open = |focus| {
+            assert!(page.press("F3", focus));
+            dialog::poll(session);
+            page.settle();
+            assert_eq!(dialog::open(session), Some("paste-name"));
+            assert!(dialog::is_ready(session));
+            dialog::state(session).unwrap().list_choices("paste-name.name").iter()
+                .map(|c| c.value.clone()).collect::<Vec<_>>()
+        };
+        let number = |at| {
+            let request = Cells { interest: Interest::Area(Area(at, at)) };
+            let reply = page.port.ask(request.request(), page::BUDGET).unwrap();
+            let cell = Cells::decode(reply).unwrap().body.cells.remove(0);
+            assert!(matches!(cell.shown.provenance, Provenance::Calculated { .. }));
+            cell.shown.value.display()
+        };
+        let read = || [page.shown(page.at(1, 4)), page.shown(page.at(1, 5)),
+            page.shown(page.at(2, 4)), page.shown(page.at(2, 5)), number(page.at(1, 2))];
+        let before = read();
+        assert_eq!(before, ["", "", "40", "", "40"]);
+        session.select_cell(page.at(1, 4));
+        page.settle();
+        let choices = open(Focus::Stage);
+        dialog::press(session, "paste-name.list");
+        page.settle();
+        assert_eq!(dialog::open(session), None);
+        let pasted = read();
+        assert!(page.press("Ctrl+z", Focus::Stage));
+        assert_eq!(read(), before);
+        assert!(page.press("Ctrl+y", Focus::Stage));
+        assert_eq!(read(), pasted);
+        for (i, name) in choices.iter().enumerate() {
+            let at = page.at(i as u32 + 1, 3);
+            session.select_cell(at);
+            page.settle();
+            assert!(page.press("F2", Focus::Stage));
+            session.edit_text("=".into());
+            assert_eq!(open(Focus::Editor), choices);
+            dialog::change(session, "paste-name.name", Value::Choice(Some(name.clone())));
+            dialog::accept(session).unwrap();
+            page.settle();
+            assert_eq!(session.edit().unwrap().text, format!("={name}"));
+            assert!(page.press("Enter", Focus::Editor));
+            assert_eq!(number(at), "29");
+        }
+        edit(vec![enter(page.at(1, 1), "47")]);
+        let edited = read();
+        let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+            let mut bytes = Vec::new();
+            book.save_copy(&Default::default(), &mut bytes).unwrap();
+            bytes
+        });
+        session.open("Birds.xlsx".into(), bytes);
+        page.settle();
+        page.port.run(Operation::CalculateFull).unwrap();
+        page.settle();
+        let reopened = read();
+        assert_eq!(reopened, edited);
+        for i in 0..choices.len() {
+            assert_eq!(number(page.at(i as u32 + 1, 3)), "29");
+        }
+        println!("Workbook {global}: {choices:?} each read 29. D1:E2 and B1: {pasted:?}, reopened {reopened:?}");
+        assert_eq!(reopened, ["ÉTÉ", "=Sheet1!$A$2", "76", "", "76"]);
+    }
+}
+
+#[test]
+fn bar_name() {
+    let file = "Birds.xlsx";
+    let mut results = Vec::new();
+    for collision in [false, true] {
+        for suffix in ["", "+0"] {
+            let page = page::Page::open();
+            let s = page.session;
+            let open = |bytes| {
+                s.open(file.into(), bytes);
+                page.settle();
+                page.port.run(Operation::CalculateFull).unwrap();
+                page.settle();
+            };
+            open(calc_host::blank_package());
+            let edit = |changes| {
+                submit(s, "Bird counts", changes, || {}).unwrap();
+                page.settle();
+            };
+            let tab = |name: &str| s.summary().unwrap().sheets.iter().find(|t| t.name == name).unwrap().sheet;
+            let key = |r, c| { let t = tab("Sheet1"); Key(t.0, t.1, r, c) };
+            edit(vec![enter(key(1, 1), "11"), enter(key(2, 1), "29")]);
+            assert!(page.press("Shift+F11", Focus::Stage));
+            let sheet = tab("Sheet2");
+            if collision {
+                edit(vec![Change::Model(ModelChange::RenameSheet { sheet, name: file.into() })]);
+            }
+            for (scope, row) in [(NameScope::Workbook, 1), (NameScope::Sheet(sheet), 2)] {
+                let change = NameChange::Define {
+                    name: "Robins".into(), formula: format!("=Sheet1!$A${row}"), comment: None,
+                };
+                edit(vec![Change::Model(ModelChange::Name { scope, change })]);
+            }
+            let b = key(1, 2);
+            edit(vec![enter(b, "=Sheet1!Robins"), enter(key(1, 3), "=Sheet1!Robins")]);
+            let read = || [2, 3].map(|col| {
+                let at = key(1, col);
+                let q = Cells { interest: Interest::Area(Area(at, at)) };
+                let reply = page.port.ask(q.request(), page::BUDGET).unwrap();
+                let cell = Cells::decode(reply).unwrap().body.cells.remove(0);
+                assert!(matches!(cell.shown.provenance, Provenance::Calculated { .. }));
+                (cell.input, cell.shown.value.display())
+            });
+            let before = read();
+            assert_eq!(before[0], before[1]);
+            assert_eq!(before[0].1, "11");
+            s.select_cell(b);
+            page.settle();
+            s.begin_edit_on_formula_bar(b);
+            page.settle();
+            let shown = s.edit().unwrap().text;
+            assert_eq!(shown, before[0].0);
+            if !suffix.is_empty() {
+                s.edit_text(format!("{shown}{suffix}"));
+                page.settle();
+            }
+            assert!(page.press("Enter", Focus::Editor));
+            let after = read();
+            assert_eq!(after[1], before[1]);
+            if after != before {
+                assert!(page.press("Ctrl+z", Focus::Stage));
+                assert_eq!(read(), before);
+                assert!(page.press("Ctrl+y", Focus::Stage));
+                assert_eq!(read(), after);
+            }
+            edit(vec![enter(key(2, 1), "47")]);
+            let live = read();
+            let mut bytes = Vec::new();
+            page.host.with_session(SelectionCause::Open, |b| b.save_copy(&Default::default(), &mut bytes).unwrap());
+            open(bytes);
+            assert_eq!(read(), live);
+            assert_eq!(live[1], before[1]);
+            println!("Same tab and file name: {collision}, suffix {suffix:?}, before {before:?}, Enter {after:?}, reopened {live:?}");
+            results.push((after[0].1.clone(), live[0].1.clone()));
+        }
+    }
+    assert_eq!(results, vec![(String::from("11"), String::from("11")); 4]);
 }

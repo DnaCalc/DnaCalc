@@ -387,6 +387,7 @@ pub(super) fn plan(
         sheet_rewriter,
         cache_state,
         again,
+        left_out,
         shown_names,
         calc_overrides,
         repairs,
@@ -615,6 +616,13 @@ pub(super) fn plan(
                             .or_else(|| sheet.value_cache(at.row(), at.column()))
                     })
                     .is_none_or(|cache| cache.value() != value)
+            })
+        })
+        // A value of the file that no longer stands.
+        || left_out.iter().any(|at| {
+            sheets.iter().find(|sheet| sheet.id() == at.sheet()).is_some_and(|sheet| {
+                let formula = sheet.formula(at.row(), at.column()).and_then(crate::FormulaRecord::cache);
+                formula.or_else(|| sheet.value_cache(at.row(), at.column())).is_some()
             })
         })
         // A spill that fills fewer cells than in the file, whose values are those the file has (dc-g5yk8).

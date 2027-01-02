@@ -14,6 +14,11 @@ param(
     [switch]$Aggregate,
     [switch]$Lookup,
     [switch]$LevelGrid,
+    [switch]$Choices,
+    [switch]$LineScan,
+    [switch]$Occupancy,
+    [switch]$Fit,
+    [switch]$ArrayReach,
     [switch]$Implicit,
     [switch]$Extract,
     [switch]$Records,
@@ -31,6 +36,8 @@ param(
     [switch]$Roles,
     [switch]$Histogram,
     [switch]$OrderStats,
+    [switch]$Captures,
+    [switch]$Footprint,
     [switch]$Gather,
     [switch]$Names,
     [switch]$Grouping,
@@ -43,12 +50,12 @@ if (!$IsWindows -or !(Test-Path tools/excel-session/submit.ps1)) {throw 'Use Win
 $exe=(Resolve-Path -LiteralPath $Runner).Path
 $Out=[IO.Path]::GetFullPath($Out)
 if(Test-Path -LiteralPath $Out){throw 'Choose a new output folder.'}
-$families=@($Aggregate,$Unique,$Slice,$Lookup,$LevelGrid,$Implicit,$Extract,$Records,$Trials,$TextScan,$Calendar,$SheetRefs,$Areas,$Branches,$Window,$Wave,$Rank,$Interleave,$Roles,$Histogram,$OrderStats,$Gather,$Names,$Grouping,$Criteria,$WholeAxis|Where-Object {$_})
+$families=@($Aggregate,$Unique,$Slice,$Lookup,$LevelGrid,$Occupancy,$LineScan,$Choices,$Fit,$ArrayReach,$Implicit,$Extract,$Records,$Trials,$TextScan,$Calendar,$SheetRefs,$Areas,$Branches,$Window,$Wave,$Rank,$Interleave,$Roles,$Histogram,$OrderStats,$Captures,$Footprint,$Gather,$Names,$Grouping,$Criteria,$WholeAxis|Where-Object {$_})
 if($families.Count -gt 1){throw 'Choose one benchmark family.'}
 if($families.Count){
     . "$PSScriptRoot/aggregate.ps1"
 }
-if($Roles -or $Histogram -or $OrderStats -or $Gather -or $Names -or $Grouping -or $Unique -or $Slice -or $Wave -or $Rank -or $Interleave){. "$PSScriptRoot/spill-book.ps1"}
+if($Roles -or $Histogram -or $OrderStats -or $Captures -or $Footprint -or $Gather -or $Names -or $Grouping -or $Unique -or $Slice -or $Wave -or $Rank -or $Interleave){. "$PSScriptRoot/spill-book.ps1"}
 if($Roles){
     . "$PSScriptRoot/roles.ps1"
     if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='sum-plain,sum-marked,sum-legacy,point-plain,point-marked'}
@@ -64,6 +71,16 @@ if($Roles){
     if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='small-shuffled-vector,large-shuffled-vector,sort-shuffled-vector,index-shuffled-vector'}
     if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='8,32,128'}
     if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='257,1025,4097'}
+}elseif($Captures){
+    . "$PSScriptRoot/captures.ps1"
+    if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='map-first,map-last,identity-first,identity-last'}
+    if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='128,2048'}
+    if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='1,32,124'}
+}elseif($Footprint){
+    . "$PSScriptRoot/footprint.ps1"
+    if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='offset-cells,offset-band,indirect-cells,identity-cells'}
+    if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='64,1024'}
+    if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='1,128,512'}
 }elseif($Gather){
     . "$PSScriptRoot/gather.ps1"
     if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='match-ref,match-array,binary-array,index-array'}
@@ -109,6 +126,31 @@ if($Roles){
     if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='mix-plain,mix-array,flat-array,deep-array'}
     if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='64,256'}
     if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='16,1024'}
+}elseif($Choices){
+    . "$PSScriptRoot/choices.ps1"
+    if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='choose-first,choose-last,choose-cycle,index-cycle,choose-scalar'}
+    if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='64,1024'}
+    if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='4,64'}
+}elseif($LineScan){
+    . "$PSScriptRoot/lines.ps1"
+    if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='row-hash-sum,col-hash-sum,row-inline-sum,col-inline-sum'}
+    if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='16,128'}
+    if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='16,256'}
+}elseif($Occupancy){
+    . "$PSScriptRoot/occupancy.ps1"
+    if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='dyn-sum-full,plain-sum-full,dyn-sum-gap,dyn-once-full'}
+    if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='8,64'}
+    if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='64,4096'}
+}elseif($Fit){
+    . "$PSScriptRoot/fit.ps1"
+    if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='linear-vector,forecast-vector,split-vector,linear-once'}
+    if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='16,128'}
+    if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='64,1024'}
+}elseif($ArrayReach){
+    . "$PSScriptRoot/reach.ps1"
+    if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='read-array-right,read-array-left,literal-array-right,read-array-right-once'}
+    if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='32,128'}
+    if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='4,32,128'}
 }elseif($Implicit){
     . "$PSScriptRoot/implicit.ps1"
     if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='legacy-live-right,point-live-right,index-live-right,legacy-live-right-trim'}
@@ -189,6 +231,10 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
         if($shape -cnotin $HistogramShapes){throw "Unknown histogram shape $shape"}
     }elseif($OrderStats){
         if($shape -cnotin $OrderShapes){throw "Unknown order statistic shape $shape"}
+    }elseif($Captures){
+        Test-CaptureShape $shape
+    }elseif($Footprint){
+        Test-FootprintShape $shape
     }elseif($Gather){
         if($shape -cnotin $GatherShapes){throw "Unknown gather shape $shape"}
     }elseif($Names){
@@ -207,6 +253,16 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
         if($shape -cnotin $WaveShapes){throw "Unknown wave shape $shape"}
     }elseif($LevelGrid){
         Test-LevelShape $shape
+    }elseif($Choices){
+        Test-ChoicesShape $shape
+    }elseif($LineScan){
+        Test-LineScanShape $shape
+    }elseif($Occupancy){
+        Test-OccupancyShape $shape
+    }elseif($Fit){
+        Test-FitShape $shape
+    }elseif($ArrayReach){
+        Test-ReachShape $shape
     }elseif($Implicit){
         Test-ImplicitShape $shape
     }elseif($Extract){
@@ -229,7 +285,8 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
             throw "Unknown area shape $shape"
         }
     }elseif($Branches){
-        if($shape -cnotin $BranchShapes -and $shape -cnotin $JoinShapes){throw "Unknown branch shape $shape"}
+        if($shape -clike 'link-*'){Test-LinkShape $shape}
+        elseif($shape -cnotin $BranchShapes -and $shape -cnotin $JoinShapes){throw "Unknown branch shape $shape"}
     }elseif($Window){
         if($shape -cnotin $WindowShapes){throw "Unknown window shape $shape"}
     }elseif($Lookup){
@@ -264,6 +321,10 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
                 }
                 $divisor=if($shape.StartsWith('percent-')){$c-1}elseif($shape.StartsWith('exclusive-')){$c+1}else{1}
                 if($divisor -band ($divisor-1)){throw 'Use a power-of-two denominator for exact percentile results'}
+            }elseif($Captures){
+                Test-CaptureSize $shape $n $c
+            }elseif($Footprint){
+                Test-FootprintSize $shape $n $c
             }elseif($Gather){
                 if($n -lt 4 -or $n -gt 8192 -or $c -lt 4 -or $c -gt 32768 -or [long]$n*$c -gt 8388608){
                     throw "Invalid gather sizes, $n lookups in $c table rows"
@@ -303,6 +364,16 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
                 }
             }elseif($LevelGrid){
                 Test-LevelSize $shape $n $c
+            }elseif($Choices){
+                Test-ChoicesSize $shape $n $c
+            }elseif($LineScan){
+                Test-LineScanSize $shape $n $c
+            }elseif($Occupancy){
+                Test-OccupancySize $shape $n $c
+            }elseif($Fit){
+                Test-FitSize $shape $n $c
+            }elseif($ArrayReach){
+                Test-ReachSize $shape $n $c
             }elseif($Implicit){
                 Test-ImplicitSize $shape $n $c
             }elseif($Extract){
@@ -348,6 +419,7 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
                     throw "Invalid area sizes, $n readers and $c inputs"
                 }
             }elseif($Branches){
+                if($shape -clike 'link-*'){Test-LinkDepth $shape $n $c}
                 if($shape -cin $JoinShapes){
                     if($shape -match '-span([0-9]+)$' -and [int]$Matches[1] -gt $c){throw 'Span exceeds summary count'}
                     if($c -lt 1 -or $c -gt 4096 -or $n -lt 3 -or $n -gt 8192 -or [long]$n*$c -gt 1048576 -or
@@ -401,7 +473,7 @@ $null=New-Item -ItemType Directory -Path $Out
 $meta=[ordered]@{revision=(git rev-parse HEAD);exe_sha256=(Get-FileHash -LiteralPath $exe).Hash
     started=[datetime]::UtcNow.ToString('O');shapes=$Shapes;rows=$Rows;columns=$Columns
     threads=$Threads;runs=$Runs;seconds=$Seconds;private_mib=$PrivateMiB;excel=[bool]$Excel;aggregate=[bool]$Aggregate;unique=[bool]$Unique;slice=[bool]$Slice
-    lookup=[bool]$Lookup;levelGrid=[bool]$LevelGrid;implicit=[bool]$Implicit;extract=[bool]$Extract;records=[bool]$Records;trials=[bool]$Trials;textScan=[bool]$TextScan;calendar=[bool]$Calendar;sheetRefs=[bool]$SheetRefs;areas=[bool]$Areas;branches=[bool]$Branches;window=[bool]$Window;wave=[bool]$Wave;rank=[bool]$Rank;interleave=[bool]$Interleave;span=[bool]$WholeAxis;roles=[bool]$Roles;criteria=[bool]$Criteria;grouping=[bool]$Grouping;histogram=[bool]$Histogram;orderStats=[bool]$OrderStats;gather=[bool]$Gather;names=[bool]$Names;cpu=$env:PROCESSOR_IDENTIFIER;logical_cores=[Environment]::ProcessorCount;units='microseconds'}
+    lookup=[bool]$Lookup;levelGrid=[bool]$LevelGrid;choices=[bool]$Choices;lineScan=[bool]$LineScan;occupancy=[bool]$Occupancy;fit=[bool]$Fit;arrayReach=[bool]$ArrayReach;implicit=[bool]$Implicit;extract=[bool]$Extract;records=[bool]$Records;trials=[bool]$Trials;textScan=[bool]$TextScan;calendar=[bool]$Calendar;sheetRefs=[bool]$SheetRefs;areas=[bool]$Areas;branches=[bool]$Branches;window=[bool]$Window;wave=[bool]$Wave;rank=[bool]$Rank;interleave=[bool]$Interleave;span=[bool]$WholeAxis;roles=[bool]$Roles;criteria=[bool]$Criteria;grouping=[bool]$Grouping;histogram=[bool]$Histogram;orderStats=[bool]$OrderStats;captures=[bool]$Captures;footprint=[bool]$Footprint;gather=[bool]$Gather;names=[bool]$Names;cpu=$env:PROCESSOR_IDENTIFIER;logical_cores=[Environment]::ProcessorCount;units='microseconds'}
 $meta|ConvertTo-Json|Set-Content -LiteralPath "$Out/meta.json"
 $jobs=[Collections.Generic.List[object]]::new()
 $blocked=@{}
@@ -415,6 +487,8 @@ function Invoke-ScalePoint($Job){
         if($Job.roles){New-RoleBook $Job $template}
         elseif($Job.histogram){New-HistogramBook $Job $template}
         elseif($Job.orderStats){New-OrderBook $Job $template}
+        elseif($Job.captures){New-CaptureBook $Job $template}
+        elseif($Job.footprint){New-FootprintBook $Job $template}
         elseif($Job.gather){New-GatherBook $Job $template}
         elseif($Job.names){New-NamesBook $Job $template}
         elseif($Job.grouping){New-GroupingBook $Job $template}
@@ -424,6 +498,11 @@ function Invoke-ScalePoint($Job){
         elseif($Job.rank){New-RankBook $Job $template}
         elseif($Job.wave){New-WaveBook $Job $template}
         elseif($Job.levelGrid){New-LevelBook $Job $template}
+        elseif($Job.choices){New-ChoicesBook $Job $template}
+        elseif($Job.lineScan){New-LineScanBook $Job $template}
+        elseif($Job.occupancy){New-OccupancyBook $Job $template}
+        elseif($Job.fit){New-FitBook $Job $template}
+        elseif($Job.arrayReach){New-ReachBook $Job $template}
         elseif($Job.implicit){New-ImplicitBook $Job $template}
         elseif($Job.extract){New-ExtractBook $Job $template}
         elseif($Job.records){New-RecordBook $Job $template}
@@ -440,7 +519,7 @@ function Invoke-ScalePoint($Job){
         elseif($Job.shape -cin $GapShapes){New-GapBook $Job}
         else{New-AggregateBook $Job}
         $arguments='bench','--one-growth','--fixture',$Job.path,'--shape','fan','--rung',$Job.outputs,'--threads',$Threads
-        if($Job.levelGrid -or $Job.implicit -or $Job.extract -or $Job.records -or $Job.trials -or $Job.textScan -or $Job.calendar -or $Job.sheetRefs -or $Job.areas -or $Job.branches -or $Job.window -or $Job.wave -or $Job.rank -or $Job.interleave -or $Job.span -or $Job.roles -or $Job.criteria -or $Job.grouping -or $Job.histogram -or $Job.orderStats -or $Job.gather -or $Job.names){$arguments+='--edit-cycle'}
+        if($Job.levelGrid -or $Job.choices -or $Job.lineScan -or $Job.occupancy -or $Job.fit -or $Job.arrayReach -or $Job.implicit -or $Job.extract -or $Job.records -or $Job.trials -or $Job.textScan -or $Job.calendar -or $Job.sheetRefs -or $Job.areas -or $Job.branches -or $Job.window -or $Job.wave -or $Job.rank -or $Job.interleave -or $Job.span -or $Job.roles -or $Job.criteria -or $Job.grouping -or $Job.histogram -or $Job.orderStats -or $Job.captures -or $Job.footprint -or $Job.gather -or $Job.names){$arguments+='--edit-cycle'}
     }else{
         $arguments='bench','--surface',$Job.shape,$Job.rows,$Job.cols,$Threads,$Job.path
     }
@@ -475,9 +554,10 @@ $spillTabs=$SheetRefs -and ($points.shape|Where-Object {$_ -match '^(map|once)-'
 $spillRecords=$Records -and ($points.shape|Where-Object {$_.Split('-')[0] -in $RecordSpill})
 $spillText=($Extract -or $TextScan) -and ($points.shape|Where-Object {$_ -notmatch '-cells-'})
 $spillCalendar=$Calendar -and ($points.shape|Where-Object {$_ -notmatch '-cells'})
+$spillReach=$ArrayReach -and ($points.shape|Where-Object {$_ -match '-(array|one|stack|tile[0-9]+|lower)-|-spill[0-9]'})
 $spillImplicit=$Implicit -and ($points.shape|Where-Object {$_ -match "^(marked-|[a-z]+-spill-)"})
 $spillLevels=$LevelGrid -and ($points.shape|Where-Object {$_ -match "-(array|one|spill)(-|$)"})
-if($spillLevels -or $spillImplicit -or $spillRecords -or $spillText -or $spillCalendar -or $spillNames -or $spillTabs -or $Roles -or $Histogram -or $OrderStats -or $Gather -or $Grouping -or $Unique -or $Slice -or $Wave -or $Rank -or $Interleave){
+if($Occupancy -or $LineScan -or $Choices -or $Fit -or $spillReach -or $spillLevels -or $spillImplicit -or $spillRecords -or $spillText -or $spillCalendar -or $spillNames -or $spillTabs -or $Roles -or $Histogram -or $OrderStats -or $Captures -or $Footprint -or $Gather -or $Grouping -or $Unique -or $Slice -or $Wave -or $Rank -or $Interleave){
     $template=Join-Path $Out 'template.xlsx'
     $null=Invoke-ScalePoint @{shape='spill';rows=4;cols=1;path=$template}
 }
@@ -495,6 +575,37 @@ foreach($sample in 1..$Runs){
             $job.levelGrid=$true
             $job.outputs=$point.rows+$point.cols
             $job.anchors=4*$point.rows+$point.cols
+        }
+        if($Choices){
+            $job.choices=$true
+            $job.anchors=if($point.shape -like 'cells-*'){$point.rows}else{1}
+        }
+        if($LineScan){
+            $job.lineScan=$true
+            if($point.shape -match '^(probe|chain)-'){
+                $job.helpers=$job.optional=(Get-LineCount $point.shape)+[int]$point.shape.StartsWith('chain-')
+                $job.anchors=$point.rows+1
+            }else{
+                $job.helpers=$job.optional=[int]($point.shape -match '-(hash|range)-')
+                $job.anchors=$(if($point.shape.Contains('-cells')){$point.rows}else{1})+[int]($point.shape -match '-(live|bounded)-')
+            }
+        }
+        if($Occupancy){
+            $job.occupancy=$true
+            $job.helpers=$job.optional=$point.rows
+            $job.anchors=$point.rows+(Get-OccupancyLayout $point.shape).drivers
+        }
+        if($Fit){
+            $job.fit=$true
+            $job.anchors=if($point.shape -like '*-cells*'){$point.rows}else{1}
+        }
+        if($ArrayReach){
+            $job.arrayReach=$true
+            # C2 checks both helper ranges. A dynamic array can also invalidate this check.
+            $job.optional=[int]($point.shape -match '-(array|one|stack|tile[0-9]+|lower)-|-spill[0-9]')
+            $reach=Get-ReachLayout $point.shape $point.cols
+            $job.anchors=$point.rows+[int]$reach.once
+            $job.helpers=$point.cols+2+[int]$reach.formula
         }
         if($Implicit){
             $job.implicit=$true
@@ -558,11 +669,17 @@ foreach($sample in 1..$Runs){
             $job.orderStats=$true
             $job.anchors=if($point.shape.EndsWith('-cells')){$point.rows}else{1}
         }
+        if($Captures){
+            $job.captures=$true
+            if($point.shape -match '^(fold|sum)-'){$job.outputs=4}
+        }
+        if($Footprint){$job.footprint=$true}
         if($Gather){$job.gather=$true}
         if($Names){$job.names=$true;$job.nameSpill=$point.shape -in $NameArrayShapes}
         if($Branches){
             $job.branches=$true
             if($point.shape -cin $JoinShapes){$job.outputs+=$point.cols}else{$job.outputs*=$point.cols}
+            if($point.shape -clike 'link-*'){$job.outputs+=Get-LinkPadding $point.shape}
         }
         if($Window){$job.window=$true;$job.outputs+=$point.cols}
         if($Wave){$job.wave=$true;$job.outputs*=$point.cols}

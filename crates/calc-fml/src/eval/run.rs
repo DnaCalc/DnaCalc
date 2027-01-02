@@ -2052,6 +2052,20 @@ impl Run<'_, '_> {
                         && calc_catalogue::arguments::refuses_a_blank_value(target.0.spelling(), index, argc)
                 })
             });
+        let mut refusal = WorksheetErrorCode::Value;
+        if let Some(blank) = refused_blank
+            && calc_catalogue::arguments::compares_two_lists(target.0.spelling())
+        {
+            for value in &self.stack[start..start + blank] {
+                if let CoreRef::Reference(reference) = value.core_ref()
+                    && matches!(reference.areas(), [area] if area.cell_count() == 1)
+                    && let Some(error) = self.reader.value_of(reference)?.as_error()
+                {
+                    refusal = error;
+                    break;
+                }
+            }
+        }
         let mut arguments = std::mem::take(&mut *self.arguments);
         arguments.clear();
         let admitted = self.admit_arguments(target, start, argc, admission, &mut arguments);
@@ -2064,7 +2078,7 @@ impl Run<'_, '_> {
             }
         };
         if let Some(blank) = refused_blank {
-            let error = CalcValue::error(WorksheetErrorCode::Value);
+            let error = CalcValue::error(refusal);
             if !lifted {
                 arguments.clear();
                 *self.arguments = arguments;
@@ -2154,7 +2168,8 @@ impl Run<'_, '_> {
             // the existing whole scalar-selection route applies this normalization.
             let paired_result = match target.0.traits().paired_result {
                 calc_func::PairedResult::Odd => index % 2 == 1,
-                calc_func::PairedResult::EvenAfterSelector => index >= 2 && index % 2 == 0,
+                // The last of an even number is the default (Excel 16.0.20729, docs/reviews/smart-fuzzer/switch-default.md).
+                calc_func::PairedResult::EvenAfterSelector => index >= 2 && (index % 2 == 0 || index + 1 == argc),
                 calc_func::PairedResult::None => false,
             };
             if paired_result && value.callable_value().is_none() && value.is_empty() {

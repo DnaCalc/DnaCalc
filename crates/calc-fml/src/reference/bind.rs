@@ -245,6 +245,9 @@ pub enum NameScope {
     /// A name qualified by this sheet (`Sheet2!TaxRate`): that sheet's own name, else the
     /// workbook's (Excel 16.0.20625, dc-1nbp.23).
     Sheet(SheetId),
+    /// A name qualified by the formula's own workbook (`[0]!TaxRate`) in a formula on this sheet: the workbook's name,
+    /// whatever the sheet has (Excel 16.0.20729, set 32 of 2 January 2027), else the sheet's own.
+    Workbook(SheetId),
 }
 
 /// The caller and current definition used by the one name lowering path.

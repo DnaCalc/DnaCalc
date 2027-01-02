@@ -2880,7 +2880,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-dialog='format-cells']", false)),
             Action::Click("[data-command='shell.toggle-ribbon']"),
             Action::Wait(Check::Attr("[data-command='shell.toggle-ribbon']", "aria-expanded", "false")),
-            Action::Click("[data-command='shell.help']"),
+            Action::Keys("grid", "\u{e031}"),
             Action::Wait(Check::Rendered("shortcut-help", true)),
             Action::Click("[data-command='shell.close-help']"),
         ],
@@ -4674,6 +4674,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::Click("[data-command='inspector.overview']"),
             Action::Wait(Check::Attr("[data-command='inspector.atlas']", "aria-expanded", "false")),
+            // The cards above it fill and push it down.
+            Action::Wait(Check::Js(
+                "the atlas has its place",
+                "(() => { const y = document.querySelector(\"[data-command='inspector.atlas']\").getBoundingClientRect().y, now = performance.now(); if (window.__atlas?.y !== y) window.__atlas = { y, now }; return now - window.__atlas.now > 300; })()",
+            )),
             Action::Click("[data-command='inspector.atlas']"),
             // The whole card, so a wait that runs out shows what the card said instead of the counts
             // (Loading, Updating, a budget refusal); the counts line is what the wait looks for.
@@ -21701,7 +21706,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=A4]"),
             Action::Click("[data-command='shell.search']"),
             Action::Into("[aria-label='Find a command or cell']", "explore formula"),
-            Action::Click("[aria-label=Commands] [data-command='explorer.dock']"),
+            Action::Click("#dna-book-found [data-command='explorer.dock']"),
             Action::Wait(Check::Text("explorer-caller", "Sheet1!A4")),
             Action::Wait(Check::Text("explorer-inputs", "Reads A3 = 3")),
             // A new workbook has no caller for it.
@@ -26671,7 +26676,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Click("[data-node='views']"),
             Action::Wait(Check::Js("the views stand first, a line parts them from the App builder, there are no headings and no keys beside a view",
-                "(() => { const menu = document.querySelector('.dna-view-menu [role=menu]'); \
+                "(() => { const menu = document.querySelector('.dna-view-menu .dna-bar-menu'); \
                  const all = [...menu.querySelectorAll('*')].filter(e => !e.children.length).map(e => e.textContent.trim()).filter(text => text); \
                  const at = text => all.indexOf(text); \
                  return all.filter(text => /Grid|Retro/.test(text)).join() === 'Grid,Retro' && at('Board') === at('Grid') + 1 && at('Retro') > at('Model map') && at('App builder') > at('Model map') \
@@ -30149,6 +30154,78 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("mode", "Ready"),
         ],
     },
+    // Cells and formulas of the workbook above the lanes of a board, on a lane and on a card.
+    Case {
+        name: "The Board shows cells above its lanes, and a formula on each lane and card that follows its cells",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Job\u{e004}Status\u{e004}Value\u{e007}Gate\u{e004}New\u{e004}10\u{e007}Roof\u{e004}Won\u{e004}20\u{e007}Pump\u{e004}New\u{e004}5\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C4]", "5")),
+            Action::Click("[data-cell=F1]"),
+            Action::Keys("grid", "Roof\u{e004}7\u{e007}Roof\u{e004}1\u{e007}Pump\u{e004}3\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=G3]", "3")),
+            Action::Click("[data-command='view.board']"),
+            Action::Wait(Check::Text("[data-board-lane=New] .dna-board-count", "2")),
+            Action::Click("[data-board=figure-menu] > summary"),
+            // Without a worksheet's name a reference is about the list's own, and the equals sign may be left out.
+            Action::Into("[data-board-figure=head-0] [data-figure=formula]", "F1:G3\u{e007}"),
+            Action::Wait(Check::Text("[data-board-top='0'] tr:nth-child(3) td:nth-child(2)", "3")),
+            Action::Into("[data-board-figure=lane-0] [data-figure=formula]", "=COUNTIFS(B2:B4,Lane)*10\u{e007}"),
+            Action::Wait(Check::Text("[data-board-lane=New] [data-board-figures=lane] b", "20")),
+            // A column that the list doesn't have is refused, and what was typed stays.
+            Action::Into("[data-board-figure=card-0] [data-figure=formula]", "=[@Nothing]\u{e007}"),
+            Action::Wait(Check::Js("the refusal names the column", "document.body.textContent.includes('has no column Nothing.')")),
+            Action::Into("[data-board-figure=card-0] [data-figure=formula]", "=SUMIFS(G1:G3,F1:F3,[@Job])\u{e007}"),
+            Action::Wait(Check::Text("[data-board-card='3'] [data-board-figures=card] b", "8")),
+            Action::Wait(Check::Text("[data-board-card='2'] [data-board-figures=card] b", "0")),
+            Action::Wait(Check::Value("[data-board-figure=card-0] [data-figure=formula]", "=SUMIFS(Sheet1!G1:G3,Sheet1!F1:F3,[@Job])")),
+            Action::Click("[data-board=figure-menu] > summary"),
+            // A card that moves changes what its lanes show.
+            Action::Click("[data-board-card='2'] h3"),
+            Action::Wait(Check::Attr("[data-board-card='2']", "aria-current", "true")),
+            Action::KeyChord("\u{e009}", "\u{e014}"),
+            Action::Wait(Check::Text("[data-board-lane=Won] [data-board-figures=lane] b", "20")),
+            Action::Wait(Check::Text("[data-board-lane=New] [data-board-figures=lane] b", "10")),
+        ],
+        checks: &[
+            Check::Text("[data-board-card='3'] [data-board-figures=card] b", "8"),
+        ],
+    },
+    // dc-hdmyw: the box behind the magnifier and Alt+Q.
+    Case {
+        name: "The search box has what belongs to the selected cell, finds places and help, and lies over the sheet",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Typed("=SUM(1,2)\u{e007}", 33),
+            Action::Wait(Check::Text("[data-cell=B2]", "3")),
+            Action::Click("[data-cell=B2]"),
+            Action::Click(".dna-book-go"),
+            Action::Wait(Check::Js("the cell and its function come first, no line has the mark, and no view is listed", "(() => {
+                const list = document.querySelector('#dna-book-found');
+                return list.querySelector('.dna-book-found-part').textContent === 'Selected: B2, a formula with SUM'
+                    && list.querySelector('[role=option]').textContent.startsWith('SUM: what it does')
+                    && !list.querySelector('[aria-selected=true]') && !/Model map|Notebook/.test(list.textContent)
+                    && document.activeElement.getAttribute('aria-label') === 'Find a command or cell'; })()")),
+            Action::Wait(Check::Js("the sheet keeps its place under the box", "document.querySelector('.dna-book-search').getBoundingClientRect().bottom > document.querySelector('[data-cell=B2]').getBoundingClientRect().top")),
+            // A press beside it closes it.
+            Action::Click("[data-cell=A9]"),
+            Action::Wait(Check::Rendered(".dna-book-search", false)),
+            Action::Click(".dna-book-go"),
+            Action::Typed("macros secur", 33),
+            Action::Wait(Check::Js("words find a page of help", "[...document.querySelectorAll('#dna-book-found [role=option]')].some(line => line.textContent.startsWith('Macros and their security'))")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::Rendered(".dna-book-search", false)),
+            Action::Click(".dna-book-go"),
+            Action::Typed("c7\u{e007}", 33),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=C7]", "aria-selected", "true"),
+            Check::Rendered(".dna-book-search", false),
+            Check::Js("the keys are in the sheet", "document.activeElement.classList.contains('dna-sheet')"),
+        ],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -30161,7 +30238,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 761;
+const DIALOG_CASES: usize = 763;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -34960,4 +35037,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("goal-seek-slow", 758),
     dialog_single_case("what-if-slow", 759),
     dialog_single_case("fill-handle-square", 760),
+    dialog_single_case("board-figures", 761),
+    dialog_single_case("search-box", 762),
 ];

@@ -26,6 +26,7 @@ mod quick_access;
 pub mod bridge;
 mod customize;
 mod document_chrome;
+mod find_box;
 pub mod file_page;
 mod full_page;
 mod host_desktop;
@@ -1106,6 +1107,9 @@ pub fn workbook(
     let stage = stage::areas(session, chrome.studio, census);
     let own_chrome = Memo::new(move |_| session.document().is_some());
     let own_ribbon = Memo::new(move |_| session.layout().ribbon && !own_chrome.get());
+    // The ribbon has a Help tab, and Retro a Help menu: one place for it on the screen.
+    let helps_itself = Memo::new(move |_| own_ribbon.get() || dna_skin_runtime::workspace::is_grid(&session.view()));
+    let book_name = move || session.summary().map(|book| book.name).unwrap_or_default();
     // Nothing stands on the row below the title bar, so it takes no room. Key tips still open there.
     let bare_row = Memo::new(move |_| {
         !own_ribbon.get() && !quick_access::is_below(session)
@@ -1149,16 +1153,6 @@ pub fn workbook(
             .filter(|part| !hidden || !matches!(part.as_str(), "name-box" | "formula-bar")).collect::<Vec<_>>()
     });
     let tabs = Memo::new(move |_| document_chrome::sheet_tabs(session));
-    let search = NodeRef::<leptos::html::Input>::new();
-    let search_text = RwSignal::new(String::new());
-    // The line of the list that Enter runs: the one the arrow keys went to, or the one the list starts with.
-    let search_moved = RwSignal::new(None::<usize>);
-    let search_lines = move || dna_kit::search::first(found(&search_text.get()));
-    let known_names = session.local::<bridge::KnownNames>().0;
-    let search_mark = move |lines: &[dna_kit::search::Found]| match search_moved.get() {
-        Some(at) => (!lines.is_empty()).then(|| at.min(lines.len() - 1)),
-        None => known_names.with(|names| search_text.with(|text| dna_kit::search::marked(lines, names, text))),
-    };
     host_desktop::watch_size(session);
     update::listen(session);
     let formula_bar = session.local::<dna_kit::formula_bar::FormulaBar>();
@@ -1233,18 +1227,6 @@ pub fn workbook(
             });
         }
         (editing, slot)
-    });
-    Effect::new(move |_| {
-        if chrome.search.get() {
-            search_text.set(String::new());
-            search_moved.set(None);
-            request_animation_frame(move || {
-                if let Some(search) = search.get_untracked() {
-                    search.set_value("");
-                    let _ = search.focus();
-                }
-            });
-        }
     });
     Effect::new(move |previous: Option<(bool, bool)>| {
         let editing = chrome.studio.editing();
@@ -1343,22 +1325,27 @@ pub fn workbook(
                 }
             } on:keyup=key_let_go>
             <header class="dna-book-mast">
-                <span class="dna-fe-mark" aria-hidden="true"><i></i><i></i></span>
-                <strong>{calc_identity::THIS.name}</strong>
-                <span class="dna-book-title">{move || session.summary().map(|book| book.name).unwrap_or_default()}</span>
-                <span class="dna-book-state">{move || session.summary().map(|book| if book.capabilities.read_only { "Read-only" } else if book.edited { "Edited" } else if book.layout_edited { "Layout edited" } else { "Unchanged" }).unwrap_or("")}</span>
-                {move || (!own_chrome.get()).then(|| view! { <i class="dna-book-divider" aria-hidden="true"></i> })}
+                <span class="dna-book-logo" role="img" aria-label=calc_identity::THIS.name></span>
                 {move || (!own_chrome.get() && !own_ribbon.get()).then(|| view! {
                     {command_button(session, dna_kit::files::PAGE, "File")}
                     {move || session.summary().filter(|book| book.macros && !mini_app::shows_only_app(session)).map(|_| command_button(session, macros::COMMAND, "Run macro…"))}
                 })}
                 {quick_access::bar(session, dna_skin_runtime::qat::QatPosition::Above)}
+                {move || (!own_chrome.get()).then(|| view! { <i class="dna-book-divider" aria-hidden="true"></i> })}
+                // A narrow window cuts the name short: the mouse shows all of it.
+                <span class="dna-book-title" title=book_name>{book_name}</span>
+                <span class="dna-book-state">{move || session.summary().map(|book| if book.capabilities.read_only { "Read-only" } else if book.edited { "Edited" } else if book.layout_edited { "Layout edited" } else { "Unchanged" }).unwrap_or("")}</span>
                 {update::button(session)}
                 {view_menu::view(session)}
-                <button type="button" data-command="shell.search" hidden=move || mini_app::shows_only_app(session) on:click=move |_| { let _ = session.command("shell.search"); }>"Go to" {(!dna_kit::mac::on_mac()).then(|| view! { <kbd>"Alt+Q"</kbd> })}</button>
-                {command_button(session, "shell.help", "Help")}
+                <button type="button" class="dna-book-go" data-command="shell.search" aria-label="Go to" title="Go to a cell, a name or a command" hidden=move || mini_app::shows_only_app(session) on:click=move |_| { let _ = session.command("shell.search"); }>
+                    {(!dna_kit::mac::on_mac()).then(|| view! { <kbd>"Alt+Q"</kbd> })}
+                </button>
+                // The ribbon and Retro's menus have a Help of their own.
+                {move || (!helps_itself.get()).then(|| command_button(session, "shell.help", "Help"))}
                 {chrome.proposals.opener(session)}
                 {chrome.studio.banner(session)}
+                // The place of the one AI icon, beside the window's buttons. Empty, it takes its room all the same.
+                <span class="dna-book-agent" data-dnacalc="agent-place"></span>
             </header>
             {document_chrome::bars(session, chrome.deck_folded, move || key_tip_deck(session, chrome, stage_node))}
             // A view document says what stands around it, and the shell's own commands are not part of that.
@@ -1465,80 +1452,7 @@ pub fn workbook(
                     })
                 }}
             </div>
-            <form class="dna-book-search" hidden=move || !chrome.search.get() on:submit=move |event| {
-                event.prevent_default();
-                let text = search_text.get_untracked();
-                let wanted = text.trim();
-                let run = untrack(|| {
-                    let lines = search_lines();
-                    search_mark(&lines).map(|at| lines[at].run.clone()).or_else(|| dna_kit::search::exact(&found(wanted), wanted))
-                });
-                chrome.search.set(false);
-                match run {
-                    Some(command) => { let _ = session.run(&command); }
-                    None if !wanted.is_empty() => session.go_to(wanted.to_owned()),
-                    None => (),
-                }
-            }>
-                <input node_ref=search aria-label="Find a command or cell" placeholder="Command or cell address" type="search"
-                    role="combobox" aria-expanded="true" aria-controls="dna-book-found"
-                    aria-activedescendant=move || search_mark(&search_lines()).map(|at| format!("dna-book-found-{at}"))
-                    on:keydown=move |event| {
-                        let forward = match event.key().as_str() {
-                            "ArrowDown" => true,
-                            "ArrowUp" => false,
-                            // The browser's own Escape only empties the field.
-                            "Escape" => {
-                                event.prevent_default();
-                                event.stop_propagation();
-                                chrome.search.set(false);
-                                if let Some(stage) = stage_node.get_untracked() {
-                                    let _ = stage.focus();
-                                }
-                                return;
-                            }
-                            _ => return,
-                        };
-                        event.prevent_default();
-                        event.stop_propagation();
-                        untrack(|| {
-                            let lines = search_lines();
-                            let Some(last) = lines.len().checked_sub(1) else { return };
-                            search_moved.set(Some(match (search_mark(&lines), forward) {
-                                (None, true) => 0,
-                                (None, false) => last,
-                                (Some(at), true) => if at == last { 0 } else { at + 1 },
-                                (Some(at), false) => at.checked_sub(1).unwrap_or(last),
-                            }));
-                        });
-                    }
-                    on:input=move |event| {
-                        search_moved.set(None);
-                        search_text.set(event_target_value(&event));
-                    }/>
-                <button>"Go"</button>
-                <ul class="dna-book-found" id="dna-book-found" role="listbox" aria-label="Commands">
-                    {move || {
-                        let text = search_text.get();
-                        if !chrome.search.get() || text.trim().is_empty() { return ().into_any(); }
-                        let lines = search_lines();
-                        let mark = search_mark(&lines);
-                        lines.into_iter().enumerate().map(|(at, dna_kit::search::Found { label, location, keys, run })| {
-                            let data = run.command.to_string();
-                            view! {
-                                <li role="option" id=format!("dna-book-found-{at}") aria-selected=(mark == Some(at)).to_string()><button type="button" tabindex="-1" data-command=data on:click=move |_| {
-                                    chrome.search.set(false);
-                                    let _ = session.run(&run);
-                                }>
-                                    <span>{label}</span>
-                                    {location.map(|location| view! { <small>{location}</small> })}
-                                    {(!keys.is_empty()).then(|| view! { <kbd>{keys}</kbd> })}
-                                </button></li>
-                            }
-                        }).collect_view().into_any()
-                    }}
-                </ul>
-            </form>
+            {find_box::view(session, chrome, found)}
             <main class="dna-book-stage" tabindex="-1" node_ref=stage_node on:focus=move |_| to_worksheet(stage_node)>
                 <div class="dna-book-work">
                     {stage}

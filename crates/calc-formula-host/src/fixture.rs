@@ -189,7 +189,7 @@ impl ReferenceCatalog for Fixture {
     ) -> calc_fml::reference::NameDefinition {
         use calc_fml::reference::{NameDefinition, NameScope};
         match scope {
-            NameScope::Formula(_) => self
+            NameScope::Formula(_) | NameScope::Workbook(_) => self
                 .local_names
                 .get(&calc_func::value::fold_defined_name(name))
                 .map_or(NameDefinition::Unknown, |source| {

@@ -70,7 +70,7 @@
      "kind": "refused"
     }
    ],
-   "cases": 7
+   "cases": 11
   },
   {
    "id": "text-calendar-month",
@@ -344,56 +344,6 @@
    "cases": 1
   },
   {
-   "id": "mod-below-the-normal-range",
-   "decision": "repair",
-   "functions": [
-    "MOD"
-   ],
-   "bead": "dc-mdn6p.24",
-   "decided": "2026-12-27",
-   "reader": "With parts below the smallest ordinary number (2.2E-308), Excel gives a remainder and DNA Calc gives #NUM!.",
-   "why": "",
-   "match": [
-    {
-     "function": "MOD"
-    }
-   ],
-   "cases": 5
-  },
-  {
-   "id": "nth-of-the-largest-number",
-   "decision": "repair",
-   "functions": [
-    "LARGE",
-    "SMALL",
-    "PERCENTILE",
-    "PERCENTILE.INC"
-   ],
-   "bead": "dc-mdn6p.25",
-   "decided": "2026-12-27",
-   "reader": "When a range holds numbers at the very top of what Excel can hold (1.79E+308), Excel gives a number and DNA Calc #NUM!.",
-   "why": "",
-   "match": [
-    {
-     "function": "LARGE",
-     "ours": "error:Num"
-    },
-    {
-     "function": "SMALL",
-     "ours": "error:Num"
-    },
-    {
-     "function": "PERCENTILE",
-     "ours": "error:Num"
-    },
-    {
-     "function": "PERCENTILE.INC",
-     "ours": "error:Num"
-    }
-   ],
-   "cases": 4
-  },
-  {
    "id": "percentrank-many-digits",
    "decision": "repair",
    "functions": [
@@ -408,7 +358,7 @@
      "function": "PERCENTRANK.EXC"
     }
    ],
-   "cases": 1
+   "cases": 2
   },
   {
    "id": "xirr-that-does-not-settle",
@@ -425,7 +375,7 @@
      "function": "XIRR"
     }
    ],
-   "cases": 1
+   "cases": 2
   },
   {
    "id": "let-names-like-cells",
@@ -477,23 +427,6 @@
     }
    ],
    "cases": 2
-  },
-  {
-   "id": "wrapcols-text-padding",
-   "decision": "repair",
-   "functions": [
-    "WRAPCOLS"
-   ],
-   "bead": "dc-mdn6p.28",
-   "decided": "2026-12-27",
-   "reader": "With text as the padding of a range that holds mixed values, DNA Calc declines a few layouts.",
-   "why": "",
-   "match": [
-    {
-     "function": "WRAPCOLS"
-    }
-   ],
-   "cases": 5
   },
   {
    "id": "placed-at-the-edge",
@@ -574,9 +507,12 @@
     {
      "function": "GROUPBY",
      "formula": "=GROUPBY(B1:C3,D1:D3,COUNT,2,-1,-1,E1:E3,F1:K1)"
+    },
+    {
+     "case": "functions/fuzz-20270102T0526-3 0001"
     }
    ],
-   "cases": 7
+   "cases": 8
   }
  ]
 }

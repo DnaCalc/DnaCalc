@@ -1,2 +1,17 @@
 # Growth that has been looked into and stays for now. A run fails when a round adds more than this, or on growth that is not here.
 # scenario	part	count	most that a round adds	why it stays, with its bead
+workbooks	program	handles	1.1	dc-v3gmr: one handle of a process for each closed window, without memory
+files	program	handles	1.1	dc-v3gmr: one handle of a process for each closed window, without memory
+macro-files	program	handles	1.1	dc-v3gmr: one handle of a process for each closed window, without memory
+everything	program	handles	3.4	dc-v3gmr: one handle of a process for each closed window, without memory, three windows a round
+everything	utility	handles	0.5	dc-v3gmr: 12 in 121 rounds, in the browser's own helper
+live-data	program	private_kb	15	dc-9vwgq: about 1 KB for each topic started, none for its ticks
+sheets	renderer	private_kb	110	dc-g38x6: looked into; no objects of the page are left
+dialogs	renderer	private_kb	50	dc-g38x6: looked into; no objects of the page are left
+scrolling	renderer	private_kb	120	dc-g38x6: looked into; no objects of the page are left
+typing	renderer	private_kb	15	dc-g38x6: looked into; no objects of the page are left
+charts	renderer	private_kb	12	dc-g38x6: looked into; no objects of the page are left
+macros	renderer	private_kb	16	dc-g38x6: looked into; no objects of the page are left
+recalculation	renderer	private_kb	8	dc-g38x6: looked into; no objects of the page are left
+live-data	renderer	private_kb	18	dc-g38x6: looked into; no objects of the page are left
+everything	renderer	private_kb	1900	dc-g38x6: looked into; no objects of the page are left

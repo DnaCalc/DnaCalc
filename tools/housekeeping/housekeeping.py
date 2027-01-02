@@ -307,14 +307,16 @@ def check_differences(hosts, open_beads):
     with open(os.path.join(ROOT, 'crates', 'calc-func', 'differences.tsv'), encoding='utf-8') as f:
         rows = list(csv.DictReader(f, delimiter='\t', quoting=csv.QUOTE_NONE))
     cases, held = collections.Counter(r['cause'] for r in rows), {b['id'] for b in open_beads}
+    # 2 Jan: the fuzzer records a known question again in a new set; five of those had three causes listed as grown.
+    asked = collections.Counter(c for c, *_ in {(r['cause'], r['formula'], r['excel'], r['ours']) for r in rows})
     new = collections.Counter(r['function'] for r in rows if r['cause'] not in causes)
     if new:
         yield 100 + sum(new.values()), f'{sum(new.values())} new differences from Excel, most in {new.most_common(1)[0][0]}: give each a cause'
     for id, cause in causes.items():
         if not cases[id]:
             yield 1, f'{id}: nothing shows this difference any more: take it out of difference-causes.json'
-        elif cases[id] > cause['cases']:
-            yield 50, f'{id}: {cases[id]} cases, and it was decided on {cause["cases"]}: look at the others'
+        elif asked[id] > cause['cases']:
+            yield 50, f'{id}: {asked[id]} different questions, and it was decided on {cause["cases"]}: look at the others'
         elif cause['decision'] in ('repair', 'ask') and cause['bead'] not in held:
             yield cases[id], f'{id}: {cases[id]} cases still differ from Excel and {cause["bead"]} is not open'
 

@@ -493,6 +493,8 @@ struct Declaration {
     arguments: Vec<CalcValue>,
     subscriptions: BTreeSet<u64>,
     inputs: BTreeSet<u64>,
+    /// It asked for live data and gave #N/A or #GETTING_DATA: its answer comes later.
+    waits: bool,
 }
 struct PendingDisconnect {
     caller: CellKey,
@@ -740,12 +742,15 @@ impl RtdClient {
     pub fn callers(&self) -> BTreeSet<CellKey> {
         self.state.borrow().topics.values().flat_map(|topic| topic.active_callers.iter().copied()).collect()
     }
-    /// The topics in use that have given no value yet, whatever the cells that read them show: a formula can catch the
-    /// #N/A that stands there until then.
-    pub fn unanswered(&self) -> usize {
-        use calc_value::{CoreRef, WorksheetErrorCode as Code};
-        self.state.borrow().topics.values()
-            .filter(|topic| !topic.active_callers.is_empty() && matches!(topic.last_value.core_ref(), CoreRef::Error(Code::NA | Code::GettingData)))
+    /// The topics in use that have given no answer yet, whatever the cells that read them show: a formula can catch the
+    /// #N/A that stands there until then. Excel-DNA's server gives its asynchronous functions a number at once, which only
+    /// counts their answers, so a topic whose function still gives #N/A counts too. `calls` are the calls on which the
+    /// cells' values rest now: an earlier one of the same cell says nothing any more.
+    pub fn unanswered(&self, calls: &BTreeSet<u64>) -> usize {
+        let state = self.state.borrow();
+        let asked: BTreeSet<u64> = state.declarations.iter().filter(|(id, call)| call.waits && calls.contains(id)).flat_map(|(_, call)| call.subscriptions.iter().copied()).collect();
+        state.topics.iter()
+            .filter(|(id, topic)| !topic.active_callers.is_empty() && (asked.contains(id) || crate::no_answer_yet(&topic.last_value)))
             .count()
     }
     /// What `caller`'s current value rests on, whichever functions its formula calls: its native calls and the
@@ -912,6 +917,7 @@ impl RtdService for RtdClient {
         arguments: &[CalcValue],
         declared: &[RtdLease],
         inputs: &[RtdLease],
+        waits: bool,
     ) -> Result<(), String> {
         let mut state = self
             .state
@@ -925,6 +931,7 @@ impl RtdService for RtdClient {
                 arguments: arguments.to_vec(),
                 subscriptions: declared.iter().map(|lease| lease.0).collect(),
                 inputs: inputs.iter().map(|lease| lease.0).collect(),
+                waits: waits && !declared.is_empty(),
             },
         );
         Ok(())

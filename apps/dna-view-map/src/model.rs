@@ -219,7 +219,7 @@ fn gather(structure: &Structure, graph: &Dependencies, within: Option<Area>, pla
         let read = match graph.nodes.get(edge.to) {
             Some(DependencyTarget::Source(SourceRef::Cells { areas, .. })) => areas.first().copied(),
             Some(DependencyTarget::Source(SourceRef::Name { scope, name })) => {
-                let area = places.names.iter().find(|(held, own, _)| held == scope && own.eq_ignore_ascii_case(name)).map(|(.., area)| *area);
+                let area = places.names.iter().find(|(held, own, _)| held == scope && calc_skin::names::defined_names_equal(own, name)).map(|(.., area)| *area);
                 if area.is_none() {
                     unnamed.insert(name.clone());
                 }

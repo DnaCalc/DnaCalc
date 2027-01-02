@@ -2,6 +2,7 @@
 //! shows and how each list is drawn. A workbook can hold several boards. It says how the list is drawn, never what it calculates; Excel keeps it and doesn't show it.
 
 use crate::ID;
+use crate::figures::Figures;
 use crate::model::{Axis, Only, Source};
 use crate::sources::WORKSHEET;
 use calc_skin::{AnchorId, DocId, SourceRef, WorkbookId};
@@ -47,6 +48,9 @@ pub(crate) struct Setting {
     /// Lanes that the person added, for a column that has no list of allowed values.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub added: Vec<String>,
+    /// What the board shows of the rest of the workbook.
+    #[serde(skip_serializing_if = "Figures::is_empty")]
+    pub figures: Figures,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -203,7 +207,7 @@ impl State {
 fn kept(session: Session) -> Option<(DocId, Board)> {
     let doc = BOARDS.open(session)?;
     let board: Board = serde_json::from_value(doc.body).ok()?;
-    if board.stands.is_empty() {
+    if board.stands.is_empty() && board.boards.values().all(|setting| setting.figures.is_empty()) {
         return Some((doc.id, board));
     }
     let Live::Ready(part) = session.view_part() else { return None };
@@ -213,7 +217,11 @@ fn kept(session: Session) -> Option<(DocId, Board)> {
         SourceRef::Cells { sheet, .. } => sheets.iter().find(|held| held.sheet == *sheet).map(|held| held.name.clone()),
         _ => None,
     };
-    Some((doc.id, board.renamed(now)))
+    let mut board = board.renamed(now);
+    for setting in board.boards.values_mut() {
+        setting.figures.lose(|id| !part.body.anchors.iter().any(|anchor| anchor.id == id && anchor.source.is_some()));
+    }
+    Some((doc.id, board))
 }
 
 /// Shows the board that is open, also after Undo.
@@ -263,6 +271,9 @@ fn keep(session: Session, state: State) -> Result<(), String> {
             if let Some(place) = places.get(name) {
                 board.stands.insert(name.clone(), BOARDS.anchor(part, free, place.clone(), &mut changes)?);
             }
+        }
+        for setting in board.boards.values_mut() {
+            setting.figures.bind(|source| BOARDS.anchor(part, free, source, &mut changes))?;
         }
         board.stands.retain(|name, _| board.boards.contains_key(name) || board.list.as_ref() == Some(name));
         Ok((changes, serde_json::to_value(&board).map_err(|error| error.to_string())?))

@@ -24,8 +24,16 @@ See the measurements and reproduction commands for
 [What-If Analysis data tables](TRIALS.md),
 [structured references in Excel tables](RECORDS.md),
 [extracting characters from shared text](EXTRACT.md),
-[implicit intersection and recalculation](IMPLICIT.md) and
-[dependency levels around array formulas](LEVELS.md).
+[implicit intersection and recalculation](IMPLICIT.md),
+[dependency levels around array formulas](LEVELS.md),
+[LET bindings around a LAMBDA](CAPTURES.md),
+[reading blanks near array formulas](REACH.md),
+[forecasts over shared history](FIT.md),
+[choosing among alternatives](CHOICES.md),
+[spill placement and line scans](LINES.md),
+[occupied ranges beside a dynamic array](OCCUPANCY.md),
+[dynamic reads beside fixed references](FOOTPRINT.md) and
+[discovering a link in a chain](LINKS.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -1500,3 +1508,389 @@ There are M + 4N formula anchors.
 Use 4–4,096 rows, 1–16,384 seeds, K ≤ N, L < M, W ≤ 4,096 and
 N × W ≤ 1,048,576. N × M (N × (M + N) for `climb`) must be at most
 33,554,432.
+
+## LET bindings around a LAMBDA
+
+Change how many local names exist when Excel or DNA creates a callback
+while keeping its calculation and all the surrounding LET assignments
+intact. See [measurements](CAPTURES.md).
+
+```powershell
+./tools/scale-suite/run.ps1 -Captures -Shapes 'fold-first,fold-last,map-first,map-last' -Readers '128,1024,8192' -Inputs '1,32,124,248' -Runs 3 -Excel -Out target/captures
+```
+
+Use `method-placement[-text|-blockK]`. N (`-Readers`) controls the number
+of elements and M (`-Inputs`) the number of LET assignments after
+`seed = A1`, excluding the callback. Each assignment adds one to the
+previous value. The formula uses the final value once outside the
+callback and subtracts the expected value, seed + M. With M above 124
+the remaining assignments are in a second, nested LET.
+
+* `first` defines the callback just after seed. `last` defines it after
+  all M assignments. `afterJ` places it after assignment J. `inline`
+  writes the LAMBDA directly where the helper expects it.
+* `text` builds a string of length seed + M by appending one character
+  per assignment and checks its length. `blockK` starts with a K-row
+  SEQUENCE, increments all elements at each step and checks the first.
+* All callbacks except `identity` read seed. None uses the M additional
+  names. The formula compensates for seed and adds A1 to the final
+  sequence, giving the row number plus A1 in every output cell.
+
+| Method | Calculation | Outputs |
+| --- | --- | ---: |
+| `map`, `identity` | MAP over SEQUENCE(N), adding seed or returning the input unchanged | N |
+| `vector` | Pass SEQUENCE(N) to the same adding callback once | N |
+| `rows`, `cols` | BYROW on a column or BYCOL on a row, transposing the latter | N |
+| `make` | MAKEARRAY returning row number plus seed | N |
+| `scan` | SCAN adding seed to the accumulator at each step | N |
+| `reduce`, `fold` | REDUCE adding seed N times, then check the total alongside a sequence | N or 4 |
+| `sum` | SUM of MAP adding seed, then check the total alongside a sequence | 4 |
+
+The four-output cases isolate repeated calls from the cost of publishing
+a large spill. All cases check the A1 edit cycle 1 → 2 → 1 → 2. Use
+4 ≤ N ≤ 32,768 (16,384 for `cols`), 1 ≤ M ≤ 248, 1 ≤ J < M,
+1 ≤ K ≤ 4,096 and M × K ≤ 131,072.
+
+## Reading blanks near array formulas
+
+The `-ArrayReach` family varies N readers (`-Readers`) and M independent
+one-cell formulas (`-Inputs`). See [results and commands](REACH.md).
+
+```powershell
+./tools/scale-suite/run.ps1 -ArrayReach -Shapes 'read-array-right,read-array-left,literal-array-right,read-array-right-once' -Readers '8,32,128' -Inputs '4,32,128' -Runs 3 -Excel -Out target/reach
+./tools/scale-suite/run.ps1 -ArrayReach -Shapes 'is-cse-right-r64-here63,is-cse-right-r64-here64,is-cse-right-r64-away64' -Readers 1024 -Inputs '128,2048' -Runs 3 -Excel -Out target/reach-height
+```
+
+Use `operation-kind-position[-rR][-(here|away|spill)H][-audit|-wall|-fill|-once|-spreadKatL|-packKatL]`.
+The probe is the cell the readers test. It is empty unless the operation
+specifies a zero. Every reader in B must equal its row number plus A1
+through the edit cycle 1 → 2 → 1 → 2.
+
+| Operation | What the reader tests |
+| --- | --- |
+| `read`, `literal`, `calc` | Direct addition of an empty cell, a stored zero or a formula returning zero |
+| `blank`, `total`, `count` | ISBLANK, SUM or COUNTBLANK on the empty cell |
+| `indirect`, `offset`, `row` | INDIRECT of its address, OFFSET by zero or ROW |
+| `is`, `value`, `has` | ISFORMULA on the empty cell, stored zero or zero formula |
+| `text`, `shown` | FORMULATEXT on the empty cell with IFNA, or length of the formula `=0` |
+
+The M independent formulas return 1. They begin in E1 and occupy alternate
+columns, leaving room for a probe in each gap.
+
+* `plain`, `cse` and `array` store the same expression as ordinary,
+  legacy array and dynamic array formulas. `one` uses SEQUENCE(1).
+* `lower` puts the dynamic array formulas in row 2. `stack` puts them
+  in a single column. `tileK` uses K occupied columns and M/K rows.
+* `left` selects column D. `right` selects column 4 + 2M even when
+  the formulas are stacked. `pJ` selects the gap after occupied column
+  J. `xL` selects absolute column number L past all the formulas.
+  `rR` selects the row (default 1).
+* An additional array in C5 returns 1 through H. `hereH` uses a legacy
+  array (default H = 1). `awayH` moves it to another sheet. `spillH`
+  uses a dynamic SEQUENCE on the original sheet.
+* B1 also reads a check in C2 that verifies the two endpoints and the
+  additional array total. `audit` checks the sum of the entire block of
+  M formulas instead of its endpoints. `wall` stores a zero just past
+  the last occupied column in the first row of that block. `fill` puts
+  a zero after every formula. `once` computes A1 plus the probe test
+  once in C3 for all B readers.
+* With a probe at XFD1, `spreadKatL` puts K zeros in row L starting in
+  column 273, one every 16 columns. `packKatL` puts the same K zeros
+  side by side from column 273. Use 1–999 zeros, row 2–999, M ≤ 128
+  and zeros × N × M ≤ 2,097,152.
+
+Use N from 4 to 8,192, M from 1 to 4,096 and N × M up to 16,777,216.
+For `tileK`, K must divide M and be at most 999. J must be within the occupied
+column count. R and H are 1 to 4,096. The probe column is at most
+16,384 and must be beyond any added zeros. For dynamic one-cell
+formulas M is at most 512 (256 with `audit`), N × M at most 65,536
+and N × M × (probe column + probe row) at most 33,554,432.
+
+## Forecasts over shared history
+
+`-Fit` varies N predictions (`-Readers`, 4–16,384) independently of M
+historical pairs (`-Inputs`, 2–65,536). Keep N × M at most 1,048,576.
+The [measurements and commands](FIT.md) compare identical outputs
+from one spill, a MAP and separate cells.
+
+```powershell
+./tools/scale-suite/run.ps1 -Fit -Readers '8,32,128' -Inputs '64,256,1024' -Runs 3 -Threads 1 -Excel
+```
+
+Use `method-mode` with an optional history suffix. The default history
+is M distinct, evenly spaced x values centered on zero and y = 2x + 4.
+Each B result must equal its row number plus A1 after normalization.
+
+* `linear` uses FORECAST.LINEAR, `forecast` uses FORECAST and `split`
+  evaluates SLOPE and INTERCEPT explicitly.
+* `vector` predicts at SEQUENCE(N) + A1. `cells` predicts at ROW() + A1
+  in each B cell. `map` computes each prediction in a LAMBDA.
+  `split-cached` binds both coefficients in LET outside MAP.
+* `repeat` supplies N copies of A1, while `once` supplies a scalar A1.
+  Both add SEQUENCE(N) after the prediction.
+* `array` adds zero to known y. `shift` adds twice A1 to known y and
+  predicts at SEQUENCE(N). These exercise computed histories.
+* Append `-two` for alternating −1 and +1 (M even), or `-sparse` for
+  just the two endpoints. Use sparse only with unmodified ranges.
+  `split-cached` takes no suffix.
+* For `linear` and `forecast` in `vector` or `once` mode, append `-first` or
+  `-last` to place #DIV/0! at either end of known y. Use `-xfirst` or `-xlast`
+  for known x. Use `-pK` or `-xpK` to choose row K in y or x (1 to M).
+  `-flat` sets every x to 1, giving zero variance.
+  `-short` omits the last x from the formula range. These cases
+  subtract the expected ERROR.TYPE code (7 for unequal lengths, 2 for
+  the others) before adding the expected sequence. A different error
+  or a successful prediction fails the check.
+
+## Choosing among alternatives
+
+Use `-Choices` for a spill of N results (`-Readers`) and M alternatives
+(`-Inputs`). [Findings, timings and commands](CHOICES.md) include a
+one-cell selector that changes the cost of an unused branch.
+
+```powershell
+./tools/scale-suite/run.ps1 -Choices -Readers 16 -Inputs 2 -Runs 3 -Threads 1 -Excel `
+    -Shapes 'choose-row-sum65536,choose-point-sum65536,if-row-sum65536,if-point-sum65536'
+```
+
+Use `method-selector` or `method-selector-suffix`. Every output in
+column B must be its row number plus A1 through the full edit cycle.
+
+* `choose` selects from 1 through M using CHOOSE. `switch` matches
+  the selector to each number in order. `index` uses INDEX over
+  SEQUENCE(M). `map` runs CHOOSE in a LAMBDA for each row and `cells`
+  uses one CHOOSE formula per row.
+* `first` and `last` select position 1 and M. `edge` selects the first
+  when A1 is 1 and the last when A1 is 2. `cycle` traverses the
+  alternatives repeatedly, shifting by one with A1. `scalar` uses one
+  index for the whole spill, switching like `edge`. For `map` and
+  `cells` the selector is always evaluated per row.
+* With `choose`, append `-inline` to put SEQUENCE(N) in every branch,
+  or `-shared` to reuse one SEQUENCE(N) through LET. These branches
+  have identical outputs, so use the numbered cases to check routing.
+* `-sumK` replaces the final number with a sum of K sequence terms
+  adjusted to return M. Use `choose`, `switch`, `if`, `iferror` or
+  `ifna`. The last three require M = 2 and this suffix. They test
+  equality to 1 and either select directly or use #N/A to request
+  the fallback. Use `first`, `last`, `edge`, `scalar` or `skip` (a
+  constant 1). The following additional selectors always request
+  the first alternative and sum the selected values before checking.
+
+| Selector with `-sumK` | Expression |
+| --- | --- |
+| `value`, `cell`, `total` | `1`, `0*A1+1`, `SUM(SEQUENCE(1))` |
+| `literal`, `pH` | `{1}`, `SEQUENCE(H,1,1,0)` |
+| `row`, `zero`, `missing` | `INDEX(SEQUENCE(2),1)` with absent, zero or empty column argument |
+| `point`, `matrix` | `INDEX(SEQUENCE(2),1,1)`, `INDEX(SEQUENCE(2,2),1,1)` |
+| `horizontal`, `one`, `col` | `INDEX(SEQUENCE(1,2),1)`, `INDEX(SEQUENCE(1),1)`, `INDEX(SEQUENCE(1,2),0,1)` |
+| `ref`, `computed` | `0*INDEX(A1:A2,1)+1`, `INDEX(0*A1:A2+1,1)` |
+| `wrapped` | `SUM(INDEX(SEQUENCE(2),1))` |
+
+Use N from 4 to 65,536 and M from 2 to 254 (127 for SWITCH), with
+N × M at most 4,194,304. For `inline` and `shared` cap the product at
+1,048,576. For `map` and `cells` use N ≤ 4,096 and N × M ≤ 65,536.
+Use K from 1 to 262,144 and H from 1 to 65,536.
+
+## Spill placement and line scans
+
+`-LineScan` checks B1 through BN after A1 changes from 1 to 2, back to 1
+and again to 2. Each cell must equal its row number plus A1. Use
+`-Readers` for N and `-Inputs` for M. See the [measurements and
+reproduction commands](LINES.md).
+
+```powershell
+./tools/scale-suite/run.ps1 -LineScan -Readers 4 -Inputs '32767,32768,32769' -Runs 3 -Threads 1 -Excel `
+    -Shapes 'probe-dyn-above-r32768,probe-one-above-r32768,probe-plain-above-r32768'
+```
+
+### One changing cell near a constant spill
+
+Use `probe-kind-site`. A driver in D2 returns A1. Each of the N ordinary
+formulas in B adds its own row number to the driver. A separate
+SEQUENCE(M) reads no cells. Append `-verify` to add a check of its
+last value to B1. Otherwise no formula reads the constant spill.
+
+| Kind | Driver |
+| --- | --- |
+| `dyn` | Dynamic array SEQUENCE(1,1,A1) |
+| `one` | Dynamic array A1+0 |
+| `plain` | Ordinary formula A1+0 |
+| `cse` | Fixed one-cell array formula A1+0 |
+
+| Site | Constant spill anchor |
+| --- | --- |
+| `left`, `above`, `across`, `below`, `diag`, `lower` | C2, E1, E2, D3, E3, C3 respectively |
+| `wall` | F2 with a literal zero at E2 |
+| `far`, `bottom`, `remote` | XFD2, D50000, XFD50000 |
+| `away` | E2 on a separate Data sheet |
+| `above-rR` | E1 with the driver moved to D in row R |
+| `lower-xX` | C3 spilling horizontally with the driver in column X of row 2 |
+
+For `above`, `across`, `diag`, `wall` or `away`, insert `-kK` before
+any `-verify` to generate K side-by-side spills and check the last
+one when requested. Use K from 1 to 256, R from 1 to 65,536, X from
+3 to 16,384 and M × K ≤ 262,144. Horizontal M is at most 16,382.
+
+### A chain of spills with no formula references between them
+
+Use `chain-kind-kH` with kind `dyn`, `one` or `plain`. The driver is
+H columns right of C in row 2. Each successive row contains a constant
+two-cell horizontal SEQUENCE starting one column farther left, ending
+with an anchor in C. A vertical SEQUENCE(M) starts below that anchor.
+Append `-sJ` to shorten step J to one cell (1 ≤ J ≤ H ≤ 128).
+Append `-verify` last to check the bottom of the vertical spill in B1.
+
+For both probe and chain cases use N from 4 to 4,096 and M from 1 to
+262,144 subject to the limits above. Publication counts include N
+ordinary formulas and the driver. Compare any additional publications
+with the number of constant arrays. The runner accepts a change in how
+many static arrays get published so future improvements can be measured.
+
+### Reducing rows and columns
+
+Use `row-source-operation` or `col-source-operation` to process N lines of
+M cells with BYROW or BYCOL. Column results are transposed into B.
+The formula subtracts the expected line result before adding the row
+number and A1.
+
+* `hash` and `range` use a constant rectangular SEQUENCE anchored at C1
+  via C1# or an explicit rectangle. `live` and `bounded` change the start
+  to A1. Append `-away` last to put the source on Data.
+* `inline` builds the array within B1. `head` and `tail` store only
+  the line number at its first or last cell. `blank` leaves it empty.
+* Use `sum`, `max`, `count`, `first`, `last`, `size` or `skip` for SUM,
+  MAX, COUNT, the first or last item, line length or a constant 1.
+  Insert `-array` before any `-away` to add zero to the input.
+* For a separate SEQUENCE, replace the operation with `anchor`, `corner`
+  or `check` to read the anchor directly, the last cell directly or
+  the last cell via INDEX. `detached` removes the read altogether for
+  a constant SEQUENCE. Use `-cells` instead of `-array` with these
+  operations to write individual formulas in B.
+
+Use N from 4 to 8,192 and M from 1 to 8,192. N × M is at most 262,144
+except for `head`, `tail` and `blank` without `-array` (16,777,216).
+
+## Occupied ranges beside a dynamic array
+
+[Measurements and commands](OCCUPANCY.md) · [Generator](occupancy.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Occupancy -Readers '8,64' -Inputs '64,4096' -Runs 3 -Excel -Out target/occupied
+```
+
+Changing A1 changes K one-cell formulas. N formulas in C read a separate
+rectangle of M slots starting at E257. B1 through BN combine both results
+so every checked value must equal its row number plus A1. B1 checks the sum
+of all K drivers with an adjustment for the extra K−1 copies of A1.
+Other B cells use the first driver. The rectangle never changes.
+
+Use `-Shapes` with comma-separated names of the form
+`driver-operation-fill[-kK][-wW][-rR]`. Example `dyn-sum-full-k4-w256-r1`
+places four SEQUENCEs starting at D258 next to 256 columns of ones.
+
+* `dyn` puts a one-cell SEQUENCE in D1. `past` puts it in the first
+  column to the right of the rectangle. `one`, `cse` and `plain` store
+  `=$A$1+0` as a dynamic array, legacy array or ordinary formula in D1.
+* `sum`, `max` and `count` aggregate the rectangle. `size` multiplies
+  ROWS by COLUMNS. `index` reads the first cell. `split` sums two
+  disjoint row bands and needs at least two rows. `once` sums in C1
+  and links the rest to C1. `unused` puts SUM in an untaken IF branch.
+  `literal` uses only the expected number in a formula.
+* `full` stores ones. `gap` omits the middle cell (zero-based index
+  floor(M/2) in row order). `zero` stores zero there instead.
+  `first` and `last` omit one end cell. `empty` omits every value.
+* `-kK` stacks drivers in consecutive rows. `-wW` specifies the number
+  of columns in the rectangle. Both default to 1. `-rR` moves the first
+  driver to row 257 + R. R ranges from 0 through the rectangle height.
+
+Use 4–4,096 readers and 2–131,072 slots. K is 1–256, W is 1–1,024
+and must divide M. N × M × K cannot exceed 33,554,432.
+
+## Dynamic reads beside fixed references
+
+[Measurements and commands](FOOTPRINT.md) · [Generator](footprint.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Footprint -Readers '64,4096' -Inputs '1,1024' -Runs 3 -Excel -Out target/footprint
+```
+
+One formula in B1 spills N rows. It combines a calculation over D and E
+with a separate term mentioning M cells in C. C contains ones. D holds
+the row number and E holds that number plus one. Every B result must be
+its row number plus A1 through the changes 1 → 2 → 1 → 2.
+
+Use comma-separated shapes of the form
+`method-list[-extra][-swap][-kK]`. For example,
+`offset-cells-before-swap-k64` cycles through 64 rows using OFFSET,
+switches columns when A1 changes and mentions D and E before the list.
+
+* `offset`, `indirect` and `index` use MAP on SEQUENCE(N) to read
+  one value per call. `fold` and `reduce` use REDUCE with OFFSET
+  and INDIRECT respectively. They add the total to SEQUENCE(N) and
+  subtract N × (N+1)/2. `identity` maps the row number to itself.
+  `direct` uses the entire D range at once.
+* `cells` puts C1 through CM as individual SUM arguments inside an
+  untaken IF branch, in groups of up to 128. `repeat` repeats C1
+  M times, `values` uses M ones and `band` uses one range. `sum`
+  and `total` evaluate the list and the range respectively and
+  subtract M.
+* `before` and `after` mention the full D and E rectangle in an
+  untaken SUM before or after the expression. `read` and `late`
+  actually sum it and subtract the known total. `beside` and
+  `wrong` use the empty F and G rectangle first, in the untaken
+  branch and the evaluated SUM respectively.
+* With `cells`, `atP` inserts D1 through EN as a single range argument
+  in the inactive list after P cell arguments, from 0 through M.
+  `headH` uses the same expression as `before` but stops the range at
+  row H, from 1 through N.
+* `-swap` reads D at A1 = 1 and E at A1 = 2, removing the extra one
+  before the final addition of A1. `-kK` cycles through the first
+  K rows, adjusting the result back to the running row number.
+  Neither option applies to `direct` or `identity`.
+
+N (`-Readers`) is 4–32,768. M (`-Inputs`) is 1–1,280. K is 1–N.
+N × M cannot exceed 33,554,432.
+
+## Discovering a link in a chain
+
+[Measurements and commands](LINKS.md) · [Generator](links.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Branches -Depth '512,1024,2048' -Chains 1 -Shapes 'link-wake-up-one1,link-skip-up-one1,link-wake-down-one1' -Threads 1 -Runs 3 -Excel -Out target/link-edit
+```
+
+Each chain has D formulas including one source `=ROW()+$A$1`. Its other
+formulas read the previous result and add the signed distance in rows.
+Every result in B must equal its row number plus A1 through 1 → 2 → 1 → 2.
+
+Use comma-separated shapes of the form
+`link-method-direction[-stride][-selection][-padP]`.
+
+* `up` starts at the bottom of each chain. `down` starts at the top.
+  `flip` starts at the top when A1 is 1 and at the bottom when A1 is
+  2. `back` reverses that choice. `-stride` interleaves the chains.
+* The selection chooses which links use the method. Count from 1 just
+  after the source, in the selected direction. Use `oneK` for position
+  K, `firstK` or `lastK` for a group at one end or `everyK` for
+  multiples of K. Other links use direct references. Omit the selection
+  to apply the method to every link.
+* `padP` adds P independent `=ROW()+$A$1` formulas after the chains.
+  They neither read the chains nor feed them.
+
+For a link to B8 the following methods obtain the number 8 + A1 before
+adding the signed distance.
+
+| Method | How it gets the number |
+| --- | --- |
+| direct, indirect, address | B8, INDIRECT of the text B8, or INDIRECT of ADDRESS(8,2) |
+| offset, anchor | OFFSET from A1 to B8 or OFFSET from B8 with zero displacement |
+| hint, decoy | INDIRECT, with B8 or C8 respectively in an IF branch taken only at A1 = 3 |
+| unused, same | Direct B8, with INDIRECT or B8 in that unused branch |
+| wake, sleep | Calculate 8 + A1 directly at A1 = 1 or 2 respectively. Otherwise use INDIRECT |
+| skip | Like wake with direct B8 in place of INDIRECT |
+| marked, beside | Like wake with B8 or C8 in an outer branch taken only at A1 = 3 |
+| route, switch | Change the target from A1 to B8 using INDIRECT or OFFSET. Add 8 when reading A1 |
+
+Use D (`-Depth`) from 2 to 8,192 and `-Chains` from 1 to 4,096.
+The chains must contain 4–16,384 formulas in total and stay at or below
+16,384 after padding. K is 1 to D−1. P is 1 to 9,999.
