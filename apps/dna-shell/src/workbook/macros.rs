@@ -108,11 +108,15 @@ impl MacroCard {
         let Some(approval) = review.approval.take() else {
             return;
         };
+        // The Run button goes with its approval. What the macro shows gives the keys back to the field.
+        if let Some(field) = self.field.get_untracked() {
+            let _ = field.focus();
+        }
         self.review.set(Some(review));
         self.busy.set(true);
         session.run_macro(approval, move |result| {
             self.busy.set(false);
-            // The Run button went away with its approval, and a message of the macro took the focus from it.
+            // The macro can have shown something that took the keys and is gone.
             if let Some(field) = self.field.get_untracked()
                 && leptos::prelude::document().active_element().is_none_or(|focused| focused.tag_name() == "BODY")
             {
