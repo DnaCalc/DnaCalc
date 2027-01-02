@@ -17,6 +17,14 @@ pub struct SplitField {
     pub as_date: bool,
 }
 
+/// Whether the cell shows data that the fields would take the place of: its own, or what an array formula or a what-if
+/// table puts there.
+fn shows_data(host: &crate::HostState, at: CellKey) -> bool {
+    let (model, engine) = (host.model(), &host.engine);
+    model.cell(at).is_some() || model.array_containing(at).is_some_and(|array| array.kind() == calc_doc_model::ArrayKind::Legacy) || model.definitions().data_table_containing(at).is_some()
+        || engine.spill_covering(at).or(engine.cached_array_covering(at)).is_some()
+}
+
 impl HostSession {
     /// The fields of the texts that the cells of `column` show, from `to` on. A field that would stand in a cell that
     /// holds something, other than the text it comes from, stops it unless `replace`.
@@ -58,7 +66,7 @@ impl HostSession {
                 .filter(|(_, read)| *read != SplitColumn::Skip);
             for (next, (field, read)) in (to.column()..).zip(kept) {
                 let at = CellKey::new(to.sheet(), row, next).map_err(|_| "The fields do not fit on the worksheet.")?;
-                if !replace && at != cell.at() && host.model().cell(at).is_some() {
+                if !replace && at != cell.at() && (shows_data(host, at)) {
                     return Err(SPLIT_REPLACES.into());
                 }
                 let date = match read {

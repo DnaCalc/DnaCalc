@@ -142,6 +142,15 @@ fn copied_areas(
     to: GridArea,
     transpose: bool,
 ) -> Result<Vec<GridArea>, CopyRefusal> {
+    placed_areas(source, shape, to, transpose).map(merge)
+}
+/// The same, with each copy apart from those beside it.
+fn placed_areas(
+    source: &[GridArea],
+    shape: &CopyShape,
+    to: GridArea,
+    transpose: bool,
+) -> Result<Vec<GridArea>, CopyRefusal> {
     let from = shape.compact();
     let mut clipped = source
         .iter()
@@ -191,7 +200,7 @@ fn copied_areas(
             }
         }
     }
-    Ok(merge(out))
+    Ok(out)
 }
 pub(crate) fn relocate(
     model: &ModelRoot,
@@ -349,8 +358,8 @@ fn placed_validation(rule: &Validation, (areas, texts): Part) -> Validation {
     rule
 }
 
-/// `edits`, a paste on `target` that skips the blank cells `skipped` of its source, with the rules, notes and links of
-/// those cells as they are.
+/// `edits`, a paste on `target` that skips the blank cells `skipped` of its source, with the rules, notes, links
+/// and sparklines of those cells as they are.
 pub(crate) fn keep_attached(host: &HostState, target: GridArea, skipped: &[GridArea], edits: &mut Vec<CellEdit>) -> Result<(), CopyRefusal> {
     let Some(on) = skipped.first().map(|area| area.sheet()) else { return Ok(()) };
     let skipped = merge(skipped.to_vec());
@@ -458,12 +467,16 @@ pub(crate) fn keep_attached(host: &HostState, target: GridArea, skipped: &[GridA
                 next.extend(links.drain(..).flat_map(|link| pasted(&link).into_iter().map(move |area| calc_doc_model::ReviewLink { area, ..link.clone() })));
                 *links = next;
             }
+            CellEdit::Sparklines { sheet, groups } if *sheet == on => {
+                crate::sparklines::keep_lines(host, on, groups, &|at| target.contains(at) && !skipped.iter().any(|area| area.contains(at)));
+            }
             _ => {}
         }
     }
     edits.retain(|edit| match edit {
         CellEdit::ReviewNotes { sheet, notes } if *sheet == on => notes != model.definitions().review_notes(on),
         CellEdit::ReviewLinks { sheet, links } if *sheet == on => links != model.definitions().review_links(on),
+        CellEdit::Sparklines { sheet, groups } if *sheet == on => groups != model.definitions().sparklines(on),
         CellEdit::ConditionalRules { sheet, rules } if *sheet == on => rules != model.definitions().conditional_rules(on),
         CellEdit::Validations { sheet, rules } if *sheet == on => rules != model.definitions().validations(on),
         _ => true,
@@ -838,9 +851,7 @@ pub(crate) fn append(
         if !cut {
             let own = source.same_lineage(host.model()).then_some(shape.bounds.sheet());
             let places = |at| copied_areas(&[GridArea::cell(at)], shape, to, transpose);
-            // One row copied to several leaves those that a filter hides.
-            let hidden = if !transpose && shape.bounds.row_count() == 1 { crate::paste::rows_left_out(host, to) } else { Default::default() };
-            if let Some(groups) = crate::sparklines::with_copies(host, own, to, &hidden, &places)? {
+            if let Some(groups) = crate::sparklines::with_copies(host, own, to, &places)? {
                 edits.push(CellEdit::Sparklines { sheet: to.sheet(), groups });
             }
         }
@@ -924,6 +935,9 @@ pub(crate) fn copy_sheet_notes(
 
 /// The hyperlinks of the copied cells come with everything else, and those of the cells beneath go (Excel 16.0.20729,
 /// 26 December 2026).
+/// The most hyperlinks that a paste makes on a worksheet.
+const MOST_LINKS: usize = 10_000;
+
 fn append_links(
     host: &HostState,
     source: &ModelRoot,
@@ -951,14 +965,25 @@ fn append_links(
             links.extend(left.into_iter().map(|area| calc_doc_model::ReviewLink { area, ..link.clone() }));
         }
         if sheet == to.sheet() {
-            for link in source.definitions().review_links(from.sheet()) {
-                // The cells there need their own element and relationship in the file.
-                let placed = copied_areas(&[link.area], shape, to, transpose)?.into_iter();
-                links.extend(placed.map(|area| calc_doc_model::ReviewLink { area, source: None, ..link.clone() }));
+            let most = before.len().max(MOST_LINKS);
+            // The cells there need their own element and relationship in the file.
+            let came = |placed: &dyn Fn(&GridArea) -> Result<Vec<GridArea>, CopyRefusal>| -> Result<Vec<_>, CopyRefusal> {
+                let mut came = Vec::new();
+                for link in source.definitions().review_links(from.sheet()) {
+                    came.extend(placed(&link.area)?.into_iter().map(|area| calc_doc_model::ReviewLink { area, source: None, ..link.clone() }));
+                }
+                Ok(came)
+            };
+            // Each copy is a link of its own, which goes alone when something else is pasted there. Only where that would
+            // be too many do those beside each other share one.
+            let mut copies = came(&|area| placed_areas(&[*area], shape, to, transpose))?;
+            if links.len() + copies.len() > most {
+                copies = came(&|area| copied_areas(&[*area], shape, to, transpose))?;
             }
+            links.extend(copies);
         }
         if links != before {
-            if links.len() > before.len().max(10_000) {
+            if links.len() > before.len().max(MOST_LINKS) {
                 return Err(refusal("This paste would leave too many hyperlinks"));
             }
             edits.push(CellEdit::ReviewLinks { sheet, links });
