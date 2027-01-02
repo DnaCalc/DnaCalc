@@ -66,15 +66,17 @@ impl calc_host::automation::AddinCommands for AskedCommands {
     }
 }
 
-/// What an add-in's function shows until its value comes, in Excel too.
-fn unanswered(session: &HostSession, cells: Vec<CellKey>) -> usize {
-    let shown = project(session, cells);
-    let waits = |cell: &&ProjectedCell| {
-        use calc_host::value::WorksheetErrorCode as Code;
-        matches!(cell.value(), ProjectedValue::Calculated { value, .. }
-            if matches!(value.core_ref(), calc_host::value::CoreRef::Error(Code::NA | Code::GettingData)))
-    };
-    shown.iter().filter(waits).count()
+/// How many cells and topics with live data have no answer yet. An add-in's function shows #N/A or #GETTING_DATA until its
+/// value comes, in Excel too, and a formula can catch that.
+fn unanswered(session: &HostSession, addins: &ApplicationAddins) -> usize {
+    use calc_host::value::{CoreRef, WorksheetErrorCode as Code};
+    let (mut cells, mut calls) = (0, std::collections::BTreeSet::new());
+    for cell in &project(session, addins.live_cells()) {
+        let ProjectedValue::Calculated { value, calculation, .. } = cell.value() else { continue };
+        cells += usize::from(matches!(value.core_ref(), CoreRef::Error(Code::NA | Code::GettingData)));
+        calls.extend(calculation.stamp().into_iter().flat_map(|stamp| stamp.reads.invocations.iter().map(|call| call.runtime)));
+    }
+    cells.max(addins.unanswered_topics(&calls))
 }
 
 /// Runs the calculation of the whole workbook to its end (`ForceAll`: every formula, as Excel's
@@ -93,6 +95,7 @@ fn settle(addins: &ApplicationAddins, wait: Option<Duration>, session: &mut Host
     if !addins.native_loaded() {
         return drain(session).map(|()| 0);
     }
+    addins.name_workbook(session);
     addins.hurry();
     let end = Instant::now() + wait.unwrap_or(Duration::from_secs(30));
     loop {
@@ -110,7 +113,7 @@ fn settle(addins: &ApplicationAddins, wait: Option<Duration>, session: &mut Host
         // Thousands of clocks always have news, and their cells may never all be answered at once.
         let late = Instant::now() >= end && calls.is_empty() && !session.has_pending_calculation();
         if (late || came.is_empty()) && (!calls.is_empty() || !session.has_pending_calculation()) {
-            let waiting = calls.len() + unanswered(session, addins.live_cells()).max(addins.unanswered_topics());
+            let waiting = calls.len() + unanswered(session, addins);
             addins.tell_calculations(|| session.take_calculation_endings());
             if waiting == 0 || Instant::now() >= end {
                 return Ok(waiting);

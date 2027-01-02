@@ -208,6 +208,19 @@ fn two_cells_on_one_topic_make_one_connect_data_call() {
     RtdService::close(&client).unwrap();
 }
 
+/// Native-only: the topic has a value, as with Excel-DNA's server, but its function still gives #N/A.
+#[test]
+fn a_topic_waits_as_long_as_its_function_gives_no_answer() {
+    let (client, _) = fixture_client();
+    let caller = cell(1);
+    let topic = client.subscribe(caller, &fixture_topic("slow")).unwrap();
+    client.finish_call(PROVIDER, caller, 100, &[], &[topic], &[topic], true).unwrap();
+    assert_eq!(client.unanswered(&BTreeSet::from([100])), 1);
+    client.finish_call(PROVIDER, caller, 101, &[], &[topic], &[topic], false).unwrap();
+    assert_eq!(client.unanswered(&BTreeSet::from([101])), 0);
+    RtdService::close(&client).unwrap();
+}
+
 /// Native-only: observes the server calls across a completed call and its replacement.
 #[test]
 fn completed_call_defers_disconnect_until_replacement_can_connect() {
@@ -216,7 +229,7 @@ fn completed_call_defers_disconnect_until_replacement_can_connect() {
     let caller = cell(1);
     let old = client.subscribe(caller, &fixture_topic("old")).unwrap();
     client
-        .finish_call(PROVIDER, caller, 100, &[], &[], &[])
+        .finish_call(PROVIDER, caller, 100, &[], &[], &[], false)
         .unwrap();
     client
         .reconcile_evaluation(&providers, caller, &BTreeSet::from([100]))
@@ -249,10 +262,10 @@ fn cached_replacement_renews_one_signal_for_main_and_dependent_reads() {
         old
     );
     client
-        .finish_call(PROVIDER, main, 100, &arguments, &[], &[old])
+        .finish_call(PROVIDER, main, 100, &arguments, &[], &[old], false)
         .unwrap();
     client
-        .finish_call(PROVIDER, dependent, 101, &arguments, &[], &[old])
+        .finish_call(PROVIDER, dependent, 101, &arguments, &[], &[old], false)
         .unwrap();
     client
         .reconcile_evaluation(&providers, main, &BTreeSet::from([100]))
@@ -307,10 +320,10 @@ fn cached_replacement_renews_one_signal_for_main_and_dependent_reads() {
     }
     // Only these successful replacement calls can be used by the next edit.
     client
-        .finish_call(PROVIDER, main, 102, &arguments, &[], &renewed)
+        .finish_call(PROVIDER, main, 102, &arguments, &[], &renewed, false)
         .unwrap();
     client
-        .finish_call(PROVIDER, dependent, 103, &arguments, &[], &renewed)
+        .finish_call(PROVIDER, dependent, 103, &arguments, &[], &renewed, false)
         .unwrap();
     client.finish_replacement(&providers, main).unwrap();
     client.finish_replacement(&providers, dependent).unwrap();
@@ -349,7 +362,7 @@ fn cached_reads_survive_disconnect_but_not_unrenewable_retirement() {
     let topic = client.subscribe(caller, &fixture_topic("cached")).unwrap();
     assert_eq!(client.poll().unwrap().len(), 1);
     client
-        .finish_call(PROVIDER, caller, 100, &arguments, &[], &[topic])
+        .finish_call(PROVIDER, caller, 100, &arguments, &[], &[topic], false)
         .unwrap();
     client
         .reconcile_evaluation(&providers, caller, &BTreeSet::from([100]))
@@ -395,7 +408,7 @@ fn cached_call_keys_preserve_number_bits_and_refuse_reference_recovery() {
     ))];
     let topic = client.subscribe(caller, &fixture_topic("cached")).unwrap();
     client
-        .finish_call(PROVIDER, caller, 100, &arguments, &[topic], &[topic])
+        .finish_call(PROVIDER, caller, 100, &arguments, &[topic], &[topic], false)
         .unwrap();
     assert!(
         client
@@ -427,7 +440,7 @@ fn first_cache_only_sibling_keeps_the_observed_input() {
     assert_eq!(observed[0].value, CalcValue::number(11.));
     assert_eq!(client.initial_value(&shared, id), None);
     client
-        .finish_call(PROVIDER, main, 100, &arguments, &[id], &[id])
+        .finish_call(PROVIDER, main, 100, &arguments, &[id], &[id], false)
         .unwrap();
     assert_eq!(
         client
@@ -442,7 +455,7 @@ fn first_cache_only_sibling_keeps_the_observed_input() {
             .is_empty()
     );
     client
-        .finish_call(PROVIDER, sibling, 101, &arguments, &[], &[id])
+        .finish_call(PROVIDER, sibling, 101, &arguments, &[], &[id], false)
         .unwrap();
     let providers = BTreeSet::from([PROVIDER]);
     client
