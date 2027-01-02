@@ -21,8 +21,9 @@ See the measurements and reproduction commands for
 [looking up worksheets](TABS.md),
 [working days and holidays](CALENDAR.md),
 [matching text with SEARCH and FIND](TEXTSCAN.md),
-[What-If Analysis data tables](TRIALS.md) and
-[structured references in Excel tables](RECORDS.md).
+[What-If Analysis data tables](TRIALS.md),
+[structured references in Excel tables](RECORDS.md) and
+[extracting characters from shared text](EXTRACT.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -1331,3 +1332,49 @@ answers. Spill methods take neither suffix.
 
 Use 4–8,192 results and 1–4,096 headings. Limit split to 256 headings.
 Keep N × M at most 1,048,576 or 262,144 for early and late.
+
+## Extracting characters from shared text
+
+[Results and commands](EXTRACT.md) · [Generator](extract.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Extract -Shapes 'head-vector-v2,tail-vector-v2,tail-vector-v1,tail-once-v2' -Readers '16,256' -Inputs '512,16384' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -Extract -Shapes 'walk-vector-v2,back-vector-v2,walk-cells-v2' -Readers '64,512' -Inputs '1024,8192' -Runs 3 -Excel
+```
+
+Use `operation-form-version` with an optional suffix. N (`-Readers`)
+counts B results and M (`-Inputs`) counts UTF-16 units in C1. Use
+4–16,384 results and 8–32,767 units. Keep N × M at most 33,554,432.
+A1 goes from 1 to 2, back to 1 and again to 2. Each result must
+equal its row plus A1. The default text starts with AB and ends
+with BA so that CODE of the selected letter minus 64 returns A1.
+
+| Operation | What changes |
+| --- | --- |
+| head, tail | MID reads one character at A1 from the start or end |
+| left, right | Take A1 characters, then read the innermost letter |
+| short | LEN of the last A1 − 1 characters, plus one |
+| empty, past | MID takes zero characters near the end or one beyond it. Require length zero |
+| len | Subtract the known length from LEN and add A1 |
+| midb, rightb, lenb | ASCII controls using the B variants of tail, right and len |
+| atK | MID at A1 plus the nearest even offset at or below K percent of M − 2. Use integer K from 0 through 100 |
+| walk, back | MID moves forward or backward by one position per row, wrapping after M − 1 positions |
+
+The last three position selectors use alternating AB. For walk and back,
+the formula adjusts for the parity of the offset. `cells` uses individual
+formulas with ROW(). `map` uses one MAP over SEQUENCE. `vector` passes
+an array of positions or counts to the function by adding zero times
+SEQUENCE to A1. `once` evaluates one scalar expression and adds SEQUENCE.
+Use walk and back without once, and len and lenb without vector.
+
+`v1` omits the workbook version extension. `v2` sets CompatibilityVersion
+2. The Excel run checks the opened version. Optional suffixes change C1.
+
+* `wide`, `single` and `pair` replace the ASCII padding with U+4E2D,
+  one U+1F600 plus ASCII, or as many U+1F600 as fit plus any leftover
+  ASCII. Each supplementary character takes two UTF-16 units. Adjust
+  LEN and MID expectations for the workbook version.
+* `live` makes C1 a formula that changes both end letters with A1.
+  B reads only C1. Use with head, tail, left or right and omit vector.
+
+Use the B variants, atK, walk and back without suffixes.
