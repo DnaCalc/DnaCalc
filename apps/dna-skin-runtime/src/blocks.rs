@@ -805,7 +805,7 @@ mod tests {
             assert_eq!(found, Vec::<String>::new(), "{}", spec.id);
             seen += 1;
         }
-        assert_eq!(seen, 12);
+        assert_eq!(seen, 13);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
