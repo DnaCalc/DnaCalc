@@ -6,14 +6,16 @@ On 1 January 2027 all 87 questions rechecked for the 14 repaired reports agreed 
 
 The same Excel build and region gave fresh answers on 1 January for five more reports. All 40 questions agreed on `39b468ae3` after `6d0093030` repaired TEXTJOIN, TEXTSPLIT and PROB and `78360eb7a` repaired the single filter and the options in cells. The separate GROUPBY filter decision still accounts for six differences in nine questions.
 
+On 2 January all 49 questions for five more reports agreed on `2a5ce9b755` with Excel for Windows 16.0.20729.20116, en-ZA. The repairs cover table labels, errors before a blank, local names and Arabic number signs in `5a700aa8f2`, and the default result of SWITCH in `95188811ad`.
+
 | State | What goes wrong | Function | Commit |
 |---|---|---|---|
-| Open | [A case-sensitive total loses both sales](table-labels.md) when two products share a region spelled in different cases | GROUPBY | `9238130ec4` |
-| Open | [An open order gets a fee of 25 instead of zero](switch-default.md) when the default returns a computed blank | SWITCH | `7a035371fb` |
-| Open | [A forecast check gives #VALUE! instead of zero](earlier-error.md) when a blank hides an earlier #N/A | SUMXMY2, CORREL, PEARSON, SLOPE, PROB | `69c9f7cb8` |
-| Open | [A check flags two copies of the same formula as different](let-names.md) when the spelling of a local name changes case | FORMULATEXT, LET, LAMBDA | `1006b0a3f0` |
-| Open | [A text split loses a column](prepend-symbol.md) when an Arabic number sign comes before © | REGEXEXTRACT, REGEXTEST | `9238130ec4` |
 | [By design](../../user/steady-answers.md#groupby-with-a-filter-run-several-times) | [A report shows East twice](group-filter-options.md) when two total settings share a filter | GROUPBY | `590d9a79f` |
+| Repaired | [A case-sensitive total loses both sales](table-labels.md) when two products share a region spelled in different cases | GROUPBY | `9238130ec4` |
+| Repaired | [An open order gets a fee of 25 instead of zero](switch-default.md) when the default returns a computed blank | SWITCH | `7a035371fb` |
+| Repaired | [A forecast check gives #VALUE! instead of zero](earlier-error.md) when a blank hides an earlier #N/A | SUMXMY2, CORREL, PEARSON, SLOPE, PROB | `69c9f7cb8` |
+| Repaired | [A check flags two copies of the same formula as different](let-names.md) when the spelling of a local name changes case | FORMULATEXT, LET, LAMBDA | `1006b0a3f0` |
+| Repaired | [A text split loses a column](prepend-symbol.md) when an Arabic number sign comes before © | REGEXEXTRACT, REGEXTEST | `9238130ec4` |
 | Repaired | [Two sales count for 40 instead of zero](two-fields-one-flag.md) when a two-field summary uses one filter cell | GROUPBY | `590d9a79f` |
 | Repaired | [A total doubles from 20 to 40](options-from-cells.md) when two cells supply the options | TRIMRANGE, GROUPBY | `782a3f6b5` |
 | Repaired | [A sale worth 12 drops out of a total](join-missing-flag.md) when the argument for ignoring empty cells is left out | TEXTJOIN | `782a3f6b5` |
