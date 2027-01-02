@@ -1507,6 +1507,17 @@ fn apply(
     Ok(())
 }
 
+/// `groups`, the sparklines of the worksheet `on` after a paste, with those of the cells that it leaves alone as they are.
+pub(crate) fn keep_lines(host: &HostState, on: SheetId, groups: &mut Vec<SparklineGroup>, pasted: &dyn Fn(CellKey) -> bool) {
+    let under = |line: &calc_doc_model::Sparkline| cell_of(host, on, line).is_some_and(pasted);
+    let mut next = host.model().definitions().sparklines(on).to_vec();
+    next.iter_mut().for_each(|group| group.sparklines.retain(|line| !under(line)));
+    groups.iter_mut().for_each(|group| group.sparklines.retain(under));
+    next.append(groups);
+    next.retain(|group| !group.sparklines.is_empty());
+    *groups = next;
+}
+
 /// The sparkline groups of the sheet that `to` is on with those of the copied cells, whose data moves along as the cells of a
 /// formula do. Each group gives one of its own for the copies. A cell without a sparkline takes away the one under it (Excel
 /// 16.0.20729, 1 January 2027). `None` when nothing changes.
@@ -1517,7 +1528,6 @@ pub(crate) fn with_copies(
     host: &HostState,
     from: Option<SheetId>,
     target: GridArea,
-    hidden: &std::collections::HashSet<u32>,
     places: &dyn Fn(CellKey) -> Result<Vec<GridArea>, crate::CopyRefusal>,
 ) -> Result<Option<Vec<SparklineGroup>>, crate::CopyRefusal> {
     let definitions = host.model().definitions();
@@ -1530,9 +1540,6 @@ pub(crate) fn with_copies(
             let data = host.sparkline_formula(from, &line.cell, &line.data);
             for area in places(at)? {
                 for (row, column) in (area.first().row()..=area.last().row()).flat_map(|row| (area.first().column()..=area.last().column()).map(move |column| (row, column))) {
-                    if hidden.contains(&row) {
-                        continue;
-                    }
                     let copy = CellKey::new(to, row, column).expect("a cell of the destination");
                     let moved = crate::copy_metadata::relocate(host.model(), &data, at, copy).ok()
                         .and_then(|text| match host.resolve_reference_text(copy, &text) {
@@ -1549,7 +1556,7 @@ pub(crate) fn with_copies(
             copies.push((lines, group));
         }
     }
-    let under = |line: &calc_doc_model::Sparkline| cell_of(host, to, line).is_some_and(|at| target.contains(at) && !hidden.contains(&at.row()));
+    let under = |line: &calc_doc_model::Sparkline| cell_of(host, to, line).is_some_and(|at| target.contains(at));
     if copies.is_empty() && !definitions.sparklines(to).iter().flat_map(|group| &group.sparklines).any(under) {
         return Ok(None);
     }

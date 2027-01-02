@@ -450,6 +450,16 @@ pub(crate) fn prepare_image(
     let mut unmarked = BTreeSet::new();
     let mut spills = BTreeMap::new();
     let definitions = model.definitions();
+    // The cells that an array formula without a value fills now. What the file says there is from before, and a cell that
+    // has got an entry of its own since would be read as a part of the array.
+    let fills = |at: CellKey| {
+        let array = definitions.array(at)?;
+        Some(match (engine.spill(at), array.kind()) {
+            (Some(spill), _) => spill.area(),
+            (None, calc_doc_model::ArrayKind::Legacy) => array.area(),
+            (None, calc_doc_model::ArrayKind::Dynamic { .. }) => GridArea::cell(at),
+        })
+    };
     for sheet in model.sheets() {
         for (at, input) in model.sheet_cells(sheet.id()).into_iter().flatten() {
             if !matches!(input, CellInput::Formula(_)) {
@@ -525,14 +535,17 @@ pub(crate) fn prepare_image(
                 // Under Manual calculation the file gets the cells an array shows, too.
                 if cache_policy != SaveCachePolicy::PreservePermittedCaches || engine.permitted_cache(at).is_none() {
                     left_out.insert(at);
+                    spills.extend(fills(at).map(|area| (at, area)));
                     continue;
                 }
                 dirty_caches.insert(at);
             }
             let Some(FormulaResult::Calculated { value, .. }) = engine.result(at) else {
+                spills.extend(fills(at).map(|area| (at, area)));
                 continue;
             };
             let Some(cached_value) = cached(value) else {
+                spills.extend(fills(at).map(|area| (at, area)));
                 continue;
             };
             values.insert(at, cached_value);

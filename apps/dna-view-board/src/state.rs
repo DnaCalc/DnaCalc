@@ -258,6 +258,12 @@ pub(crate) fn drawn(session: Session, state: State, list: &str) -> Option<Settin
     BOARDS.open(session).into_iter().chain(BOARDS.documents(session)).find_map(|doc| read(session, state, doc)?.1.boards.remove(list))
 }
 
+/// How the open board draws this list, as this answer about the workbook's views has it.
+pub(crate) fn held(session: Session, part: &calc_skin::Answer<calc_skin::query::ViewPartFacts>, list: &str) -> Option<Setting> {
+    let board: Board = serde_json::from_value(untrack(|| BOARDS.open_in(session, part))?.body.clone()).ok()?;
+    board.boards.get(list).cloned()
+}
+
 fn read(session: Session, state: State, doc: calc_skin::query::ViewDocumentFacts) -> Option<(DocId, Board)> {
     let board: Board = serde_json::from_value(doc.body).ok()?;
     if board.stands.is_empty() && board.heads.is_empty() && board.boards.values().all(|setting| setting.figures.is_empty()) {

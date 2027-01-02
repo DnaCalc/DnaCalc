@@ -3916,6 +3916,13 @@ impl HostSession {
             }
             (Err(refusal), _) => return Err(IntentError::Entry(refusal)),
         };
+        // What was shown and is entered as it was stays the formula that it was: the text shows the @ of an ordinary
+        // formula and the name of a linked file, and read again it could be another one. The other cells get that formula
+        // for their own place, as they do any other.
+        let entry = match text {
+            Some(text) if person && matches!(entry, Some(CellInput::Formula(_) | CellInput::Text(_))) => self.host.as_shown(origin, text).or(entry),
+            _ => entry,
+        };
         for area in areas {
             for at in cells_of(Some(*area)).filter(|at| seen.insert(*at)) {
                 let input = match &entry {
@@ -3928,12 +3935,6 @@ impl HostSession {
                     other => other.clone(),
                 };
                 let input = half(at).or(input);
-                // What was shown and is entered as it was stays the formula that it was: the text shows the @ of an
-                // ordinary formula and the name of a linked file, and read again it could be another one.
-                let input = match text {
-                    Some(text) if person && matches!(input, Some(CellInput::Formula(_) | CellInput::Text(_))) => self.host.as_shown(at, text).or(input),
-                    _ => input,
-                };
                 // A cell formatted as text (`@`) keeps what is typed as text, a formula's or a
                 // number's spelling too (Excel 16.0.20527, 2026-11-16, Touchstone sheet cases:
                 // =GROUPBY(...) entered over a text cell reads back as its own text). An entry

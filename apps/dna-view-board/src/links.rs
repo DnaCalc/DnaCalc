@@ -6,7 +6,7 @@ use crate::model::{self, Axis, Card, Kind, Source, constant};
 use crate::sources::{Asked, BUDGET, Locks};
 use crate::edits;
 use calc_skin::grid::{Area, Key};
-use calc_skin::{Change, Interest, query};
+use calc_skin::{Change, Interest, ModelChange, RawValue, query};
 use dna_kit::changes::{enter, submit, told};
 use dna_kit::{Live, Session};
 use leptos::prelude::*;
@@ -122,12 +122,12 @@ pub(crate) fn own_value(source: &Source, column: usize) -> String {
 pub(crate) fn figure(source: &Source, link: &Link, sum: Option<usize>) -> (String, String) {
     let (theirs, own) = (link.list.reads(link.column), own_value(source, link.own));
     let label = sum.map_or_else(|| link.list.name.clone(), |column| link.list.columns[column].clone());
-    // A name for a list is no range for SUMIFS once its headers are taken off.
-    let formula = match (sum.map(|column| link.list.reads(column)), link.list.kind) {
-        (Some(sum), Kind::Named) => format!("=SUM(IF({theirs}={own},{sum},0))"),
-        (None, Kind::Named) => format!("=SUM(--({theirs}={own}))"),
-        (Some(sum), _) => format!("=SUMIFS({sum},{theirs},{own})"),
-        (None, _) => format!("=COUNTIFS({theirs},{own})"),
+    // SUMIFS and COUNTIFS would read a value with * or ? in it as a pattern, and "007" as the number 7. The rows are the
+    // ones that the Row panel shows, also where a cell there holds an error.
+    let same = format!("IFERROR({theirs}={own},FALSE)");
+    let formula = match sum.map(|column| link.list.reads(column)) {
+        Some(sum) => format!("=SUM(FILTER({sum},{same},0))"),
+        None => format!("=SUM(--{same})"),
     };
     (label, formula)
 }
@@ -223,7 +223,11 @@ fn belonging(session: Session, place: Memo<Option<(Source, u32)>>, link: Memo<Op
     let entry = Memo::new(move |_| {
         let at = place.get().zip(link.get()).map(|((source, row), link)| source.cell(row, link.own));
         match key.at(at.map(|at| query::Cells { interest: Interest::Area(Area(at, at)) })) {
-            Live::Ready(answer) => answer.body.cells.first().map(|cell| (cell.text.clone(), if cell.input.starts_with('=') { cell.text.clone() } else { cell.input.clone() })),
+            // What a formula gives goes in as the value that it is: the text "007" typed again would be the number 7.
+            Live::Ready(answer) => answer.body.cells.first().map(|cell| {
+                let value = cell.input.starts_with('=').then(|| cell.shown.value.clone()).filter(|value| !matches!(value, RawValue::Other { .. } | RawValue::Blank));
+                (cell.text.clone(), value.ok_or_else(|| cell.input.clone()))
+            }),
             _ => None,
         }
     });
@@ -244,12 +248,18 @@ fn belonging(session: Session, place: Memo<Option<(Source, u32)>>, link: Memo<Op
         let (Some(link), Some((_, entry)), Some((free, blocked))) = (link.get_untracked(), entry.get_untracked(), room.get_untracked()) else { return };
         let done = edits::row_under(&link.list, free, blocked).and_then(|(row, changes)| {
             let mut changes: Vec<Change> = changes.into_iter().map(Change::Model).collect();
-            changes.push(enter(link.list.cell(row, link.column), entry));
+            let at = link.list.cell(row, link.column);
+            changes.push(match entry {
+                Ok(value) => Change::Model(ModelChange::EnterLiteral { at, areas: vec![Area(at, at)], value }),
+                Err(typed) => enter(at, typed),
+            });
             let to = link.list.cell(row, usize::from(link.column == 0 && link.list.columns.len() > 1));
             submit(session, &format!("Add to {}", link.list.name), changes, move || go(to))
         });
         told(session, done);
     };
+    #[cfg(test)]
+    visited::capture(open, name, add, found);
     move || link.get().map(|link| {
         let columns: Vec<usize> = (0..link.list.columns.len().min(model::COLUMNS)).filter(|column| *column != link.column).take(3).collect();
         let heads = columns.iter().map(|column| view! { <th>{link.list.columns[*column].clone()}</th> }).collect_view();
@@ -298,3 +308,6 @@ pub(crate) fn groups(reading: crate::reading::Reading, across: bool) -> Memo<Opt
     }))
 }
 
+#[cfg(test)]
+#[path = "reviewed_visits.rs"]
+mod visited;

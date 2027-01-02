@@ -135,6 +135,7 @@ For this, the two columns need the same header or mostly the same values, and th
 
 **In Excel too.** The formula of a figure belongs to the board, and Excel doesn't show it. If a figure on the cards is of use in the worksheet,
 press **To table** beside it: the formula becomes a new column of the table, and the card shows that column.
+Every row reads the same other cells as the cards did; only `[@Column]` changes with the row.
 
 Good to know:
 

@@ -6,9 +6,9 @@ use crate::reading::Drawn;
 use crate::sources::BUDGET;
 use crate::state::State;
 use calc_skin::grid::{Area, Key};
-use calc_skin::{Change, FillDirection, ModelChange, TableEdit, TableShift, ValidationAllow, ValidationRule, query};
+use calc_skin::{Answer, Change, FillDirection, ModelChange, TableEdit, TableShift, ValidationAllow, ValidationRule, query};
 use dna_kit::Session;
-use dna_kit::changes::{enter, literal, submit, told};
+use dna_kit::changes::{enter, in_turn, literal, once_shown, submit, told};
 use leptos::prelude::{GetValue, Set, SetValue, WithUntracked, untrack};
 
 /// A value of a lane or a band entered in a cell, exactly as the other rows have it.
@@ -119,8 +119,9 @@ pub(crate) fn row_under(source: &Source, free: Option<u32>, blocked: bool) -> Re
     })
 }
 
-/// Writes a formula as a new column at the end of the table, so that Excel shows it too.
-pub(crate) fn add_column(session: Session, source: &Source, name: &str, formula: &str, then: impl FnOnce(String) + 'static) -> Result<(), String> {
+/// Writes a formula as a new column at the end of the table, so that Excel shows it too. `formula` says it once the
+/// column is there, by where the kept references of the board stand then.
+pub(crate) fn add_column(session: Session, source: &Source, name: &str, formula: impl FnOnce(Option<&Answer<query::ViewPartFacts>>) -> String + 'static, then: impl FnOnce(String) + 'static) -> Result<(), String> {
     let body = source.body().filter(|_| source.kind == Kind::Table).ok_or("Only an Excel table gets a new column here.")?;
     let (from, mut name, mut number) = (name.trim(), name.trim().to_owned(), 2);
     while source.column(&name).is_some() || name.is_empty() {
@@ -130,14 +131,19 @@ pub(crate) fn add_column(session: Session, source: &Source, name: &str, formula:
     let called = name.clone();
     let (at, column) = (source.cell(body.1.2, source.columns.len() - 1), source.columns.len());
     let first = source.cell(body.0.2, column);
-    let mut batches = vec![
-        vec![Change::Model(ModelChange::ShiftTable { selected: Area(at, at), shift: TableShift::ColumnRight })],
-        vec![enter(source.cell(source.area.0.2, column), name), enter(first, formula)],
-    ];
-    if source.rows() > 1 {
-        batches.push(vec![Change::Model(ModelChange::FillRange { selected: Area(first, source.cell(body.1.2, column)), direction: FillDirection::Down })]);
-    }
-    dna_kit::changes::in_turn(session, "New column", batches, Box::new(move || then(called)))
+    let (heading, filled, more) = (source.cell(source.area.0.2, column), Area(first, source.cell(body.1.2, column)), source.rows() > 1);
+    let shift = Change::Model(ModelChange::ShiftTable { selected: Area(at, at), shift: TableShift::ColumnRight });
+    submit(session, "New column", vec![shift], once_shown(session, move || {
+        session.ask_once_with_budget(query::ViewPartOf, crate::sources::BUDGET, move |part| {
+            let formula = formula(part.ok().as_ref());
+            let mut batches = vec![vec![enter(heading, name), enter(first, formula)]];
+            if more {
+                batches.push(vec![Change::Model(ModelChange::FillRange { selected: filled, direction: FillDirection::Down })]);
+            }
+            told(session, in_turn(session, "New column", batches, Box::new(move || then(called))));
+        });
+        Ok(())
+    }))
 }
 
 /// Adds a card with this title under the last row of the list.

@@ -1,5 +1,6 @@
 //! What the reviewer of docs/reviews/codex found in the formula bar and in Function Arguments on 2 January 2027, with the
-//! reviewer's own cases: selected-name.md, previewed-argument.md, applied-name.md, name-box.md, pasted-name.md, bar-name.md and filter-heading.md.
+//! reviewer's own cases: selected-name.md, previewed-argument.md, applied-name.md, name-box.md, pasted-name.md, bar-name.md, filter-heading.md, enter-rows.md
+//! and point-column.md.
 #![cfg(not(target_arch = "wasm32"))]
 
 use calc_skin::{
@@ -641,4 +642,174 @@ fn filter_heading() {
         }
     }
     assert!(differences.is_empty(), "{differences:?}");
+}
+
+/// The review's enter-rows.md.
+#[test]
+fn control_enter_relocates_what_the_cell_shows() {
+    use calc_skin::{Interest, Operation, Provenance, SelectionCause, SourceRef, WorkbookPort,
+        grid::Area, query::{Cells, Query}};
+    use dna_kit::{Focus, changes::{enter, submit}};
+    let mut wrong = Vec::new();
+    for equal in [false, true] {
+        for mode in ["empty", "plus zero", "same"] {
+            let p = page::Page::open();
+            let s = p.session;
+            let [a1, a2, b1, b2, c1, c2, total] = [(1,1), (2,1), (1,2), (2,2), (1,3), (2,3), (1,4)]
+                .map(|(r,c)| p.at(r,c));
+            let formula = "=A1+@B:B";
+            let mut data = vec![enter(a1, "11"), enter(a2, if equal { "11" } else { "29" }),
+                enter(b1, "3"), enter(b2, "7"), enter(total, "=SUM(C1:C2)")];
+            if mode != "empty" { data.push(enter(c2, formula)); }
+            submit(s, "Bird counts", data, || {}).unwrap();
+            p.settle();
+            let read = || {
+                let q = Cells { interest: Interest::Area(Area(c1, p.at(2, 4))) };
+                let cells = Cells::decode(p.port.ask(q.request(), page::BUDGET).unwrap()).unwrap().body.cells;
+                [c1, c2, total].map(|at| {
+                    let Some(cell) = cells.iter().find(|c| c.at == at) else { return (String::new(), None) };
+                    if cell.input.is_empty() { return (String::new(), None) }
+                    assert!(matches!(cell.shown.provenance, Provenance::Calculated { .. }));
+                    (cell.input.clone(), Some(cell.shown.value.display().parse::<u32>().unwrap()))
+                })
+            };
+            let before = read();
+            assert_eq!(before[0].1, None);
+            assert_eq!(before[1].1, (mode != "empty").then_some(18));
+            let press = |key| { assert!(p.press(key, Focus::Stage)); p.settle(); };
+            s.select_cell(c1);
+            p.settle();
+            press("Shift+ArrowDown");
+            assert_eq!(s.active(), Some(c1));
+            assert_eq!(s.selection().unwrap().target, SourceRef::Cells { sheet: p.sheet, areas: vec![Area(c1, c2)] });
+            let revision = s.stamp().unwrap().model.0;
+            press("=");
+            let suffix = if mode == "plus zero" { "+0" } else { "" };
+            s.edit_text(format!("{formula}{suffix}"));
+            assert!(p.press("Ctrl+Enter", Focus::Editor));
+            p.settle();
+            assert_eq!(s.stamp().unwrap().model.0, revision + 1);
+            let after = read();
+            press("Ctrl+z");
+            assert_eq!(read(), before);
+            press("Ctrl+y");
+            assert_eq!(read(), after);
+            let reopen = || {
+                let bytes = p.host.with_session(SelectionCause::Open, |book| {
+                    let mut bytes = vec![];
+                    book.save_copy(&Default::default(), &mut bytes).unwrap();
+                    bytes
+                });
+                s.open("Birds.xlsx".into(), bytes);
+                p.settle();
+                p.port.run(Operation::CalculateFull).unwrap();
+                p.settle();
+            };
+            reopen();
+            assert_eq!(read(), after);
+            submit(s, "Update second count", vec![enter(a2, "47")], || {}).unwrap();
+            p.settle();
+            let changed = read();
+            reopen();
+            assert_eq!(read(), changed);
+            let expected = if equal { 18 } else { 36 };
+            let second = format!("=A2+@B:B{suffix}");
+            println!("{mode}, equal inputs {equal}: {after:?} then {changed:?}");
+            if after[1].0 != second || after.each_ref().map(|c| c.1) != [14, expected, 14 + expected].map(Some)
+                || changed[1].0 != second || changed.each_ref().map(|c| c.1) != [14, 54, 68].map(Some) {
+                wrong.push((mode, equal));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "Ctrl+Enter did not relocate A1 to A2: {wrong:?}");
+}
+
+/// The review's point-column.md.
+#[test]
+fn pointing_keeps_the_spaces_of_a_heading() {
+    use calc_skin::{Change, Interest, InventoryItem, InventoryKind, ModelChange, Operation, Provenance,
+        SelectionCause, WorkbookPort, grid::Area, query::{Cells, Inventory, Query}};
+    use dna_formula_ui::{editor::pointed_table_reference, formula_field::{FormulaAssist, PointedCellReference}};
+    use dna_kit::changes::{enter, submit};
+    use leptos::prelude::*;
+    let _ = any_spawner::Executor::init_futures_executor();
+    let mut differences = Vec::new();
+    for (heading, names) in [("Other", true), ("Count ", false), ("Count ", true), (" Count", true)] {
+        let p = page::Page::open();
+        let s = p.session;
+        let k = |r, c| p.at(r, c);
+        let edit = |changes| {
+            submit(s, "Survey", changes, || {}).unwrap();
+            p.settle();
+        };
+        edit(vec![enter(k(1,1), "Count"), enter(k(1,2), heading), enter(k(1,3), "Seen"),
+                  enter(k(2,1), "11"), enter(k(2,2), "11")]);
+        edit(vec![Change::Model(ModelChange::CreateTable {
+            selected: Area(k(1,1), k(2,3)), headers: true, style: None, name: Some("Birds".into()),
+        })]);
+        let q = Inventory { kinds: vec![InventoryKind::Tables, InventoryKind::NamedRanges] };
+        let tables: Vec<_> = Inventory::decode(p.port.ask(q.request(), page::BUDGET).unwrap()).unwrap()
+            .body.into_iter().filter_map(|item| match item { InventoryItem::Table(t) => Some(t), _ => None }).collect();
+        assert_eq!(tables[0].columns, ["Count", heading, "Seen"]);
+        let control = format!("=SUM(Birds[[{heading}]])");
+        edit(vec![enter(k(1,6), control)]);
+
+        let at = k(2,3);
+        s.select_cell(at);
+        p.settle();
+        s.begin_edit(at, Some("=".into()));
+        let text = RwSignal::new(String::new());
+        let editor = FormulaAssist::new(text);
+        editor.enable_worksheet_pointing_while(|| (2,3), Signal::derive(|| true), Signal::derive(|| true),
+            move || s.start_pointing_from_draft());
+        if names {
+            editor.set_pointing_cell_range(move |(r,c,y,x), _| {
+                let area = Area(calc_skin::grid::Key(at.0,at.1,r,c), calc_skin::grid::Key(at.0,at.1,y,x));
+                pointed_table_reference(at, area, &tables).map(PointedCellReference::Table)
+            });
+        }
+        editor.place("=".into(), 1);
+        assert!(editor.point_arrow("ArrowLeft", false));
+        assert_eq!(editor.pointed_cells(), Some((2,2,2,2)));
+        let draft = text.get_untracked();
+        s.edit_completed_text(draft.clone());
+        s.commit_edit();
+        p.settle();
+        let read = |a: &str, b: &str| {
+            let q = Cells { interest: Interest::Area(Area(k(1,1), k(2,6))) };
+            let cells = Cells::decode(p.port.ask(q.request(), page::BUDGET).unwrap()).unwrap().body.cells;
+            let cell = |r,c| cells.iter().find(|x| x.at == k(r,c)).unwrap();
+            assert_eq!(cell(2,1).shown.value.display(), a);
+            assert_eq!(cell(2,2).shown.value.display(), b);
+            for c in [cell(2,3), cell(1,6)] {
+                assert!(matches!(c.shown.provenance, Provenance::Calculated { .. }));
+            }
+            assert_eq!(cell(1,6).shown.value.display(), b);
+            cell(2,3).shown.value.display().to_string()
+        };
+        assert_eq!(read("11", "11"), "11");
+        edit(vec![enter(k(2,1), "29")]);
+        let changed = read("29", "11");
+        p.port.run(Operation::Undo).unwrap();
+        p.settle();
+        assert_eq!(read("11", "11"), "11");
+        p.port.run(Operation::Redo).unwrap();
+        p.settle();
+        assert_eq!(read("29", "11"), changed);
+        edit(vec![enter(k(2,2), "47")]);
+        let last = read("29", "47");
+        let bytes = p.host.with_session(SelectionCause::Open, |book| {
+            let mut v = Vec::new();
+            book.save_copy(&Default::default(), &mut v).unwrap();
+            v
+        });
+        s.open("Birds.xlsx".into(), bytes);
+        p.settle();
+        p.port.run(Operation::CalculateFull).unwrap();
+        p.settle();
+        assert_eq!(read("29", "47"), last);
+        println!("Heading {heading:?}, B2 via {draft}: A2 edit gives {changed}, B2 edit and reopen give {last}");
+        if changed != "11" || last != "47" { differences.push((heading, names, changed, last)); }
+    }
+    assert!(differences.is_empty(), "Pointed at B2 but C2 followed another cell: {differences:?}");
 }
