@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The windows of DNA Calc's installer (docs/plan/WINDOWS_INSTALLERS.md, "The windows"). package/installer.rs gives this to wixl
+     with dna-calc.wxs. A silent installation (/qn) shows none of them. Sizes are Windows Installer's dialog units. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <Binary Id="Side" SourceFile="deploy/windows/screens/side.bmp" />
+    <UI Id="Screens">
+      <TextStyle Id="Plain" FaceName="Segoe UI" Size="9" Red="53" Green="57" Blue="56" />
+      <TextStyle Id="Quiet" FaceName="Segoe UI" Size="9" Red="91" Green="113" Blue="123" />
+      <TextStyle Id="Large" FaceName="Segoe UI Semibold" Size="18" Red="25" Green="63" Blue="73" />
+      <Property Id="DefaultUIFont" Value="Plain" />
+      <Property Id="START" Value="1" />
+      <Dialog Id="Ready" Width="370" Height="270" Title="[ProductName]">
+        <Control Id="Install" Type="PushButton" X="240" Y="243" Width="56" Height="17" Default="yes" Text="Install">
+          <Publish Event="EndDialog" Value="Return" Condition="1" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="EndDialog" Value="Exit" Condition="1" />
+        </Control>
+        <Control Id="Picture" Type="Bitmap" X="0" Y="0" Width="370" Height="234" TabSkip="no" Text="Side" />
+        <Control Id="Line" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="134" Y="26" Width="222" Height="26" Transparent="yes" NoPrefix="yes" Text="{\Large}[ProductName]" />
+        <Control Id="Version" Type="Text" X="134" Y="54" Width="222" Height="12" Transparent="yes" NoPrefix="yes" Text="{\Quiet}Version [ProductVersion], from [Manufacturer]" />
+        <Control Id="What" Type="Text" X="134" Y="80" Width="222" Height="22" Transparent="yes" NoPrefix="yes" Text="A spreadsheet that opens and saves Excel workbooks." />
+        <Control Id="WithIde" Type="Text" X="134" Y="104" Width="222" Height="22" Transparent="yes" NoPrefix="yes" Hidden="yes" ShowCondition="WITH_IDE" Text="DNA Calc IDE comes with it, for macros and add-ins." />
+        <Control Id="Replaces" Type="Text" X="134" Y="134" Width="222" Height="24" Transparent="yes" NoPrefix="yes" Hidden="yes" ShowCondition="(WIX_UPGRADE_DETECTED OR WIX_SAME_VERSION_UPGRADE_DETECTED) AND NOT IDE_ALONE" Text="It takes the place of the version that is installed now. Your settings stay." />
+        <Control Id="ReplacesBoth" Type="Text" X="134" Y="134" Width="222" Height="34" Transparent="yes" NoPrefix="yes" Hidden="yes" ShowCondition="(WIX_UPGRADE_DETECTED OR WIX_SAME_VERSION_UPGRADE_DETECTED) AND IDE_ALONE" Text="It takes the place of the version that is installed now, and of the DNA Calc IDE that was installed by itself. Your settings stay." />
+        <Control Id="ReplacesIde" Type="Text" X="134" Y="134" Width="222" Height="24" Transparent="yes" NoPrefix="yes" Hidden="yes" ShowCondition="IDE_ALONE AND NOT (WIX_UPGRADE_DETECTED OR WIX_SAME_VERSION_UPGRADE_DETECTED)" Text="It takes the place of the DNA Calc IDE that was installed by itself. Your settings stay." />
+        <Control Id="Where" Type="Text" X="134" Y="184" Width="222" Height="36" Transparent="yes" NoPrefix="yes" Text="{\Quiet}Only for you, in [INSTALLDIR]" />
+      </Dialog>
+      <Dialog Id="Maintain" Width="370" Height="270" Title="[ProductName]">
+        <Control Id="Repair" Type="PushButton" X="176" Y="243" Width="56" Height="17" Default="yes" Text="Repair">
+          <Publish Event="ReinstallMode" Value="amus" Condition="1" />
+          <Publish Event="Reinstall" Value="ALL" Condition="1" />
+          <Publish Event="EndDialog" Value="Return" Condition="1" />
+        </Control>
+        <Control Id="Remove" Type="PushButton" X="240" Y="243" Width="56" Height="17"  Text="Uninstall">
+          <Publish Event="Remove" Value="ALL" Condition="1" />
+          <Publish Event="EndDialog" Value="Return" Condition="1" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="EndDialog" Value="Exit" Condition="1" />
+        </Control>
+        <Control Id="Picture" Type="Bitmap" X="0" Y="0" Width="370" Height="234" TabSkip="no" Text="Side" />
+        <Control Id="Line" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="134" Y="26" Width="222" Height="26" Transparent="yes" NoPrefix="yes" Text="{\Large}[ProductName]" />
+        <Control Id="Version" Type="Text" X="134" Y="54" Width="222" Height="12" Transparent="yes" NoPrefix="yes" Text="{\Quiet}Version [ProductVersion] is installed" />
+        <Control Id="What" Type="Text" X="134" Y="80" Width="222" Height="60" Transparent="yes" NoPrefix="yes" Text="Repair puts all its files back as they were. Uninstall takes the program away. Your settings and workbooks stay in both cases." />
+      </Dialog>
+      <Dialog Id="Working" Width="370" Height="270" Title="[ProductName]" Modeless="yes">
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="Sure" Condition="1" />
+        </Control>
+        <Control Id="Picture" Type="Bitmap" X="0" Y="0" Width="370" Height="234" TabSkip="no" Text="Side" />
+        <Control Id="Line" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Installing" Type="Text" X="134" Y="26" Width="222" Height="26" Transparent="yes" NoPrefix="yes" Hidden="yes" ShowCondition="NOT Installed OR REINSTALL" Text="{\Large}Installing" />
+        <Control Id="Removing" Type="Text" X="134" Y="26" Width="222" Height="26" Transparent="yes" NoPrefix="yes" Hidden="yes" ShowCondition="REMOVE=&quot;ALL&quot;" Text="{\Large}Uninstalling" />
+        <Control Id="Version" Type="Text" X="134" Y="54" Width="222" Height="12" Transparent="yes" NoPrefix="yes" Text="{\Quiet}[ProductName] [ProductVersion]" />
+        <Control Id="Bar" Type="ProgressBar" X="134" Y="92" Width="222" Height="8" Text="Progress">
+          <Subscribe Event="SetProgress" Attribute="Progress" />
+        </Control>
+        <Control Id="Step" Type="Text" X="134" Y="106" Width="222" Height="24" Transparent="yes" NoPrefix="yes">
+          <Subscribe Event="ActionText" Attribute="Text" />
+        </Control>
+      </Dialog>
+      <Dialog Id="Done" Width="370" Height="270" Title="[ProductName]">
+        <Control Id="Finish" Type="PushButton" X="304" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="Finish">
+          <Publish Event="DoAction" Value="StartProgram" Condition="START AND NOT REMOVE" />
+          <Publish Event="EndDialog" Value="Return" Condition="1" />
+        </Control>
+        <Control Id="Picture" Type="Bitmap" X="0" Y="0" Width="370" Height="234" TabSkip="no" Text="Side" />
+        <Control Id="Line" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="134" Y="26" Width="222" Height="26" Transparent="yes" NoPrefix="yes" Hidden="yes" ShowCondition="NOT REMOVE" Text="{\Large}Installed" />
+        <Control Id="Gone" Type="Text" X="134" Y="26" Width="222" Height="26" Transparent="yes" NoPrefix="yes" Hidden="yes" ShowCondition="REMOVE=&quot;ALL&quot;" Text="{\Large}Uninstalled" />
+        <Control Id="Version" Type="Text" X="134" Y="54" Width="222" Height="12" Transparent="yes" NoPrefix="yes" Text="{\Quiet}[ProductName] [ProductVersion]" />
+        <Control Id="Find" Type="Text" X="134" Y="80" Width="222" Height="24" Transparent="yes" NoPrefix="yes" Hidden="yes" ShowCondition="NOT REMOVE" Text="You find it in the Start menu." />
+        <Control Id="Stay" Type="Text" X="134" Y="80" Width="222" Height="24" Transparent="yes" NoPrefix="yes" Hidden="yes" ShowCondition="REMOVE=&quot;ALL&quot;" Text="Your settings and workbooks are still there." />
+        <Control Id="Start" Type="CheckBox" X="134" Y="245" Width="160" Height="14" Hidden="yes" Property="START" CheckBoxValue="1" Text="Start [ProductName] now" ShowCondition="NOT REMOVE" />
+      </Dialog>
+      <Dialog Id="Stopped" Width="370" Height="270" Title="[ProductName]">
+        <Control Id="Close" Type="PushButton" X="304" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="Close">
+          <Publish Event="EndDialog" Value="Exit" Condition="1" />
+        </Control>
+        <Control Id="Picture" Type="Bitmap" X="0" Y="0" Width="370" Height="234" TabSkip="no" Text="Side" />
+        <Control Id="Line" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="134" Y="26" Width="222" Height="26" Transparent="yes" NoPrefix="yes" Text="{\Large}Stopped" />
+        <Control Id="Version" Type="Text" X="134" Y="54" Width="222" Height="12" Transparent="yes" NoPrefix="yes" Text="{\Quiet}[ProductName] [ProductVersion]" />
+        <Control Id="What" Type="Text" X="134" Y="80" Width="222" Height="60" Transparent="yes" NoPrefix="yes" Text="You stopped the installation. Everything is as it was before." />
+      </Dialog>
+      <Dialog Id="Failed" Width="370" Height="270" Title="[ProductName]">
+        <Control Id="Close" Type="PushButton" X="304" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="Close">
+          <Publish Event="EndDialog" Value="Exit" Condition="1" />
+        </Control>
+        <Control Id="Picture" Type="Bitmap" X="0" Y="0" Width="370" Height="234" TabSkip="no" Text="Side" />
+        <Control Id="Line" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="134" Y="26" Width="222" Height="26" Transparent="yes" NoPrefix="yes" Text="{\Large}Not installed" />
+        <Control Id="Version" Type="Text" X="134" Y="54" Width="222" Height="12" Transparent="yes" NoPrefix="yes" Text="{\Quiet}[ProductName] [ProductVersion]" />
+        <Control Id="What" Type="Text" X="134" Y="80" Width="222" Height="60" Transparent="yes" NoPrefix="yes" Text="[ProductName] could not be installed. Everything is as it was before. Start the installer again, or see [ARPURLINFOABOUT]." />
+      </Dialog>
+      <!-- Windows Installer asks for the next two by these names, when a program has one of our files open. -->
+      <Dialog Id="MsiRMFilesInUse" Width="370" Height="270" Title="[ProductName]" KeepModeless="yes">
+        <Control Id="CloseThem" Type="PushButton" X="216" Y="243" Width="80" Height="17" Default="yes" Text="Close them">
+          <Publish Event="EndDialog" Value="Return" Condition="1" />
+          <Publish Event="RMShutdownAndRestart" Value="0" Condition="1" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="EndDialog" Value="Exit" Condition="1" />
+        </Control>
+        <Control Id="Picture" Type="Bitmap" X="0" Y="0" Width="370" Height="234" TabSkip="no" Text="Side" />
+        <Control Id="Line" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="134" Y="26" Width="222" Height="26" Transparent="yes" NoPrefix="yes" Text="{\Large}Still open" />
+        <Control Id="What" Type="Text" X="134" Y="60" Width="222" Height="54" Transparent="yes" NoPrefix="yes" Text="These programs use files of [ProductName]. Save your work in them first. The installer then closes them and goes on. CalcVBA is a helper without a window and has nothing to save." />
+        <Control Id="Programs" Type="ListBox" X="134" Y="122" Width="222" Height="70" Property="FileInUseProcess" Sunken="yes" TabSkip="yes" />
+      </Dialog>
+      <Dialog Id="FilesInUse" Width="370" Height="270" Title="[ProductName]" KeepModeless="yes">
+        <Control Id="Retry" Type="PushButton" X="240" Y="243" Width="56" Height="17" Default="yes" Text="Try again">
+          <Publish Event="EndDialog" Value="Retry" Condition="1" />
+        </Control>
+        <Control Id="Ignore" Type="PushButton" X="168" Y="243" Width="64" Height="17"   Text="Go on">
+          <Publish Event="EndDialog" Value="Ignore" Condition="1" />
+        </Control>
+        <Control Id="Exit" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="EndDialog" Value="Exit" Condition="1" />
+        </Control>
+        <Control Id="Picture" Type="Bitmap" X="0" Y="0" Width="370" Height="234" TabSkip="no" Text="Side" />
+        <Control Id="Line" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="134" Y="26" Width="222" Height="26" Transparent="yes" NoPrefix="yes" Text="{\Large}Still open" />
+        <Control Id="What" Type="Text" X="134" Y="60" Width="222" Height="54" Transparent="yes" NoPrefix="yes" Text="These programs use files of [ProductName]. Close them, then press Try again." />
+        <Control Id="Programs" Type="ListBox" X="134" Y="122" Width="222" Height="70" Property="FileInUseProcess" Sunken="yes" TabSkip="yes" />
+      </Dialog>
+      <Dialog Id="Sure" Width="230" Height="70" Title="[ProductName]">
+        <Control Id="Ask" Type="Text" X="16" Y="14" Width="200" Height="20" NoPrefix="yes" Text="Stop the installation?" />
+        <Control Id="No" Type="PushButton" X="88" Y="44" Width="62" Height="17" Default="yes" Cancel="yes" Text="Go on">
+          <Publish Event="EndDialog" Value="Return" Condition="1" />
+        </Control>
+        <Control Id="Yes" Type="PushButton" X="156" Y="44" Width="62" Height="17" Text="Stop">
+          <Publish Event="EndDialog" Value="Exit" Condition="1" />
+        </Control>
+      </Dialog>
+      <InstallUISequence>
+        <Show Dialog="Ready" Sequence="1230" Condition="NOT Installed" />
+        <Show Dialog="Maintain" Sequence="1240" Condition="Installed AND NOT RESUME AND NOT Preselected" />
+        <Show Dialog="Working" Sequence="1250" />
+        <Show Dialog="Done" OnExit="success" />
+        <Show Dialog="Stopped" OnExit="cancel" />
+        <Show Dialog="Failed" OnExit="error" />
+      </InstallUISequence>
+    </UI>
+  </Fragment>
+</Wix>

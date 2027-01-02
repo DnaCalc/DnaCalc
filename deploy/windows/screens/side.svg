@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 370 234">
+  <!-- The picture behind the installer's text (screens.wxs): DNA Calc's mark on Strand's petrol, as in its application icon
+       (apps/dna-strand/icons/dna-calc.svg). One unit is one of Windows Installer's dialog units. make.py renders it. -->
+  <rect width="370" height="234" fill="#FFFFFF"/>
+  <rect width="118" height="234" fill="#193F49"/>
+  <g stroke="#12303A" stroke-width="1" fill="none">
+    <path d="M0 18.5H118M0 54.5H118M0 90.5H118M0 126.5H118M0 162.5H118M0 198.5H118"/>
+    <path d="M23.5 0V234M59.5 0V234M95.5 0V234"/>
+  </g>
+  <g transform="translate(11 31) scale(.375)">
+    <rect x="32" y="32" width="64" height="32" rx="12" fill="#FFB301"/>
+    <rect x="112" y="80" width="112" height="64" rx="12" fill="#318995"/>
+    <rect x="32" y="160" width="64" height="64" rx="12" fill="#3DB6CF"/>
+    <rect x="112" y="160" width="112" height="64" rx="12" fill="#3DB6CF"/>
+  </g>
+</svg>

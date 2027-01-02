@@ -85,6 +85,12 @@ fn execute(raw: &[String]) -> Result<(), String> {
             }
             fs::write(&copy, &whole).map_err(|e| e.to_string())?;
         }
+        let mut screens = ws.root.join(SCREENS);
+        if fork {
+            let whole = fs::read_to_string(&screens).map_err(|e| e.to_string())?;
+            screens = out.join("screens.wxs");
+            fs::write(&screens, of_a_fork(&whole, &calc_identity::THIS)).map_err(|e| e.to_string())?;
+        }
         let built = cargo::output(
             Command::new(&wixl)
                 .current_dir(&ws.root)
@@ -110,9 +116,13 @@ fn execute(raw: &[String]) -> Result<(), String> {
                 ))
                 .arg("-o")
                 .arg(out.join(&name))
-                .arg(if extra.is_empty() && !fork { &source_file } else { &copy }),
+                .arg(if extra.is_empty() && !fork { &source_file } else { &copy })
+                .args(if folder == CALC_FOLDER { vec![OsStr::new("--ext"), OsStr::new("ui"), screens.as_os_str()] } else { Vec::new() }),
         )?;
         let _ = fs::remove_file(&copy);
+        if fork {
+            let _ = fs::remove_file(&screens);
+        }
         if !built.status.success() {
             return Err(format!("wixl {folder}: {}", cargo::text(&built.stderr)));
         }
@@ -122,6 +132,9 @@ fn execute(raw: &[String]) -> Result<(), String> {
         if !extra.is_empty() {
             remove_what_updates_added(&wixl, &out.join(&name), &extra)?;
             put_upgrades_in_order(&wixl, &out.join(&name), &whole)?;
+        }
+        if folder == CALC_FOLDER {
+            leave_out_wixls_own(&wixl, &out.join(&name))?;
         }
         keep_the_old_until_the_new_is_in(&wixl, &out.join(&name))?;
         artifacts.push(record_file(&out, &name)?);
@@ -227,6 +240,9 @@ fn guid_of(hash: &str) -> String {
     .to_uppercase()
 }
 
+/// The windows of DNA Calc's installer.
+const SCREENS: &str = "deploy/windows/screens/screens.wxs";
+
 const BASE: [&str; 4] = [CALC_EXE, "XLCALL32.DLL", "README.txt", "LICENSE"];
 
 /// DNA Calc IDE installed on its own, by its own installer. DNA Calc's brings the IDE too and takes that one's place.
@@ -307,6 +323,8 @@ fn with_extra_files(source: &str, names: &[String]) -> Result<String, String> {
         replaces = format!(
             "    <Upgrade Id=\"{IDE_ALONE}\"><UpgradeVersion Minimum=\"0.0.0\" IncludeMinimum=\"yes\" Property=\"IDE_ALONE\" /></Upgrade>\n"
         );
+        // For the windows' text.
+        directories += "    <Property Id=\"WITH_IDE\" Value=\"1\" />\n";
     }
     if names.iter().any(|name| *name == format!("{}/{IDE_LOADER}", places::IDE)) {
         // The IDE on its own. Its loader looks for .NET first; without one there is nothing that can start alone.
@@ -371,6 +389,35 @@ fn put_upgrades_in_order(wixl: &OsStr, msi: &Path, source: &str) -> Result<(), S
     let back = format!("INSERT INTO `Upgrade` (`UpgradeCode`,`VersionMin`,`Attributes`,`ActionProperty`) VALUES ('{{{code}}}','0.0.0',256,'IDE_ALONE')");
     let done = cargo::output(msi_tool(wixl, "msibuild").arg(msi).args(["-q", out, "-q", &back]))?;
     if done.status.success() { Ok(()) } else { Err(format!("msibuild: {}", cargo::text(&done.stderr))) }
+}
+
+/// With its extension for windows wixl also adds a window and pictures of its own, which nothing here shows. msibuild takes
+/// out the wrong rows when a DELETE fits several, so each one names a single row, and the controls are counted afterwards.
+fn leave_out_wixls_own(wixl: &OsStr, msi: &Path) -> Result<(), String> {
+    let mut write = msi_tool(wixl, "msibuild");
+    write.arg(msi);
+    for (table, controls) in [("ControlEvent", &["No", "Yes"][..]), ("Control", &["No", "Yes", "Text", "Icon"])] {
+        for control in controls {
+            let column = if table == "Control" { "Control" } else { "Control_" };
+            write.arg("-q").arg(format!("DELETE FROM `{table}` WHERE `Dialog_`='CancelDlg' AND `{column}`='{control}'"));
+        }
+    }
+    write.args(["-q", "DELETE FROM `Dialog` WHERE `Dialog`='CancelDlg'"]);
+    for picture in ["Bmp_Banner", "Bmp_Dialog", "Bmp_New", "Bmp_Up", "Ico_Exclam", "Ico_Info"] {
+        write.arg("-q").arg(format!("DELETE FROM `Binary` WHERE `Name`='WixUI_{picture}'"));
+    }
+    let done = cargo::output(&mut write)?;
+    if !done.status.success() {
+        return Err(format!("msibuild: {}", cargo::text(&done.stderr)));
+    }
+    for (table, tag) in [("Control", "<Control "), ("ControlEvent", "<Publish ")] {
+        let rows = cargo::text(&cargo::output(msi_tool(wixl, "msiinfo").arg("export").arg(msi).arg(table))?.stdout).lines().skip(3).count();
+        let wanted = include_str!("../../../../deploy/windows/screens/screens.wxs").matches(tag).count();
+        if rows != wanted {
+            return Err(format!("{}: {rows} rows in the table {table}, not the {wanted} of screens.wxs", msi.display()));
+        }
+    }
+    Ok(())
 }
 
 /// A program of msitools: beside the wixl that was named by its path, else on the PATH.

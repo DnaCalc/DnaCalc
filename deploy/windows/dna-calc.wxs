@@ -95,6 +95,10 @@
         </Component>
       </Directory>
     </Directory>
+    <!-- The windows, in screens/screens.wxs. -->
+    <UIRef Id="Screens" />
+    <!-- Starts DNA Calc after the installation, when the person leaves that box checked. -->
+    <CustomAction Id="StartProgram" FileKey="Exe" ExeCommand="--app" Return="asyncNoWait" />
     <Feature Id="Main" Level="1">
       <ComponentRef Id="App" />
       <ComponentRef Id="Clock" />
