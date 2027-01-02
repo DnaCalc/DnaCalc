@@ -11,6 +11,8 @@ impl App {
         if asked.starts_with("here ") {
             // A new page shows itself as active until it hears otherwise.
             window.bar_active.set(None);
+            #[cfg(windows)]
+            window.page_ended.set(false);
         }
         if !window.shell.title_bar(asked) {
             eprintln!("dna-calc-desktop: the title bar does not know {asked:?}");
