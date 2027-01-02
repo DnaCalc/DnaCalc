@@ -59,7 +59,7 @@ foreach($job in (Get-Content "$Folder/jobs.json" -Raw|ConvertFrom-Json)){
             $block=$sheet.Range("B1:B$count")
             $phases=[ordered]@{}
             $steps='warmup','full','edit'
-            if($job.branches -or $job.window -or $job.wave -or $job.rank -or $job.interleave -or $job.span -or $job.roles -or $job.criteria -or $job.histogram -or $job.orderStats -or $job.gather -or $job.grouping -or $job.names){$steps+='restore','reedit'}
+            if($job.textScan -or $job.calendar -or $job.sheetRefs -or $job.areas -or $job.branches -or $job.window -or $job.wave -or $job.rank -or $job.interleave -or $job.span -or $job.roles -or $job.criteria -or $job.histogram -or $job.orderStats -or $job.gather -or $job.grouping -or $job.names){$steps+='restore','reedit'}
             foreach($phase in $steps){
                 $write=$phase -in 'edit','restore','reedit'
                 $v=if($phase -in 'edit','reedit'){2}else{1}
@@ -69,7 +69,7 @@ foreach($job in (Get-Content "$Folder/jobs.json" -Raw|ConvertFrom-Json)){
                 if($xl.CalculationState -ne 0){throw 'Calculation still pending'}
                 $first=$v+1
                 [ScaleCheck]::Verify($block.Value2,$count,1,$first,$false)
-                if(($job.branches -or $job.roles -or $job.nameSpill -or $job.histogram -or $job.orderStats -or $job.gather -or $job.grouping -or $job.unique -or $job.slice -or $job.rank) -and $null -ne $sheet.Range("B$($count+1)").Value2){throw 'Unexpected extra result'}
+                if(($job.textScan -or $job.calendar -or $job.sheetRefs -or $job.areas -or $job.branches -or $job.roles -or $job.nameSpill -or $job.histogram -or $job.orderStats -or $job.gather -or $job.grouping -or $job.unique -or $job.slice -or $job.rank) -and $null -ne $sheet.Range("B$($count+1)").Value2){throw 'Unexpected extra result'}
             }
             [ordered]@{shape=$job.shape;rows=$n;cols=$c;sample=$job.sample
                 version=$xl.Version;build=$xl.Build;threads=$xl.MultiThreadedCalculation.ThreadCount

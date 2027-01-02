@@ -15,8 +15,12 @@ See the measurements and reproduction commands for
 [many searches in one spill](GATHER.md),
 [histograms and bin counts](HISTOGRAM.md),
 [shared ranges in single-cell arrays](ROLES.md),
-[order statistics in a spill](ORDER.md) and
-[conditional chains and totals](BRANCHES.md).
+[order statistics in a spill](ORDER.md),
+[conditional chains and totals](BRANCHES.md),
+[unions and intersections](AREAS.md),
+[looking up worksheets](TABS.md),
+[working days and holidays](CALENDAR.md) and
+[matching text with SEARCH and FIND](TEXTSCAN.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -921,3 +925,285 @@ Append `-stride` to interleave the chains one row at a time.
 | pair, split | Like loop with every other return link removed, or just the middle one removed |
 | flip | Like loop with the other direction selected when A1 is 2 |
 | flat | Keep the unused neighbor but calculate every selected result directly from A1 and ROW |
+
+## Unions and intersections
+
+[Measurements and commands](AREAS.md) · [Workbook generator](areas.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Areas -Shapes 'direct-inline,pick-inline,areas-inline,areas-inline-tree' -Readers '4,16' -Inputs '64,256' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -Areas -Shapes 'cross-one-size,group-one-size' -Readers 4 -Inputs '8,16,32' -Runs 3 -Excel
+```
+
+N readers in B return their row number plus A1. Each formula subtracts
+a known offset or checks an expected result. Verify all N values at
+each calculation and after changing A1 from 1 to 2, back to 1 and
+again to 2. DNA checks N publications and the saved workbook. Excel
+also checks for a blank immediately below the results.
+
+### Lists of references
+
+A contains row numbers through 2M, with A1 changing as above. A comma
+inside parentheses joins references into a list of areas. A space
+between references selects their intersection. For example,
+`SUM((A1,A2,A3) (A1,A5,A6))` sums just A1.
+
+Choose a method followed by `-inline` for references written in the
+formula or `-named` to define the lists as LeftSet and RightSet.
+The left list contains A1 through AM individually. The right starts
+as a copy. The range and direct controls use A1 through AM as a
+single range even when the names are defined.
+
+| Method | Expression before adjustment |
+| --- | --- |
+| list, range, args | SUM of the left list, the range or M separate arguments. Use inline for args |
+| areas, idle | AREAS of the list or SUM of the list in an unused IF branch |
+| first, last | INDEX of the first cell of the first or last area |
+| pick, direct | Switch between those two cells on every edit using the INDEX area number or the row number in a single range |
+| same, reverse | Sum the intersection of both lists in the same or opposite order |
+| one, half, none | Keep just A1, odd positions or no positions in common by moving the other right references down by M |
+| wide, edge | Intersect the list with the whole range or just A1 and sum |
+| count, empty | AREAS of the intersection of identical or disjoint lists |
+
+For empty intersections the expected result of SUM and AREAS is
+`#NULL!`. ERROR.TYPE must return 1. Optional suffixes are as follows.
+
+* Append `-kK` to list, areas, first or idle to cycle the first K
+  addresses until the list has M entries. K must divide M. The sum
+  is divided by the number of copies.
+* Append `-tree` to inline list, areas, first, last, idle or pick to
+  group neighboring pairs recursively while preserving their order.
+  Also available after `-inline-k1`.
+* Append `-pP` to inline list, range, args, first, last, pick, direct or
+  areas to split M consecutive cells into P equal blocks. The direct
+  control switches between A1 and the start of the last block.
+
+Use 4–2,048 readers and M ≥ 2. Limit M to 240 for intersections and
+args, otherwise 1,024 inline or 512 named, with N × M ≤ 65,536.
+For `-pP` use 2–240 blocks with N × P ≤ 65,536, M ≤ 32,768 and
+N × M ≤ 2,097,152 instead.
+
+### Intersecting rows and columns
+
+Use `pair-overlap-use`. M is now the number of bands in each of
+four named lists on a 2M by 2M square starting at C1. Only diagonal
+cells contain numbers, each equal to its row. ColsA and RowsA select
+the first M columns and rows as separate areas. ColsB and RowsB
+retain the first M, rounded-up half, one or zero bands for `all`,
+`half`, `one` or `none`. Remaining bands move M positions forward.
+
+* `cross` intersects each column list with its row list first.
+  `group` intersects columns with columns and rows with rows first.
+  `left` and `right` start at opposite ends of ColsA, RowsA, ColsB, RowsB.
+* `size` counts areas with AREAS. `sum` adds the selected values.
+  Retaining K bands on each axis gives K² areas and sum K(K + 1)/2
+  for K > 0. For zero bands check the same error as above.
+
+Use 4–2,048 readers, 2–64 bands and N × M⁴ ≤ 67,108,864.
+
+## Looking up worksheets
+
+[Results and commands](TABS.md) · [Workbook generator](tabs.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -SheetRefs -Readers 128 -Tabs '8,32' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -SheetRefs -Readers '64,256' -Tabs 64 -Shapes 'map-indirect-switch-tail,map-indirect-back-tail,once-indirect-switch-tail' -Runs 3 -Excel
+```
+
+Use 4–8,192 results N in column B on Sheet1 and 2–192 data sheets M
+with N × M ≤ 262,144. Each data sheet contains just A1. The initial
+value on data sheet i is i. Change Sheet1!A1 from 1 to 2 to 1 to 2.
+Column B adjusts for the expected lookup result so that each value
+must equal its row number plus Sheet1!A1. Both engines check each
+result after calculation and each write. DNA checks how many formulas
+published and verifies the saved workbook. Excel checks for a blank
+below the last result.
+
+### Reference and name comparisons
+
+Start with `method-target-style`, for example `indirect-last-tail`.
+
+| Method | Result before adjustment |
+| --- | --- |
+| direct, indirect | The target's A1 by address or by INDIRECT of its name joined to !A1 |
+| ref, text | The target's sheet number from SHEET with a reference or a text argument, minus one for Sheet1 |
+
+Target `first`, `middle` (rounded up), `last`, or `cycle` through
+the sheets in order. Use `switch` to change from first to last when
+the edit changes from 1 to 2, or `back` for the opposite direction.
+For direct and indirect, `live` reads the last sheet, where A1 now
+depends on Sheet1!A1. Only this dependency transmits the edit.
+
+* The styles `short`, `front` and `tail` give names like D_001,
+  D_001_Company_Expense_Report and D_Company_Expense_Report_001.
+* For last, `others`, `early` and `late` keep the final name in
+  tail style. They put the other sheets' numbers immediately after D,
+  Company and Expense respectively. `alone` uses front on the last
+  sheet and tail everywhere else.
+* For direct, indirect and map-indirect with last-tail, append
+  `-atP` to swap the target into data position P. Use 1, 2, 4, 8,
+  16, 32, 48, 64, 80, 96, 112 or 128 up to M. Both the formula
+  and the target's contents stay fixed.
+
+For short, front and tail, prefix the shape with `shared-` to put the
+expression in C1 once and reference it in N formulas. Exclude cycle.
+Alternatively, `map-` calls indirect or text inside MAP over SEQUENCE(N).
+The cycle variant generates the three digits using RIGHT. The
+`once-` prefix performs one lookup outside SEQUENCE and adds the result.
+Both return one spill. Exclude middle from both and cycle from once.
+Use length in place of text to check the name length without a lookup.
+The four mixed styles also work with map-indirect and map-text for last.
+
+### Sheet counts and totals
+
+For the three basic styles, use `local-style` for Sheet1!A1 alone,
+`total-style` for SHEETS() or `absent-style` to check for #N/A from
+SHEET of the missing name numbered M + 1. Use `sum-target-style` or
+`sheets-target-style` with a 3D reference. Choose `all`, `early` or
+`late` for all data sheets, the first two or the last two.
+Both methods also accept the shared prefix.
+
+With sum, five additional targets use all M sheets. The total alone
+transmits the edit. For `start` or `finish` just the first or last
+sheet reads the edit. For `parallel` all sheets read it directly.
+For `chain` or `reverse` each successive sheet adds one to the
+previous value or subtracts one from the next. The three cases
+where every sheet changes normalize the sum by M.
+
+## Working days and holidays
+
+[Results and commands](CALENDAR.md) · [Generator](calendar.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Calendar -Shapes 'work-weeks-vector,jump-weeks-vector,net-weeks-vector' -Readers 32 -Inputs '16,256,4096' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -Calendar -Shapes 'work-live-map,work-numeric-map,work-coerce-map,work-cached-map' -Readers '16,64' -Inputs '32,512' -Runs 3 -Excel
+```
+
+Choose `method-pattern-form`. N is the number of results in B and M
+is a count of weeks or holiday entries. A1 goes from 1 to 2, back to 1
+and again to 2. The generator adjusts the calendar answers so every
+result equals its row number plus A1. Both engines check all results
+after each calculation and write. DNA checks the publication count
+and saved workbook. Excel checks for a blank below the last result.
+
+* Use `cells` for N formulas, `vector` for a single spill with a
+  SEQUENCE argument and `map` for MAP over SEQUENCE. Use `once` to
+  calculate one scalar result and add SEQUENCE. Here i is the output
+  index starting at 1, or zero inside the scalar calculation.
+* Use `work` or `net` for WORKDAY or NETWORKDAYS and `intl` or
+  `netintl` for their INTL versions with weekend code 1.
+
+### Counting weeks
+
+Start on a Monday, using serial 42002 plus seven times (i + A1).
+Pattern `weeks` advances M weeks. WORKDAY takes 5M working days.
+NETWORKDAYS counts the 7M days ending on the preceding Sunday.
+Methods `one` and `seven` use WORKDAY.INTL with only Monday working
+or every day working, taking M or 7M working days. Method `jump`
+adds M − 1 weeks directly and uses WORKDAY for the last week.
+
+Except for jump, try `reverse` to count backwards from M weeks later
+or `offset` to move A1 from the start date to the number of weeks.
+Use `on` and `off` to switch from zero to M weeks or back. NETWORKDAYS
+adds one week to both distances to avoid an empty interval.
+For work, jump or net with weeks, append `-hK` to add K distinct
+holidays beyond the interval. K can be 1, 4, 16, 64, 256, 1024 or 4096.
+
+### Varying the holiday table
+
+M counts entries in C. The first four patterns use the same Monday
+start as weeks. WORKDAY asks for one working day and NETWORKDAYS
+counts Monday and Tuesday. Method `zero` uses WORKDAY with zero days.
+
+| Pattern | Holidays |
+| --- | --- |
+| future, past | M distinct serials after or before the interval |
+| repeat, sparse | One future serial repeated M times or only the first and last positions populated |
+| live, copies | C1 moves between Tuesday and Monday. The remaining dates are distinct future serials or copies of one |
+| numeric | Same as live, storing the numbers as decimal text |
+| coerce, cached | Add zero to the numeric text range where used, or bind that conversion once with LET |
+| iso, isocopies | As live or copies with dates written as yyyy-mm-dd text |
+| convert | Add zero to the ISO date text range where used |
+
+From live onwards the edit changes only the holiday through C1.
+WORKDAY asks for the day after Monday 2014-12-29 and NETWORKDAYS
+counts Tuesday alone. The vector adds zero times SEQUENCE to the start
+date. Only the holiday can change the result on edit. Use a spill form
+for coerce, cached and convert. See the [observed refusals](CALENDAR.md#date-text)
+before running ISO cases. Those deliberately exercise a failure path.
+
+### Limits and error results
+
+For work or intl, let K = M + i. Start K weeks before the maximum
+serial 2958465. The `edge` pattern checks that 5K working days lands
+on that date. For `invalid`, `below`, `limit` and `over` use 5K + 1,
+7K − 1, 7K or 7K + 1 working days. Use `toggle` to alternate between
+limit and over or `swap` for the opposite direction. For `low` and
+`lower`, start at serial 7K and subtract 7K or 7K + 1 working days.
+All these cases except edge require #NUM! via ERROR.TYPE.
+
+Use 4–8,192 outputs. For weeks and error results use 1–131,072 weeks
+with N × M ≤ 8,388,608, or N × (M + N) ≤ 8,388,608 for the date limits.
+For the holiday table use 1–32,768 entries. Limit N times the number
+of holiday entries to 1,048,576, including the optional `-hK` cases.
+For `-hK` also keep N × M × K ≤ 536,870,912. The largest tested
+combination took about five seconds per calculation in Excel.
+Start small, especially for large offsets in Excel.
+
+## Matching text with SEARCH and FIND
+
+[Results and commands](TEXTSCAN.md) · [Generator](textscan.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -TextScan -Shapes 'search-last-vector-k16-u122,search-last-vector-k16-u123,find-last-vector-k16-u123' -Readers 8 -Inputs '16,256,2048' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -TextScan -Shapes 'search-last-cells-k16-u123,search-last-once-k16-u123,search-static-vector-k16-u123' -Readers '4,16,64' -Inputs 512 -Runs 3 -Excel
+```
+
+Use `method-pattern-form-kK` with an optional `-uU` suffix. The
+method is `search` for case-insensitive SEARCH with wildcards or
+`find` for case-sensitive FIND. K is the pattern width. N
+(`-Readers`) counts output rows and M (`-Inputs`) is the initial
+number of characters before the match in the default case.
+
+C1 contains the text to search. D1 contains K − 1 copies of `a`
+followed by `b`. E1 contains the search pattern. A1 changes from
+1 to 2, back to 1, then to 2. Ordinarily the generator prefixes
+D1 with M + A1 − 1 copies of `a`. The first match starts at M + A1.
+The formula subtracts M and adds the row number. Every variant
+must return that row number plus A1 after every calculation.
+
+* `cells` uses one formula per row. `vector` passes start positions
+  as a SEQUENCE array. `map` calls the function inside MAP for each
+  position. Unless specified below, the start is one plus zero
+  times the row index. `once` searches once with index zero and
+  adds SEQUENCE to that scalar.
+* `-uU` changes `b` to a character with decimal code 121, 122, 123,
+  124, 125, 163, 233 or 8211. Use `fill` with a suffix to change
+  the repeated `a` instead. This also accepts code 97 for `a`.
+* `last` uses D1 as written. `first` moves the marker to the front of
+  D1 and E1, keeping the position of the first match fixed. `skip`
+  starts at M + 1. `exact` starts at M + A1. `vary` cycles the start
+  through 1 to M.
+* `static` stores the word at positions 1 and M + 1 in constant
+  text. Only the start argument changes, from 1 to 2 or back.
+  Use M ≥ K. `flip` and `swap` change the prefix length between
+  zero and M in opposite directions.
+* `toggle` and `reverse` switch the final character of both the
+  word and the pattern between `z` and a left brace. `spot` inserts
+  one left brace in place of the middle `a` in the M-character
+  prefix. `stripe` replaces every sixteenth `a` starting at position
+  one. These four use no suffix.
+* For SEARCH, `fold` uses an uppercase pattern. For K ≥ 2, `any`
+  changes the first K − 1 characters to question marks and `cut`
+  changes just the penultimate character. Each question mark
+  matches one character.
+* `gone` removes the match when A1 is 2. For SEARCH with K = 255,
+  `grow` and `shrink` append or remove one `x` to cross the width
+  limit. These three use IFERROR to check recovery. For SEARCH
+  with fixed K above 255 the test requires #VALUE! via ERROR.TYPE.
+
+Use 4–8,192 readers, 1–1,024 pattern characters and M ≥ 1 with
+M + K ≤ 32,766. Keep N × M × K ≤ 33,554,432. For SEARCH with U
+above 122 or with toggle, reverse, spot or stripe keep the product
+≤ 1,048,576. The suite checks all B values and DNA formula counts.
+Excel must leave the next B cell blank.

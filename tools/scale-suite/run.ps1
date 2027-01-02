@@ -3,7 +3,7 @@
 param(
     [string]$Shapes='grid,spill,strips,resize,direct,index,hash',
     [Alias('Readers','Distinct','Length','Depth','Active','Bins')][string]$Rows='256,1024,4096',
-    [Alias('Inputs','Copies','Width','Chains','Group','Passive','Extra','Levels')][string]$Columns='4',
+    [Alias('Inputs','Tabs','Copies','Width','Chains','Group','Passive','Extra','Levels')][string]$Columns='4',
     [ValidateRange(1,64)][int]$Threads=1,
     [ValidateRange(1,30)][int]$Runs=3,
     [ValidateRange(1,600)][int]$Seconds=45,
@@ -13,6 +13,10 @@ param(
     [switch]$Excel,
     [switch]$Aggregate,
     [switch]$Lookup,
+    [switch]$TextScan,
+    [switch]$Calendar,
+    [switch]$SheetRefs,
+    [switch]$Areas,
     [switch]$Branches,
     [switch]$Window,
     [switch]$Wave,
@@ -34,7 +38,7 @@ if (!$IsWindows -or !(Test-Path tools/excel-session/submit.ps1)) {throw 'Use Win
 $exe=(Resolve-Path -LiteralPath $Runner).Path
 $Out=[IO.Path]::GetFullPath($Out)
 if(Test-Path -LiteralPath $Out){throw 'Choose a new output folder.'}
-$families=@($Aggregate,$Unique,$Slice,$Lookup,$Branches,$Window,$Wave,$Rank,$Interleave,$Roles,$Histogram,$OrderStats,$Gather,$Names,$Grouping,$Criteria,$WholeAxis|Where-Object {$_})
+$families=@($Aggregate,$Unique,$Slice,$Lookup,$TextScan,$Calendar,$SheetRefs,$Areas,$Branches,$Window,$Wave,$Rank,$Interleave,$Roles,$Histogram,$OrderStats,$Gather,$Names,$Grouping,$Criteria,$WholeAxis|Where-Object {$_})
 if($families.Count -gt 1){throw 'Choose one benchmark family.'}
 if($families.Count){
     . "$PSScriptRoot/aggregate.ps1"
@@ -95,6 +99,26 @@ if($Roles){
     if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='independent,anchor,tail,tail-up,blocked-tail'}
     if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='8,32,64'}
     if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='1,4'}
+}elseif($TextScan){
+    . "$PSScriptRoot/textscan.ps1"
+    if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='search-last-vector-k16,find-last-vector-k16,search-skip-vector-k16'}
+    if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='8,32'}
+    if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='64,1024'}
+}elseif($Calendar){
+    . "$PSScriptRoot/calendar.ps1"
+    if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='work-weeks-cells,work-weeks-vector,jump-weeks-vector,net-weeks-vector'}
+    if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='16,128'}
+    if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='64,1024'}
+}elseif($SheetRefs){
+    . "$PSScriptRoot/tabs.ps1"
+    if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='direct-last-tail,indirect-first-tail,indirect-last-tail,text-last-tail,ref-last-tail'}
+    if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='16,256'}
+    if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='4,32'}
+}elseif($Areas){
+    . "$PSScriptRoot/areas.ps1"
+    if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='range-inline,list-inline,same-inline,one-inline,edge-inline'}
+    if(!$PSBoundParameters.ContainsKey('Rows')){$Rows='8,32,128'}
+    if(!$PSBoundParameters.ContainsKey('Columns')){$Columns='8,32,128'}
 }elseif($Branches){
     . "$PSScriptRoot/branches.ps1"
     if(!$PSBoundParameters.ContainsKey('Shapes')){$Shapes='line-down,line-up,loop-down,loop-up,flip-down,flip-up'}
@@ -151,6 +175,19 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
         if($shape -cnotin $RankShapes){throw "Unknown rank shape $shape"}
     }elseif($Wave){
         if($shape -cnotin $WaveShapes){throw "Unknown wave shape $shape"}
+    }elseif($TextScan){
+        Test-TextScanShape $shape
+    }elseif($Calendar){
+        if($shape -cnotin $CalendarShapes){throw "Unknown calendar shape $shape"}
+    }elseif($SheetRefs){
+        if($shape -cnotin $TabShapes){throw "Unknown sheet reference shape $shape"}
+    }elseif($Areas){
+        if($shape -cnotin $AreaShapes -and $shape -cnotin $BandShapes -and
+            $shape -cnotmatch '^(list|areas|first|idle)-(inline|named)-k[1-9][0-9]{0,3}$' -and
+            $shape -cnotmatch '^(list|areas|first|last|idle|pick)-inline-tree$|^(list|areas|first|idle)-inline-k1-tree$' -and
+            $shape -cnotmatch '^(list|areas|first|last|pick|direct|args|range)-inline-p[1-9][0-9]{0,2}$'){
+            throw "Unknown area shape $shape"
+        }
     }elseif($Branches){
         if($shape -cnotin $BranchShapes -and $shape -cnotin $JoinShapes){throw "Unknown branch shape $shape"}
     }elseif($Window){
@@ -224,6 +261,42 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
                     $n*$c -gt 4096 -or $n*$n*$c -gt 131072){
                     throw "Invalid wave sizes, $c chains of depth $n"
                 }
+            }elseif($TextScan){
+                Test-TextScanSize $shape $n $c
+            }elseif($Calendar){
+                $list=$shape.Split('-')[1] -in $CalendarLists
+                $extra=if($shape.Split('-')[1] -in $CalendarEdges){$n}else{0}
+                $max=if($list){32768}else{131072}
+                $limit=if($list){1048576}else{8388608}
+                $holidays=if($shape -match '-h([0-9]+)$'){[int]$Matches[1]}else{0}
+                # Excel can slow down sharply when both the offset and the list grow.
+                if($n -lt 4 -or $n -gt 8192 -or $c -lt 1 -or $c -gt $max -or [long]$n*($c+$extra) -gt $limit -or
+                    [long]$n*$holidays -gt 1048576 -or [long]$n*$c*$holidays -gt 536870912){
+                    throw "Invalid calendar sizes, $n queries and $c inputs"
+                }
+            }elseif($SheetRefs){
+                if($shape -match '-at([0-9]+)$' -and [int]$Matches[1] -gt $c){throw "Position exceeds $c data sheets"}
+                if($n -lt 4 -or $n -gt 8192 -or $c -lt 2 -or $c -gt 192 -or [long]$n*$c -gt 262144){
+                    throw "Invalid sheet reference sizes, $n readers and $c data sheets"
+                }
+            }elseif($Areas){
+                if($shape -cin $BandShapes -and ($c -gt 64 -or $n*[math]::Pow($c,4) -gt 67108864)){
+                    throw "Too many pairs of areas, $n readers and $c bands"
+                }
+                if($shape -match '-k([0-9]+)$' -and $c%([int]$Matches[1])){throw "The period must divide $c"}
+                $blocks=$shape -match '-p([0-9]+)$'
+                $limit=if($blocks){2097152}else{65536}
+                $max=if($blocks){
+                    $parts=[int]$Matches[1]
+                    if($parts -lt 2 -or $parts -gt 240 -or $c%$parts -or [long]$n*$parts -gt 65536){
+                        throw "Expected 2 to 240 equal blocks and at most 65536 reader and block pairs"
+                    }
+                    32768
+                }elseif($shape -match '^(list|areas|first|last|idle|range|pick|direct)-inline'){1024}
+                elseif($shape -match '^(list|areas|first|last|idle|range|pick|direct)-named'){512}else{240}
+                if($n -lt 4 -or $n -gt 2048 -or $c -lt 2 -or $c -gt $max -or [long]$n*$c -gt $limit){
+                    throw "Invalid area sizes, $n readers and $c inputs"
+                }
             }elseif($Branches){
                 if($shape -cin $JoinShapes){
                     if($shape -match '-span([0-9]+)$' -and [int]$Matches[1] -gt $c){throw 'Span exceeds summary count'}
@@ -278,7 +351,7 @@ $null=New-Item -ItemType Directory -Path $Out
 $meta=[ordered]@{revision=(git rev-parse HEAD);exe_sha256=(Get-FileHash -LiteralPath $exe).Hash
     started=[datetime]::UtcNow.ToString('O');shapes=$Shapes;rows=$Rows;columns=$Columns
     threads=$Threads;runs=$Runs;seconds=$Seconds;private_mib=$PrivateMiB;excel=[bool]$Excel;aggregate=[bool]$Aggregate;unique=[bool]$Unique;slice=[bool]$Slice
-    lookup=[bool]$Lookup;branches=[bool]$Branches;window=[bool]$Window;wave=[bool]$Wave;rank=[bool]$Rank;interleave=[bool]$Interleave;span=[bool]$WholeAxis;roles=[bool]$Roles;criteria=[bool]$Criteria;grouping=[bool]$Grouping;histogram=[bool]$Histogram;orderStats=[bool]$OrderStats;gather=[bool]$Gather;names=[bool]$Names;cpu=$env:PROCESSOR_IDENTIFIER;logical_cores=[Environment]::ProcessorCount;units='microseconds'}
+    lookup=[bool]$Lookup;textScan=[bool]$TextScan;calendar=[bool]$Calendar;sheetRefs=[bool]$SheetRefs;areas=[bool]$Areas;branches=[bool]$Branches;window=[bool]$Window;wave=[bool]$Wave;rank=[bool]$Rank;interleave=[bool]$Interleave;span=[bool]$WholeAxis;roles=[bool]$Roles;criteria=[bool]$Criteria;grouping=[bool]$Grouping;histogram=[bool]$Histogram;orderStats=[bool]$OrderStats;gather=[bool]$Gather;names=[bool]$Names;cpu=$env:PROCESSOR_IDENTIFIER;logical_cores=[Environment]::ProcessorCount;units='microseconds'}
 $meta|ConvertTo-Json|Set-Content -LiteralPath "$Out/meta.json"
 $jobs=[Collections.Generic.List[object]]::new()
 $blocked=@{}
@@ -300,6 +373,10 @@ function Invoke-ScalePoint($Job){
         elseif($Job.interleave){New-InterleaveBook $Job $template}
         elseif($Job.rank){New-RankBook $Job $template}
         elseif($Job.wave){New-WaveBook $Job $template}
+        elseif($Job.textScan){New-TextScanBook $Job $template}
+        elseif($Job.calendar){New-CalendarBook $Job $template}
+        elseif($Job.sheetRefs){New-TabBook $Job $template}
+        elseif($Job.areas){New-AreaBook $Job}
         elseif($Job.branches){New-BranchBook $Job}
         elseif($Job.window){New-WindowBook $Job}
         elseif($Job.slice){New-SliceBook $Job $template}
@@ -308,7 +385,7 @@ function Invoke-ScalePoint($Job){
         elseif($Job.shape -cin $GapShapes){New-GapBook $Job}
         else{New-AggregateBook $Job}
         $arguments='bench','--one-growth','--fixture',$Job.path,'--shape','fan','--rung',$Job.outputs,'--threads',$Threads
-        if($Job.branches -or $Job.window -or $Job.wave -or $Job.rank -or $Job.interleave -or $Job.span -or $Job.roles -or $Job.criteria -or $Job.grouping -or $Job.histogram -or $Job.orderStats -or $Job.gather -or $Job.names){$arguments+='--edit-cycle'}
+        if($Job.textScan -or $Job.calendar -or $Job.sheetRefs -or $Job.areas -or $Job.branches -or $Job.window -or $Job.wave -or $Job.rank -or $Job.interleave -or $Job.span -or $Job.roles -or $Job.criteria -or $Job.grouping -or $Job.histogram -or $Job.orderStats -or $Job.gather -or $Job.names){$arguments+='--edit-cycle'}
     }else{
         $arguments='bench','--surface',$Job.shape,$Job.rows,$Job.cols,$Threads,$Job.path
     }
@@ -339,7 +416,10 @@ function Invoke-ScalePoint($Job){
     }
 }
 $spillNames=$Names -and ($points.shape|Where-Object {$_ -in $NameArrayShapes})
-if($spillNames -or $Roles -or $Histogram -or $OrderStats -or $Gather -or $Grouping -or $Unique -or $Slice -or $Wave -or $Rank -or $Interleave){
+$spillTabs=$SheetRefs -and ($points.shape|Where-Object {$_ -match '^(map|once)-'})
+$spillText=$TextScan -and ($points.shape|Where-Object {$_ -notmatch '-cells-'})
+$spillCalendar=$Calendar -and ($points.shape|Where-Object {$_ -notmatch '-cells'})
+if($spillText -or $spillCalendar -or $spillNames -or $spillTabs -or $Roles -or $Histogram -or $OrderStats -or $Gather -or $Grouping -or $Unique -or $Slice -or $Wave -or $Rank -or $Interleave){
     $template=Join-Path $Out 'template.xlsx'
     $null=Invoke-ScalePoint @{shape='spill';rows=4;cols=1;path=$template}
 }
@@ -353,6 +433,25 @@ foreach($sample in 1..$Runs){
         if($Lookup){$job.lookup=$true}
         if($families.Count){$job.outputs=$point.rows}
         if($WholeAxis){$job.span=$true}
+        if($TextScan){
+            $job.textScan=$true
+            $job.anchors=if($point.shape -match '-cells-'){$point.rows}else{1}
+            if($point.shape -notmatch '-static-'){$job.anchors++}
+            if($point.shape -match '-(toggle|reverse|grow|shrink)-'){$job.anchors++}
+        }
+        if($Calendar){
+            $job.calendar=$true
+            $job.anchors=if($point.shape -match '-cells'){$point.rows}else{1}
+            if($point.shape.Split('-')[1] -in $CalendarLive){$job.anchors++}
+        }
+        if($SheetRefs){
+            $job.sheetRefs=$true
+            $job.anchors=if($point.shape.StartsWith('shared-')){$point.rows+1}
+                elseif($point.shape -match '^(map|once)-'){1}else{$point.rows}
+            if($point.shape -match '-(live|start|finish)-'){$job.anchors++}
+            if($point.shape -match '-(parallel|chain|reverse)-'){$job.anchors+=$point.cols}
+        }
+        if($Areas){$job.areas=$true}
         if($Roles){$job.roles=$true}
         if($Criteria){$job.criteria=$true}
         if($Grouping){$job.grouping=$true}

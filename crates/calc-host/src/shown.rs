@@ -137,7 +137,7 @@ pub(crate) fn table_references(model: &ModelRoot, at: CellKey, shown: String) ->
 pub(crate) fn written_references(model: &ModelRoot, text: &str) -> Option<String> {
     let sheet = |name: &str| {
         let names = model.sheets().iter().map(|sheet| sheet.name().text().to_string_lossy());
-        names.into_iter().find(|own| own.chars().flat_map(char::to_uppercase).eq(name.chars().flat_map(char::to_uppercase)))
+        names.into_iter().find(|own| calc_doc_model::value::workbook_names_equal(own, name))
     };
     calc_fml::reference::written_references(&format!("={text}"), &sheet).map(|text| text[1..].to_owned())
 }

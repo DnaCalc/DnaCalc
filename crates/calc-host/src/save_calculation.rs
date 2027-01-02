@@ -478,9 +478,7 @@ impl OrdinarySave {
             sequence: 1,
         };
         session.host.calculation_source = Some(source);
-        session.host.requested_calculation =
-            Some((scope, calc_engine::EvalSelection::DirtyAndVolatile));
-        crate::calculate(&mut session.host);
+        crate::recalc::calculate_scope(&mut session.host, scope, calc_engine::EvalSelection::DirtyAndVolatile);
         self.source = Some(source);
         self.command = None;
         self.waiting = false;

@@ -2047,8 +2047,12 @@ pub(super) fn plan(
     }
     let caches = super::chart::cache::CacheSource { model, values: values.as_deref(), shown_names };
     let filled = |at: CellKey| {
+        // What a dynamic array fills now is known from its result; its definition tells what it filled in the file.
+        let current = |array: &calc_doc_model::ArrayFormula| {
+            array.kind() != calc_doc_model::ArrayKind::Legacy && spills.contains_key(&array.anchor())
+        };
         spills.values().any(|area| area.contains(at))
-            || model.definitions().arrays().any(|array| array.area().contains(at))
+            || model.definitions().arrays().any(|array| array.area().contains(at) && !current(array))
             || model.definitions().data_table_containing(at).is_some()
     };
     super::chart::refresh(package, model, &mut out, &caches, &filled)?;
