@@ -18,9 +18,9 @@
 
 The bad copy shows `=SUBTOTAL(109,[Count ])` in A3 even after `Robin` is back. The good copy shows `=SUBTOTAL(109,[Robin])`. Both tables still have the same two column IDs, names and counts. Neither table changed size during the heading edit. DNA Calc [distinguishes exact headings from trimmed ones](../../../crates/calc-host/tests/round_trip.rs#L25553-L25612). [What Excel for Windows does with these headings](excel-questions/resized-count.md#does-a-visible-total-follow-the-same-heading-as-a-hidden-one) is a separate question.
 
-## TLC found the switch on rename
+## The worksheet showed the switch first
 
-The [TLA+ model](cases/TotalHeading.tla) asks whether A3 still reads B when visible. TLC found `N` (rename) with readings **29 → 11**. Asking only about the restored heading gave `N`, `R` (restore): **29 → 11 → 11**. In the model, matching the field itself instead of comparing the two trimmed headings passed both checks. Both versions finished in all 1,046 states. That covers only these six commands, each used once.
+The two ways of comparing spaces in the code suggested the example. I saw **29 → 11** in a native workbook before writing the [TLA+ model](cases/TotalHeading.tla). I then asked whether A3 still reads B whenever the total is visible. TLC reproduced the switch with `N` (rename). Asking only about the restored heading gave `N`, `R` (restore): **29 → 11 → 11**. In the model, matching the field itself instead of comparing the two trimmed headings passed both checks. Both versions finished in all 1,046 states. That covers only these six commands, each used once.
 
 I replayed every order of rename and restore, hide and show, changing B2 to 47, and saving and reopening. Restore came after rename and show after hide. B2 started at 11 or 29. Each worksheet change included Undo and Redo. Each run ended with full calculation and an independent check on reopening the saved file.
 

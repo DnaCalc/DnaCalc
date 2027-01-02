@@ -8,14 +8,15 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
-| Open follow-up | [Renaming a heading and typing the old name back changes a total from 29 to 11](total-heading.md). A trailing space in the other heading makes all eight Total Row functions switch columns. Undo restores the reference | DNA Calc a68c978cf |
-| Open | [Widening a table and shrinking it back changes a total from 11 to 29 to zero](resized-count.md). A space in `[Count ]` redirects the formula. [New rows inherit the broken reference](resized-count.md#new-rows-inherit-the-error) and give 0 instead of 94 after reopening | DNA Calc a68c978cf |
-| Open | [Deleting a sheet copy changes 47 to zero on the original](copied-table-address.md). DNA Calc names the copied table `K3`, then rewrites a reference to cell K3. Renaming the copy can redirect the formula to 29 instead of 53 | DNA Calc a419f79f4 |
-| Open | [Renaming a table changes a total from 40 to 22](table-scope.md) without editing the formula. [Copy Sheet can choose the conflicting name itself](table-scope.md#copy-sheet-chooses-the-conflicting-name-itself). After a count changes, the file keeps 22 instead of 48 | DNA Calc 36a1c43a8 |
-| Open | [Enter on an unchanged formula changes 11 to 29](bar-name.md) when a tab shares the file name. After editing the local count, two identical displayed formulas reopen at 47 and 11 | DNA Calc 468eeaaf3 |
-| Open | [A local `Größe` breaks a reference to the workbook's `GRÖSSE`](let-workbook-name.md). Entry gives `#NAME?` instead of Excel's 198. Apply Names or a rename can turn a working 198 into 0 under IFERROR. It reopens as 0 instead of 94 after an edit | DNA Calc 8af206287 |
-| Open | [Save during calculation keeps 65 old counts after a name edit](saving-birds.md). [Filter or Hide Rows can do the same](saving-birds.md#a-filter-saves-40-for-the-visible-29). The file stores 11 or 40 while the sheet finishes at 29 and reports no unsaved changes. Saving again then writes 29 | DNA Calc 4c5e411b3, 6bdd55688 |
-| Open | [FORMULATEXT gives `[0]` where the Formula Bar shows `Birds.xlsx`](formula-bar-text.md). A check against the displayed formula returns 0 instead of 47, even with only one tab | DNA Calc 468eeaaf3 |
+| Open follow-up | [Renaming a heading and typing the old name back changes a total from 29 to 11](total-heading.md). A trailing space in the other heading makes all eight Total Row functions switch columns. Undo restores the reference | DNA Calc cb18d9bf8 |
+| Open | [Widening a table and shrinking it back changes a total from 11 to 29 to zero](resized-count.md). A space in `[Count ]` redirects the formula. [New rows inherit the broken reference](resized-count.md#new-rows-inherit-the-error) and give 0 instead of 94 after reopening | DNA Calc cb18d9bf8 |
+| Open | [Save As writes a zero where the renamed workbook shows 11](saved-file-name.md). A reader of saved results gets the old file name and a zero. Saving again corrects both | DNA Calc cb18d9bf8 |
+| Repaired [0571b7d38][jan2] | [Deleting a sheet copy changes 47 to zero on the original](copied-table-address.md). DNA Calc names the copied table `K3`, then rewrites a reference to cell K3. Renaming the copy can redirect the formula to 29 instead of 53 | DNA Calc a419f79f4 |
+| Repaired [0571b7d38][jan2] | [Renaming a table changes a total from 40 to 22](table-scope.md) without editing the formula. [Copy Sheet can choose the conflicting name itself](table-scope.md#copy-sheet-chooses-the-conflicting-name-itself). After a count changes, the file keeps 22 instead of 48 | DNA Calc 36a1c43a8 |
+| Repaired [0571b7d38][jan2] | [Enter on an unchanged formula changes 11 to 29](bar-name.md) when a tab shares the file name. After editing the local count, two identical displayed formulas reopen at 47 and 11 | DNA Calc 468eeaaf3 |
+| Repaired [0571b7d38][jan2] | [A local `Größe` breaks a reference to the workbook's `GRÖSSE`](let-workbook-name.md). Entry gives `#NAME?` instead of Excel's 198. Apply Names or a rename can turn a working 198 into 0 under IFERROR. It reopens as 0 instead of 94 after an edit | DNA Calc 8af206287 |
+| Repaired [0571b7d38][jan2] | [Save during calculation keeps 65 old counts after a name edit](saving-birds.md). [Filter or Hide Rows can do the same](saving-birds.md#a-filter-saves-40-for-the-visible-29). The file stores 11 or 40 while the sheet finishes at 29 and reports no unsaved changes. Saving again then writes 29 | DNA Calc 4c5e411b3, 6bdd55688 |
+| Repaired [0571b7d38][jan2] | [FORMULATEXT gives `[0]` where the Formula Bar shows `Birds.xlsx`](formula-bar-text.md). A check against the displayed formula returns 0 instead of 47, even with only one tab | DNA Calc 468eeaaf3 |
 | Repaired [252a3e103][names] | [F3 lists `été` as A1 but inserts a name that reads A2](pasted-name.md). Paste List replaces a formula on the next row and a total reopens as 0 instead of 76 | DNA Calc fc47beb6d |
 | Repaired [192a08957](https://github.com/DnaCalc/DnaCalc/commit/192a08957cbc3cdc72faffa3c57ba15bc7290b41) | [Changing `Robins` to `ROBINS` and back removes `Sheet1!` from a formula](name-qualifier.md). A name added on Sheet2 then makes it save 47 instead of 11 | DNA Calc 9d5166eb3 |
 | Repaired [252a3e103][names] | [Typing `Aether` in the Name Box creates a workbook name](name-box.md) instead of going to the sheet's `Æther`. Another sheet changes from 0 to 11 without a cell edit | DNA Calc 39a2e473e |
@@ -111,7 +112,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Repaired [f580643eb][evening] | [COUNT skips the date entered by Ctrl+;](shortcut-date.md) under Croatian, Hungarian and Korean settings. The file stores text instead of a date | DNA Calc a9c41e37c |
 | Repaired [f580643eb][evening] | [Changing the source of `#N/A` leaves a text length at 4 instead of 6](switched-error-length.md). A full calculation corrects the formula but the pasted number stays at 4 | DNA Calc e43000ac9 |
 | Repaired [f580643eb][evening] | [Identical columns give different averages in the Total Row](matching-averages.md). With displayed precision on, the menu gives 12.5 and 13. [Count saves 0 for two observations](matching-averages.md#count-gives-zero-for-two-observations) until the row is hidden and shown again | DNA Calc bcb661bf9 |
-| Open follow-up, dc-v3ikr.53 | [A blank left by a shorter list blocks the filter menu and Reapply](filter-blank.md). Site 2 moves to the row with 11 birds. The refusal leaves the row with 29 visible. Save, reopen and reapply to get 11 | DNA Calc c3ee34ece |
+| Repaired [0571b7d38][jan2], dc-v3ikr.53 | [A blank left by a shorter list blocks the filter menu and Reapply](filter-blank.md). Site 2 moves to the row with 11 birds. The refusal leaves the row with 29 visible. Save, reopen and reapply to get 11 | DNA Calc c3ee34ece |
 | Repaired [f580643eb][evening] | [Reapply no longer recognizes a site code after reopening](saved-site-code.md). The cell still says `Plot_x2025_North` but the first count changes from 29 to 11 | DNA Calc 84d61c75d |
 | Repaired [11da31b5c][january] | [Reapply moves an appended subtotal above the observations](appended-subtotal.md), saving 0 instead of 40. Reapplying again hides it | DNA Calc 935730e3e |
 | Repaired [11da31b5c][january] | [Reopening before making a table keeps a sighting hidden](saved-filter-range.md), giving 11 instead of 40. Saving loses the original filter range | DNA Calc 935730e3e |
@@ -198,6 +199,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 [night]: https://github.com/DnaCalc/DnaCalc/commit/19a9f2394aaf637b15cd93aec986d7f4d7a8116c
 [second]: https://github.com/DnaCalc/DnaCalc/commit/b8e43959d2b44070d57189fbcd13fd0b304af484
 [names]: https://github.com/DnaCalc/DnaCalc/commit/252a3e103807b6b8b2d397467149f9c188ca8bcc
+[jan2]: https://github.com/DnaCalc/DnaCalc/commit/0571b7d384a64a3753b68b3d6878f7ea4efd30bb
 
 ## Calculation progress and parallel results
 
@@ -211,7 +213,8 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | Question | What we checked |
 |---|---|
-| Does it matter whether the Total Row is visible when a heading changes? | [TLA+](cases/TotalHeading.tla) predicted [29 → 11 on one rename](total-heading.md#tlc-found-the-switch-on-rename). All 240 visible totals switched columns. All 120 hidden totals kept the reference when shown again. |
+| Can Save As put the old name in the new file? | Code inspection suggested it. [TLC](cases/FileText.tla) predicted [a zero after Save As](saved-file-name.md) before the first workbook run. A separate file reader got zero in all 153 affected saves. |
+| Does it matter whether the Total Row is visible when a heading changes? | The native worksheet first showed [29 → 11 on one rename](total-heading.md#the-worksheet-showed-the-switch-first). The [TLA+ model](cases/TotalHeading.tla) then covered the orderings. All 240 visible totals switched columns. All 120 hidden totals kept the reference when shown again. |
 | Does a formula keep reading a column that never left the table? | [TLA+](cases/ResizeCount.tla) found [type the heading, grow, shrink](resized-count.md#tlc-found-the-first-switch-in-two-steps). All 240 trials with the heading first ended in `#REF!`. All 240 with Resize Table first kept the reference. |
 | Does the original survive deleting a copy? | [TLA+](cases/CopyAddress.tla) found [Copy Sheet followed by Delete Sheet](copied-table-address.md#tlc-found-copy-sheet-followed-by-delete-sheet). Across deletion, rename and conversion, all 344 copies called `K3` broke the original reference. All 344 `K_3` controls preserved it. |
 | Can a table rename change what SUM reads? | [TLA+](cases/TableScope.tla) predicted [480 wrong totals](table-scope.md#tlc-found-a-one-command-failure) in 160 workbooks. In 135 cases the two totals agreed until a count changed. Exchanging the brackets moved the error to the other cells. |
@@ -263,6 +266,7 @@ The named OFFSET and linked table recordings answer part of each question. Of th
 - [Can a table rename alone change which value SUM reads?](excel-questions/table-scope.md)
 - [Does Enter keep the workbook name when a tab shares the file name?](excel-questions/bar-name.md)
 - [Does FORMULATEXT give the file name shown in the Formula Bar?](excel-questions/formula-bar-text.md)
+- [Which file name does Save As leave in the saved results?](excel-questions/formula-bar-text.md#which-file-name-does-save-as-leave-in-the-saved-results)
 - [Does Reapply follow site 2 when a list gets shorter?](excel-questions/filter-blank.md)
 - [How does Excel write `GRÖSSE` inside LET after Apply Names or a rename?](excel-questions/let-workbook-name.md)
 - [Does Excel use the old count after the name changes?](excel-questions/saving-birds.md) [What about a filtered subtotal?](excel-questions/saving-birds.md#does-excel-recalculate-the-filtered-subtotal-on-opening)

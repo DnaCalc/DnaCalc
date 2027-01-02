@@ -4698,3 +4698,59 @@ fn total_heading() {
     }
     assert_eq!(results, [[29., 29., 47.]; 2]);
 }
+
+// A reader of the saved results must not get the previous file's check after Save As.
+#[test]
+fn saved_file_name() {
+    use calc_host::{CalcMode, ProjectedValue, ProjectionRequest, SpreadsheetFormat};
+    let [window] = open_books([("Birds.xlsx", blank_package())]);
+    let h = window.host();
+    h.set_file_location("Birds.xlsx".into());
+    settle(&window);
+    let p = h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut edit = edits(h, &p);
+    let s = h.read_session(|b| Sheet::of(b.host().sheets()[0].id())).unwrap();
+    let put = |c, text: &str| Change::Model(ModelChange::Enter {
+        at: Key(s.0, s.1, 1, c), text: text.into(), over: false,
+    });
+    edit(vec![put(1, "11")]).unwrap();
+    edit(vec![Change::Model(ModelChange::Name {
+        scope: NameScope::Workbook,
+        change: NameChange::Define { name: "Robins".into(), formula: "=Sheet1!$A$1".into(), comment: None },
+    })]).unwrap();
+    edit(vec![put(2, "=Sheet1!Robins"), put(3, "=FORMULATEXT(B1)"),
+        put(4, "=IF(EXACT(C1,\"=Wren.xlsx!Robins\"),B1,0)")]).unwrap();
+    let read = |b: &HostSession, file: &str, check| {
+        assert_eq!(b.calc_mode(), CalcMode::Automatic);
+        assert!(!b.has_pending_calculation());
+        let key = |c| CellKey::new(b.host().sheets()[0].id(), 1, c).unwrap();
+        let text = format!("={file}!Robins");
+        assert_eq!(b.host().shown_formula(key(2)).unwrap(), text);
+        assert_eq!(calculated(b, key(2)), 11.);
+        let page = calc_host::project(b.host(), &ProjectionRequest { cells: vec![key(3)] }).unwrap();
+        let ProjectedValue::Calculated { value, .. } = page.cells()[0].value() else { panic!("no fresh text") };
+        assert_eq!(value.as_text().unwrap().to_string_lossy(), text);
+        assert_eq!(calculated(b, key(4)), check);
+    };
+    let save = |file: &str, check| {
+        let mut bytes = Vec::new();
+        assert!(h.save_as(file, SpreadsheetFormat::Xlsx, |data| { bytes = data.to_vec(); Ok(()) }).unwrap());
+        settle(&window);
+        assert!(!h.file().unwrap().unsaved);
+        h.read_session(|b| read(b, file, check)).unwrap();
+        let mut b = HostSession::open_named(Arc::new(MemorySource::new(bytes)), &Default::default(), Default::default(), file).unwrap();
+        let sheet = b.host().loaded().sheet(b.host().sheets()[0].id()).unwrap();
+        let saved = |c| sheet.formula(1, c).unwrap().cache().map(|v| v.value().to_value());
+        let text = saved(3).map(|v| v.as_text().unwrap().to_string_lossy());
+        let number = saved(4).map(|v| v.as_number().unwrap());
+        println!("{file}: live D1 {check}, saved C1 {text:?}, D1 {number:?}");
+        assert!(b.dispatch(calc_host::SkinIntent::Rebuild).accepted());
+        while b.has_pending_calculation() { b.advance_calculation(); }
+        read(&b, file, check);
+        (text, number)
+    };
+    assert_eq!(save("Birds.xlsx", 0.), (Some("=Birds.xlsx!Robins".into()), Some(0.)));
+    let first = save("Wren.xlsx", 11.);
+    assert_eq!(save("Wren.xlsx", 11.), (Some("=Wren.xlsx!Robins".into()), Some(11.)));
+    assert!(first.0.is_none_or(|text| text == "=Wren.xlsx!Robins") && first.1.is_none_or(|n| n == 11.));
+}
