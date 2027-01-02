@@ -4125,3 +4125,91 @@ fn name_qualifier() {
     assert_eq!(results[0], [(29., 47.), (11., 11.)]);
     assert_eq!(results[1], results[0]);
 }
+
+// Saving a change to Birds while its readers wait must not resurrect their old file results.
+#[test]
+fn saving_birds() {
+    use calc_host::{CalcMode, ProjectedValue, ProjectionRequest, SpreadsheetFormat};
+
+    let classic = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let (start, s) = blank();
+    let port = classic(&start);
+    let mut edit = edits(&start, &port);
+    let put = |r, c, text: &str| Change::Model(ModelChange::Enter {
+        at: Key(s.0, s.1, r, c), text: text.into(), over: false,
+    });
+    edit(vec![put(1, 1, "11"), put(2, 1, "29"), put(1, 3, "7")]).unwrap();
+    edit(vec![Change::Model(ModelChange::Name {
+        scope: NameScope::Workbook,
+        change: NameChange::Define { name: "Birds".into(), formula: "=Sheet1!$A$1".into(), comment: None },
+    })]).unwrap();
+    edit((1..=65).map(|r| put(r, 2, "=Birds")).collect()).unwrap();
+    let mut base = Vec::new();
+    start.with_session(SelectionCause::Open, |b| b.save_copy(&Default::default(), &mut base).unwrap());
+
+    let mut old = Vec::new();
+    for extra in [true, false] {
+        let window = WireSession::open_blank(Default::default()).unwrap();
+        let host = window.host();
+        host.follow_active_workbook();
+        let p = classic(host);
+        p.welcome().unwrap();
+        let open = WorkbookRequest::Open { name: "Survey.xlsx".into() };
+        let reply = p.handle(Packet { envelope: Envelope::new(1, Message::WorkbookRequest(open)), bytes: Some(base.clone()) });
+        assert!(matches!(reply.envelope.message, Message::WorkbookReply(WorkbookReply::Stamp(_))));
+        host.set_file_location("Survey.xlsx".into());
+        settle(&window);
+        let sheet = host.read_session(|b| b.host().sheets()[0].id()).unwrap();
+        let cells = (1..=65).map(|r| CellKey::new(sheet, r, 2).unwrap()).collect::<Vec<_>>();
+        if extra {
+            let s = Sheet::of(sheet);
+            edits(host, &p)(vec![Change::Model(ModelChange::Enter {
+                at: Key(s.0, s.1, 1, 3), text: "13".into(), over: false,
+            })]).unwrap();
+        }
+        host.read_session(|b| {
+            assert_eq!(b.calc_mode(), CalcMode::Automatic);
+            for &at in &cells { assert_eq!(calculated(b, at), 11.); }
+        }).unwrap();
+        let stamp = p.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        // Do not advance the second calculation turn before Save.
+        p.commit(Batch {
+            id: "2".into(), workbook: Some(stamp.workbook), base: Some(stamp.model),
+            expects: vec![], selection_seq: None, label: None,
+            changes: vec![Change::Model(ModelChange::Name {
+                scope: NameScope::Workbook,
+                change: NameChange::SetFormula { name: "Birds".into(), formula: "=Sheet1!$A$2".into(), comment: None },
+            })],
+        }).unwrap();
+        assert!(host.has_pending_calculation());
+        host.read_session(|b| {
+            let page = calc_host::project(b.host(), &ProjectionRequest { cells: cells.clone() }).unwrap();
+            assert!(page.cells().iter().all(|c| matches!(c.value(), ProjectedValue::Stale(_))));
+        }).unwrap();
+        let save = || {
+            let mut bytes = Vec::new();
+            assert!(host.save_as("Survey.xlsx", SpreadsheetFormat::Xlsx, |data| {
+                bytes = data.to_vec(); Ok(())
+            }).unwrap());
+            let mut b = HostSession::open(Arc::new(MemorySource::new(bytes)), &Default::default(), Default::default()).unwrap();
+            let id = b.host().sheets()[0].id();
+            let sheet = b.host().loaded().sheet(id).unwrap();
+            let saved = (1..=65).map(|r| {
+                sheet.formula(r, 2).unwrap().cache().map(|c| c.value().to_value().as_number().unwrap())
+            }).collect::<Vec<_>>();
+            assert!(b.dispatch(calc_host::SkinIntent::Rebuild).accepted());
+            while b.has_pending_calculation() { b.advance_calculation(); }
+            for r in 1..=65 { assert_eq!(calculated(&b, CellKey::new(id, r, 2).unwrap()), 29.); }
+            saved
+        };
+        let first = save();
+        settle(&window);
+        host.read_session(|b| for &at in &cells { assert_eq!(calculated(b, at), 29.); }).unwrap();
+        let stale = first.iter().filter(|v| v.is_some_and(|x| x != 29.)).count();
+        println!("C1 changed: {extra}, first save: {stale} old, {} absent, now unsaved: {}",
+            first.iter().filter(|v| v.is_none()).count(), host.file().unwrap().unsaved);
+        assert_eq!(save(), vec![Some(29.); 65]);
+        old.push(stale);
+    }
+    assert_eq!(old, [0, 0]);
+}

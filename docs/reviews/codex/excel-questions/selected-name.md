@@ -11,4 +11,4 @@ Original questions for the Formula Bar in a blank workbook with no defined names
 
 ## Does F9 keep the local name when its case changes?
 
-Define `été` as `=47` in the workbook. Enter `=LET(été,11,ÉTÉ)` and `=LET(été,11,été)`. Record the formula text Excel keeps, including any change in spelling. In each formula select the last name and press F9. Record the draft and result after Enter. Repeat without the workbook name. [DNA Calc's two readings](../selected-name.md#f9-reads-47-instead-of-the-local-11) differ before and after the substitution.
+Define `été` as `=47` in the workbook. Enter `=LET(été,11,ÉTÉ)` and `=LET(été,11,été)`. Record the formula text Excel keeps, including any change in spelling. In each formula select the last name and press F9. Record the draft and result after Enter. In a fresh copy type `ÉTÉ` over the final name and press F9 on that selection **before Enter**. Repeat without the workbook name. [DNA Calc's two readings](../selected-name.md#f9-reads-47-instead-of-the-local-11) differ between those drafts.

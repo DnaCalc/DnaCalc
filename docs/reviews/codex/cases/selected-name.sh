@@ -29,6 +29,9 @@ fn selected_name() {
         let (prefix, rest) = marked.split_once('[').unwrap();
         let (part, suffix) = rest.split_once(']').unwrap();
         let formula = format!("{prefix}{part}{suffix}");
+        // Enter shows local names as declared. F9 must also work on the text
+        // just typed, before Enter changes ÉTÉ to été (same UTF-16 length).
+        let shown = |text: &str| text.replace("ÉTÉ", "été");
         if part == "été" || part == "ÉTÉ" {
             let change = NameChange::Define { name: "été".into(), formula: "=47".into(), comment: None };
             submit(s, "Summer", vec![Change::Model(ModelChange::Name { scope: NameScope::Workbook, change })], || {}).unwrap();
@@ -44,13 +47,18 @@ fn selected_name() {
             (cell.input, cell.shown.value.display())
         });
         let before = read();
-        assert_eq!(before[0], (formula.clone(), expected.to_owned()));
+        assert_eq!(before[0], (shown(&formula), expected.to_owned()));
         assert_eq!(before[1], before[0]);
         s.select_cell(a);
         page.settle();
         let open = || {
             s.begin_edit_on_formula_bar(a);
             page.settle();
+            assert_eq!(s.edit().unwrap().text, before[0].0);
+            if formula != before[0].0 {
+                s.edit_text(formula.clone());
+                page.settle();
+            }
             assert_eq!(s.edit().unwrap().text, formula);
         };
         let press = |key: &str, ctrl, bounds| {
@@ -69,7 +77,7 @@ fn selected_name() {
             let reply = page.port.ask(ExpressionTree { at: a }.request(), page::BUDGET).unwrap();
             let Evidence::Derived { body, .. } = ExpressionTree::decode(reply).unwrap().body else { panic!("no trace") };
             let step = body.steps.iter().find(|step| (step.start, step.start + step.len) == selection).unwrap();
-            assert_eq!(step.text, part);
+            assert_eq!(step.text, shown(part));
             assert_eq!(step.value.split_whitespace().next(), Some(expected));
         }
         open();
@@ -91,7 +99,7 @@ fn selected_name() {
         assert_eq!(press("F9", false, selection), Some(replaced));
         assert!(page.press("Enter", Focus::Editor));
         let after = read();
-        assert_eq!(after[0].0, draft);
+        assert_eq!(after[0].0, shown(&draft));
         assert_eq!(after[1], before[1]);
         assert!(page.press("Ctrl+z", Focus::Stage));
         assert_eq!(read(), before);

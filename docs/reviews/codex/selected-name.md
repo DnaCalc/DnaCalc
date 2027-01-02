@@ -4,9 +4,11 @@
 
 ## F9 reads 47 instead of the local 11
 
-1. Define the workbook name `été` as `=47`. Enter `=LET(été,11,ÉTÉ)` in A1 and B1. Both cells show **11**. The workbook's trace also shows 11 for the final `ÉTÉ`.
-2. Edit A1 in the Formula Bar. Select just `ÉTÉ`, press F9, then Enter. A1 now contains `=LET(été,11,47)` and shows **47**. B1 still shows **11**. Undo restores 11. Redo, save, reopen and calculate again. A1 still shows 47.
-3. Repeat with `=LET(été,11,été)`. F9 inserts 11. Without a workbook name, selecting the capitals in the first example inserts `#NAME?`. With `=LET(été,29,LAMBDA(été,LET(nests,ÉTÉ,nests))(11))`, selecting the last `nests` inserts 29 even without a workbook name.
+1. Define the workbook name `été` as `=47`. Enter `=LET(été,11,ÉTÉ)` in A1 and B1. Both cells show **11**. Since [5a700aa8f](https://github.com/DnaCalc/DnaCalc/commit/5a700aa8f23ac2b20ec1cab3707bf59ed0325e34), the Formula Bar shows `=LET(été,11,été)` after Enter. The workbook's trace shows 11 for that final `été`.
+2. Edit A1 in the Formula Bar. Retype the last `été` as `ÉTÉ`. **Before Enter**, select just `ÉTÉ`, press F9, then Enter. A1 now contains `=LET(été,11,47)` and shows **47**. B1 still shows **11**. Undo restores 11. Redo, save, reopen and calculate again. A1 still shows 47.
+3. Leave the displayed `été` alone instead. F9 inserts 11. Without a workbook name, selecting the retyped capitals in the first example inserts `#NAME?`. In a draft of `=LET(été,29,LAMBDA(été,LET(nests,ÉTÉ,nests))(11))`, selecting the last `nests` inserts 29 even without a workbook name.
+
+On clean `09f552d05dfb1ce41bbd5983189bebf45d8a33b1`, I compared the [displayed formula](../../../crates/calc-fml/src/assist.rs#L142-L163) with the [draft sent to F9](../../../apps/dna-kit/src/session.rs#L1798-L1827). In 128 trials with the displayed spelling F9 inserted 11 in 32 and refused 96. Retyping the original text before F9 brought back all 56 wrong substitutions: 21 copies of 47, 14 of 29 and 21 errors. The other 72 trials gave 18 correct substitutions and 54 refusals. The [updated case](cases/selected-name.sh) failed only its final comparison. The trace describes the entered formula, not the unsaved draft.
 
 The [formula compiler](../../../crates/calc-fml/src/eval/compile.rs#L2806-L2808) matches [local names](../../../crates/calc-value/src/name_case.rs#L109-L117) across Unicode case changes. The [selection check](../../../crates/calc-formula-kernel/src/parts.rs#L76-L111) folds only ASCII letters. It misses `été` when the selection reads `ÉTÉ`, so it evaluates `=ÉTÉ` without the LET. The workbook name then supplies 47. The same mismatch can hide the dependency on a parameter. The [Function Arguments case](previewed-argument.md#the-dialog-quotes-strasse) concerns a different rule for workbook names.
 

@@ -13,9 +13,10 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Typing `Aether` in the Name Box creates a workbook name](name-box.md) instead of going to the sheet's `Æther`. Another sheet changes from 0 to 11 without a cell edit | DNA Calc 39a2e473e |
 | Open | [Apply Names replaces A1 with a local 29](applied-name.md) inside LET and LAMBDA. The sum stays at 58 instead of 76 after an edit. [Even `=A1`](applied-name.md#a-plain-reference-can-also-change) can stop following A1 when the sheet defines `Æther` and the workbook defines `Aether` | DNA Calc 4f0116bda |
 | Open | [Copy Sheet replaces the local definition of `Æther`](copied-local-name.md) when `Aether` refers to the source sheet. Editing the copy saves 94 instead of 58 even when the initial totals agree | DNA Calc c8f390707 |
+| Open | [Save during calculation keeps 65 old counts after a name edit](saving-birds.md). The file stores 11 while the sheet finishes at 29 and reports no unsaved changes. Saving again then writes 29 | DNA Calc 4c5e411b3 |
 | Repaired [b8e43959d][second] | [Renaming a tab and naming it back rewrites a formula](two-site-tabs.md). With `Kır` and `Kir` the sum becomes 22 instead of 40. [Copying and deleting `Kır`](two-site-tabs.md#copying-and-deleting-the-other-sheet-leaves-two-wrong-formulas) saves 1 and 8 instead of two 54s | DNA Calc 601581c5e |
 | Repaired [b8e43959d][second] | [Calculate Sheet can displace the only Calculate Now](calculate-other-sheet.md). The other sheet still shows 40 instead of 52 after both runs finish. Paste Values saves 40 | DNA Calc b75e48f14 |
-| Open follow-up to [b8e43959d][second] | [F9 substitutes 47 for 11](selected-name.md#f9-reads-47-instead-of-the-local-11) in `LET(été,11,ÉTÉ)`. The original case with `birds` now refuses the substitution | DNA Calc 9433c0ba3 |
+| Open follow-up to [b8e43959d][second] | [F9 substitutes 47 for 11](selected-name.md#f9-reads-47-instead-of-the-local-11) when you type `ÉTÉ` in `LET(été,11,ÉTÉ)` and press F9 before Enter. Using the displayed `été` gives 11 | DNA Calc 09f552d05 |
 | Open follow-up to [b8e43959d][second] | [Function Arguments quotes STRASSE](previewed-argument.md#the-dialog-quotes-strasse) after a preview. The name `Straße` still points at 29, but COUNT gives 0 instead of 1. The original subtraction stays intact | DNA Calc 9433c0ba3 |
 | Open | [Retrying Restore drops the workbook that just came back](recovery-retry.md) when the second file was temporarily unavailable | DNA Calc 8016095dc |
 | Repaired [f580643eb][evening] | [Shifting cells erases a new entry where a formula once spilled](shifted-bird-count.md). Create Table above the counts also saves 11 instead of 40, even across a blank row | DNA Calc 76681e5c6 |
@@ -201,6 +202,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | Question | What we checked |
 |---|---|
+| Can Save keep results the workbook knows are stale? | [TLA+](cases/NameSave.tla) predicted all [112 save states](saving-birds.md#tlc-found-a-two-command-counterexample). Ordinary Save and Save Copy both kept the old 11 in 40 states. Half of those needed no cancellation. |
 | Which sheet does a reference search after a rename? | [TLA+](cases/NameQualifier.tla) predicted all [240 command orders and starting conditions](name-qualifier.md#two-actions-suffice). In 160 the reference switched sheets. Equal counts hid 30 of those changes until the next cell edit. |
 | Can navigation change the workbook? | [TLA+](cases/NameBox.tla) predicted all [512 four-command histories](name-box.md#a-zero-hides-the-new-reference). In 175 the Name Box added a definition. In 45 the first change of value came only after editing a zero. |
 | How many rows will Paste List replace? | [Lean](cases/PastedName.lean) predicted the list lengths and totals in [256 trials](pasted-name.md#each-duplicate-takes-one-more-row). Of 3,072 rows, 768 gave a different address from the one a formula read. |
@@ -240,6 +242,7 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [Does Excel use the old count after the name changes?](excel-questions/saving-birds.md)
 - [Does changing a workbook name's case remove a sheet from a formula?](excel-questions/name-qualifier.md)
 - [Does the Name Box go to Æther when you type Aether?](excel-questions/name-box.md)
 - [Which names does F3 offer on a sheet with its own ÉTÉ?](excel-questions/pasted-name.md)
