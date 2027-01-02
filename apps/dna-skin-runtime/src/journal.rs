@@ -563,6 +563,7 @@ fn operation_label(operation: &Operation) -> &'static str {
         Operation::Say { .. } => "Chat",
         Operation::AdmitAgent { .. } => "Agent connection",
         Operation::SetAgentRules { .. } => "What an agent may read",
+        Operation::CloseAgentPage => "Close the agent's page",
         Operation::TryOn { .. } => "Try on",
         Operation::Calculate { .. }
         | Operation::CalculateFull
