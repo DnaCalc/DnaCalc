@@ -804,6 +804,12 @@ pub(crate) fn rows_left_out(host: &HostState, area: GridArea) -> HashSet<u32> {
     if (rows.0..=rows.1).all(|row| hidden.contains(&row)) { HashSet::new() } else { hidden }
 }
 
+/// Over a filtered list one row that is copied to several goes into the rows that show, by an ordinary paste alone: every
+/// kind of Paste Special writes the hidden ones too (Excel 16.0.20729, set 36 of 2 January 2027).
+pub(crate) fn leaves_hidden_rows(mode: PasteMode, from: GridArea) -> bool {
+    mode == PasteMode::All && from.row_count() == 1
+}
+
 /// Whether a filter hides some of the rows of `area`.
 pub(crate) fn hides_rows(host: &HostState, area: GridArea) -> bool {
     !rows_left_out(host, area).is_empty()
@@ -964,13 +970,14 @@ fn prepare_paste_plan(
         PasteSource::Fill { from, .. } => Some((*from, Some(from.first()))),
         _ => None,
     };
-    // Over a filtered list one row that is copied to several goes into the rows that show. AutoFill and the fill handle
-    // fill the hidden ones too (Excel 16.0.20729, 1 January 2027); Fill Down leaves them out itself, in `prepare_fill`.
+    // AutoFill and the fill handle fill the rows that a filter hides too (Excel 16.0.20729, 1 January 2027); Fill Down
+    // leaves them out itself, in `prepare_fill`.
     let spreads = match &source {
-        PasteSource::Snapshot { snapshot, cut } => !cut && !transpose && snapshot.named_area().row_count() == 1,
-        PasteSource::External(rows) => !transpose && rows.len() == 1,
+        PasteSource::Snapshot { snapshot, cut } => !cut && !transpose && leaves_hidden_rows(mode, snapshot.named_area()),
+        PasteSource::External(rows) => !transpose && mode == PasteMode::All && rows.len() == 1,
         PasteSource::Fill { .. } | PasteSource::Link(_) | PasteSource::FlashFill => false,
     };
+    let mode = if mode == PasteMode::AllSpecial { PasteMode::All } else { mode };
     let from = from.filter(|_| matches!(mode.base(), PasteMode::All | PasteMode::Formulas));
     let spilling = match &source {
         PasteSource::Snapshot { snapshot, cut: false } if !transpose && matches!(mode.base(), PasteMode::All | PasteMode::Formulas) => Some(*snapshot),

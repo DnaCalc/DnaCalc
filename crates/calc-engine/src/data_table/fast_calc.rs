@@ -101,7 +101,6 @@ fn cell_value(value: &CalcValue) -> Result<CalcValue, Why> {
         CoreRef::Text(text) if text.utf16_code_units().len() > EXCEL_TEXT_MAX_UTF16_CODE_UNITS => {
             Err(Why::NotAnInput("a text of more than 32,767 characters"))
         }
-        CoreRef::Error(calc_value::WorksheetErrorCode::Busy) => Err(Why::NotAnInput("the error #BUSY! as a constant")),
         _ => Ok(value.clone()),
     }
 }

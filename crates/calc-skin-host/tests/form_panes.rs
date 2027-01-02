@@ -602,3 +602,58 @@ fn dc_gm23w__an_add_in_can_stop_a_save_and_a_close() {
     assert_eq!(shown(&third), ["WorkbookOpen b.xlsx"]);
     assert_eq!(take(&host), Vec::<String>::new(), "it was open before");
 }
+
+/// A command of an add-in closes its own workbook, as an XLL's or a Python add-in's can on every system: the workbook closes
+/// when the command has ended, and another one comes in front (dc-gfzd1). Native-only: the desktop app's windows.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_gfzd1__a_command_closes_its_own_workbook_when_it_has_ended() {
+    let runtime = calc_host::automation::HostRuntime::new();
+    runtime.close_for_programs_later();
+    let desk = Rc::<calc_skin_host::OwnWindows>::default();
+    let start = |name: &str| {
+        let blank = Arc::new(MemorySource::new(blank_package()));
+        let session = HostSession::open_named(blank, &OpenPolicy::default(), HostOptions::default(), name).unwrap();
+        let workbook = runtime.adopt(Rc::new(std::cell::RefCell::new(session)));
+        let profile = calc_host::portability::HostProfile::new(calc_host::portability::HostKind::local());
+        let host = SkinHost::attach(runtime.clone(), workbook, false, profile).unwrap();
+        host.keep_to_own_window(&desk);
+        let policy = MacroPolicy::stored(MacroSecurity::Unguarded);
+        host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, policy, calc_skin_host::FileOrigin::Local).unwrap();
+        (host, workbook)
+    };
+    let macros = AddinMacros::default();
+    let close = |host: &SkinHost| {
+        macros.run(host, Some("A"), "CLOSE", |workbook| {
+            let (class, book) = ask(workbook.as_ref(), &[CalcValue::number(0.), text("ActiveWorkbook"), text("get"), text("")]).remove(0);
+            assert_eq!(class, "o:Workbook");
+            let answer = ask(workbook.as_ref(), &[book.clone(), text("Close"), text("call"), text(""), CalcValue::logical(false)]);
+            // The rest of the command still has it, whatever the program does meanwhile.
+            assert!(macros.close_for_programs().is_empty());
+            assert_eq!(ask(workbook.as_ref(), &[book, text("Name"), text("get"), text("")])[0].0, "v");
+            match answer[0].0.as_str() {
+                "x" => Err(answer[1].1.as_text().unwrap().to_string_lossy()),
+                _ => Ok(()),
+            }
+        })
+    };
+    let ((first, kept), (second, closes)) = (start("Kept"), start("Closes"));
+    runtime.activate_workbook(closes);
+    close(&second).unwrap();
+    assert!(runtime.session_of(closes).is_some(), "it closes between the program's other work");
+    for _ in 0..2 {
+        assert!(macros.close_for_programs().is_empty());
+        assert!(runtime.session_of(closes).is_none() && runtime.session_of(kept).is_some());
+        assert_eq!(runtime.active_workbook(), Some(kept));
+    }
+
+    // The only one too. Its window can still make an empty workbook, which a command closes as well.
+    close(&first).unwrap();
+    assert!(macros.close_for_programs().is_empty());
+    assert!(runtime.session_of(kept).is_none());
+    let empty = first.make_empty_beside().unwrap();
+    let third = first.beside(empty).unwrap();
+    close(&third).unwrap();
+    assert!(macros.close_for_programs().is_empty());
+    assert!(runtime.session_of(empty).is_none());
+}

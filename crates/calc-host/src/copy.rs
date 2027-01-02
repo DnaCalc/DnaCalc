@@ -211,6 +211,8 @@ pub enum PasteMode {
     /// Paste everything and keep the destination's overlapping conditional rules, the source's rules first
     /// (xlPasteAllMergingConditionalFormats).
     AllMergingConditionalFormats,
+    /// As `All`, by a macro's PasteSpecial: it writes the rows that a filter hides, too.
+    AllSpecial,
 }
 
 impl PasteMode {
@@ -220,7 +222,7 @@ impl PasteMode {
             Self::AllExceptBorders => Self::All,
             Self::FormulasAndNumberFormats => Self::Formulas,
             Self::ValuesAndNumberFormats => Self::Values,
-            Self::AllMergingConditionalFormats => Self::All,
+            Self::AllMergingConditionalFormats | Self::AllSpecial => Self::All,
             other => other,
         }
     }

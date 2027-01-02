@@ -28,8 +28,8 @@
 //! 5. The state is compared with Excel's:
 //!    - a formula cell (one Excel lists, or one DNA Calc holds a formula in) is matched,
 //!      mismatched or refused. Only a value DNA Calc calculated matches; a file cache never does.
-//!      A stale value of DNA Calc's own earlier calculation matches while the mode is manual, and
-//!      is counted apart as held. An anchor also needs the same spill range and the same values
+//!      A stale value of DNA Calc's own earlier calculation matches while the mode is manual or
+//!      Excel's own formulas wait for a calculation, and is counted apart as held. An anchor also needs the same spill range and the same values
 //!      in the cells it spills into (as `cargo xtask compare` judges a dynamic array, dc-677);
 //!    - the cells a dynamic array spills into are not formula cells in Excel's listing; they are
 //!      counted apart (`spilled`) and a difference there fails their anchor;
@@ -2315,6 +2315,8 @@ struct StateRef<'a> {
     state: usize,
     op: &'a str,
     kind: &'static str,
+    /// Whether Excel itself says that formulas wait for a calculation (`Application.CalculationState`).
+    excel_waits: bool,
 }
 
 /// One difference between Excel's reading and DNA Calc's.
@@ -2431,7 +2433,7 @@ impl SheetPair<'_> {
     }
 
     /// Why DNA Calc's value at `at` is not one a calculated cell is compared by, or `None`: only
-    /// a value the engine calculated counts, and a stale one only while the mode is manual.
+    /// a value the engine calculated counts, and a stale one only while the mode is manual or Excel's formulas wait too.
     fn not_calculated(&self, cell: &DnaCell) -> Option<String> {
         match &cell.standing {
             Standing::Calculated => None,
@@ -2577,7 +2579,7 @@ fn compare_state(
             excel_before: excel_before.map(|book| book.sheet(name)),
             dna_before: dna_before.map(|book| book.sheet(name)),
             change_only: change_only.contains(name),
-            manual: dna.manual,
+            manual: dna.manual || at_state.excel_waits,
             saved: dna.saved,
         };
         compare_sheet(&pair, &mut judged);
@@ -2887,6 +2889,7 @@ fn judge_case(
             state: index,
             op,
             kind,
+            excel_waits: excel_state.calculation_state == Some(2),
         };
         let excel_before = index
             .checked_sub(1)
@@ -3440,6 +3443,7 @@ mod tests {
             state,
             op: "set",
             kind: "edit-input",
+            excel_waits: false,
         }
     }
 
@@ -4123,6 +4127,11 @@ mod tests {
                 .what
                 .starts_with("stale in automatic calculation")
         );
+        // In automatic calculation too where Excel's own formulas wait.
+        let book = DnaBook { sheets: vec![held()], manual: false, saved: false };
+        let waiting = StateRef { excel_waits: true, ..at_state(1) };
+        let waits = compare_state(&BookReading { sheets: vec![excel.clone()] }, None, &book, None, &BTreeSet::new(), waiting);
+        assert_eq!((waits.counts.matched, waits.counts.held, waits.counts.mismatched), (1, 1, 0));
         // A held value that is not Excel's is a mismatch in manual mode too.
         let other = reading(
             "S",

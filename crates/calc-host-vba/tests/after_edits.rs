@@ -144,12 +144,13 @@ fn a_fill_down_and_one_copied_row_leave_the_rows_that_a_filter_hides() {
  s.Range("A4").Value = "OK": s.Range("B4").Value = "Wait"
  s.Range("A1:B4").AutoFilter 1, "OK"
 "#;
-    for edit in [
-        "s.Range(\"B2:B4\").FillDown",
-        "s.Range(\"B2\").Copy s.Range(\"B2:B4\")",
-        "s.Range(\"B2\").Copy: s.Range(\"B2:B4\").PasteSpecial -4163",
+    // Paste Special writes the hidden rows too (Excel 16.0.20729, set 36 of 2 January 2027).
+    for (edit, expected) in [
+        ("s.Range(\"B2:B4\").FillDown", "PayBlockPay"),
+        ("s.Range(\"B2\").Copy s.Range(\"B2:B4\")", "PayBlockPay"),
+        ("s.Range(\"B2\").Copy: s.Range(\"B2:B4\").PasteSpecial -4163", "PayPayPay"),
     ] {
-        is(&format!("{list}\n {edit}\n r = s.Range(\"B2\").Value & s.Range(\"B3\").Value & s.Range(\"B4\").Value\n"), "PayBlockPay");
+        is(&format!("{list}\n {edit}\n r = s.Range(\"B2\").Value & s.Range(\"B3\").Value & s.Range(\"B4\").Value\n"), expected);
     }
     // Without a filter every row takes it.
     is(&format!("{list}\n s.AutoFilterMode = False\n s.Range(\"B2\").Copy s.Range(\"B2:B4\")\n r = s.Range(\"B3\").Value\n"), "Pay");

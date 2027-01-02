@@ -95,7 +95,7 @@ const PROTECTED: &str = "Workbook is protected and cannot be changed.";
 const NO_ROWS: &str = "The PivotTable report was saved without the underlying data. Use the Refresh Data command to update the report.";
 const OFF: &str = "We can't change this part of the PivotTable.";
 /// Built-in format 14, the region's short date.
-const SHORT_DATE: &str = "m/d/yyyy";
+pub const SHORT_DATE: &str = "m/d/yyyy";
 
 fn is_off(value: Option<&String>) -> bool {
     value.is_some_and(|value| value == "0" || value == "false")

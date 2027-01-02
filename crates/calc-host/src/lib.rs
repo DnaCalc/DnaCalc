@@ -445,7 +445,7 @@ pub use pivot_design::{
     PivotBaseItem, PivotDesign, PivotFieldLook, PivotFieldSubtotals, PivotForm, PivotLook, PivotSettings, PivotShowAs, PivotSubtotals, PivotValueChange, PivotValueLook, pivot_field_is_numeric, pivot_field_look, pivot_look, prepare_pivot_field, pivot_value_at,
     pivot_value_look, prepare_pivot_design, prepare_pivot_rename, pivot_settings, prepare_pivot_settings, prepare_pivot_source, prepare_pivot_value,
 };
-pub use pivot_detail::{DetailRefusal, DetailSheet, PivotDetail, PivotDetailSheet, pivot_detail};
+pub use pivot_detail::{DetailRefusal, DetailSheet, PivotDetail, PivotDetailSheet, SHORT_DATE, pivot_detail};
 pub use calc_doc_model::pivot::{PivotCondition, PivotTest, PivotTop};
 pub use pivot_filter::{PivotArrow, PivotFieldChoices, PivotRule, PivotSort, pivot_arrows, pivot_field_choices, pivot_cache_at, prepare_pivot_filter, prepare_pivot_rule, prepare_pivot_sort};
 pub use pivot_style::PivotStyleLook;

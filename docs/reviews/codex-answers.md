@@ -135,7 +135,17 @@ Excel 16.0.20729.20116, region English (South Africa).
 - `resized-count.md`, `total-heading.md`: with both headings `Count` and `Count ` the same as Excel, which writes the second one `Birds[[Count ]]`; DNA Calc writes it so too. Excel refuses `Birds[Count ]` when only `Count` exists. DNA Calc takes it for `Count`.
 - Found on the way: Fill Down takes a link along but not a note. DNA Calc copied both and doesn't any more.
 
-Not settled: `Range.PasteSpecial xlPasteValues` of one cell over a filtered list overwrites the hidden rows in Excel. Whether Paste Values on the ribbon does too is asked in set 36; until then DNA Calc leaves the hidden rows alone.
+Every kind of Paste Special writes the rows that a filter hides, from the ribbon and by macro, also `xlPasteAll`; an ordinary paste alone leaves them (set 36). DNA Calc does the same. Its dialog's All is the ordinary paste here, and leaves them.
+
+## Entries, links and Text to Columns, answered on 2 January 2027 (set 37)
+
+Excel 16.0.20729.20116, region English (South Africa).
+
+- `enter-rows.md`, `filter-line.md`, `skip-line.md`, `point-column.md`: the same as Excel.
+- `link-copies.md`: no fault. One paste or fill over several cells makes one link in Excel, such as `ref="B1:B2"`, and when a part of it is pasted or filled over, the other cells lose it too. DNA Calc did this, then gave each cell a link of its own for an evening, and does it again. Fill Right from B1 to C1 with one link over both leaves neither with a link, now here too.
+- `split-guard.md`: Excel refuses fields that would go into a spill, a fixed array or a what-if table ("You can't change part of an array."), and writes nothing. DNA Calc does the same now instead of asking.
+- The date question in it: a field read as a date becomes a date in a cell formatted as Text too, with the short date as its format. DNA Calc kept it as text and doesn't any more.
+- `released-rows.md`: in Automatic Excel ends the calculation before it saves, so it has no answer here. DNA Calc doesn't wait. It saves what stands, and the file is right after a calculation.
 
 ## Names, copied tables and saving, answered on 2 January 2027 (set 33)
 
