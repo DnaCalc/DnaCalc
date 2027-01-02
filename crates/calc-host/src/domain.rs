@@ -401,9 +401,7 @@ impl CalculationDomain {
                         work.remainder = Some(scope);
                     }
                 } else {
-                    host.requested_calculation =
-                        Some((scope, crate::EvalSelection::DirtyAndVolatile));
-                    crate::calculate(host);
+                    crate::recalc::calculate_scope(host, scope, crate::EvalSelection::DirtyAndVolatile);
                 }
             }
             work.started = true;
@@ -462,9 +460,7 @@ impl CalculationDomain {
                     }
                     if let Some(scope) = work.remainder.take() {
                         let host = &mut session.host;
-                        host.requested_calculation =
-                            Some((scope, crate::EvalSelection::DirtyAndVolatile));
-                        crate::calculate(host);
+                        crate::recalc::calculate_scope(host, scope, crate::EvalSelection::DirtyAndVolatile);
                         return DomainProgress::Advanced {
                             workbook: id,
                             progress,

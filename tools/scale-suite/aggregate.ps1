@@ -139,12 +139,12 @@ function Read-FanPoint($Job,[string]$Line,$Threads){
         if($phase -ne 'save'){$phases[$phase+'_published']=$r.($phase+'_published')}
     }
     # The fan oracle counts checked B cells. Spill cases also publish their C anchors.
-    if($Job.calendar -or $Job.sheetRefs -or $Job.areas -or $Job.branches -or $Job.window -or $Job.wave -or $Job.rank -or $Job.interleave -or $Job.span -or $Job.orderStats -or $Job.roles -or $Job.criteria -or $Job.histogram -or $Job.gather -or $Job.grouping -or $Job.names){
+    if($Job.textScan -or $Job.calendar -or $Job.sheetRefs -or $Job.areas -or $Job.branches -or $Job.window -or $Job.wave -or $Job.rank -or $Job.interleave -or $Job.span -or $Job.orderStats -or $Job.roles -or $Job.criteria -or $Job.histogram -or $Job.gather -or $Job.grouping -or $Job.names){
         $expected=if($Job.wave -or $Job.span){2*$Job.outputs}
             elseif($Job.histogram -or $Job.gather -or $Job.grouping -or $Job.nameSpill){1}
             elseif($Job.names -and ($Job.shape -in 'split','shared' -or $Job.shape.StartsWith('at'))){$Job.outputs+1}
             elseif($Job.names -and $Job.shape.StartsWith('cells')){$Job.outputs+$Job.cols+1}
-            elseif($Job.calendar -or $Job.sheetRefs -or $Job.rank -or $Job.interleave -or $Job.orderStats){$Job.anchors}
+            elseif($Job.textScan -or $Job.calendar -or $Job.sheetRefs -or $Job.rank -or $Job.interleave -or $Job.orderStats){$Job.anchors}
             else{$Job.outputs}
         foreach($phase in 'edit','restore','reedit'){
             $seconds=$r.($phase+'_s')
@@ -159,7 +159,7 @@ function Read-FanPoint($Job,[string]$Line,$Threads){
     if($Job.span -and ($r.first_published -ne (2*$Job.rows+$Job.cols) -or $r.full_published -ne (2*$Job.rows+$Job.cols))){
         throw 'Expected all active and passive formulas in full calculation'
     }
-    if(($Job.calendar -or $Job.sheetRefs -or $Job.orderStats -or $Job.names -or $Job.rank -or $Job.interleave) -and ($r.first_published -ne $expected -or $r.full_published -ne $expected)){
+    if(($Job.textScan -or $Job.calendar -or $Job.sheetRefs -or $Job.orderStats -or $Job.names -or $Job.rank -or $Job.interleave) -and ($r.first_published -ne $expected -or $r.full_published -ne $expected)){
         throw 'Unexpected published formula count in full calculation'
     }
     if($Job.wave -and ($r.first_published -ne $expected -or $r.full_published -ne $expected)){
