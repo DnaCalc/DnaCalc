@@ -215,3 +215,24 @@
 .dna-row-field :is(input[type="text"], select) { width: 100%; min-height: 1.75rem; }
 .dna-row-field input[type="checkbox"] { justify-self: start; }
 .dna-row-field output { min-height: 1.4rem; font-variant-numeric: tabular-nums; }
+
+/* What the board shows of the rest of the workbook. */
+.dna-board-top { display: flex; flex-wrap: wrap; gap: 0.6rem 2.2rem; max-height: 40%; padding: 0.7rem 1rem 0.2rem; overflow: auto; }
+.dna-board-top section { display: grid; align-content: start; gap: 0.15rem; }
+.dna-board-top small, .dna-board-figures small { color: var(--dna-ink-2); font-size: 0.78rem; }
+.dna-board-top b { font-size: 1.2rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dna-board-top b.dna-board-refused { font-size: 1rem; font-weight: 400; }
+.dna-board-top table { border-collapse: collapse; }
+.dna-board-top td { padding: 0.12rem 0.9rem 0.12rem 0; border-bottom: 1px solid var(--dna-line); }
+.dna-board-top td:last-child { padding-inline-end: 0; }
+.dna-board-top .dna-board-number { text-align: end; font-variant-numeric: tabular-nums; }
+.dna-board-figures { display: flex; flex-wrap: wrap; gap: 0.1rem 0.9rem; margin: 0.1rem 0 0.25rem; }
+.dna-board-lane > .dna-board-figures { margin-top: -0.35rem; }
+.dna-board-figures:empty { display: none; }
+.dna-board-figures span { display: flex; align-items: baseline; gap: 0.35rem; min-width: 0; }
+.dna-board-figures b { overflow-wrap: anywhere; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dna-board-figure-menu > div { width: min(34rem, 90vw); }
+.dna-board-figure-menu p { margin: 0; color: var(--dna-ink-2); font-size: 0.85rem; }
+.dna-board-figure { display: grid; grid-template-columns: 8rem 1fr auto auto; gap: 0.35rem; }
+.dna-board-figure input { min-width: 0; min-height: 1.75rem; }
+.dna-board-figure input[data-figure="formula"] { font-family: var(--dna-mono, monospace); font-size: 0.85rem; }

@@ -30154,6 +30154,44 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("mode", "Ready"),
         ],
     },
+    // Cells and formulas of the workbook above the lanes of a board, on a lane and on a card.
+    Case {
+        name: "The Board shows cells above its lanes, and a formula on each lane and card that follows its cells",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Job\u{e004}Status\u{e004}Value\u{e007}Gate\u{e004}New\u{e004}10\u{e007}Roof\u{e004}Won\u{e004}20\u{e007}Pump\u{e004}New\u{e004}5\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C4]", "5")),
+            Action::Click("[data-cell=F1]"),
+            Action::Keys("grid", "Roof\u{e004}7\u{e007}Roof\u{e004}1\u{e007}Pump\u{e004}3\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=G3]", "3")),
+            Action::Click("[data-command='view.board']"),
+            Action::Wait(Check::Text("[data-board-lane=New] .dna-board-count", "2")),
+            Action::Click("[data-board=figure-menu] > summary"),
+            // Without a worksheet's name a reference is about the list's own, and the equals sign may be left out.
+            Action::Into("[data-board-figure=head-0] [data-figure=formula]", "F1:G3\u{e007}"),
+            Action::Wait(Check::Text("[data-board-top='0'] tr:nth-child(3) td:nth-child(2)", "3")),
+            Action::Into("[data-board-figure=lane-0] [data-figure=formula]", "=COUNTIFS(B2:B4,Lane)*10\u{e007}"),
+            Action::Wait(Check::Text("[data-board-lane=New] [data-board-figures=lane] b", "20")),
+            // A column that the list doesn't have is refused, and what was typed stays.
+            Action::Into("[data-board-figure=card-0] [data-figure=formula]", "=[@Nothing]\u{e007}"),
+            Action::Wait(Check::Js("the refusal names the column", "document.body.textContent.includes('has no column Nothing.')")),
+            Action::Into("[data-board-figure=card-0] [data-figure=formula]", "=SUMIFS(G1:G3,F1:F3,[@Job])\u{e007}"),
+            Action::Wait(Check::Text("[data-board-card='3'] [data-board-figures=card] b", "8")),
+            Action::Wait(Check::Text("[data-board-card='2'] [data-board-figures=card] b", "0")),
+            Action::Wait(Check::Value("[data-board-figure=card-0] [data-figure=formula]", "=SUMIFS(Sheet1!G1:G3,Sheet1!F1:F3,[@Job])")),
+            Action::Click("[data-board=figure-menu] > summary"),
+            // A card that moves changes what its lanes show.
+            Action::Click("[data-board-card='2'] h3"),
+            Action::Wait(Check::Attr("[data-board-card='2']", "aria-current", "true")),
+            Action::KeyChord("\u{e009}", "\u{e014}"),
+            Action::Wait(Check::Text("[data-board-lane=Won] [data-board-figures=lane] b", "20")),
+            Action::Wait(Check::Text("[data-board-lane=New] [data-board-figures=lane] b", "10")),
+        ],
+        checks: &[
+            Check::Text("[data-board-card='3'] [data-board-figures=card] b", "8"),
+        ],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -30166,7 +30204,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 761;
+const DIALOG_CASES: usize = 762;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -34965,4 +35003,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("goal-seek-slow", 758),
     dialog_single_case("what-if-slow", 759),
     dialog_single_case("fill-handle-square", 760),
+    dialog_single_case("board-figures", 761),
 ];
