@@ -67,7 +67,8 @@ cp LICENSE "$app/Contents/Resources/LICENSE.txt"
 notices dna-calc-desktop "$target" --features dna-calc-desktop/window > "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
 printf 'dna-calc %s\ncommit %s\ntarget %s\n' "$version" "$commit" "$target" > "$app/Contents/Resources/BUILD.txt"
 
-codesign --force --sign - "$app"
+# The same protection and permissions as with the owner's certificate (sign.sh), so that what is tried is what people get.
+codesign --force --options runtime --entitlements "$here/entitlements.plist" --sign - "$app"
 codesign --verify --strict "$app"
 rm -rf "$out/DNA Calc.app"
 cp -R "$app" "$out/DNA Calc.app"

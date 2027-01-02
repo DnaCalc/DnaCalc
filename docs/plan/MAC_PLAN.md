@@ -277,22 +277,17 @@ block is `cargo xtask app bundle classic-preview --pack target/calc-page.block`;
 That is enough for everything above. `codesign --force --sign - "DNA Calc.app"` gives it the local signature that
 Apple silicon asks for.
 
-**With one.** Signing and publishing are the owner's steps, never an agent's:
+**With one.** Signing and publishing are the owner's steps, never an agent's. `deploy/mac/sign.sh` does them, on Windows, Linux or a
+Mac: it signs with the owner's "Developer ID Application" certificate, has Apple check the program (notarization), fixes
+Apple's answer to it, and packs a `.zip`. What it needs stands at its top. On a Mac that has downloaded the result,
+`spctl --assess --type execute --verbose "DNA Calc.app"` says whether it opens without a question.
 
-```sh
-codesign --force --options runtime --timestamp --entitlements deploy/mac/entitlements.plist \
-  --sign "Developer ID Application: ..." "DNA Calc.app"
-xcrun notarytool submit DNA-Calc-<version>-macos-arm64.dmg --keychain-profile dnacalc --wait
-xcrun stapler staple DNA-Calc-<version>-macos-arm64.dmg
-spctl --assess --type execute --verbose "DNA Calc.app"
-```
-
-The entitlements are `com.apple.security.cs.allow-unsigned-executable-memory` and, so that people's own add-ins can load,
+The entitlements (`deploy/mac/entitlements.plist`, which `package.sh` uses too) are `com.apple.security.cs.allow-unsigned-executable-memory` and, so that people's own add-ins can load,
 `com.apple.security.cs.disable-library-validation`. **Without the first, macOS ends the program at its first macro** (tried
 with the hardened runtime and a local signature). The narrower `com.apple.security.cs.allow-jit` is not enough: it covers
 memory asked for with `MAP_JIT`, and Cranelift 0.133 asks without it. With `Backend::Interpreter` in `default_backend` the
-first is not needed. Leave the second out until people use such add-ins: Apple's gatekeeper looks harder at a program that has it. Read
-Apple's current page on notarization before the first try; these commands were written without a Mac.
+first is not needed. Read
+Apple's current page on notarization before the first try: `sign.sh` was tried with a certificate of its own making, and not with Apple.
 
 Done when the `.dmg` from a download opens on a Mac that has never seen DNA Calc, installs by dragging, and opens a
 workbook with a double-click.
