@@ -1090,8 +1090,8 @@ fn indirect_reads_two_dots_as_a_range() {
 }
 
 /// What Excel 16.0.20729 answered to findings of the function fuzzer (docs/reviews/smart-fuzzer/ on branch
-/// codex/smart-fuzzer-findings: group-blank-first, group-tied-amounts, short-time, system-sections, table-labels, earlier-error, let-names and
-/// prepend-symbol).
+/// codex/smart-fuzzer-findings: group-blank-first, group-tied-amounts, short-time, system-sections, table-labels, earlier-error, let-names,
+/// prepend-symbol, switch-default, join-missing-flag, options-from-cells, prob-gaps, split-first-error and two-fields-one-flag).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn function_fuzzer_findings_give_excels_answers() {
@@ -1104,7 +1104,7 @@ fn function_fuzzer_findings_give_excels_answers() {
         assert!(session.dispatch(SkinIntent::CalculateObserved).accepted());
         shown(&session, at(1, 5))
     };
-    for (key, text) in [(at(1, 7), "North"), (at(1, 8), "10"), (at(2, 8), "30"), (at(1, 10), "=NA()")] {
+    for (key, text) in [(at(1, 7), "North"), (at(1, 8), "10"), (at(2, 8), "30"), (at(1, 10), "=NA()"), (at(1, 12), "1"), (at(2, 12), "2")] {
         enter(key, text);
     }
     for (formula, expected) in [
@@ -1129,6 +1129,24 @@ fn function_fuzzer_findings_give_excels_answers() {
         ("=CORREL(#N/A,+K1)", "NA"),
         ("=CORREL(+K1,J1)", "Value"),
         ("=CORREL(J1:J2,+K1)", "Value"),
+        // switch-default: what a default works out from a blank cell is 0, the cell itself stays blank.
+        ("=ISBLANK(SWITCH(1,2,0,+K1))", "false"),
+        ("=SWITCH(1,2,0,3,0,IFNA(#N/A,K1))&\"\"", "\"0\""),
+        ("=SWITCH(1,2,0,K1)&\"\"", "\"\""),
+        ("=SWITCH(1,2,0,\"\")&\"\"", "\"\""),
+        // One letter is enough for a pattern that needs one (set functions-fuzz of 2 January 2027, 11:55).
+        ("=XMATCH(\"a*a\",{\"b\",\"a\"},3)", "2"),
+        ("=REGEXTEST(\"10\",\"0?0$\")", "true"),
+        // join-missing-flag, options-from-cells (H1:H2 is 10 and 30), prob-gaps, split-first-error, two-fields-one-flag
+        ("=TEXTJOIN(\"-\",,\"North\",\"\",\"Box\")", "\"North-Box\""),
+        ("=TEXTJOIN(\"-\",FALSE,\"North\",\"\",\"Box\")", "\"North--Box\""),
+        ("=SUM(TRIMRANGE(H1:H2,L1:L2))", "20"),
+        ("=SUM(TRIMRANGE(H1:H2,L1))", "40"),
+        ("=PROB({10;\"x\"},{\"x\";1},10)", "Num"),
+        ("=TEXTSPLIT(\"a,b\",{\"\",#N/A})", "Value"),
+        ("=TEXTSPLIT(\"a,b\",{#N/A,\"\"})", "NA"),
+        ("=SUM(GROUPBY({\"East\",\"Box\";\"West\",\"Bag\"},H1:H2,SUM,0,0,,TRUE))", "Value"),
+        ("=SUM(GROUPBY({\"East\";\"West\"},H1:H2,SUM,0,0,,TRUE))", "40"),
         // prepend-symbol
         ("=COLUMNS(REGEXEXTRACT(UNICHAR(1536)&\"©\",\"\\X\",1))", "2"),
         ("=REGEXTEST(UNICHAR(1536)&\"😀\",\"^\\X$\")", "false"),

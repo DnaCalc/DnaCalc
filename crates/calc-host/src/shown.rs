@@ -29,14 +29,14 @@ pub fn shown_formula_text(model: &ModelRoot, at: CellKey, stored: &str) -> Strin
             && stored.strip_prefix('=').is_some_and(|text| formula.text().to_string_lossy() == text))
         && model.array_containing(at).is_none();
     if !ordinary {
-        return calc_engine::shown_books(model, shown);
+        return calc_engine::shown_books(model, shown, true);
     }
-    calc_engine::shown_books(model, explicit_intersections(Some(model), at, &shown).unwrap_or(shown))
+    calc_engine::shown_books(model, explicit_intersections(Some(model), at, &shown).unwrap_or(shown), true)
 }
 
 /// `formula` of a defined name as Excel shows it, with its `=`.
 pub fn shown_name(model: &ModelRoot, formula: &str) -> String {
-    calc_engine::shown_books(model, format!("={}", formula.strip_prefix('=').unwrap_or(formula)))
+    calc_engine::shown_books(model, format!("={}", formula.strip_prefix('=').unwrap_or(formula)), true)
 }
 
 /// The text of a formula, without its `=`, with the workbook's own names that it reads after a sheet without such a name,
@@ -73,7 +73,7 @@ impl crate::HostState {
         if !text.contains(['@', '[']) || self.model.array_containing(at).is_some() || self.shown_formula(at).as_deref() != Some(text) {
             return None;
         }
-        let more = calc_engine::shown_books(&self.model, shown_without_intersections(&self.model, at, &crate::search::entry_text(input))) != text
+        let more = calc_engine::shown_books(&self.model, shown_without_intersections(&self.model, at, &crate::search::entry_text(input)), true) != text
             || !calc_fml::array_form::numbered_books(&format!("={}", formula.text().to_string_lossy())).is_empty();
         let held = FormulaText::with_form(formula.text().clone(), formula.form()).ok()?;
         more.then_some(CellInput::Formula(held))

@@ -9,12 +9,12 @@ use dna_kit::{Focus, Live, changes::{enter, on_new_sheet, submit}};
 use leptos::prelude::*;
 
 /// A blank workbook in a region: the Board's formulas write dates and numbers as text.
-fn open() -> Page {
+pub(crate) fn open() -> Page {
     let options = HostOptions { locale: FormatProfile::for_culture("en-US"), ..Default::default() };
     Page::from_workbook(HostSession::open(std::sync::Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), options).unwrap())
 }
 
-fn read(page: &Page, view: reading::Reading) -> reading::Drawn {
+pub(crate) fn read(page: &Page, view: reading::Reading) -> reading::Drawn {
     // The view's own tasks and the packets of the workbook take turns.
     for _ in 0..20 {
         Executor::poll_local();
@@ -25,7 +25,7 @@ fn read(page: &Page, view: reading::Reading) -> reading::Drawn {
     view.drawn.get_untracked().unwrap()
 }
 
-fn fill<const N: usize>(page: &Page, first: Key, rows: &[[&str; N]]) {
+pub(crate) fn fill<const N: usize>(page: &Page, first: Key, rows: &[[&str; N]]) {
     let at = |row, column| Key(first.0, first.1, first.2 + row as u32, first.3 + column as u32);
     let changes = rows.iter().enumerate()
         .flat_map(|(row, cells)| cells.iter().enumerate().map(move |(column, text)| enter(at(row, column), *text))).collect();

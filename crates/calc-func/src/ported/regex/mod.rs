@@ -154,10 +154,10 @@ fn search(
                 return Ok(None);
             }
         }
-        if program.required.is_some() {
+        if let Some((_, after_first)) = program.required {
             let at = unit_at(position);
             let limit = if program.anchored || anchored { REQUIRED_SEARCH } else { REQUIRED_SEARCH * 1000 };
-            if total_units - at < limit && last_required.is_none_or(|last| last < at + usize::from(program.first.is_some() && !program.anchored)) {
+            if total_units - at < limit && last_required.is_none_or(|last| last < at + usize::from(after_first && !program.anchored)) {
                 return Ok(None);
             }
         }
@@ -232,7 +232,7 @@ fn find_within(program: &Program, chars: &[char], limit: Option<usize>, budget: 
         .collect();
     let total_units: usize = chars.iter().map(|ch| ch.len_utf16()).sum();
     // Where the required unit (or its other case) last stands, in UTF-16 units.
-    let last_required = program.required.and_then(|required| {
+    let last_required = program.required.and_then(|(required, _)| {
         chars.iter().zip(&units).rev().find_map(|(ch, &at)| {
             let mut pair = [0u16; 2];
             let encoded = ch.encode_utf16(&mut pair);

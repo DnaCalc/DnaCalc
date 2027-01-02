@@ -3,7 +3,7 @@
 
 use crate::model::{self, Kind, Source};
 use calc_skin::grid::{Area, Key, Sheet};
-use calc_skin::{Budget, Evidence, Interest, SourceRef, query};
+use calc_skin::{Budget, Evidence, Interest, NameScope, SourceRef, TableInfo, query};
 use dna_kit::{Following, Live, Session};
 use leptos::prelude::*;
 
@@ -44,6 +44,14 @@ pub(crate) const WORKSHEET: &str = " (worksheet)";
 pub(crate) struct Lists {
     pub all: Vec<Source>,
     pub empty: Vec<Sheet>,
+    pub known: Known,
+}
+
+/// What a formula can name: the tables, and the workbook's names that stand for cells. The last says that it is a spill, known by its first cell.
+#[derive(Clone, Default, PartialEq)]
+pub(crate) struct Known {
+    pub tables: Vec<TableInfo>,
+    pub names: Vec<(String, Area, bool)>,
 }
 
 /// Follows the lists of the workbook: tables first, then names, then those that are neither.
@@ -55,10 +63,14 @@ pub(crate) fn lists(session: Session) -> Memo<Option<Lists>> {
     let lengths = Asked::new(session);
 
     // What was last read stays while the next answer is on its way, so the board does not blink at a move.
-    let made = Memo::new(move |before: Option<&Option<Vec<Source>>>| {
+    let made = Memo::new(move |before: Option<&Option<(Vec<Source>, Known)>>| {
         let before = || before.cloned().flatten();
         let Live::Ready(answer) = structure.at(Some(query::StructureOf { scope: SourceRef::Workbook })) else { return before() };
         let (Evidence::Derived { body, .. } | Evidence::Observed { body, .. }) = answer.body else { return None };
+        let known = Known {
+            tables: body.tables.clone(),
+            names: body.ports.iter().filter(|port| port.scope == NameScope::Workbook).map(|port| (port.name.clone(), port.area, port.spill)).collect(),
+        };
         // A name can stand for the list a formula spills: the structure gives its first cell, and that cell says
         // how far the list goes.
         let (spilled, wide): (Vec<_>, Vec<_>) = body.ports.into_iter().partition(|port| port.spill);
@@ -87,11 +99,11 @@ pub(crate) fn lists(session: Session) -> Memo<Option<Lists>> {
             _ if areas.is_empty() => {}
             _ => return before(),
         }
-        Some(all)
+        Some((all, known))
     });
     // The worksheets in use that have no table, and those with nothing in them.
     let bare = Memo::new(move |before: Option<&Option<(Vec<Area>, Vec<Sheet>)>>| {
-        let made = made.get()?;
+        let (made, _) = made.get()?;
         let sheets = session.summary()?.sheets;
         let Live::Ready(answer) = census.at(Some(query::CensusOf { scope: SourceRef::Workbook })) else {
             return before.cloned().flatten();
@@ -126,7 +138,7 @@ pub(crate) fn lists(session: Session) -> Memo<Option<Lists>> {
         }).collect())
     });
     Memo::new(move |before: Option<&Option<Lists>>| {
-        let mut all = made.get()?;
+        let (mut all, known) = made.get()?;
         let before = || before.cloned().flatten();
         let (Some(mut found), Some((_, empty))) = (found.get(), bare.get()) else { return before() };
         // A list ends at its first empty row, whatever else stands further down.
@@ -148,6 +160,6 @@ pub(crate) fn lists(session: Session) -> Memo<Option<Lists>> {
             }
         }
         all.extend(found);
-        Some(Lists { all, empty })
+        Some(Lists { all, empty, known })
     })
 }

@@ -2168,7 +2168,8 @@ impl Run<'_, '_> {
             // the existing whole scalar-selection route applies this normalization.
             let paired_result = match target.0.traits().paired_result {
                 calc_func::PairedResult::Odd => index % 2 == 1,
-                calc_func::PairedResult::EvenAfterSelector => index >= 2 && index % 2 == 0,
+                // The last of an even number is the default (Excel 16.0.20729, docs/reviews/smart-fuzzer/switch-default.md).
+                calc_func::PairedResult::EvenAfterSelector => index >= 2 && (index % 2 == 0 || index + 1 == argc),
                 calc_func::PairedResult::None => false,
             };
             if paired_result && value.callable_value().is_none() && value.is_empty() {

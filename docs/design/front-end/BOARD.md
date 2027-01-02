@@ -46,6 +46,36 @@ belong to the window, and stay with the workbook they were made for. A Board tha
 
 A new lane is added to the column's typed list of allowed values. Where it has none, the Board keeps the lane until a card is in it.
 
+## Figures: what the board shows of the rest of the workbook
+
+Govert, 2 January 2027: "Let's add limited customizability to the board, so I can bring some ranges (or just a formula), or from the sheet into
+the board as an overall header, and some formula into a card header (but then how do we paramaterise with the card header/selector?)"
+
+The Figures button has three places, with at most four figures in each, every one a label and a formula:
+
+| Place | The formula is about | Example |
+|---|---|---|
+| Above the lanes | the workbook | `=Overview!A1:B4`, `=Target`, `=SUM(Jobs[Value])/Target` |
+| On each lane | `Lane`, the lane's value | `=SUMIFS(Budget[Amount],Budget[Stage],Lane)` |
+| On each card | `[@Column]`, a value of the card's own row | `=SUMIFS(Hours[Hours],Hours[Job],[@Job])` |
+
+- `[@Column]` works in every kind of list, also in a named and a plain one, where a cell's formula could not say it. The board writes it as
+  `INDEX(column, row)` before the engine gets it. `Jobs[@Job]` is the same on a board of Jobs; another list's row, `[#This Row]` and a span of
+  columns are refused with a reason.
+- `Lane` is the parameter of a `LAMBDA`, so inside the formula it comes before a name Lane that the workbook has. In lanes by month it is the
+  first day of the month: `=SUMIFS(Jobs[Value],Jobs[Due],">="&Lane,Jobs[Due],"<"&EDATE(Lane,1))`. Empty cells are `""`. The lane of all other
+  values and the lane of errors have no figure.
+- The engine gets one formula for each figure, a `MAP` over the cards that are drawn or the lanes, so a long list costs no more.
+- Cells above the lanes show what the worksheet shows, each with its own number format, at most 20 rows and 10 columns. A formula has the number
+  format of the first cells it reads when its result is of the same kind (a sum of money, not a count or a share); `TEXT` says another.
+- More than one value on a card or lane stand after each other, with commas.
+- VBA and add-in functions are not called for a figure. Put them in a cell, and show the cell.
+
+The formulas are kept in the board's document, with the settings of the list. They are formulas that only the board has: Excel keeps them in the
+file and doesn't show them. A reference to cells or a table stands on an anchor, as a part of an App does, so it goes along when rows are
+inserted, a worksheet or a table gets another name, and with Undo. Where its cells are deleted it is `#REF!`. A defined name or a table column
+that gets another name is not followed. A board that a page places has no figures of its own: the page has parts for them.
+
 ## Keys
 
 Arrows go from card to card, and with Ctrl the left and right ones take the card along. Enter opens the Row panel, N a new card in the same

@@ -99,7 +99,7 @@ pub(super) struct Program {
     /// The code unit every match holds after its start, with its other case ([`required_unit`],
     /// PCRE2's last code unit): where it is missing from the rest of the text there is no match,
     /// and PCRE2 does not search.
-    pub(super) required: Option<[u16; 2]>,
+    pub(super) required: Option<([u16; 2], bool)>,
     /// Every branch starts with `^` in multiline mode: PCRE2 tries only the search start and the
     /// places after a newline, a CR LF counting as one (Excel: "(?m)^\n" and "(?m)(^\n)" do not
     /// match "a\r\nb", "(*CR)(?m)^\n" and "(?m)^\n|x" do).
@@ -996,9 +996,13 @@ struct Branch {
 /// varying length. Excel 16.0.20625 (r14 s15): `(*LIMIT_MATCH=75)^a+a+bc` against 180 a's and a c
 /// runs past its limit (#VALUE!), the c being in the text though the b is not; sweep280 text/r5
 /// reqcu.txt: `(*LIMIT_MATCH=100)^a+a+c` is FALSE on 1,500 a's and a b.
-fn required_unit(root: &Node, anchored: bool) -> Option<[u16; 2]> {
+///
+/// With it, whether every match also starts with one known literal unit: only then is the required one another unit
+/// after it. `a*a` starts with no such unit, so the one a of "a" will do: `=XMATCH("a*a",B1,3)` is 1 over it (Excel
+/// 16.0.20729, 2 January 2027).
+fn required_unit(root: &Node, anchored: bool) -> Option<([u16; 2], bool)> {
     let mut vary = false;
-    let (_, required) = alternatives(std::slice::from_ref(root), &mut vary);
+    let (first, required) = alternatives(std::slice::from_ref(root), &mut vary);
     match required {
         Unit::Set { unit, caseless, vary } if !anchored || vary => {
             let other = if !caseless {
@@ -1011,7 +1015,7 @@ fn required_unit(root: &Node, anchored: bool) -> Option<[u16; 2]> {
                     .and_then(|other| u16::try_from(u32::from(other)).ok())
                     .unwrap_or(unit)
             };
-            Some([unit, other])
+            Some(([unit, other], first.known()))
         }
         _ => None,
     }
