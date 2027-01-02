@@ -20,8 +20,9 @@ See the measurements and reproduction commands for
 [unions and intersections](AREAS.md),
 [looking up worksheets](TABS.md),
 [working days and holidays](CALENDAR.md),
-[matching text with SEARCH and FIND](TEXTSCAN.md) and
-[What-If Analysis data tables](TRIALS.md).
+[matching text with SEARCH and FIND](TEXTSCAN.md),
+[What-If Analysis data tables](TRIALS.md) and
+[structured references in Excel tables](RECORDS.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -1271,3 +1272,62 @@ Use N from 4 to 4,096 and M from 1 to 2,048. M must divide N for
 stacks and grids. For stacks keep N × M at most 262,144.
 Limit grids to 512 columns and N × H to 65,536.
 For the extra formulas in G keep N × M at most 131,072.
+
+## Structured references in Excel tables
+
+[Results and commands](RECORDS.md) · [Generator](records.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Records -Shapes 'field-last-wide,text-last-wide,map-last-wide,once-last-wide' -Readers '16,128' -Inputs '8,512' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -Records -Shapes 'field-last-wide-p1,field-last-wide-p128,field-last-solo-p128,address-last-wide-p128' -Readers 128 -Inputs '16,1024' -Runs 3 -Excel
+```
+
+Use `method-position-layout` and optionally append `-id` or `-pK`.
+N (`-Readers`) is the number of B results. M (`-Inputs`) is the
+number of field headings, starting in C1. A1 goes from 1 to 2, back
+to 1 and then to 2. Every B result must equal its row plus A1.
+
+### Layout and position
+
+* `wide` puts all M fields in one Excel table named Ledger.
+  Headers are Key0001, Key0002 and so on. Row 2 holds 1 through M.
+  `early` and `late` pad the names with 96 copies of `x` after or
+  before the digits, keeping their length constant.
+* `solo` includes only the selected column in Ledger. All other
+  headings and values stay in place, outside the table. `split`
+  creates M adjacent one-column tables named Ledger_0001 and so on.
+* `first`, `middle` and `last` read field 1, the midpoint rounded up
+  or field M. The formula subtracts the field number and adds the row
+  and A1. `live` changes the last value to a formula adding A1 to M.
+  The result must then follow A1 solely through this cell.
+* `flip` and `reverse` switch between the first and last fields on
+  each edit. `cycle` advances each reader one field on edit and wraps
+  around. Use these with text, map, local or whole and at least two
+  fields for flip and reverse. They require a layout other than solo.
+
+### Methods
+
+| Method | Formula under test |
+| --- | --- |
+| field, span | SUM of the field or a range with that field at both ends |
+| pick, whole | INDEX of the field or of the table's #Data section. For a changing position across split tables, whole uses the ordinary row range |
+| address | SUM with a direct A1-style cell reference |
+| text, local | SUM of INDIRECT using the structured name or an A1-style address |
+| map | One spill evaluating the structured INDIRECT inside MAP over SEQUENCE |
+| once, let | One spill adding SEQUENCE to a single lookup, optionally bound with LET |
+| row, line, point | INDEX by row in one field, the #Data section or an ordinary column range |
+| this | A structured #This Row reference alongside the table |
+
+The last four methods extend the table through row N. The selected
+field holds the field number plus the row number. Other columns are
+empty below row 2. B1 checks A1 directly because it sits beside
+the headings. Use first, middle or last for these methods.
+
+For individual formulas, `-id` replaces ROW() with its integer value
+except for this, which has no ROW(). `-pK` cycles through K formula
+texts that add and subtract the same five-digit number. Choose K
+between 1 and the number of data readers. Both options preserve the
+answers. Spill methods take neither suffix.
+
+Use 4–8,192 results and 1–4,096 headings. Limit split to 256 headings.
+Keep N × M at most 1,048,576 or 262,144 for early and late.
