@@ -299,6 +299,7 @@
   "forms.add-page-link": "Adds a button that goes to the page of the App whose name is given as the argument.",
   "forms.add-prose": "Adds report text to the App page, given as text in the arguments. With bind_selected, {=value} in the text shows the active cell's result.",
   "forms.add-scenario-picker": "Adds a scenario picker to the App page.",
+  "forms.add-range-chart": "Adds a chart of the selected cells to the App page. Their first column holds the labels, and each other column is a line.",
   "forms.add-table": "Adds the worksheet table given as the argument to the App page.",
   "forms.bind-annual-summary": "Binds the chosen data frame's annual summary to the one selected range.",
   "forms.create": "Gives the workbook an empty App page. Refused when it already has one.",

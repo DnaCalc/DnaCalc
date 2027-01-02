@@ -62,6 +62,15 @@ details .scroll { margin-top: 6px; max-height: 260px; }
 footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 13px; }
 footer span { flex: 1 1 200px; }
 .fault { padding: 8px 12px; border-left: 3px solid var(--amber); background: var(--soft); }
+.cases button { padding: 0; border: 0; background: none; color: var(--accent); }
+.cases button:hover { background: none; text-decoration: underline; }
+.cases .other { font-weight: 600; }
+.board { display: flex; align-items: flex-start; gap: 10px; max-height: 420px; overflow: auto; }
+.lane { flex: 1 0 150px; max-width: 240px; padding: 8px; border-radius: 6px; background: var(--soft); }
+.lane h3, .record h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+.card { margin-top: 6px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); font-size: 13px; overflow-wrap: anywhere; }
+.card b { font-weight: 600; }
+.record ul { margin: 0 0 10px; padding-left: 20px; }
 [hidden] { display: none !important; }
 </style>
 </head>
@@ -161,7 +170,7 @@ function build(page) {
       into = group;
     }
     kind = part.kind;
-    updates.push(({ text, value, input, table, chart })[part.kind](into, part));
+    updates.push(({ text, value, input, table, chart, compare, board, record })[part.kind](into, part));
   }
 }
 
@@ -220,6 +229,58 @@ function table(into, part) {
     const t = grid(now.rows, true); t.setAttribute("aria-label", now.label); box.append(t);
     if (now.more) box.append(make("p", "name", "More rows follow in the workbook."));
   };
+}
+
+function compare(into, part) {
+  const box = make("section"); into.append(box);
+  return now => {
+    const scroll = make("div", "scroll cases"), t = make("table"), head = make("tr"); scroll.tabIndex = 0;
+    head.append(make("th"));
+    for (const one of now.cases) {
+      const th = make("th", "number");
+      if (Object.keys(one.set).length) {
+        const button = make("button", "", one.name);
+        button.title = "Try " + Object.entries(one.set).map(([at, value]) => at + " = " + value).join(", ");
+        button.onclick = () => { Object.assign(set, one.set); read(); };
+        th.append(button);
+      } else th.append(one.name);
+      head.append(th);
+    }
+    t.append(head);
+    for (const row of now.rows) {
+      const tr = make("tr"), name = make("td", "", row.label); name.title = row.at; tr.append(name);
+      row.cells.forEach(text => tr.append(make("td", text === row.cells[0] ? "number" : "number other", text)));
+      t.append(tr);
+    }
+    scroll.append(t); box.replaceChildren(make("h2", "", now.label), scroll);
+  };
+}
+
+function board(into, part) {
+  const box = make("section"); into.append(box);
+  return now => {
+    const all = make("div", "board"); all.tabIndex = 0;
+    for (const lane of now.lanes) {
+      const one = make("div", "lane"); one.append(make("h3", "", `${lane.name}  ${lane.count}`));
+      for (const card of lane.cards) {
+        const face = make("div", "card"); face.append(make("b", "", card.title || "(empty)"));
+        for (const [head, text] of card.facts) face.append(make("div", "", head + ": " + text));
+        one.append(face);
+      }
+      if (lane.count > lane.cards.length) one.append(make("p", "name", `and ${lane.count - lane.cards.length} more`));
+      all.append(one);
+    }
+    box.replaceChildren(); if (now.label !== now.at) box.append(make("h2", "", now.label));
+    box.append(all); if (now.more) box.append(make("p", "name", "More rows follow in the workbook."));
+  };
+}
+
+function record(into, part) {
+  const box = make("section", "record"); into.append(box);
+  const list = (title, lines) => { const ul = make("ul"); lines.forEach(line => ul.append(make("li", "", line))); return lines.length ? [make("h3", "", title), ul] : []; };
+  return now => box.replaceChildren(make("h2", "", now.label),
+    ...list("Changes offered", now.offered.map(o => o.why + ": " + [[o.accepted, "accepted"], [o.dismissed, "dismissed"], [o.waiting, "waiting"]].filter(c => c[0]).map(c => c.join(" ")).join(", "))),
+    ...list("What was read", [...now.read].reverse().map(r => r.what + (r.times > 1 ? `, ${r.times} times` : ""))));
 }
 
 function chart(into, part) {

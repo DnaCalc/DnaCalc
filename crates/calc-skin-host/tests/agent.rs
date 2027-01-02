@@ -622,3 +622,47 @@ fn dc_uzzx8__a_page_beside_the_workbook_shows_the_person_what_the_agent_may_not_
     person.run(Operation::CloseAgentPage).unwrap();
     assert_eq!(page(None), None);
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_uzzx8__a_page_compares_cases_shows_a_list_as_a_board_and_says_what_happened() {
+    let (host, person) = workbook();
+    doors(&host);
+    enter(&host, &person, 1, &[
+        (1, 1, "4%"), (1, 2, "1000"), (2, 1, "=A1*B1"),
+        (4, 1, "Job"), (4, 2, "Stage"), (4, 3, "Price"), (5, 1, "Roof"), (5, 2, "Open"), (5, 3, "=A2"),
+        (6, 1, "Gate"), (6, 2, "Done"), (6, 3, "7"), (7, 1, "Wall"), (7, 2, "Open"), (7, 3, "9"),
+    ]);
+    person.run(Operation::AdmitAgent { admit: true }).unwrap();
+    let parts = json!([
+        { "compare": [{ "value": "Sheet1!A2", "label": "Costs" }], "cases": [{ "name": "Higher", "set": { "Sheet1!A1": "6%" } }, { "name": "Larger", "set": { "Sheet1!B1": 2000 } }] },
+        { "board": "Sheet1!A4:C7", "lanes": "stage" },
+        { "record": true },
+    ]);
+    // An agent that may not read hears nothing of it, also not that a part can't be shown.
+    let wrong = json!([{ "board": "Sheet1!A4:C7", "lanes": "Nowhere" }]);
+    for parts in [&parts, &wrong] {
+        assert_eq!(tool(&host, "show_page", json!({ "title": "Jobs", "parts": parts })).unwrap(), json!({ "title": "Jobs", "beside_the_workbook": true }));
+    }
+    assert!(chat(&person).sent.is_empty());
+    let page = |tried: Option<Vec<(String, String)>>| AgentPageOf::decode(person.ask(AgentPageOf { tried }.request(), BUDGET).unwrap()).unwrap().body.unwrap();
+    assert!(matches!(&page(None).parts[0].body, AgentPartBody::Missing { reason } if reason.contains("The columns are Job, Stage, Price")));
+
+    let_read(&person, AgentAccess::Workbook);
+    assert!(tool(&host, "show_page", json!({ "title": "Jobs", "parts": wrong })).unwrap_err().contains("There is no column Nowhere"));
+    tool(&host, "propose_changes", json!({ "why": "Raise the rate", "changes": [{ "range": "Sheet1!A1", "enter": 0.05 }] })).unwrap();
+    let shown = tool(&host, "show_page", json!({ "window": "yours", "title": "Jobs", "parts": parts })).unwrap();
+    assert_eq!(shown["parts"][0]["cases"], json!([{ "name": "Workbook", "set": {} }, { "name": "Higher", "set": { "Sheet1!A1": "6%" } }, { "name": "Larger", "set": { "Sheet1!B1": "2000" } }]));
+    assert_eq!(shown["parts"][0]["rows"], json!([{ "at": "Sheet1!A2", "label": "Costs", "cells": ["40", "60", "80"] }]));
+    assert_eq!(shown["parts"][1]["lanes"], json!([
+        { "name": "Open", "count": 2, "cards": [{ "title": "Roof", "facts": [["Price", "40"]] }, { "title": "Wall", "facts": [["Price", "9"]] }] },
+        { "name": "Done", "count": 1, "cards": [{ "title": "Gate", "facts": [["Price", "7"]] }] },
+    ]));
+    assert_eq!(shown["parts"][2]["offered"], json!([{ "why": "Raise the rate", "accepted": 0, "dismissed": 0, "waiting": 1 }]));
+
+    // What the person tries holds in every case that says nothing else of that cell.
+    tool(&host, "show_page", json!({ "window": "dnacalc", "title": "Jobs", "parts": parts })).unwrap();
+    let tried = page(Some(vec![("Sheet1!B1".into(), "3000".into())]));
+    let AgentPartBody::Compare { cases, rows } = &tried.parts[0].body else { panic!("{tried:?}") };
+    assert_eq!((cases[0].name.as_str(), rows[0].cells.iter().map(|cell| cell.text.as_str()).collect::<Vec<_>>()), ("What you try", vec!["120", "180", "80"]));
+}
