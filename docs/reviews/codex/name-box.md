@@ -23,7 +23,7 @@ The [Name Box contract](../../../apps/dna-kit/src/dialogs/define_name.rs#L144-L1
 
 Use the defined-name comparison when resolving names and checking whether the text is already taken. Keep the separate sheet and table rules and the [deliberate refusal of ambiguous addresses](../../../crates/calc-skin/tests/contract.rs#L87-L99). With `CountBirds` already in both scopes, I got that refusal. This case needs no ambiguity, [Copy Sheet](copied-local-name.md), [Apply Names](applied-name.md) or [F3](pasted-name.md).
 
-In 64 further trials I reversed the spelling and varied the scope. All six switches between the three pairs above created a workbook name when only a local name existed. Starting with just the workbook name gave six refusals, “That name already exists in this scope”. All 32 exact spellings and 16 switches involving `Straße`, `ÉTÉ`, `NESTS` or `ﬁnch` went to A2. Four genuinely new names were correctly created. I checked both formulas and all 74 definitions in the 64 files. [Excel's Name Box behavior](excel-questions/name-box.md) remains an open question.
+In 64 further trials I reversed the spelling and varied the scope. All six switches between the three pairs above created a workbook name when only a local name existed. Starting with just the workbook name gave six refusals, “That name already exists in this scope”. All 32 exact spellings and 16 switches involving `Straße`, `ÉTÉ`, `NESTS` or `ﬁnch` went to A2. Four genuinely new names were correctly created. I checked both formulas and all 74 definitions in the 64 files. [Excel's Name Box](../codex-answers.md#L127-L133) finds `Æther` when given `Aether`, as the repaired command does.
 
 ## A zero hides the new reference
 

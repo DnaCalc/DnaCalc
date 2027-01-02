@@ -1,6 +1,6 @@
 # Does Function Arguments quote a valid expression that returns #NAME?
 
-**[Excel for Windows 16.0.20729, January 2](../../codex-answers.md#L120-L125):** COUNT left the entries unquoted. UPPER and the second box of IF quoted even cell references and known names when the answer was `#NAME?`. DNA Calc deliberately keeps those as references in every function. The [alternate spelling](#does-the-dialog-recognize-strasse-as-straße) below is still open.
+**[Excel for Windows 16.0.20729, January 2](../../codex-answers.md#L120-L125):** COUNT left the entries unquoted. UPPER and the second box of IF quoted even cell references and known names when the answer was `#NAME?`. DNA Calc deliberately keeps those as references in every function. [Set 32](../../codex-answers.md#L127-L133) confirmed that Excel recognizes `STRASSE` as `Straße` in the dialog too.
 
 Original questions about preview timing:
 

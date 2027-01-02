@@ -1,5 +1,7 @@
 # Changing a name's capitalization drops the sheet from a formula
 
+**[Repaired](https://github.com/DnaCalc/DnaCalc/commit/192a08957cbc3cdc72faffa3c57ba15bc7290b41).** [Excel's answer](excel-questions/name-qualifier.md) changes the expected behavior for Sheet1 too. Excel records the workbook name at entry, before any rename. On clean `468eeaaf3` all four copies now kept 11, with or without the two renames. Entering the original `=Sheet1!Robins` afresh after adding a local name on Sheet1 gave 47. The [earlier case](https://github.com/DnaCalc/DnaCalc/blob/be652c763f2bf0a24fbe8db2c742bf652eaee0be/docs/reviews/codex/cases/entry.rs#L4073-L4127) and the model below describe the previous behavior.
+
 **After changing `Robins` to `ROBINS` and back, Sheet2!B1 reads `=Robins` instead of `=Sheet1!Robins`.** Both formulas initially give 11. Define `Robins` on Sheet2 alone and only the edited copy switches to 29. Change the local count to 47, save and reopen, and the two copies give **47 and 11**.
 
 ## The same names and inputs give different answers
@@ -23,7 +25,7 @@ Undoing the local definition returns 11 in all four runs. Redo restores the spli
 
 [Name lookup](../../../crates/calc-engine/src/read.rs#L591-L619) tries the indicated sheet first and then the workbook. Without a sheet in the formula it tries the formula's own sheet first. With no local name yet, both searches find the same workbook definition. The [check before accepting the edit](../../../crates/calc-engine/src/name_change.rs#L594-L622) compares the identities found and the cell references. It misses the change in which sheet was searched. When Sheet2 already has the local name, the same check refuses to drop `Sheet1!` because the identities would differ immediately.
 
-For a spelling-only rename, keep the explicit sheet on each occurrence. The [recorded Windows Excel answers](../../architecture/ideas/NAME_FACTS.md#answers) confirm the difference between the two lookups. **What Excel writes during the rename is [still a question](excel-questions/name-qualifier.md).** The comparison here is between two DNA Calc workbooks.
+The [earlier Windows Excel answers](../../architecture/ideas/NAME_FACTS.md#answers) distinguish the two lookups. The first repair kept the explicit sheet. [Set 32](../../reviews/codex-answers.md#L127-L133) showed why holding the workbook name from the start is necessary too.
 
 ## Two actions suffice
 

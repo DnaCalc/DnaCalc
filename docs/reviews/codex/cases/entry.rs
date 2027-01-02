@@ -4070,7 +4070,7 @@ fn copied_local_name() {
     }
 }
 
-// Changing only the case and changing it back must not redirect a sheet-qualified lookup.
+// Excel set 32: with no local name at entry, this stays bound to the workbook after either rename.
 #[test]
 fn name_qualifier() {
     let results = [false, true].map(|rename| [false, true].map(|on_second| {
@@ -4093,14 +4093,14 @@ fn name_qualifier() {
             (b.host().shown_formula(at).unwrap(), calculated(b, at))
         }).unwrap();
         let before = read(&host);
-        assert_eq!(before, ("=Sheet1!Robins".into(), 11.));
+        assert_eq!(before, ("=[0]!Robins".into(), 11.)); // No file name supplied to this session.
         let run = |op| { port.run(op).unwrap(); while host.advance() {} };
         if rename {
             for (name, to) in [("Robins", "ROBINS"), ("ROBINS", "Robins")] {
                 edit(vec![Change::Model(ModelChange::Name {
                     scope: NameScope::Workbook, change: NameChange::Rename { name: name.into(), to: to.into() },
                 })]).unwrap();
-                assert_eq!(read(&host).1, 11.);
+                assert_eq!(read(&host), (format!("=[0]!{to}"), 11.));
             }
         }
         let prior = read(&host);
@@ -4122,7 +4122,7 @@ fn name_qualifier() {
         }
         (live.1, opened.1)
     }));
-    assert_eq!(results[0], [(29., 47.), (11., 11.)]);
+    assert_eq!(results[0], [(11., 11.); 2]);
     assert_eq!(results[1], results[0]);
 }
 
@@ -4368,4 +4368,64 @@ fn reapply_shorter_list() {
     }
     let choices = Some((vec![("2".into(), true)], Some(false)));
     assert_eq!(results, vec![(choices, true, (vec![3], [11., 1., 11.])); 3]);
+}
+
+// In a named file FORMULATEXT must give the same text as the Formula Bar.
+#[test]
+fn formula_bar_text() {
+    use calc_host::{ProjectedValue, ProjectionRequest};
+    let file = "Birds.xlsx";
+    let open = |data| {
+        let mut b = HostSession::open_named(Arc::new(MemorySource::new(data)), &Default::default(), Default::default(), file).unwrap();
+        assert!(b.dispatch(calc_host::SkinIntent::Rebuild).accepted());
+        while b.has_pending_calculation() { b.advance_calculation(); }
+        SkinHost::new(b)
+    };
+    let h = open(blank_package());
+    let p = h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let mut edit = edits(&h, &p);
+    let sheet = h.read_session(|b| Sheet::of(b.host().sheets()[0].id())).unwrap();
+    let put = |r, c, text: &str| Change::Model(ModelChange::Enter {
+        at: Key(sheet.0, sheet.1, r, c), text: text.into(), over: false,
+    });
+    edit(vec![put(1, 1, "11")]).unwrap();
+    edit(vec![Change::Model(ModelChange::Name {
+        scope: NameScope::Workbook,
+        change: NameChange::Define { name: "Robins".into(), formula: "=Sheet1!$A$1".into(), comment: None },
+    })]).unwrap();
+    edit(vec![put(1, 2, "=Robins"), put(2, 2, "=Sheet1!Robins")]).unwrap();
+    let bar = |host: &SkinHost, r| host.read_session(|b| {
+        b.host().shown_formula(CellKey::new(b.host().sheets()[0].id(), r, 2).unwrap()).unwrap()
+    }).unwrap();
+    for r in 1..=2 {
+        let shown = bar(&h, r);
+        edit(vec![put(r, 3, &format!("=FORMULATEXT(B{r})")),
+            put(r, 4, &format!("=IF(EXACT(C{r},\"{shown}\"),B{r},0)"))]).unwrap();
+    }
+    let read = |host: &SkinHost, expected| [1, 2].map(|r| {
+        let shown = bar(host, r);
+        host.read_session(|b| {
+            let cell = |c| CellKey::new(b.host().sheets()[0].id(), r, c).unwrap();
+            assert_eq!(calculated(b, cell(2)), expected);
+            let page = calc_host::project(b.host(), &ProjectionRequest { cells: vec![cell(3)] }).unwrap();
+            let ProjectedValue::Calculated { value, .. } = page.cells()[0].value() else { panic!("no fresh text") };
+            let text = value.as_text().unwrap().to_string_lossy();
+            let audit = calculated(b, cell(4));
+            println!("B{r}: bar {shown}, FORMULATEXT {text}, result {expected}, audit {audit}");
+            (shown, text, audit)
+        }).unwrap()
+    });
+    let before = read(&h, 11.);
+    edit(vec![put(1, 1, "47")]).unwrap();
+    let live = read(&h, 47.);
+    p.run(Operation::Undo).unwrap(); while h.advance() {}
+    assert_eq!(read(&h, 11.), before);
+    p.run(Operation::Redo).unwrap(); while h.advance() {}
+    assert_eq!(read(&h, 47.), live);
+    let mut bytes = Vec::new();
+    assert!(h.save_as(file, calc_host::SpreadsheetFormat::Xlsx, |data| { bytes = data.to_vec(); Ok(()) }).unwrap());
+    assert_eq!(read(&open(bytes), 47.), live);
+    for (rows, value) in [(before, 11.), (live, 47.)] {
+        for (shown, text, audit) in rows { assert_eq!((text, audit), (shown, value)); }
+    }
 }

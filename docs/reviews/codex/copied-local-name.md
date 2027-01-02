@@ -32,7 +32,7 @@ So the copy prepares **two writes to the same local key**. With these plain name
 
 [Names defined together](../../../crates/calc-host/src/names.rs#L179-L189) also use `workbook_names_equal`. This example does not test that path. The [F9](selected-name.md#f9-reads-47-instead-of-the-local-11) and [preview](previewed-argument.md#the-dialog-quotes-strasse) cases concern editing a formula, not copying a definition.
 
-The [Excel spelling recordings](../../../crates/calc-host/tests/names.rs#L573-L598) and [local precedence recordings](../../../crates/calc-host/tests/names.rs#L1144-L1153) cover those rules separately. [What Excel does on this exact copy](excel-questions/copied-local-name.md) remains open.
+The [Excel spelling recordings](../../../crates/calc-host/tests/names.rs#L573-L598) and [local precedence recordings](../../../crates/calc-host/tests/names.rs#L1144-L1153) cover those rules separately. [Set 32](../codex-answers.md#L127-L133) confirmed that Excel preserves the local definition on this copy.
 
 ## Scope of the check
 

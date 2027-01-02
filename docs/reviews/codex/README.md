@@ -8,10 +8,12 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
+| Open | [Enter on an unchanged formula changes 11 to 29](bar-name.md) when a tab shares the file name. After editing the local count, two identical displayed formulas reopen at 47 and 11 | DNA Calc 468eeaaf3 |
 | Open | [A local `Größe` breaks a reference to the workbook's `GRÖSSE`](let-workbook-name.md). Entry gives `#NAME?` instead of Excel's 198. Apply Names or a rename can turn a working 198 into 0 under IFERROR. It reopens as 0 instead of 94 after an edit | DNA Calc 8af206287 |
 | Open | [Save during calculation keeps 65 old counts after a name edit](saving-birds.md). [Filter or Hide Rows can do the same](saving-birds.md#a-filter-saves-40-for-the-visible-29). The file stores 11 or 40 while the sheet finishes at 29 and reports no unsaved changes. Saving again then writes 29 | DNA Calc 4c5e411b3, 6bdd55688 |
+| Open | [FORMULATEXT gives `[0]` where the Formula Bar shows `Birds.xlsx`](formula-bar-text.md). A check against the displayed formula returns 0 instead of 47, even with only one tab | DNA Calc 468eeaaf3 |
 | Repaired [252a3e103][names] | [F3 lists `été` as A1 but inserts a name that reads A2](pasted-name.md). Paste List replaces a formula on the next row and a total reopens as 0 instead of 76 | DNA Calc fc47beb6d |
-| Repaired [252a3e103][names] | [Changing `Robins` to `ROBINS` and back removes `Sheet1!` from a formula](name-qualifier.md). A name added on Sheet2 then makes it save 47 instead of 11 | DNA Calc 9d5166eb3 |
+| Repaired [192a08957](https://github.com/DnaCalc/DnaCalc/commit/192a08957cbc3cdc72faffa3c57ba15bc7290b41) | [Changing `Robins` to `ROBINS` and back removes `Sheet1!` from a formula](name-qualifier.md). A name added on Sheet2 then makes it save 47 instead of 11 | DNA Calc 9d5166eb3 |
 | Repaired [252a3e103][names] | [Typing `Aether` in the Name Box creates a workbook name](name-box.md) instead of going to the sheet's `Æther`. Another sheet changes from 0 to 11 without a cell edit | DNA Calc 39a2e473e |
 | Repaired [252a3e103][names] | [Apply Names replaces A1 with a local 29](applied-name.md) inside LET and LAMBDA. The sum stays at 58 instead of 76 after an edit. [Even `=A1`](applied-name.md#a-plain-reference-can-also-change) can stop following A1 when the sheet defines `Æther` and the workbook defines `Aether` | DNA Calc 4f0116bda |
 | Repaired [252a3e103][names] | [Copy Sheet replaces the local definition of `Æther`](copied-local-name.md) when `Aether` refers to the source sheet. Editing the copy saves 94 instead of 58 even when the initial totals agree | DNA Calc c8f390707 |
@@ -205,9 +207,10 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | Question | What we checked |
 |---|---|
+| Does editing the displayed formula keep the workbook reference? | [TLA+](cases/BarName.tla) predicted [240 wrong counts in 720 histories](bar-name.md#three-commands-redirect-the-reference). In 30 the counts agreed until the next edit. Classic also changed the count on Enter without typing. |
 | Can a blank left by a formula block a filter? | [TLA+](cases/FilterBlank.tla) predicted [Open, Edit, Reapply](filter-blank.md#the-shortest-counterexample-takes-three-commands). All 39 trials ending on a refused Reapply saved 29 beside the current site's 11. |
 | Can Save keep results the workbook knows are stale? | [TLA+](cases/NameSave.tla) predicted all [112 save states](saving-birds.md#tlc-found-a-two-command-counterexample). Ordinary Save and Save Copy both kept the old 11 in 40 states. The same model predicted [100 saves with stale subtotals](saving-birds.md#a-filter-saves-40-for-the-visible-29) without cancellation. |
-| Which sheet does a reference search after a rename? | [TLA+](cases/NameQualifier.tla) predicted all [240 command orders and starting conditions](name-qualifier.md#two-actions-suffice). The reference switched sheets in 160 before the [repair][names] and none after. |
+| Which sheet does a reference search after a rename? | [TLA+](cases/NameQualifier.tla) predicted all [240 command orders and starting conditions](name-qualifier.md#two-actions-suffice). The reference switched sheets in 160 before the [first repair][names] and none just after. [Excel set 32](excel-questions/name-qualifier.md) established that the reference should stay with the workbook from entry. All four updated cases kept 11. |
 | Can navigation change the workbook? | [TLA+](cases/NameBox.tla) predicted all [512 four-command histories](name-box.md#a-zero-hides-the-new-reference). The Name Box added a definition in 175 before the [repair][names] and none after. |
 | How many rows will Paste List replace? | [Lean](cases/PastedName.lean) predicted the list lengths and totals in [256 trials](pasted-name.md#each-duplicate-takes-one-more-row). The [repair][names] removed 768 misleading rows. All 2,304 remaining rows agreed with the formulas. |
 | Which references still read A1 after Apply Names? | [Lean](cases/ApplyNames.lean) predicted the effect of changing A1 in [2,480 rewritten sums](applied-name.md#equal-opening-values-hide-the-error). Of 1,856 wrong sums, 928 had looked right until the edit. All 2,480 passed after the [repair][names]. |
@@ -246,16 +249,12 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
+- [Does Enter keep the workbook name when a tab shares the file name?](excel-questions/bar-name.md)
+- [Does FORMULATEXT give the file name shown in the Formula Bar?](excel-questions/formula-bar-text.md)
 - [Does Reapply follow site 2 when a list gets shorter?](excel-questions/filter-blank.md)
 - [How does Excel write `GRÖSSE` inside LET after Apply Names or a rename?](excel-questions/let-workbook-name.md)
 - [Does Excel use the old count after the name changes?](excel-questions/saving-birds.md) [What about a filtered subtotal?](excel-questions/saving-birds.md#does-excel-recalculate-the-filtered-subtotal-on-opening)
-- [Does changing a workbook name's case remove a sheet from a formula?](excel-questions/name-qualifier.md)
-- [Does the Name Box go to Æther when you type Aether?](excel-questions/name-box.md)
-- [Which names does F3 offer on a sheet with its own ÉTÉ?](excel-questions/pasted-name.md)
-- [Does Apply Names keep A1 when a local name would change its meaning?](excel-questions/applied-name.md)
-- [Does Copy Sheet keep the local `Æther` when the workbook defines `Aether`?](excel-questions/copied-local-name.md)
 - [Does F9 keep the local name when `été` becomes `ÉTÉ`?](excel-questions/selected-name.md#does-f9-keep-the-local-name-when-its-case-changes)
-- [Does Function Arguments recognize `STRASSE` as `Straße`?](excel-questions/previewed-argument.md#does-the-dialog-recognize-strasse-as-straße)
 - [Can a sheet command displace a workbook calculation?](excel-questions/calculate-both-copies.md#can-a-sheet-command-displace-a-workbook-calculation)
 - [Do two open copies advance equally on consecutive F9 presses?](excel-questions/calculate-both-copies.md)
 - [Does a sheet-local name in OFFSET behave like a workbook name after Cut and reopening?](excel-questions/cut-named-offset.md#does-a-sheet-local-name-behave-the-same-way)
@@ -268,6 +267,7 @@ The named OFFSET and linked table recordings answer part of each question. Of th
 
 ## Answered by Excel
 
+- [Set 32](../codex-answers.md#L127-L133): Excel keeps the [workbook reference](excel-questions/name-qualifier.md) from entry. [Copy Sheet](copied-local-name.md), [Name Box](name-box.md), [F3](pasted-name.md) and [STRASSE in Function Arguments](excel-questions/previewed-argument.md) agree with the repairs. [Apply Names](applied-name.md) changes 40 to 58 inside LET in Excel. DNA Calc deliberately keeps 40.
 - [Excel accepts `Kir` and `Kır` as separate worksheets](excel-questions/two-site-tabs.md) and keeps the references separate after saving.
 - [F9 substitutes `#NAME?` for LET and LAMBDA names](excel-questions/selected-name.md) in the recorded formulas. DNA Calc gives a known value or explains why it cannot.
 - [Function Arguments left references unquoted in COUNT](excel-questions/previewed-argument.md), but quoted them in UPPER and the second box of IF when they gave `#NAME?`. DNA Calc aims to keep references in all three.

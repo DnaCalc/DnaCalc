@@ -23,7 +23,7 @@ The [workbook inventory](../../../crates/calc-skin-host/src/inventory.rs#L97-L11
 
 The [evaluator](../../../crates/calc-engine/src/read.rs#L591-L610) looks on the sheet first. Its [lookup key](../../../crates/calc-value/src/id.rs#L248-L256) uses [defined-name comparison](../../../crates/calc-value/src/name_case.rs#L77-L96), so either spelling selects A2. The sheet definition and the workbook definition both survive in the saved file.
 
-Choose the visible definition by that same key before sorting labels for display. Changing only the adjacent comparison can miss `Aether` and `Æther` when other names sort between them. [Use in Formula](../../../apps/dna-kit/src/command_bar.rs#L268-L271) and the [Apply Names dialog](../../../apps/dna-kit/src/dialogs/apply_names.rs#L66-L78) share this list. The [Apply Names rewrite](applied-name.md) has its own checks. This case does not use that command. [Excel's F3 choices](excel-questions/pasted-name.md) remain to be recorded.
+Choose the visible definition by that same key before sorting labels for display. Changing only the adjacent comparison can miss `Aether` and `Æther` when other names sort between them. [Use in Formula](../../../apps/dna-kit/src/command_bar.rs#L268-L271) and the [Apply Names dialog](../../../apps/dna-kit/src/dialogs/apply_names.rs#L66-L78) share this list. The [Apply Names rewrite](applied-name.md) has its own checks. This case does not use that command. [Excel's F3 choices](../codex-answers.md#L127-L133) agree with the repaired list.
 
 ## Each duplicate takes one more row
 
