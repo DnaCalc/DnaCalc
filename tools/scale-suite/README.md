@@ -22,6 +22,7 @@ See the measurements and reproduction commands for
 [looking up worksheets](TABS.md),
 [working days and holidays](CALENDAR.md),
 [matching text with SEARCH and FIND](TEXTSCAN.md),
+[extracting delimited fields](DELIMITER.md),
 [What-If Analysis data tables](TRIALS.md),
 [structured references in Excel tables](RECORDS.md),
 [extracting characters from shared text](EXTRACT.md),
@@ -1257,6 +1258,44 @@ M + K ≤ 32,766. Keep N × M × K ≤ 33,554,432. For SEARCH with U
 above 122 or with toggle, reverse, spot or stripe keep the product
 ≤ 1,048,576. The suite checks all B values and DNA formula counts.
 Excel must leave the next B cell blank.
+
+## Extracting delimited fields
+
+```powershell
+./tools/scale-suite/run.ps1 -TextScan -Readers '32,256,1024' -Inputs '1,8192' `
+    -Shapes 'before-series-vector-d1,before-fields-vector-d1,after-series-vector-d1,after-fields-vector-d1' `
+    -Runs 3 -Excel -Out target/delimiter
+```
+
+See [results and reproduction commands](DELIMITER.md).
+Use `before-MODE-FORM-dK` for TEXTBEFORE from the left and
+`after-MODE-FORM-dK` for TEXTAFTER from the right. Column B returns
+N integers (`-Readers`), each equal to its row plus A1. The source
+formula in C1 changes with A1 through 1 → 2 → 1 → 2. D1 holds M
+characters (`-Inputs`) beyond the requested fields. The delimiter list
+has K entries starting with a colon. For K > 1 append `-last` to put
+the colon after the unused alternatives z1 through z(K−1).
+
+| Mode | Test |
+| --- | --- |
+| edge | Read A1 as a single digit beside the first or last colon |
+| plain, locate | Omit the instance argument or use LEFT with FIND (before only, except vector) |
+| dense, fold | Fill the rest with colons or enable case-insensitive matching |
+| cut, flip | Take the two relevant characters first, always or only when A1 is 1 |
+| direct | Take the digit with LEFT or RIGHT |
+| vary | Alternate between two adjacent colons and keep the outermost digit |
+| series | Extract N distinct four-digit numbers by requesting successive delimiters |
+| fields | Split the same source once into rows with TEXTSPLIT and take N rows |
+| offset | Read the same numbers by position with MID |
+
+Forms are `cells` (N formulas), `vector` (one array formula), `map`
+(one MAP callback per result) and `once` (one extraction added to
+SEQUENCE). Use vector for fields. Series, offset and vary exclude once.
+Direct, locate and offset use K = 1.
+
+Use 4 ≤ N ≤ 4,096, M ≥ 1 and 1 ≤ K ≤ 64. The text length L is M + 5N
+for series, fields and offset, M + 3 for vary and M + 2 otherwise.
+L must be at most 32,767 and N×L×K at most 16,777,216.
 
 ## What-If Analysis data tables
 
