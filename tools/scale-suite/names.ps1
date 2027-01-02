@@ -6,6 +6,8 @@ $NameShapes+=0..16|ForEach-Object {"at$_"}
 $NameArrayShapes='vector','map','capture'
 $NameShapes+=$NameArrayShapes
 
+. "$PSScriptRoot/trace.ps1"
+
 function Get-LevelFormula($kind,$previous,$signal,$level){
     switch($kind){
         'guard'  {"IF($previous=1,1,$previous+1)"}
@@ -22,6 +24,7 @@ function Get-LevelFormula($kind,$previous,$signal,$level){
 }
 
 function New-NamesBook($Job,$Template){
+    if($Job.shape -cin $TraceShapes){New-TraceBook $Job $Template;return}
     $n=[int]$Job.rows
     $d=[int]$Job.cols
     $cells=$Job.shape.StartsWith('cells-')
