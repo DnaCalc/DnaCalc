@@ -119,6 +119,10 @@ const said = r => (r.content || []).filter(c => c.type === "text").map(c => c.te
 
 function take(result, first) {
   const page = result.structuredContent;
+  if (!result.isError && page && page.beside_the_workbook) {
+    $("title").textContent = page.title;
+    return fault("This page stands beside the workbook in DNA Calc.");
+  }
   if (result.isError || !page || !page.parts) return fault(said(result) || "DNA Calc gave no page.");
   fault("");
   if (first || !updates.length || page.parts.length !== updates.length) build(page);
@@ -133,7 +137,7 @@ function take(result, first) {
 async function read() {
   const mine = ++turn;
   try {
-    const result = await ask("tools/call", { name: "show_page", arguments: { ...args, set } });
+    const result = await ask("tools/call", { name: "show_page", arguments: { ...args, window: "yours", set } });
     if (mine !== turn) return;
     take(result);
     if (!result.isError && Object.keys(set).length) {

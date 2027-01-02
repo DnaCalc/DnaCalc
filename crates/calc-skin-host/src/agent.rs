@@ -39,6 +39,10 @@ pub(crate) struct Chat {
     sent: Vec<AgentSent>,
     /// Proposals that could not be prepared since the person last did something. An agent that may not see is not told.
     unprepared: usize,
+    /// The agent's program can show pages in its own window.
+    pages: bool,
+    /// The page beside the workbook: its number, and what the agent asked for.
+    page: Option<(u64, serde_json::Value)>,
 }
 
 struct Said {
@@ -170,6 +174,20 @@ pub(crate) fn set_rules(state: &mut State, origin: &Origin, rules: AgentRules) -
     }
     if state.chat.rules != rules {
         state.chat.rules = rules;
+        state.proposal_revision += 1;
+    }
+    Ok(())
+}
+
+pub(crate) fn page_beside(state: &State, tried: Option<&[(String, String)]>) -> Option<calc_skin::AgentPage> {
+    page::beside(state, tried)
+}
+
+pub(crate) fn close_page(state: &mut State, origin: &Origin) -> Result<(), Refusal> {
+    if !matches!(origin, Origin::User { .. }) {
+        return Err(Refusal::PolicyRefused);
+    }
+    if state.chat.page.take().is_some() {
         state.proposal_revision += 1;
     }
     Ok(())

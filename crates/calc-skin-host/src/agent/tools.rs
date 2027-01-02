@@ -1,7 +1,7 @@
 //! What an agent can do at the door: look, read, offer changes, and talk with the person.
 use super::{What, page};
 use super::reach::Reach;
-use crate::{SkinHost, query as serve};
+use crate::{SkinHost, State, query as serve};
 use calc_skin::address::{address, quoted_sheet};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, Query};
@@ -168,7 +168,7 @@ pub(super) fn call(host: &SkinHost, name: &str, arguments: &Value, last: bool) -
         "read_cells" => done(read(host, arguments)),
         "find_functions" => done(functions(host, arguments)),
         "try_values" => done(attempt(host, arguments)),
-        "show_page" => page::show(host, arguments).map_or_else(Outcome::Refused, |(value, words)| Outcome::Page(value, words)),
+        "show_page" => page::call(host, arguments).map_or_else(Outcome::Refused, |(value, words)| Outcome::Page(value, words)),
         "read_macros" => done(macros(host, arguments)),
         "propose_changes" => done(propose(host, arguments)),
         "say" => done(host.agent_port("chat").run(Operation::Say { text: arguments["text"].as_str().unwrap_or_default().into() })
@@ -196,6 +196,11 @@ pub(super) fn ask<Q: Query>(host: &SkinHost, question: Q) -> Result<calc_skin::A
     host.agent_port("reading").ask(question.request(), BUDGET).and_then(Q::decode).map_err(refused)
 }
 
+/// The same for what is drawn while the workbook is read.
+pub(super) fn ask_in<Q: Query>(state: &State, question: Q) -> Result<Q::Answer, String> {
+    serve::answer(state, &question.request(), BUDGET).and_then(Q::decode).map(|answer| answer.body).map_err(refused)
+}
+
 pub(super) fn cell_text(at: Key) -> String {
     address(at.2, at.3)
 }
@@ -205,8 +210,11 @@ pub(super) fn area_text(area: Area) -> String {
 }
 
 pub(super) fn sheet_text(host: &SkinHost, sheet: Sheet) -> String {
-    let state = host.state.borrow();
-    serve::address_book(&state).sheets.into_iter().find(|(own, _)| *own == sheet).map_or_else(String::new, |(_, name)| quoted_sheet(&name))
+    sheet_in(&host.state.borrow(), sheet)
+}
+
+pub(super) fn sheet_in(state: &State, sheet: Sheet) -> String {
+    serve::address_book(state).sheets.into_iter().find(|(own, _)| *own == sheet).map_or_else(String::new, |(_, name)| quoted_sheet(&name))
 }
 
 fn look(host: &SkinHost) -> Result<Value, String> {
@@ -310,7 +318,11 @@ fn named_places(state: &crate::State) -> Vec<(NameScope, String, Option<Sheet>)>
 
 /// The area `text` names, when the agent may use it. Of a place it may not see it learns no more than of none.
 pub(super) fn reached(host: &SkinHost, reach: &Reach, text: Option<&str>, added: Option<&(Sheet, String)>) -> Result<(Sheet, Area), String> {
-    let found = area(host, text, added);
+    reached_in(&host.state.borrow(), reach, text, added)
+}
+
+pub(super) fn reached_in(state: &State, reach: &Reach, text: Option<&str>, added: Option<&(Sheet, String)>) -> Result<(Sheet, Area), String> {
+    let found = area(state, text, added);
     if !matches!(reach.0.access, AgentAccess::Sheets { .. }) {
         return found;
     }
@@ -319,10 +331,9 @@ pub(super) fn reached(host: &SkinHost, reach: &Reach, text: Option<&str>, added:
 }
 
 /// The one area `text` names. `added` is the sheet the same proposal adds.
-fn area(host: &SkinHost, text: Option<&str>, added: Option<&(Sheet, String)>) -> Result<(Sheet, Area), String> {
+fn area(state: &State, text: Option<&str>, added: Option<&(Sheet, String)>) -> Result<(Sheet, Area), String> {
     let text = text.ok_or("Give a range, such as Sheet1!A1:D20.")?;
-    let state = host.state.borrow();
-    let mut book = serve::address_book(&state);
+    let mut book = serve::address_book(state);
     book.sheets.extend(added.cloned());
     let source = SourceRef::parse(text, Notation::A1, &book)
         .map_err(|_| format!("There is no range {text} in this workbook."))?;
@@ -346,7 +357,7 @@ fn area(host: &SkinHost, text: Option<&str>, added: Option<&(Sheet, String)>) ->
         }
         source => source,
     };
-    let areas = serve::source_areas(&state, &source).map_err(refused)?;
+    let areas = serve::source_areas(state, &source).map_err(refused)?;
     let [one] = areas.as_slice() else { return Err(format!("{text} is more than one range.")) };
     Ok((Sheet::of(one.sheet()), Area::of(*one)))
 }

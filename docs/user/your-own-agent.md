@@ -72,6 +72,21 @@ Programs that can show pages, such as Claude Desktop, ChatGPT and Visual Studio 
 table, a chart, or values you can change to see what follows. DNA Calc works out the results, with the workbook's own formulas. Nothing you try there changes the
 workbook. **Propose to the workbook** puts your values in front of you in DNA Calc, where you accept them.
 
+### A page beside the workbook
+
+Programs without such a window, such as Claude Code in a terminal, show the page in DNA Calc, at the right of the workbook. You can also ask any
+agent for it there. With **Build only** a page is always there: the agent names the cells, you see what they hold, and the agent doesn't.
+
+- **Try a value.** Type in a field or move a slider. The results, tables and charts on the page follow, and the workbook stays as it is. **Put back**
+  returns to the workbook's values. **Put in the workbook** enters what you tried, as one step that Ctrl+Z takes back.
+- **Ask about a part.** Point at it and press **Ask**, or write at the bottom about the whole page. Your agent hears which part you mean when it
+  waits for your messages, and can show the page again with that part changed. What you tried stays.
+- **Go to the cells.** Press the name of a part.
+- **Keep** makes it a page of the workbook's App, which is saved with the workbook. A chart stays out for now, because an App shows charts that stand on a sheet.
+- **Close** takes the page away. Nothing of it stays in the workbook.
+
+If you insert or delete rows or columns, ask the agent for the page again: it names cells by their address.
+
 The connection also brings ready-made requests, such as "Explain this workbook" and "Look for mistakes". Claude Code lists them when you
 type `/mcp__dnacalc`. [What an agent can use](agents.md) names them all, and what your agent can do besides this connection: change
 macros in a file, make a view, and look up how a function behaves.
@@ -87,7 +102,7 @@ to the agent: `accept`, `dismiss`, `undo` and `go to B5`.
 | `read_cells` | What was entered in a range, what it shows, and the exact number |
 | `find_functions` | The functions of your add-ins and of the workbook, with their descriptions and where the workbook uses them |
 | `try_values` | What cells would show with other values, or what a formula gives. It writes nothing |
-| `show_page` | Shows cells you let it read as a page in the agent's own window, where it can show pages |
+| `show_page` | Shows cells as a page, in the agent's own window or beside the workbook |
 | `read_macros` | The workbook's VBA modules and their code. A project locked for viewing stays closed |
 | `propose_changes` | Puts entries, cleared cells, number formats, names or a new sheet in front of you as one proposal |
 | `say` | Writes in the chat |

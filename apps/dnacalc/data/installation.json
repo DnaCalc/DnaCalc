@@ -49,6 +49,7 @@
     {"id":"app.draft-from-file","args":null,"label":"Draft App from workbook","enabled_when":"view:app && writable"},
     {"id":"app.draft-input","args":{},"label":"Draft an input","enabled_when":"view:app && writable"},
     {"id":"app.go-to-page","args":{},"label":"Go to a page of the App","enabled_when":"view:app"},
+    {"id":"app.keep-page","args":{},"label":"Keep a page in the App","enabled_when":"!editing && writable"},
     {"id":"app.keep-preview","args":null,"label":"Keep the App page for file","enabled_when":"view:app && !editing && writable"},
     {"id":"app.next-page","args":null,"label":"Next page of the App","enabled_when":"view:app && !editing","chords":[{"chord":"Ctrl+PageDown","when":"view:app && !editing","layer":"view"}]},
     {"id":"app.only","args":null,"label":"Show only the App","enabled_when":"!editing"},
