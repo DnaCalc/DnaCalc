@@ -51,19 +51,32 @@
 /* While the person works in another window. What opens from the view menu stays as it is. */
 :root[data-dna-inactive] .dna-book-mast > :not(.dna-view-menu, .dna-book-divider),
 :root[data-dna-inactive] .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item { opacity: 0.6; }
-/* The window's buttons take room that the program's name has in a browser. */
-@media (max-width: 56rem) { :root[data-dna-own-bar] .dna-book-mast > strong { display: none; } }
 /* A window in which nothing opens can still be moved. */
-:root[data-dna-own-bar] .dna-workbook[data-closed] > .dna-book-mast > :not(.dna-fe-mark) { display: none; }
+:root[data-dna-own-bar] .dna-workbook[data-closed] > .dna-book-mast > :not(.dna-book-logo) { display: none; }
 /* A newer version waits: the one thing in the title bar that stands out. */
 .dna-workbook .dna-book-mast .dna-update-ready { border-color: currentColor; font-weight: 600; white-space: nowrap; }
-.dna-book-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-/* The workbook's name, then in small and quieter letters what state it is in, then a line before the buttons. */
-.dna-book-mast > strong { margin-inline-end: var(--dna-gap-1); font-weight: 400; opacity: 0.75; }
+/* DNA Calc's own sign, as on the taskbar: apps/dna-strand/icons/dna-calc-20.svg, made for this size. */
+.dna-book-logo { flex: none; inline-size: 20px; block-size: 20px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect width='20' height='20' rx='2' fill='%23193F49'/%3E%3Crect x='2' y='2' width='5' height='2' rx='1' fill='%23FFB301'/%3E%3Crect x='9' y='6' width='9' height='5' rx='1' fill='%23318995'/%3E%3Crect x='2' y='13' width='5' height='5' rx='1' fill='%233DB6CF'/%3E%3Crect x='9' y='13' width='9' height='5' rx='1' fill='%233DB6CF'/%3E%3C/svg%3E") center / contain no-repeat; }
+/* After the quick buttons a line, the workbook's name, and in small and quieter letters what state it is in.
+   Who gives way in a narrow window, in this order: a long name keeps to a third of the window, the quick buttons go under
+   More, the keys beside the search go, then the state, and last the name gets shorter still. */
+.dna-book-title { flex: 0 1 auto; min-inline-size: 2.5rem; max-inline-size: max(10rem, 32vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .dna-book-state { font-size: 0.8rem; opacity: 0.75; white-space: nowrap; }
 .dna-book-state:not(:empty)::before { content: "·"; margin-inline-end: var(--dna-gap-2); }
 .dna-book-divider { inline-size: 1px; block-size: 1.4rem; margin-inline: var(--dna-gap-1); background: currentColor; opacity: 0.35; }
-.dna-view-menu { margin-inline-start: auto; }
+/* Always some room to take the window by. */
+.dna-view-menu { flex: none; margin-inline-start: auto; padding-inline-start: 1.5rem; }
+.dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item { max-inline-size: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dna-book-go, .dna-book-mast > button { flex: none; }
+/* The views have a sign of their own, apart from the way to places and help beside them. */
+.dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item::before, .dna-book-go::before { content: ""; display: inline-block; inline-size: 1rem; block-size: 1rem; vertical-align: -0.15rem; background: currentColor; }
+.dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item::before { margin-inline-end: var(--dna-gap-2); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4'%3E%3Crect x='2' y='2.5' width='12' height='11' rx='1.5'/%3E%3Cpath d='M2 6h12M7 6v7.5'/%3E%3C/svg%3E") center / contain no-repeat; }
+.dna-book-go::before { mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='4.5'/%3E%3Cpath d='M10.5 10.5 14 14'/%3E%3C/svg%3E") center / contain no-repeat; }
+.dna-book-agent { flex: none; inline-size: 2rem; }
+@media (max-width: 60rem) { .dna-book-go kbd { display: none; } }
+@media (max-width: 48rem) {
+    .dna-book-state { display: none; }
+}
 .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item { font-weight: 600; }
 .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item::after { content: " ▾"; }
 /* It stands at the end of the title bar, so it opens towards the middle. */
@@ -103,7 +116,7 @@
 /* A window that nothing can open in shows the reason and nothing else. */
 .dna-workbook[data-closed] > :not(:has([data-dnacalc=nothing-opens])) { display: none; }
 .dna-book-stage:focus { outline: none; }
-.dna-book-mast kbd { margin-inline-start: var(--dna-gap-2); font-size: 0.75rem; }
+.dna-book-mast kbd { margin-inline-start: var(--dna-gap-2); font-family: inherit; font-size: 0.75rem; }
 .dna-book-deck, .dna-book-bridge, .dna-book-search, .dna-book-sheets {
     min-height: 2rem;
     border-block-end: 1px solid var(--dna-line);
@@ -1212,9 +1225,7 @@
 }
 @media (max-width: 38rem) {
     .dna-book-name { inline-size: 3.5rem; }
-    /* On a phone the bar keeps the mark, and its room goes to the workbook and the view. */
     .dna-book-mast { gap: var(--dna-gap-1); padding-inline: var(--dna-gap-1); }
-    .dna-book-mast > strong { display: none; }
     .dna-book-bridge { flex-wrap: wrap; }
     .dna-book-seam { flex-basis: 100%; }
 }
@@ -1886,9 +1897,11 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
 /* The Quick Access Toolbar (dc-sun2w): in the title bar, or in a row of its own under the ribbon. */
 /* The toolbar asks for the room of all its buttons (the bar measures it) and gives way when the row is too narrow;
    the bar then moves what does not fit under More. */
-.dna-quick-access { display: inline-flex; align-items: center; min-width: 4rem; flex: 0 1000 auto; }
+.dna-quick-access { display: inline-flex; align-items: center; min-width: 6.25rem; flex: 0 1000 auto; }
 /* It gives way before the workbook's name does. Its measuring row takes no room in the title bar. */
 .dna-quick-access .dna-bar { border: 0; padding: 0; background: none; flex: 0 1 auto; inline-size: var(--dna-bar-natural, auto); min-width: 0; }
+/* The arrow with the toolbar's own menu keeps its room, or it would lie over the workbook's name. */
+.dna-quick-access .dna-bar + .dna-bar { flex: none; inline-size: auto; }
 .dna-quick-access .dna-ribbon-form { position: relative; }
 /* On the title bar the controls have its colors. What opens from them is paper again. */
 .dna-book-mast .dna-quick-access .dna-ribbon-form > .dna-form {
