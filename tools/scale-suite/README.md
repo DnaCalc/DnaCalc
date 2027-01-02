@@ -17,8 +17,9 @@ See the measurements and reproduction commands for
 [shared ranges in single-cell arrays](ROLES.md),
 [order statistics in a spill](ORDER.md),
 [conditional chains and totals](BRANCHES.md),
-[unions and intersections](AREAS.md) and
-[looking up worksheets](TABS.md).
+[unions and intersections](AREAS.md),
+[looking up worksheets](TABS.md) and
+[working days and holidays](CALENDAR.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -1067,3 +1068,83 @@ sheet reads the edit. For `parallel` all sheets read it directly.
 For `chain` or `reverse` each successive sheet adds one to the
 previous value or subtracts one from the next. The three cases
 where every sheet changes normalize the sum by M.
+
+## Working days and holidays
+
+[Results and commands](CALENDAR.md) · [Generator](calendar.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Calendar -Shapes 'work-weeks-vector,jump-weeks-vector,net-weeks-vector' -Readers 32 -Inputs '16,256,4096' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -Calendar -Shapes 'work-live-map,work-numeric-map,work-coerce-map,work-cached-map' -Readers '16,64' -Inputs '32,512' -Runs 3 -Excel
+```
+
+Choose `method-pattern-form`. N is the number of results in B and M
+is a count of weeks or holiday entries. A1 goes from 1 to 2, back to 1
+and again to 2. The generator adjusts the calendar answers so every
+result equals its row number plus A1. Both engines check all results
+after each calculation and write. DNA checks the publication count
+and saved workbook. Excel checks for a blank below the last result.
+
+* Use `cells` for N formulas, `vector` for a single spill with a
+  SEQUENCE argument and `map` for MAP over SEQUENCE. Use `once` to
+  calculate one scalar result and add SEQUENCE. Here i is the output
+  index starting at 1, or zero inside the scalar calculation.
+* Use `work` or `net` for WORKDAY or NETWORKDAYS and `intl` or
+  `netintl` for their INTL versions with weekend code 1.
+
+### Counting weeks
+
+Start on a Monday, using serial 42002 plus seven times (i + A1).
+Pattern `weeks` advances M weeks. WORKDAY takes 5M working days.
+NETWORKDAYS counts the 7M days ending on the preceding Sunday.
+Methods `one` and `seven` use WORKDAY.INTL with only Monday working
+or every day working, taking M or 7M working days. Method `jump`
+adds M − 1 weeks directly and uses WORKDAY for the last week.
+
+Except for jump, try `reverse` to count backwards from M weeks later
+or `offset` to move A1 from the start date to the number of weeks.
+Use `on` and `off` to switch from zero to M weeks or back. NETWORKDAYS
+adds one week to both distances to avoid an empty interval.
+For work, jump or net with weeks, append `-hK` to add K distinct
+holidays beyond the interval. K can be 1, 4, 16, 64, 256, 1024 or 4096.
+
+### Varying the holiday table
+
+M counts entries in C. The first four patterns use the same Monday
+start as weeks. WORKDAY asks for one working day and NETWORKDAYS
+counts Monday and Tuesday. Method `zero` uses WORKDAY with zero days.
+
+| Pattern | Holidays |
+| --- | --- |
+| future, past | M distinct serials after or before the interval |
+| repeat, sparse | One future serial repeated M times or only the first and last positions populated |
+| live, copies | C1 moves between Tuesday and Monday. The remaining dates are distinct future serials or copies of one |
+| numeric | Same as live, storing the numbers as decimal text |
+| coerce, cached | Add zero to the numeric text range where used, or bind that conversion once with LET |
+| iso, isocopies | As live or copies with dates written as yyyy-mm-dd text |
+| convert | Add zero to the ISO date text range where used |
+
+From live onwards the edit changes only the holiday through C1.
+WORKDAY asks for the day after Monday 2014-12-29 and NETWORKDAYS
+counts Tuesday alone. The vector adds zero times SEQUENCE to the start
+date. Only the holiday can change the result on edit. Use a spill form
+for coerce, cached and convert. See the [observed refusals](CALENDAR.md#date-text)
+before running ISO cases. Those deliberately exercise a failure path.
+
+### Limits and error results
+
+For work or intl, let K = M + i. Start K weeks before the maximum
+serial 2958465. The `edge` pattern checks that 5K working days lands
+on that date. For `invalid`, `below`, `limit` and `over` use 5K + 1,
+7K − 1, 7K or 7K + 1 working days. Use `toggle` to alternate between
+limit and over or `swap` for the opposite direction. For `low` and
+`lower`, start at serial 7K and subtract 7K or 7K + 1 working days.
+All these cases except edge require #NUM! via ERROR.TYPE.
+
+Use 4–8,192 outputs. For weeks and error results use 1–131,072 weeks
+with N × M ≤ 8,388,608, or N × (M + N) ≤ 8,388,608 for the date limits.
+For the holiday table use 1–32,768 entries. Limit N times the number
+of holiday entries to 1,048,576, including the optional `-hK` cases.
+For `-hK` also keep N × M × K ≤ 536,870,912. The largest tested
+combination took about five seconds per calculation in Excel.
+Start small, especially for large offsets in Excel.
