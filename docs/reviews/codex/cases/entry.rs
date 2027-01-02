@@ -4754,3 +4754,57 @@ fn saved_file_name() {
     assert_eq!(save("Wren.xlsx", 11.), (Some("=Wren.xlsx!Robins".into()), Some(11.)));
     assert!(first.0.is_none_or(|text| text == "=Wren.xlsx!Robins") && first.1.is_none_or(|n| n == 11.));
 }
+
+// A single paste across neighbouring tables must preserve both fields in names and arrays too.
+#[test]
+fn paired_headings() {
+    let mut results = Vec::new();
+    let want = |n| [n, n, n + 1., n, n + 1.];
+    for split in [true, false] {
+        let (h, s) = blank();
+        let p = h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&h, &p);
+        let at = |r, c| Key(s.0, s.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        let run = |op| { p.run(op).unwrap(); while h.advance() {} };
+        let read = |host: &SkinHost, expected| host.read_session(|b| {
+            let value = |r| calculated(b, CellKey::new(b.host().sheets()[0].id(), r, 7).unwrap());
+            assert_eq!([value(1), value(3)], [expected; 2]);
+            let name = b.host().model().definitions().names().iter().find(|n| n.name == "Flock").unwrap();
+            let got = [2, 4, 5, 6, 7].map(value);
+            println!("split={split}: G1 and G3 give {expected}, Flock={}, name and arrays {got:?}", name.formula);
+            got
+        }).unwrap();
+        edit(vec![put(1, 1, "Robin"), put(1, 2, "Robin"), put(1, 3, "Finch"),
+            put(2, 1, "11"), put(2, 2, "29"), put(2, 3, "47")]).unwrap();
+        for (name, left, right) in [("Woods", 1, 1), ("Marsh", 2, 3)] {
+            edit(vec![Change::Model(ModelChange::CreateTable {
+                selected: Area(at(1, left), at(2, right)), headers: true, style: None, name: Some(name.into()),
+            })]).unwrap();
+        }
+        let formula = "=SUM(Woods[Robin],Marsh[Robin])";
+        edit(vec![Change::Model(ModelChange::Name {
+            scope: NameScope::Workbook,
+            change: NameChange::Define { name: "Flock".into(), formula: formula.into(), comment: None },
+        })]).unwrap();
+        let array = format!("{formula}+{{0;1}}");
+        edit(vec![put(1, 7, formula), put(2, 7, "=Flock"), put(3, 7, "=A2+B2"), put(4, 7, &array)]).unwrap();
+        edit(vec![Change::Model(ModelChange::EnterLegacyArray {
+            area: Area(at(6, 7), at(7, 7)), text: array,
+        })]).unwrap();
+        assert_eq!(read(&h, 40.), want(40.));
+        let paste = |c, text: &str| Change::Model(ModelChange::PasteText { at: at(1, c), text: text.into() });
+        let mut cells = vec![paste(1, "Wren"), paste(2, "Finch"), paste(3, "Robin")];
+        if split { edit(vec![cells.remove(0)]).unwrap(); }
+        edit(cells).unwrap();
+        let pasted = read(&h, 40.);
+        run(Operation::Undo);
+        assert_eq!(read(&h, 40.), want(40.));
+        run(Operation::Redo);
+        let redone = read(&h, 40.);
+        edit(vec![put(2, 2, "73")]).unwrap();
+        run(Operation::CalculateFull);
+        results.push([pasted, redone, read(&h, 84.), read(&reopen_survey(&h), 84.)]);
+    }
+    assert_eq!(results, [[want(40.), want(40.), want(84.), want(84.)]; 2]);
+}

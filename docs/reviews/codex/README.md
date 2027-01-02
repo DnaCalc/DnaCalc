@@ -8,6 +8,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
+| Open | [One paste across two tables changes 40 to 58](paired-headings.md) in a defined name, a spill and a fixed array. After an edit they reopen at 58 instead of 84. Pasting one table at a time keeps both references | DNA Calc 1036da549 |
 | Open follow-up | [Renaming a heading and typing the old name back changes a total from 29 to 11](total-heading.md). A trailing space in the other heading makes all eight Total Row functions switch columns. Undo restores the reference | DNA Calc bb1909ac9 |
 | Open | [Widening a table and shrinking it back changes a total from 11 to 29 to zero](resized-count.md). A space in `[Count ]` redirects the formula. [New rows inherit the broken reference](resized-count.md#new-rows-inherit-the-error) and give 0 instead of 94 after reopening | DNA Calc bb1909ac9 |
 | Open | [Save As writes a zero where the renamed workbook shows 11](saved-file-name.md). A reader of saved results gets the old file name and a zero. Saving again corrects both | DNA Calc bb1909ac9 |
@@ -223,6 +224,7 @@ The [native replay](cases/handoff/revisions.rs) takes 1,443 distinct command seq
 
 | Question | What we checked |
 |---|---|
+| Does one paste do the same as changing each table separately? | The [one-table search passed](paired-headings.md#what-exposed-the-failure). Code inspection suggested two tables. After the worksheet failed, [TLC](cases/PairHeadings.tla) exposed a switch hidden by equal counts. [Lean](cases/PairHeadings.lean) then predicted exactly which 60 of 294 three-table combinations would fail. |
 | Can Save As put the old name in the new file? | Code inspection suggested it. [TLC](cases/FileText.tla) predicted [a zero after Save As](saved-file-name.md) before the first workbook run. A separate file reader got zero in all 153 affected saves. |
 | Does it matter whether the Total Row is visible when a heading changes? | The native worksheet first showed [29 → 11 on one rename](total-heading.md#the-worksheet-showed-the-switch-first). The [TLA+ model](cases/TotalHeading.tla) then covered the orderings. All 240 visible totals switched columns. All 120 hidden totals kept the reference when shown again. |
 | Does a formula keep reading a column that never left the table? | [TLA+](cases/ResizeCount.tla) found [type the heading, grow, shrink](resized-count.md#tlc-found-the-first-switch-in-two-steps). All 240 trials with the heading first ended in `#REF!`. All 240 with Resize Table first kept the reference. |
