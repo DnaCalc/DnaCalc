@@ -1,3 +1,5 @@
+. "$PSScriptRoot/links.ps1"
+
 # The branches can point in opposite directions. At every tested input
 # the selected references form chains with no circular evaluation.
 $BranchShapes=foreach($kind in 'line','guard','loop','ring','flip','flat','pair','split'){
@@ -8,6 +10,7 @@ $BranchShapes=foreach($kind in 'line','guard','loop','ring','flip','flat','pair'
 }
 
 function New-BranchBook($Job){
+    if($Job.shape -clike 'link-*'){New-LinkBook $Job;return}
     if($Job.shape -cin $JoinShapes){New-JoinBook $Job;return}
     $depth=[int]$Job.rows
     $chains=[int]$Job.cols
