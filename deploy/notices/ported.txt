@@ -143,7 +143,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
 ==============================================================================
-PCRE2 (https://github.com/PCRE2Project/pcre2): which literal character a pattern requires, and how
+PCRE2 (https://github.com/PCRE2Project/pcre2): the rules by which it cuts a search short, and how
 long its extended classes are compiled (calc-func, regex/compile.rs and regex/size.rs). The
 pattern engine itself is DNA Calc's own; no PCRE2 library is part of it.
 ==============================================================================

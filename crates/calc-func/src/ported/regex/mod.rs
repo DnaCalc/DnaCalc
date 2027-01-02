@@ -3,8 +3,9 @@
 //! Excel compiles with: UTF and UCP set, newline convention ANYCRLF, and caseless matching when the
 //! call asks for it. It is our own code, so the browser build carries it.
 //!
-//! Two parts follow PCRE2's source instead, where its documentation is silent and Excel's answers show the effect: which
-//! character a match must hold ([`compile`], `required_unit`) and the compiled length of an extended class ([`size`]).
+//! Two parts follow PCRE2's source instead, where its documentation is silent and Excel's answers show the effect: the
+//! rules by which it cuts a search short, faults included ([`compile`]: the required unit, possessive repeats, the least
+//! length, anchoring), and the compiled length of an extended class ([`size`]).
 //! PCRE2's BSD notice is in `deploy/notices/ported.txt`. No PCRE2 library is used.
 //!
 //! - [`parse`] reads the pattern into a tree: literals and every escape, classes with POSIX
@@ -158,6 +159,10 @@ fn search(
                 return Ok(None);
             }
         }
+        // PCRE2 also gives up where fewer units are left than the least it reckons a match to take.
+        if total_units - unit_at(position) < program.least {
+            return Ok(None);
+        }
         if let Some((_, after_first)) = program.required {
             let at = unit_at(position);
             let limit = if program.anchored || anchored { REQUIRED_SEARCH } else { REQUIRED_SEARCH * 1000 };
@@ -174,7 +179,7 @@ fn search(
             }
             Outcome::NoMatch | Outcome::Prune | Outcome::Skip(_) => {}
         }
-        if anchored {
+        if anchored || program.anchored {
             break;
         }
         position += 1;
