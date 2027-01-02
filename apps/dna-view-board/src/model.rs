@@ -349,7 +349,7 @@ const ERRORS: &str = "(Error)";
 const NO_DATE: &str = "(No date)";
 
 /// A text longer than this is compared by its two ends and its length: a formula holds no longer one.
-const LONG_TEXT: usize = 240;
+pub(crate) const LONG_TEXT: usize = 240;
 
 impl Axis {
     /// The value of each row: nothing for an empty cell, and a word for an error.
@@ -405,12 +405,12 @@ impl Only {
     }
 }
 
-fn quoted(text: &str) -> String {
+pub(crate) fn quoted(text: &str) -> String {
     format!("\"{}\"", text.replace('"', "\"\""))
 }
 
 /// A value as a formula writes it.
-fn constant(entry: &str) -> String {
+pub(crate) fn constant(entry: &str) -> String {
     let text = entry.strip_prefix('\'').unwrap_or(entry);
     let units: Vec<u16> = text.encode_utf16().collect();
     if units.len() > LONG_TEXT {
