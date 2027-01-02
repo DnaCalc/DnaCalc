@@ -628,6 +628,7 @@ impl XllFunction {
                     &values,
                     &frame.rtd_subscriptions.iter().copied().collect::<Vec<_>>(),
                     &inputs.iter().copied().collect::<Vec<_>>(),
+                    matches!(&result, Ok(NativeReturn::Value(value, _)) if crate::no_answer_yet(value)),
                 )?;
             }
         }

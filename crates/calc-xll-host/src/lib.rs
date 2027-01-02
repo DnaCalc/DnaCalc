@@ -66,6 +66,11 @@ pub type FunctionObjectHandler = dyn Fn(&[calc_value::CalcValue]) -> Option<calc
 /// What calculates the worksheet functions that a registered macro calls (`xlfSum`), by their names.
 pub type WorksheetHandler =
     dyn Fn(&str, &[calc_value::CalcValue]) -> Result<calc_value::CalcValue, String>;
+/// Whether a function or a topic that gives `value` still waits for its answer.
+pub(crate) fn no_answer_yet(value: &calc_value::CalcValue) -> bool {
+    use calc_value::{CoreRef, WorksheetErrorCode as Code};
+    matches!(value.core_ref(), CoreRef::Error(Code::NA | Code::GettingData))
+}
 /// Owning-STA RTD service; worksheet results require admitted input reads. A topic is Excel's
 /// identity (ProgID, server, strings): the service shares one connection among every caller.
 pub trait RtdService {
@@ -101,6 +106,7 @@ pub trait RtdService {
     }
     /// Record one completed native call. The owner reconciles the union of calls
     /// in a committed producing certificate, after the whole evaluation finishes.
+    /// `waits`: its result says that the answer comes later ([`no_answer_yet`]).
     fn finish_call(
         &self,
         _provider: RtdProvider,
@@ -109,6 +115,7 @@ pub trait RtdService {
         _arguments: &[calc_value::CalcValue],
         _declared: &[calc_func::RtdLease],
         _inputs: &[calc_func::RtdLease],
+        _waits: bool,
     ) -> Result<(), String> {
         Ok(())
     }

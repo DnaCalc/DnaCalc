@@ -42,7 +42,7 @@ pub struct AddinHost {
     js: Vec<(String, calc_js_host::JsAddin)>,
     /// VBA add-ins (.xlam): each file's project, compiled with its references (dc-0f1k.4).
     vba_addins: Vec<(PathBuf, calc_vba::events::OfficeLoad)>,
-    workbook: String,
+    workbook: std::cell::RefCell<String>,
     profile: calc_vba::Profile,
 }
 
@@ -166,7 +166,7 @@ impl AddinHost {
             vba: Vec::new(),
             js: Vec::new(),
             vba_addins: Vec::new(),
-            workbook: document.workbook.to_owned(),
+            workbook: std::cell::RefCell::new(document.workbook.to_owned()),
             profile,
         })
     }
@@ -200,7 +200,7 @@ impl AddinHost {
             vba: Vec::new(),
             js: Vec::new(),
             vba_addins: Vec::new(),
-            workbook: document.workbook.to_owned(),
+            workbook: std::cell::RefCell::new(document.workbook.to_owned()),
             profile,
         })
     }
@@ -220,19 +220,27 @@ impl AddinHost {
         self.xlls.clear();
         self.stands_for.clear();
         self.docs.clear();
-        self.workbook = document.workbook.to_owned();
+        self.workbook.replace(document.workbook.to_owned());
         Ok(())
     }
 
     /// The name add-ins see for the workbook.
-    pub fn workbook(&self) -> &str {
-        &self.workbook
+    pub fn workbook(&self) -> String {
+        self.workbook.borrow().clone()
     }
 
     /// Tells the add-ins a sheet's identity and its name in the workbook, active.
     pub fn bind_sheet(&self, id: SheetId, name: &str) {
         self.native
-            .set_sheet(id, format!("[{}]{name}", self.workbook), true);
+            .set_sheet(id, format!("[{}]{name}", self.workbook.borrow()), true);
+    }
+
+    /// Tells the add-ins what the workbook and its sheets are called now: another name on saving, a renamed or a new sheet.
+    pub fn name_workbook(&self, workbook: &str, sheets: &[(SheetId, String)], active: Option<SheetId>) {
+        self.workbook.replace(workbook.to_owned());
+        for (id, name) in sheets {
+            self.native.set_sheet(*id, format!("[{workbook}]{name}"), Some(*id) == active);
+        }
     }
 
     /// Loads an XLL, running its open routine. A failure rolls the whole load back; the error
