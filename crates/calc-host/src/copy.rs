@@ -525,7 +525,8 @@ pub struct CopySnapshot {
     shape: CopyShape,
     /// The cells that were copied, where they are more than those of `shape`.
     named: Option<CopyShape>,
-    /// A filter hides rows between the copied ones: an ordinary paste brings values instead of formulas.
+    /// The copied cells have gaps between them, as rows that a filter hides or several areas: an ordinary paste brings
+    /// values instead of formulas (Excel 16.0.20729, set 35 of 2 January 2027 for the areas).
     scattered: bool,
     /// The full name of the workbook, by which another one links to it.
     book: String,
@@ -616,7 +617,7 @@ impl CopySnapshot {
         Self::capture_areas(host, &[from])
     }
 
-    /// Whether a filter hides rows between the copied ones.
+    /// Whether the copied cells have gaps between them.
     pub(crate) fn leaves_out_rows(&self) -> bool {
         self.scattered
     }
@@ -637,9 +638,9 @@ impl CopySnapshot {
 
     fn capture_rows(host: &HostState, areas: &[GridArea], only_shown: bool) -> Result<Self, CopyRefusal> {
         let (mut held, mut named) = held_part(host, areas)?;
-        let mut scattered = false;
+        let mut scattered = held.is_packed();
         if only_shown {
-            scattered = held.leave_out_hidden_rows(host);
+            scattered |= held.leave_out_hidden_rows(host);
             if let Some(named) = &mut named {
                 named.leave_out_hidden_rows(host);
             }

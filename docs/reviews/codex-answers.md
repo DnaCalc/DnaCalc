@@ -124,11 +124,24 @@ Excel 16.0.20729, asked on 2 January 2027.
 - F9 on a name of a LET or a LAMBDA: Excel puts `#NAME?` in its place without a message, also for `nests` in `=LET(nests,29,nests)`. Enter then keeps the damaged formula. DNA Calc gives the value where there is one, and refuses with the reason where a LAMBDA's parameter has none yet.
 - Function Arguments: in UPPER and in the second box of IF, Excel puts quotation marks around all that gives `#NAME?`, even `A1`, `A1-1` and a defined name whose cell shows that error, so the formula doesn't read the cell any more. In COUNT it puts none, also not around `north-west`. DNA Calc has one rule for every function: words that the workbook doesn't know get them, and what reads a cell or a known name never does.
 
+## Copied tables, filters, headings and Save As, answered on 2 January 2027 (sets 34 and 35)
+
+Excel 16.0.20729.20116, region English (South Africa).
+
+- `copied-table-address.md`: as Excel does now, for the 21 names asked in sets 33 and 34. A copy is called after the table's display name, with `_3` when that has at most three characters and `3` otherwise. The rule is read from those names; Excel doesn't document it.
+- `saved-file-name.md`: different on purpose. In Excel the first file after Save As still holds the old file name in FORMULATEXT, in CELL("filename") and in what reads them, and so does a second save. Any edit, a full calculation or opening the file brings the new one. So Excel's answer depends on what was calculated before. DNA Calc saves the new name, which is what Excel shows once it has opened the file.
+- `pending-copy.md`: Excel has no formula there that could wait. Cells copied with a gap between them, as A1 and C1 without a hidden B1 or as two areas, are pasted as values; Paste Formulas brings the formulas. DNA Calc does the same now, and the pasted formulas show the results of their own cells.
+- `filtered-rules.md`, `filter-heading.md`, `paired-headings.md`: the same as Excel.
+- `resized-count.md`, `total-heading.md`: with both headings `Count` and `Count ` the same as Excel, which writes the second one `Birds[[Count ]]`; DNA Calc writes it so too. Excel refuses `Birds[Count ]` when only `Count` exists. DNA Calc takes it for `Count`.
+- Found on the way: Fill Down takes a link along but not a note. DNA Calc copied both and doesn't any more.
+
+Not settled: `Range.PasteSpecial xlPasteValues` of one cell over a filtered list overwrites the hidden rows in Excel. Whether Paste Values on the ribbon does too is asked in set 36; until then DNA Calc leaves the hidden rows alone.
+
 ## Names, copied tables and saving, answered on 2 January 2027 (set 33)
 
 Excel 16.0.20729.20116, region English (South Africa).
 
-- `copied-table-address.md`: as Excel does now. The copy of the table K is `K_3`, then `K_4`, on a copied sheet and pasted, as name and displayName; the copy of `K_` is `K__3`. What other names that look like a cell with a number get isn't recorded.
+- `copied-table-address.md`: as Excel does now. The copy of the table K is `K_3`, then `K_4`, on a copied sheet and pasted, as name and displayName; the copy of `K_` is `K__3`. Other names: set 34, below.
 - `bar-name.md`: different on purpose. Excel shows `=Birds.xlsx!Robins` for the workbook's name and for the tab's, and F2 and Enter without typing moves the formula from one to the other: 11 becomes 29, with the same text and no message. DNA Calc shows `=[0]!Robins` for the workbook's, which can be entered here (not in Excel) and keeps its meaning. Only a tab with the file's own name and its own Robins brings this up. FORMULATEXT is a result and gives Excel's text.
 - `formula-bar-text.md`, `let-workbook-name.md`, `table-scope.md`: the same as Excel.
 - `filter-blank.md`: the same as Excel. Reapply shows row 2 and hides the blank row 3, and the list offers 2, ticked, and the blanks, not ticked.

@@ -29,6 +29,7 @@ See the measurements and reproduction commands for
 [extracting characters from shared text](EXTRACT.md),
 [implicit intersection and recalculation](IMPLICIT.md),
 [dependency levels around array formulas](LEVELS.md),
+[scheduling many short formulas](ROUTE.md),
 [LET bindings around a LAMBDA](CAPTURES.md),
 [reading blanks near array formulas](REACH.md),
 [forecasts over shared history](FIT.md),
@@ -1570,6 +1571,41 @@ Use N from 4 to 4,096 and M from 1 to 16,384. Limit N to 1,024 for
 marked and keep N × (N + M) at most 8,388,608. For chains use K from
 1 to 128 and N × K at most 16,384. For via use K from 0 to 4,096 and
 N × K at most 1,048,576.
+
+## Scheduling many short formulas
+
+```powershell
+./tools/scale-suite/run.ps1 -LevelGrid -Shapes 'route-plain-line-cold,route-plain-line-cold-delay64' -Readers 64 -Inputs '63,64,65' -Threads 4 -Runs 3 -Excel -Out target/route-width
+```
+
+Here N (`-Readers`) counts groups of formulas and M (`-Inputs`) is the
+width of each group. Column B from B2 has N × M ordinary formulas.
+Every B result including B1 must equal its row number plus A1 as A1
+changes from 1 to 2, back to 1 and again to 2. Compare the same sizes
+with one, two and four workers in separate output folders.
+
+Use `route-<kind>-<layout>-<mode>[-up][-far][-delayD]`. A single extra
+formula outside the graph can be ordinary (`plain`), a one-cell dynamic
+array (`array`) or a one-cell legacy array (`cse`). It calculates `1+1`
+in `cold` mode or `$A$1+1` in `live` mode. B1 checks this value. The
+marker goes in D1 unless moved by `blockK` or `-far` (column ZZ).
+
+| Layout | What a formula reads |
+| --- | --- |
+| flat | A1 throughout |
+| line | Same position in the previous group, forming M independent chains |
+| fan | First cell of the previous group |
+| meshK | K consecutive cells of the previous group, wrapping at the end. K can be 2, 4, 8, 16 or 32 |
+| blockK | Same chains as line, stored one complete chain at a time. Place the marker beside the end of chain K, where 1 ≤ K < M |
+
+The first group reads A1. Use `-up` with line, fan or mesh to reverse
+group order. With line and M ≥ 2, `-delayD` changes just the start
+of the last chain to depend on link D of the first chain, 1 ≤ D ≤ N.
+This is a dependency change. The test never sleeps.
+
+Use N from 2 to 16,384 and M from 1 to 4,096. Limit N × M to 16,384.
+For meshK, M must be at least K and N × M × K at most 131,072.
+See [results and commands](ROUTE.md).
 
 ## Dependency levels around array formulas
 

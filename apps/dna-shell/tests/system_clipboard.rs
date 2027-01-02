@@ -689,7 +689,13 @@ fn aligned_areas_publish_one_rectangle_and_a_diagonal_refusal_retains_it() {
     select(&page, (2, 6), (2, 6));
     paste(&page, expected);
     assert_eq!(page.shown(page.at(3, 7)), "22");
+    // Cells with gaps between them bring their values, and Paste Formulas the formulas (Excel 16.0.20729.20116, set 35).
     enter(&page, 1, 7, "8");
+    assert_eq!(page.shown(page.at(3, 7)), "22");
+    copy(&[(4, 4), (2, 2), (2, 4), (4, 2)]);
+    select(&page, (2, 6), (2, 6));
+    session.command("classic.paste-formulas").unwrap();
+    page.settle();
     assert_eq!(page.shown(page.at(3, 7)), "30");
 }
 
@@ -1527,10 +1533,12 @@ fn pending_copy() {
         Operation, Provenance, SelectionCause, WorkbookPort, query::{Cells, Query}};
 
     let mut differences = Vec::new();
-    for (middle, pairs, iteration) in [
+    // An ordinary paste of cells with a gap between them brings their values, Paste Formulas the formulas
+    // (Excel 16.0.20729.20116, set 35).
+    for (middle, pairs, iteration, formulas) in [
         (29, 1, false), (53, 1, false), (47, 1, false), (47, 2, false),
         (29, 1, true), (53, 1, true), (47, 1, true),
-    ] {
+    ].into_iter().flat_map(|(middle, pairs, iteration)| [true, false].map(|formulas| (middle, pairs, iteration, formulas))) {
         let p = Page::open();
         let held = clipboard(&p);
         let press = |key| {
@@ -1562,14 +1570,22 @@ fn pending_copy() {
         assert_eq!(text, "11\t47\r\n");
         let last = 4 + 2 * pairs;
         select(&p, (4, 5), (4, last));
-        paste(&p, &text);
+        if formulas {
+            p.session.command("classic.paste-formulas").unwrap();
+            p.settle();
+        } else {
+            paste(&p, &text);
+        }
 
         let read = |row, calculated| {
             let q = Cells { interest: Interest::Area(Area(p.at(row, 5), p.at(row, last))) };
             let cells = Cells::decode(p.port.ask(q.request(), page::BUDGET).unwrap()).unwrap().body.cells;
             (5..=last).map(|col| {
                 let cell = cells.iter().find(|x| x.at == p.at(row, col)).unwrap();
-                if row == 4 {
+                if row == 4 && !formulas {
+                    assert_eq!(cell.input, if col % 2 == 1 { "11" } else { "47" });
+                    assert!(matches!(cell.shown.provenance, Provenance::Literal));
+                } else if row == 4 {
                     let second = if iteration { "=IF(F4=0,47,F4)" } else { "=47" };
                     assert_eq!(cell.input, if col % 2 == 1 { "=11" } else { second });
                     if calculated {
@@ -1612,7 +1628,7 @@ fn pending_copy() {
         let saved = read(if iteration { 4 } else { 8 }, false);
         println!("Iteration {iteration}, skipped {middle}: before {before:?}, F9 {after:?}, reopened {saved:?}");
         if before != expected || after != expected || saved != expected {
-            differences.push((iteration, middle, pairs, before, saved));
+            differences.push((iteration, formulas, middle, pairs, before, saved));
         }
     }
     assert!(differences.is_empty(), "A skipped column supplied a result: {differences:?}");

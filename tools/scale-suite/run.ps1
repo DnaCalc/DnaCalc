@@ -588,8 +588,14 @@ foreach($sample in 1..$Runs){
         if($WholeAxis){$job.span=$true}
         if($LevelGrid){
             $job.levelGrid=$true
-            $job.outputs=$point.rows+$point.cols
-            $job.anchors=4*$point.rows+$point.cols
+            if($point.shape -clike 'route-*'){
+                $job.outputs=$point.rows*$point.cols+1
+                $job.helpers=[int]$point.shape.Contains('-cold')
+                $job.anchors=$job.outputs+1-$job.helpers
+            }else{
+                $job.outputs=$point.rows+$point.cols
+                $job.anchors=4*$point.rows+$point.cols
+            }
         }
         if($Choices){
             $job.choices=$true
