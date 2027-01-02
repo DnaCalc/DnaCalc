@@ -72,7 +72,7 @@ Check 'the first window, and Cancel changes nothing' {
     $run = Start-Calc
     $window = Wait-Window 'Install' '1-first'
     Assert-Shows $window '*DNA Calc IDE comes with it*'
-    Assert-Shows $window "*$folder*"
+    Assert-Shows $window '*AppData\Local\Programs\DnaCalc*'
     Push $window 'Cancel'
     Push (Wait-Window 'Stopped' '7-stopped') 'Close'
     Assert-Code $run 1602

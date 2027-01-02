@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       parts:
-        description: "What to run: browsers (or safari alone), window, mac, installer (or open-update alone), one-folder, one-folder-windows (what the installer shows, with pictures), own-update; several with commas"
+        description: "What to run: browsers (or safari alone), window, mac, installer (or open-update alone), one-folder, one-folder-look (what the installer shows, with pictures), own-update; several with commas"
         type: string
         default: "browsers,window,mac,installer"
       suite:
@@ -333,7 +333,7 @@ jobs:
           if ("sha256:$((Get-FileHash $path).Hash)" -ne $asset.digest) { throw "$($asset.name) is not the published file" }
           $with = '-StandIns', 'target/stand-ins', '-Before', $path
           $trial = 'Try-OneFolder.ps1'
-          if ('${{ contains(inputs.parts, 'one-folder-windows') }}' -eq 'true') { $trial = 'Try-InstallerWindows.ps1'; $with += '-Pictures', 'target/result' }
+          if ('${{ contains(inputs.parts, 'one-folder-look') }}' -eq 'true') { $trial = 'Try-InstallerWindows.ps1'; $with += '-Pictures', 'target/result' }
           tools/release/Limit-Trial.ps1 -Minutes 15 -Folder target/result -Trial $trial -With $with
           exit $LASTEXITCODE
       - *say
