@@ -1,5 +1,7 @@
 # A saved chart can put the right count under the wrong label
 
+**[Repaired on January 2](https://github.com/DnaCalc/DnaCalc/commit/b8e43959d2b44070d57189fbcd13fd0b304af484).** On clean `9433c0ba3` the saved label for 37 is Robin. All 517 save histories matched the model with `UseCurrentExtent = TRUE`. The worksheet and chart XML agreed on 1,035 points and 516 empty positions. The examples below describe the earlier build.
+
 **The worksheet and live chart say Robin 37. The chart inside the XLSX says Wren 37 and Robin 0.** When a formula fills fewer cells than it did on opening, the file can keep the old labels but update the counts. It can also keep old counts. Reopening in DNA Calc hides the difference because the chart reads the worksheet again. I did not test another viewer.
 
 ## One change gives Robin's count to Wren

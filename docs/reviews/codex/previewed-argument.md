@@ -1,4 +1,20 @@
-# Function Arguments can save a subtraction as text
+# Function Arguments can save a reference as text
+
+**January 2: [the repair](https://github.com/DnaCalc/DnaCalc/commit/b8e43959d2b44070d57189fbcd13fd0b304af484) keeps `A1-1` and `Birds` intact. A different spelling of a known name can still become text.** Enter the formula directly or use the name's stored spelling.
+
+## The dialog quotes STRASSE
+
+1. Enter `=MissingBird` in A1 with no such name. Define the workbook name `Straße` as `=Sheet1!$A$1`. Enter `=COUNT(0)` in B1 and `=COUNT(STRASSE)` in C1.
+2. Select B1, press Shift+F3 and replace 0 with `STRASSE`. Allow the preview to show `#NAME?` before accepting. Both cells show 0, but B1 now contains `=COUNT("STRASSE")`.
+3. Change A1 to 29. B1 stays at **0**. C1 gives **1**. Save, reopen and recalculate. The difference survives. The saved name still refers to A1. Accepting before the preview, or using `Straße` even with the preview, gives 1 in both cells.
+
+The dialog [lists the names](../../../apps/dna-kit/src/dialogs/function_arguments.rs#L99-L106) and [checks the typed word](../../../apps/dna-kit/src/dialogs/function_arguments.rs#L351-L356) by converting both to lowercase. `straße` and `strasse` remain different. The workbook's [defined-name rule](../../../crates/calc-value/src/name_case.rs#L77-L96) treats them as the same name. A preview showing `#NAME?` can therefore make the dialog quote a valid reference. [Local names in F9](selected-name.md#f9-reads-47-instead-of-the-local-11) use a different comparison.
+
+On clean `9433c0ba3966aa971663586f50a6db04da8a8f2a`, 12 name pairs, two spellings and two preview timings gave **five wrong counts in 48 trials**. Only the alternate spelling after a preview failed: `Straße` / `STRASSE`, `Größe` / `GRÖSSE`, `Æther` / `AETHER`, `Œuvre` / `OEUVRE` and `Μέγεθος` / `μέγεθοσ`. I checked the name, formula and result in all 48 files. The [native case](cases/empty-argument.sh#L84-L171) below includes the first pair. The test controls when the answer arrives. It does not measure browser timing or Excel behavior.
+
+The `STRASSE` case repeated on clean `c8f390707a9b397b7e15bc3cc0ab044baae3b041`. That commit records [DNA Calc's rule](excel-questions/previewed-argument.md): the dialog must preserve a reference to a known name in every function. All 310 COUNT and 80 N trials from the original report now agree with direct entry.
+
+## Before the January 2 repair
 
 **The same two entries can leave a count of 2, 1 or 0.** While A1 shows `#NAME?`, the preview in Function Arguments can change `A1-1` into `"A1-1"`. After A1 is corrected, the quoted text never reads A1 again. Entering the complete formula directly keeps both references.
 

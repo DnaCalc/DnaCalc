@@ -84,9 +84,15 @@ use std::collections::BTreeMap;
 #[test]
 fn previewed_argument() {
     let mut differences = Vec::new();
-    for parts in [["A1-1", "A1-2"], ["A1+1", "A1+2"], ["Birds", "A1"]] {
-        // 0: accept without a preview; 1 or 2: let the previews arrive after that box.
-        for wait in 0..=2 {
+    for (name, parts) in [
+        (None, &["A1-1", "A1-2"][..]),
+        (None, &["A1+1", "A1+2"]),
+        (Some("Birds"), &["Birds", "A1"]),
+        (Some("Straße"), &["Straße"]),
+        (Some("Straße"), &["STRASSE"]),
+    ] {
+        // 0: accept without a preview. Otherwise deliver the replies after that box.
+        for wait in 0..=parts.len() {
             let page = page::Page::open();
             let session = page.session;
             let [a, b, c] = [1, 2, 3].map(|col| page.at(1, col));
@@ -102,12 +108,13 @@ fn previewed_argument() {
                 (cell.input, cell.shown.value.display())
             });
             apply(vec![enter(a, "=MissingBird")]);
-            if parts[0] == "Birds" {
-                let change = NameChange::Define { name: "Birds".into(), formula: "=Sheet1!$A$1".into(), comment: None };
+            if let Some(name) = name {
+                let change = NameChange::Define { name: name.into(), formula: "=Sheet1!$A$1".into(), comment: None };
                 apply(vec![Change::Model(ModelChange::Name { scope: NameScope::Workbook, change })]);
             }
             let control = format!("=COUNT({})", parts.join(","));
-            apply(vec![enter(b, "=COUNT(0,0)"), enter(c, &control)]);
+            let initial = format!("=COUNT({})", vec!["0"; parts.len()].join(","));
+            apply(vec![enter(b, &initial), enter(c, &control)]);
             let before = read();
             session.select_cell(b);
             page.settle();
@@ -153,7 +160,7 @@ fn previewed_argument() {
             page.settle();
             let [edited, direct] = read();
             assert_eq!([&edited, &direct], corrected.each_ref());
-            assert_eq!(direct, (control, "2".into()));
+            assert_eq!(direct, (control, parts.len().to_string()));
             println!("Preview after box {wait}: {edited:?} versus {direct:?}");
             if edited != direct { differences.push((wait, edited, direct)); }
         }

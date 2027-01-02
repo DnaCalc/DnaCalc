@@ -1,4 +1,20 @@
-# F9 can replace 11 with an unrelated 29
+# F9 can substitute the value of the wrong name
+
+**January 2: [the repair](https://github.com/DnaCalc/DnaCalc/commit/b8e43959d2b44070d57189fbcd13fd0b304af484) covers the original call, but F9 can still change 11 to 47 in a plain LET.** The spelling of the local name matters. Until this is fixed, use the spelling in the declaration, or press Escape if the substitution looks wrong.
+
+## F9 reads 47 instead of the local 11
+
+1. Define the workbook name `été` as `=47`. Enter `=LET(été,11,ÉTÉ)` in A1 and B1. Both cells show **11**. The workbook's trace also shows 11 for the final `ÉTÉ`.
+2. Edit A1 in the Formula Bar. Select just `ÉTÉ`, press F9, then Enter. A1 now contains `=LET(été,11,47)` and shows **47**. B1 still shows **11**. Undo restores 11. Redo, save, reopen and calculate again. A1 still shows 47.
+3. Repeat with `=LET(été,11,été)`. F9 inserts 11. Without a workbook name, selecting the capitals in the first example inserts `#NAME?`. With `=LET(été,29,LAMBDA(été,LET(nests,ÉTÉ,nests))(11))`, selecting the last `nests` inserts 29 even without a workbook name.
+
+The [formula compiler](../../../crates/calc-fml/src/eval/compile.rs#L2806-L2808) matches [local names](../../../crates/calc-value/src/name_case.rs#L109-L117) across Unicode case changes. The [selection check](../../../crates/calc-formula-kernel/src/parts.rs#L76-L111) folds only ASCII letters. It misses `été` when the selection reads `ÉTÉ`, so it evaluates `=ÉTÉ` without the LET. The workbook name then supplies 47. The same mismatch can hide the dependency on a parameter. The [Function Arguments case](previewed-argument.md#the-dialog-quotes-strasse) concerns a different rule for workbook names.
+
+On clean `9433c0ba3966aa971663586f50a6db04da8a8f2a`, 128 selections covered eight name pairs, two spellings, four formulas and the presence or absence of a workbook name. Every trace gave 11. F9 refused 54 without changing the draft and correctly inserted 11 in 18. In **56** cases it inserted 47 (21), 29 (14) or `#NAME?` (21). All 56 used a different spelling that ASCII comparison missed. I checked the formulas and values in all 74 saved files. The [native case](cases/selected-name.sh) below includes the matching spelling and both wrong numbers. No live Excel or physical keys.
+
+The same two substitutions reproduced on clean `c8f390707a9b397b7e15bc3cc0ab044baae3b041`. That commit records [DNA Calc's deliberate difference from Excel](excel-questions/selected-name.md): use the value when available and explain a refusal otherwise. Neither outcome allows substituting another name's value. In the original 744 trials the repair left all 684 independent results unchanged and refused the other 60 without editing the draft.
+
+## Before the January 2 repair
 
 **Selecting a local name in the Formula Bar and pressing F9 can put the wrong number in the formula.** The workbook's evaluation trace shows 11 for that exact selection. F9 inserts 29. Pressing Enter saves the change, and recalculating after reopening still gives 29. Before Enter, Ctrl+Z restores the expression and its selection. Escape cancels the edit.
 

@@ -1,6 +1,6 @@
 # Independent DNA Calc findings
 
-**For current repair status see [master's register](../findings.tsv), source `reviewer`.** This index records what the independent review reproduced at the revision shown. An old Open label means the reviewer had not retested a repair then. It does not override the register. See [the January 1 checks](STATE.md#resume-here) for what ran again.
+**For current repair status see [master's register](../findings.tsv), source `reviewer`.** This index records what the independent review reproduced at the revision shown. An old Open label means the reviewer had not retested a repair then. It does not override the register. See [the latest checks](STATE.md#resume-here) for what ran again and any new cases beside a repair.
 
 The [calculation checks](#calculation-progress-and-parallel-results) compare TLA+ and Lean predictions with native worksheet runs. They count work as well as checking answers.
 
@@ -8,10 +8,10 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
-| Open | [Renaming a tab and naming it back rewrites a formula](two-site-tabs.md). With `Kır` and `Kir` the sum becomes 22 instead of 40. [Copying and deleting `Kır`](two-site-tabs.md#copying-and-deleting-the-other-sheet-leaves-two-wrong-formulas) saves 1 and 8 instead of two 54s | DNA Calc 601581c5e |
-| Open | [Calculate Sheet can displace the only Calculate Now](calculate-other-sheet.md). The other sheet still shows 40 instead of 52 after both runs finish. Paste Values saves 40 | DNA Calc b75e48f14 |
-| Open | [F9 can replace 11 with an unrelated 29](selected-name.md) when a LET name depends on a LAMBDA parameter. Enter saves the change. In MAP a total of 24 becomes 58 | DNA Calc 39161c37a |
-| Open | [Function Arguments can save a subtraction or a defined name as text](previewed-argument.md). After correcting A1, the same two entries count as 0, 1 or 2 depending on when the previews arrived | DNA Calc f46b6d427 |
+| Repaired [b8e43959d][second] | [Renaming a tab and naming it back rewrites a formula](two-site-tabs.md). With `Kır` and `Kir` the sum becomes 22 instead of 40. [Copying and deleting `Kır`](two-site-tabs.md#copying-and-deleting-the-other-sheet-leaves-two-wrong-formulas) saves 1 and 8 instead of two 54s | DNA Calc 601581c5e |
+| Repaired [b8e43959d][second] | [Calculate Sheet can displace the only Calculate Now](calculate-other-sheet.md). The other sheet still shows 40 instead of 52 after both runs finish. Paste Values saves 40 | DNA Calc b75e48f14 |
+| Open follow-up to [b8e43959d][second] | [F9 substitutes 47 for 11](selected-name.md#f9-reads-47-instead-of-the-local-11) in `LET(été,11,ÉTÉ)`. The original case with `birds` now refuses the substitution | DNA Calc 9433c0ba3 |
+| Open follow-up to [b8e43959d][second] | [Function Arguments quotes STRASSE](previewed-argument.md#the-dialog-quotes-strasse) after a preview. The name `Straße` still points at 29, but COUNT gives 0 instead of 1. The original subtraction stays intact | DNA Calc 9433c0ba3 |
 | Open | [Retrying Restore drops the workbook that just came back](recovery-retry.md) when the second file was temporarily unavailable | DNA Calc 8016095dc |
 | Repaired [f580643eb][evening] | [Shifting cells erases a new entry where a formula once spilled](shifted-bird-count.md). Create Table above the counts also saves 11 instead of 40, even across a blank row | DNA Calc 76681e5c6 |
 | Repaired [19a9f2394][night] | [Remove Duplicates clears only half a record](duplicate-bird-counts.md). The site disappears but its 38 birds stay in the saved total of 67 instead of 29 | DNA Calc 34206e4b0 |
@@ -120,7 +120,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Finding the next blank after B4 goes back to A1](find-after.md) instead of C1 when a macro searches by column | DNA Calc 851ef0fbf |
 | Open | [Moving a paused clock breaks its next step](moved-clock.md) and formulas that read the tick give #N/A | DNA Calc 851ef0fbf |
 | Open | [Selecting code 007 on the Board shows the task for 7](board-filter.md) and hides both tasks the overview counted | DNA Calc 851ef0fbf |
-| Open | [A saved chart gives Robin's 37 to Wren](shortened-chart-counts.md) when a formula fills fewer rows. The file can keep old labels, old counts or both, even though the live chart agrees with the worksheet | DNA Calc 66102d6db |
+| Repaired [b8e43959d][second] | [A saved chart gives Robin's 37 to Wren](shortened-chart-counts.md) when a formula fills fewer rows. The file can keep old labels, old counts or both, even though the live chart agrees with the worksheet | DNA Calc 66102d6db |
 | Repaired [f580643eb][evening] | [Insert Chart drops both selected counts](chart-spilled-counts.md) when a formula outside the selection fills them. A chart created before entering the formula plots both | DNA Calc 60257dfb0 |
 | Repaired [f580643eb][evening] | [A new chart plots two counts but saves only one with the series](saved-chart-counts.md). Both numbers remain on the worksheet | DNA Calc 60257dfb0 |
 | Repaired [19a9f2394][night] | [The worksheet says 7 but the saved chart still says 007](saved-chart-code.md) after editing a series name or category label in a reopened file | DNA Calc fd42fad4f |
@@ -182,10 +182,11 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 [january]: https://github.com/DnaCalc/DnaCalc/commit/11da31b5c7795be03e29b6997f5bdc89b24977bd
 [evening]: https://github.com/DnaCalc/DnaCalc/commit/f580643ebf865068d6eea6a7ed7e1891b1838888
 [night]: https://github.com/DnaCalc/DnaCalc/commit/19a9f2394aaf637b15cd93aec986d7f4d7a8116c
+[second]: https://github.com/DnaCalc/DnaCalc/commit/b8e43959d2b44070d57189fbcd13fd0b304af484
 
 ## Calculation progress and parallel results
 
-**Calculation can finish without updating the other sheet.** [SheetRequests](cases/SheetRequests.tla) found that [Calculate Sheet, Calculate Now, Calculate Sheet](calculate-other-sheet.md) can run just the two sheet calculations. The workbook request disappears when the first sheet finishes just as the second sheet command arrives. All 40 short trials matched TLC. [Lean](cases/RequestBalance.lean#L55-L86) predicted all 132 longer trials, including 44 stale results. Wait for Calculate Now to finish before requesting another sheet calculation.
+**Calculate Sheet preserves a waiting Calculate Now.** [SheetRequests](cases/SheetRequests.tla) found that [two sheet calculations](calculate-other-sheet.md) could displace the one workbook request between them. [Lean](cases/RequestBalance.lean#L55-L86) predicted the same timing for longer calculations. After the [repair][second], all 40 short and 132 longer trials saved 52, including the 56 that used to save 40.
 
 **Two identical copies now agree.** Before the [repair][night], [Requests](cases/Requests.tla) predicted [different run counts in the two copies](calculate-both-copies.md). All 40 three-request sequences and 294 longer trials matched the old model. DNA Calc now combines waiting requests in both copies. All 100 pairs agreed after the repair.
 
@@ -195,10 +196,10 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | Question | What we checked |
 |---|---|
-| Can a formula name the right tab and read the wrong one? | [Lean](cases/TabLookup.lean) predicted which count a first-match lookup would read in [288 trials](two-site-tabs.md). The explicit sum doubled one count in 900 states. The sum across the same tabs stayed right. |
-| Can a chart save old results after calculation finishes? | [ChartExtent](cases/ChartExtent.tla) matched all 517 [save histories](shortened-chart-counts.md), including 173 stale series. The live chart agreed with the sheet throughout. |
-| Can F9 use a name outside the call? | [Lean](cases/SelectedName.lean) predicted when the selected name would still depend on a LAMBDA parameter. [All 744 trials](selected-name.md) matched, including 40 wrong numbers and 20 errors. |
-| Can waiting for a preview change a formula? | [Preview](cases/Preview.tla) predicted all 62 timing patterns for one to five subtractions in [Function Arguments](previewed-argument.md). With an input showing `#NAME?`, 57 gave a low count after correction. |
+| Can a formula name the right tab and read the wrong one? | [Lean](cases/TabLookup.lean) predicted which count a first-match lookup would read in [288 trials](two-site-tabs.md). The explicit sum doubled one count in 900 states before the [repair][second] and none after it. |
+| Can a chart save old results after calculation finishes? | [ChartExtent](cases/ChartExtent.tla) matched all 517 [save histories](shortened-chart-counts.md). The file kept 173 stale series before the [repair][second] and none after it. |
+| Can F9 use a name outside the call? | [Lean](cases/SelectedName.lean) identified 60 selections that depended on a parameter in 744 trials. After the [repair][second] F9 refused those 60 and the other 684 kept their answers. [Changing case in `été`](selected-name.md#f9-reads-47-instead-of-the-local-11) can still change the value. |
+| Can waiting for a preview change a formula? | [Preview](cases/Preview.tla) predicted 57 low counts in 62 timing patterns for subtractions with `#NAME?`. After the [repair][second] all 310 COUNT and 80 N trials agreed with direct entry. [A different spelling of a name](previewed-argument.md#the-dialog-quotes-strasse) can still become text. |
 | Can a calculation finish with an old table result? | [TrialDelay](cases/TrialDelay.tla) predicted [34 late answers in 120 edit sequences](linked-trial.md#a-name-edit-can-hide-a-later-cell-edit). After the [name repair][night] all 120 first calculations gave the current answer. |
 | Does work finish when a spill needs a later formula? | [ArrayHandoff](cases/ArrayHandoff.tla) checks one chain of four formulas, all 24 orders, worker attempts and a return to the owner. With finite steps it allows one edit or cancellation followed by restart. Assuming enabled work continues to run, all 860 states satisfied freshness, completeness and eventual completion. Four deliberate faults broke those checks. |
 | Can workers skip or double-claim a formula? | [WorkerSlots](cases/WorkerSlots.lean) proves unique coverage of every slot by the [32-cell claims](../../../crates/calc-engine/src/recalc.rs#L3584-L3672), bounds, progress and a sufficient condition for the counter not to wrap. This assumes ordered atomic claims and workers returning from their evaluations. It is a proof about the model, not the Rust program. |

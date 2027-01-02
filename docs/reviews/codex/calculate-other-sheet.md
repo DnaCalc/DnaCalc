@@ -1,5 +1,7 @@
 # Calculate Sheet can displace the only Calculate Now
 
+**[Repaired on January 2](https://github.com/DnaCalc/DnaCalc/commit/b8e43959d2b44070d57189fbcd13fd0b304af484).** On clean `9433c0ba3` the sheet can run first without losing the waiting workbook calculation. All 40 short and 132 longer trials saved 52. In the 56 cases that used to save 40, both sheet calculations now finish before the workbook runs. The example below describes the earlier build.
+
 **After changing 11 to 23, the other sheet still shows 40 for `=A1+29`.** All three commands succeeded and calculation finished. The cell is marked stale. Paste Values turns that 40 into an ordinary number that survives another calculation, saving and reopening. Wait for Calculate Now to finish before asking for a sheet calculation or copying the total.
 
 ## One workbook, two independent sheets

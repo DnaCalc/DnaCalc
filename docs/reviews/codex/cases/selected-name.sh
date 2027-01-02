@@ -3,7 +3,7 @@
 source "$(dirname "$0")/shell-case.sh"
 printf '#[path = "%s/page/mod.rs"] mod page;\n' "$tests" >"$out/selected_name.rs"
 cat >>"$out/selected_name.rs" <<'RS'
-use calc_skin::{Evidence, Interest, Operation, Provenance, SourceRef, WorkbookPort, grid::Area, query::{Cells, ExpressionTree, Query}};
+use calc_skin::{Change, Evidence, Interest, ModelChange, NameChange, NameScope, Operation, Provenance, SourceRef, WorkbookPort, grid::Area, query::{Cells, ExpressionTree, Query}};
 use dna_kit::{Focus, KeyInput, changes::{enter, submit}};
 use std::{cell::Cell, rc::Rc};
 
@@ -19,6 +19,9 @@ fn selected_name() {
         ("=LAMBDA(birds,LET(nests,birds,[nests]))(11)", "11", false),
         ("=LET(birds,29,LAMBDA(birds,LET(nests,birds,[nests]))(11))", "11", false),
         ("=LET(birds,29,SUM(MAP({11;13},LAMBDA(birds,LET(nests,birds,[nests])))))", "24", false),
+        ("=LET(été,11,[été])", "11", true),
+        ("=LET(été,11,[ÉTÉ])", "11", true),
+        ("=LET(été,29,LAMBDA(été,LET(nests,ÉTÉ,[nests]))(11))", "11", false),
     ] {
         let page = page::Page::open();
         let s = page.session;
@@ -26,6 +29,11 @@ fn selected_name() {
         let (prefix, rest) = marked.split_once('[').unwrap();
         let (part, suffix) = rest.split_once(']').unwrap();
         let formula = format!("{prefix}{part}{suffix}");
+        if part == "été" || part == "ÉTÉ" {
+            let change = NameChange::Define { name: "été".into(), formula: "=47".into(), comment: None };
+            submit(s, "Summer", vec![Change::Model(ModelChange::Name { scope: NameScope::Workbook, change })], || {}).unwrap();
+            page.settle();
+        }
         submit(s, "Birds", vec![enter(a, &formula), enter(b, &formula)], || {}).unwrap();
         page.settle();
         let read = || [a, b].map(|at| {
@@ -74,7 +82,6 @@ fn selected_name() {
             continue;
         };
         let draft = s.edit().unwrap().text;
-        if independent { assert_eq!(draft, format!("{prefix}7{suffix}")); }
         assert_eq!(press("z", true, replaced), Some(selection));
         assert_eq!(s.edit().unwrap().text, formula);
         assert_eq!(press("F9", false, selection), Some(replaced));
@@ -101,7 +108,9 @@ fn selected_name() {
         page.settle();
         assert_eq!(read(), after);
         println!("{marked}: {expected} -> {:?}", after[0]);
-        if after[0].1 != expected { changed.push(marked); }
+        if after[0].1 != expected || (independent && draft != format!("{prefix}{expected}{suffix}")) {
+            changed.push(marked);
+        }
     }
     assert!(changed.is_empty(), "F9 substituted a different value: {changed:?}");
 }

@@ -1,5 +1,7 @@
 # Renaming a tab and naming it back changes a formula
 
+**[Repaired on January 2](https://github.com/DnaCalc/DnaCalc/commit/b8e43959d2b44070d57189fbcd13fd0b304af484).** On clean `9433c0ba3`, the total stayed at 40 and the formula kept `Kir!A1`. All 90,720 readings agreed with the intended tab in 288 trials. All 48 copy and delete trials saved 54 after the later edit. The examples below describe the earlier build.
+
 **A total of 11 and 29 becomes 22.** DNA Calc accepts `Kır` and `Kir` as separate worksheets, then reads the first one twice. Undo restores 40. Typing the original tab name back instead rewrites the formula and saves the wrong reference. The two site names differ only in the middle letter: `ı` (dotless, U+0131) and `i` (U+0069).
 
 ## Two tabs, two counts and one formula
@@ -8,7 +10,7 @@
 2. Rename the first sheet to `Kır`. B1 gives **22**. The formula still reads `=A1+Kir!A1`. Both A1 cells are unchanged. Undo restores 40. Redo gives 22 again, even after a full calculation.
 3. Rename the first sheet back to `Sheet1` by hand. Save, reopen and rebuild. The names and counts are back where they started, but B1 now says **`=A1+Sheet1!A1`** and gives **22**.
 
-Neither rename targeted `Kir`. If two names cannot coexist, the rename should fail without changing the workbook. If both are accepted, the exact reference to `Kir` must keep reading its 29. [How Excel handles these tab names](excel-questions/two-site-tabs.md) is open. Excel measurements of defined names do not answer that question.
+Neither rename targeted `Kir`. Its exact reference must keep reading its 29. [Excel for Windows 16.0.20729](excel-questions/two-site-tabs.md) accepted both names in either order and kept their references separate after saving.
 
 ## The name check and the lookup disagree
 
