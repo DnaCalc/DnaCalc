@@ -6,6 +6,7 @@
 //! the add-in host) is not this package's business: the owner registers it with
 //! [`Shell::set_object_handler`], so the shell has no product dependency.
 use crate::start_look::{Rgb, StartLook, place};
+use crate::title_bar::TitleBar;
 use std::{
     cell::RefCell,
     path::Path,
@@ -42,6 +43,8 @@ struct Slot {
     object: RefCell<Option<ObjectHandler>>,
     close: RefCell<Option<CloseHandler>>,
     start: RefCell<Option<StartLook>>,
+    /// The bar in place of Windows' own.
+    bar: std::cell::OnceCell<Box<TitleBar>>,
 }
 
 /// Where a window sits when it is not maximized, and whether it is maximized.
@@ -204,9 +207,23 @@ pub fn dark_system() -> bool {
     read == ERROR_SUCCESS && light == 0
 }
 
+/// The title bar over the outermost window `hwnd`, if the page draws one.
+fn bar_of<'a>(hwnd: HWND) -> Option<&'a TitleBar> {
+    let slot = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const Slot;
+    if slot.is_null() { None } else { unsafe { &*slot }.bar.get().map(|bar| &**bar) }
+}
+
 unsafe extern "system" fn chain_window(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     if message == WM_SIZE {
         size_chain_child(hwnd);
+    }
+    if let Some(bar) = bar_of(hwnd) {
+        match message {
+            WM_NCCALCSIZE => return bar.make_room(w, l),
+            WM_SIZE => bar.place(),
+            WM_NCACTIVATE => bar.set_active(w != 0),
+            _ => {}
+        }
     }
     if message == WM_DPICHANGED && l != 0 {
         let frame = unsafe { &*(l as *const RECT) };
@@ -220,6 +237,10 @@ unsafe extern "system" fn chain_window(hwnd: HWND, message: u32, w: WPARAM, l: L
                 frame.bottom - frame.top,
                 SWP_NOZORDER | SWP_NOACTIVATE,
             );
+        }
+        // Its size can be the same at another scale.
+        if let Some(bar) = bar_of(hwnd) {
+            bar.place();
         }
         return 0;
     }
@@ -365,6 +386,39 @@ impl Shell {
         unsafe { InvalidateRect(self.workbook, std::ptr::null(), 0) };
     }
 
+    /// The page draws the window's title bar, in place of Windows'. Until it says so ([`Self::title_bar`]) the window shows an
+    /// empty one in the colors of `look`. Call it before the window shows.
+    pub fn draw_title_bar(&self, look: &StartLook) -> Result<(), String> {
+        let bar = TitleBar::over(self.root, look.bar, look.bar_ink)?;
+        let _ = self.slot.bar.set(bar);
+        let flags = SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+        unsafe { SetWindowPos(self.root, std::ptr::null_mut(), 0, 0, 0, 0, flags) };
+        // Its inside has grown, though the window has not.
+        size_chain_child(self.root);
+        if let Some(bar) = self.slot.bar.get() {
+            bar.place();
+        }
+        Ok(())
+    }
+
+    /// What the page says of its title bar: `here GROUND INK`, `drag`, `size`, `menu` or `menu X Y`. Whether it was
+    /// understood.
+    pub fn title_bar(&self, message: &str) -> bool {
+        self.slot.bar.get().is_some_and(|bar| bar.hear(message))
+    }
+
+    /// The page is gone, and its title bar with it.
+    pub fn title_bar_stands_in(&self) {
+        if let Some(bar) = self.slot.bar.get() {
+            bar.stand_in();
+        }
+    }
+
+    /// Whether the title bar shows that the person works in this window. `None` where Windows draws it.
+    pub fn title_bar_active(&self) -> Option<bool> {
+        self.slot.bar.get().map(|bar| bar.is_active())
+    }
+
     /// Sets the outermost window's title.
     pub fn set_title(&self, title: &str) {
         set_window_title(self.root as usize, title);
@@ -457,6 +511,9 @@ impl Shell {
                 bottom: height,
             };
             AdjustWindowRectExForDpi(&mut frame, ROOT_STYLE, 0, 0, GetDpiForWindow(self.root));
+            if self.slot.bar.get().is_some() {
+                frame.top = 0;
+            }
             SetWindowPos(
                 self.root,
                 std::ptr::null_mut(),
@@ -658,6 +715,9 @@ impl Drop for Shell {
             SetWindowLongPtrW(self.workbook, GWLP_USERDATA, 0);
             SetWindowLongPtrW(self.root, GWLP_USERDATA, 0);
         }
+        if let Some(bar) = self.slot.bar.get() {
+            bar.forget();
+        }
         unsafe {
             DestroyWindow(self.root);
             CoUninitialize();
@@ -696,7 +756,12 @@ mod tests {
     #[test]
     fn a_shown_shell_has_its_start_picture_at_once() {
         let shell = Shell::new("Desktop start picture test").unwrap();
-        let look = StartLook { name: "DNA Calc".into(), ground: [20, 40, 60], ink: [250, 240, 230], accent: [0, 0, 0] };
+        let look = StartLook {
+            ground: [20, 40, 60],
+            ink: [250, 240, 230],
+            accent: [0, 0, 0],
+            ..StartLook::first("DNA Calc", false)
+        };
         shell.start_with(look);
         shell.show(800, 600);
         let seen = || unsafe {

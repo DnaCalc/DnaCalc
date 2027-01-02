@@ -17,6 +17,9 @@ pub struct StartLook {
     pub ground: Rgb,
     pub ink: Rgb,
     pub accent: Rgb,
+    /// The title bar, where the page draws it, and the text in it.
+    pub bar: Rgb,
+    pub bar_ink: Rgb,
 }
 
 /// The picture's measures in the page's pixels, down from the middle of the window. The style of the page and the
@@ -37,11 +40,11 @@ pub(crate) mod place {
 impl StartLook {
     /// The page's colors before anyone chose others (dna-strand: cockpit-light and cockpit-dark).
     pub fn first(name: &str, dark: bool) -> Self {
-        let (ground, ink, accent) = match dark {
-            false => ([0xFF, 0xFF, 0xFF], [0x17, 0x28, 0x2E], [0x31, 0x89, 0x95]),
-            true => ([0x1A, 0x26, 0x2B], [0xE2, 0xEC, 0xEF], [0x3D, 0xB6, 0xCF]),
+        let (ground, ink, accent, bar) = match dark {
+            false => ([0xFF, 0xFF, 0xFF], [0x17, 0x28, 0x2E], [0x31, 0x89, 0x95], [0x19, 0x3F, 0x49]),
+            true => ([0x1A, 0x26, 0x2B], [0xE2, 0xEC, 0xEF], [0x3D, 0xB6, 0xCF], [0x0F, 0x22, 0x29]),
         };
-        Self { name: name.to_owned(), ground, ink, accent }
+        Self { name: name.to_owned(), ground, ink, accent, bar, bar_ink: [0xDF, 0xEE, 0xF2] }
     }
 
     /// The look of the last start with this browser profile, else the first one.
@@ -51,13 +54,14 @@ impl StartLook {
         match read(&text) {
             // The system went from light to dark or back since: the page follows it, unless the person chose a theme.
             Some((colors, system)) if system.is_none_or(|was| was == dark) => {
-                Self { ground: colors[0], ink: colors[1], accent: colors[2], ..first }
+                let [ground, ink, accent, bar, bar_ink] = colors;
+                Self { name: first.name, ground, ink, accent, bar, bar_ink }
             }
             _ => first,
         }
     }
 
-    /// Keeps the colors that the page says it has: ground, ink and accent, then `dark` or `light` where it only
+    /// Keeps the colors that the page says it has: ground, ink, accent, and the title bar's ground and ink, then `dark` or `light` where it only
     /// follows the system. Text of any other form is not kept.
     pub fn remember(profile: &Path, text: &str) -> std::io::Result<()> {
         let file = profile.join(FILE);
@@ -100,9 +104,9 @@ div {{ top: calc(50% + {BAR_TOP}px); width: {BAR_WIDTH}px; height: {BAR_HEIGHT}p
     }
 }
 
-fn read(text: &str) -> Option<([Rgb; 3], Option<bool>)> {
+fn read(text: &str) -> Option<([Rgb; 5], Option<bool>)> {
     let mut words = text.split(' ');
-    let mut colors = [[0; 3]; 3];
+    let mut colors = [[0; 3]; 5];
     for color in &mut colors {
         let word = words.next()?.strip_prefix('#').filter(|word| word.len() == 6 && word.is_ascii())?;
         for (at, channel) in color.iter_mut().enumerate() {
@@ -132,16 +136,17 @@ mod tests {
         assert_eq!(of(true), StartLook::first("DNA Calc", true));
 
         // A theme that the person chose holds whatever the system has.
-        StartLook::remember(&profile, "#101112 #f0f1f2 #0A0b0C").unwrap();
+        StartLook::remember(&profile, "#101112 #f0f1f2 #0A0b0C #010203 #fafbfc").unwrap();
         for dark in [false, true] {
             assert_eq!((of(dark).ground, of(dark).ink, of(dark).accent), ([16, 17, 18], [240, 241, 242], [10, 11, 12]));
+            assert_eq!((of(dark).bar, of(dark).bar_ink), ([1, 2, 3], [250, 251, 252]));
         }
         // One that follows the system goes when the system changes.
-        StartLook::remember(&profile, "#101112 #f0f1f2 #0a0b0c dark").unwrap();
+        StartLook::remember(&profile, "#101112 #f0f1f2 #0a0b0c #010203 #fafbfc dark").unwrap();
         assert_eq!(of(true).ground, [16, 17, 18]);
         assert_eq!(of(false), StartLook::first("DNA Calc", false));
         // Anything else leaves what was kept.
-        for bad in ["", "#101112", "#101112 #f0f1f2 red", "#101112 #f0f1f2 #0a0b0c blue", "#101112 #f0f1f2 #0a0b0c dark x", "#1é112 #f0f1f2 #0a0b0c"] {
+        for bad in ["", "#101112", "#101112 #f0f1f2 red", "#101112 #f0f1f2 #0a0b0c #010203 #fafbfc blue", "#101112 #f0f1f2 #0a0b0c #010203 #fafbfc dark x", "#1é112 #f0f1f2 #0a0b0c #010203 #fafbfc", "#101112 #f0f1f2 #0a0b0c"] {
             StartLook::remember(&profile, bad).unwrap();
             assert_eq!(of(true).ground, [16, 17, 18], "{bad:?}");
         }

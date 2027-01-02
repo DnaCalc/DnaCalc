@@ -5,7 +5,7 @@
 //! It has no product dependency: nothing here knows of CalcFunc, CalcFml, an add-in or an
 //! application. On Windows it holds the shell pieces the desktop applications share:
 //! - [`Shell`]: the single-threaded apartment, the `XLMAIN > XLDESK > EXCEL7` window chain and the
-//!   message pumps (`shell.rs`);
+//!   message pumps (`shell.rs`), with Windows' title bar or the page's (`title_bar.rs`);
 //! - [`WebView`]: the WebView2 host with its string and bytes bridge, and the thread timer and
 //!   message loop that drive it (`webview.rs`);
 //! - [`winhttp`]: one GET over WinHTTP, and [`Background`]: work on a thread whose result is
@@ -78,6 +78,8 @@ mod startup_paint;
 mod task_pane;
 #[cfg(windows)]
 mod timer_watch;
+#[cfg(windows)]
+mod title_bar;
 #[cfg(windows)]
 mod later;
 #[cfg(windows)]

@@ -25,6 +25,8 @@ mod com;
 mod native_panes;
 #[cfg(windows)]
 mod sheet_controls;
+#[cfg(windows)]
+mod title_bar;
 #[cfg(not(windows))]
 #[path = "app/no_com.rs"]
 mod com;
@@ -569,6 +571,11 @@ impl App {
             // Elsewhere the window saw the key itself.
             return ESCAPED.set(cfg!(windows) && HOLDING.get());
         }
+        // Moving the window takes nothing from the workbook, so a macro that runs does not hold it back.
+        #[cfg(windows)]
+        if let Some(asked) = message.strip_prefix("desktop:title-bar:") {
+            return self.title_bar(asked);
+        }
         if HOLDING.get() {
             // The waiting macro may hold the workbook: the page is answered when it has gone on.
             return self.break_held.borrow_mut().push_back((self.window(), message.to_owned()));
@@ -943,6 +950,8 @@ impl App {
         }
         for window in self.open_windows() {
             window.show_macro_stop(false);
+            #[cfg(windows)]
+            window.tell_bar_active();
         }
         self.tick_server();
         self.sync_macro_editing();
@@ -1138,7 +1147,7 @@ Open the download page now?"
     let shell = Rc::new(Shell::new(calc_identity::THIS.name)?);
     let frame = shell.workbook_hwnd();
     #[cfg(windows)]
-    shell.start_with(window::start_look());
+    window::prepare(&shell)?;
     // A COM start (dc-4ov5z) is not the person's until a client shows it: hidden, and it ends when
     // its last client lets go. With no page there is nothing to show (dc-j5c2s).
     com::started(!o.embedding, !o.headless);

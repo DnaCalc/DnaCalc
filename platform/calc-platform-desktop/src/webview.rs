@@ -689,6 +689,21 @@ Cache-Control: no-store
         self.characters.set(Some(characters));
     }
 
+    /// Calls `handler` when the process that ran the page has ended, which leaves the window without a page.
+    pub fn on_page_ended(&self, handler: impl Fn() + 'static) -> Result<(), String> {
+        let ended = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
+            unsafe { args.ProcessFailedKind(&mut kind) }?;
+            if [COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED].contains(&kind) {
+                handler();
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        unsafe { self.view.add_ProcessFailed(&ended, &mut token) }.map_err(|e| e.to_string())
+    }
+
     /// Calls `handler` with the page's title, each time it changes (`document.title`).
     pub fn on_title_changed(&self, handler: impl Fn(String) + 'static) -> Result<(), String> {
         let mut token = 0i64;
