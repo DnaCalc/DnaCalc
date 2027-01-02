@@ -48,8 +48,9 @@
     animation: dna-bar-there 1ms;
 }
 @keyframes dna-bar-there { from { outline-color: transparent; } }
-/* While the person works in another window. What opens from the view menu stays as it is. */
-:root[data-dna-inactive] .dna-book-mast > :not(.dna-view-menu, .dna-book-divider),
+/* While the person works in another window. What opens from the view menu stays as it is, and so does a part with an open
+   menu or card: a paler part is a layer of its own, and what it opened would lie under the ribbon. */
+:root[data-dna-inactive] .dna-book-mast > :not(.dna-view-menu, .dna-book-divider, :has([aria-expanded="true"], [role="menu"])),
 :root[data-dna-inactive] .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item { opacity: 0.6; }
 /* A window in which nothing opens can still be moved. */
 :root[data-dna-own-bar] .dna-workbook[data-closed] > .dna-book-mast > :not(.dna-book-logo, .dna-book-program) { display: none; }
@@ -1954,8 +1955,8 @@ details > .dna-agent-rules legend { display: none; }
 /* A cell's checkbox for a screen reader. The cell's background shows it. */
 .dna-cell-checkbox { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; pointer-events: none; }
 /* The page a person's agent shows beside the workbook. */
-.dna-agent-page { --dna-agent-0: light-dark(#257de0, #338ced); --dna-agent-1: light-dark(#f47230, #e76624); --dna-agent-2: light-dark(#00b894, #00a888); --dna-agent-3: light-dark(#f2a600, #d28e05); --dna-agent-4: light-dark(#ee7fac, #e24d8b); --dna-agent-5: light-dark(#008a17, #0aac23);
-    display: flex; flex-direction: column; box-sizing: border-box; inline-size: min(27rem, 46vw); min-block-size: 0; border-inline-start: 1px solid var(--dna-line); background: var(--dna-paper); color: var(--dna-ink); font-size: 13px; line-height: 1.45; }
+.dna-agent-page, .dna-range-chart { --dna-agent-0: light-dark(#257de0, #338ced); --dna-agent-1: light-dark(#f47230, #e76624); --dna-agent-2: light-dark(#00b894, #00a888); --dna-agent-3: light-dark(#f2a600, #d28e05); --dna-agent-4: light-dark(#ee7fac, #e24d8b); --dna-agent-5: light-dark(#008a17, #0aac23); }
+.dna-agent-page { display: flex; flex-direction: column; box-sizing: border-box; inline-size: min(27rem, 46vw); min-block-size: 0; border-inline-start: 1px solid var(--dna-line); background: var(--dna-paper); color: var(--dna-ink); font-size: 13px; line-height: 1.45; }
 .dna-agent-page > header { display: flex; align-items: center; gap: 6px; padding: 10px 14px 6px; }
 .dna-agent-page > header h2 { flex: 1; min-inline-size: 0; margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .dna-agent-parts { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 4px 14px 14px; }
@@ -1990,6 +1991,24 @@ details > .dna-agent-rules legend { display: none; }
 .dna-agent-grid { stroke: var(--dna-line); }
 .dna-agent-chart circle { stroke: var(--dna-paper); stroke-width: 1.5; }
 .dna-agent-tip { position: absolute; z-index: 1; inset-block-start: 4px; display: grid; padding: 5px 9px; border: 1px solid var(--dna-line); border-radius: 3px; background: var(--dna-paper); box-shadow: 0 2px 10px rgb(0 0 0 / 0.14); pointer-events: none; white-space: nowrap; }
+.dna-workbook .dna-agent-cases button { min-block-size: 0; padding: 0; border: 0; background: none; color: var(--dna-accent-ink); font: inherit; text-align: inherit; cursor: pointer; }
+.dna-workbook .dna-agent-cases tbody th button { color: inherit; white-space: normal; }
+.dna-agent-cases button:is(:hover, :focus-visible) { text-decoration: underline; }
+.dna-agent-cases tbody th { position: static; background: none; font-weight: 400; }
+.dna-agent-cases .is-other { font-weight: 600; }
+.dna-agent-board { display: flex; gap: 8px; margin-block-start: 4px; padding-block-end: 4px; max-block-size: 24rem; overflow: auto; align-items: flex-start; }
+.dna-agent-board > section { flex: 1 0 8.5rem; max-inline-size: 14rem; padding: 6px; border-radius: 4px; background: var(--dna-paper-2); }
+.dna-agent-board h3, .dna-agent-record h3 { display: flex; justify-content: space-between; gap: 6px; margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+.dna-agent-board h3 span, .dna-agent-record li span { color: var(--dna-ink-2); font-weight: 400; }
+.dna-agent-board ul, .dna-agent-record ul { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.dna-workbook .dna-agent-board li button { display: grid; gap: 1px; inline-size: 100%; min-block-size: 0; padding: 6px 8px; border: 1px solid var(--dna-line); border-radius: 3px; background: var(--dna-paper); color: var(--dna-ink); font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.dna-workbook .dna-agent-board li button:hover { border-color: var(--dna-accent-ink); }
+.dna-agent-board li b { font-weight: 600; }
+.dna-agent-board li i { color: var(--dna-ink-2); font-style: normal; }
+.dna-agent-record { max-block-size: 18rem; margin-block-start: 4px; overflow-y: auto; }
+.dna-agent-record ul + h3 { margin-block-start: 10px; }
+.dna-agent-record li { overflow-wrap: anywhere; }
+.dna-agent-record li span { display: block; }
 .dna-agent-page summary { margin-block-start: 4px; color: var(--dna-ink-2); cursor: pointer; }
 .dna-agent-quiet { color: var(--dna-ink-2); }
 .dna-agent-page > footer { padding: 0 14px; border-block-start: 1px solid var(--dna-line); }

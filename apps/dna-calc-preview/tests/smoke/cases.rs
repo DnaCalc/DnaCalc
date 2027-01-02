@@ -5408,7 +5408,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=G3]", "22")),
             Action::Wait(Check::Rendered("[data-cell=G3].dna-font-bold", true)),
             Action::Click("[data-cell=G3]"),
-            Action::Wait(Check::Value("formula-bar", "=G$1+22")),
+            // Several areas bring values, as in Excel; Paste Formulas brings the formulas.
+            Action::Wait(Check::Value("formula-bar", "22")),
             Action::Wait(Check::Js("one paste authors one rectangle", "__dnaProbe().stamp.model === 6")),
             Action::Reload,
             Action::Wait(Check::Text("recovery-summary", "Unsaved edits recovered (6 committed changes, 0 held drafts)")),
@@ -5423,7 +5424,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("[data-cell=H3]", ""),
             Check::Text("[data-cell=G3]", "22"),
             Check::Rendered("[data-cell=G3].dna-font-bold", true),
-            Check::Value("formula-bar", "=G$1+22"),
+            Check::Value("formula-bar", "22"),
             Check::Js("recovery replays the clipboard without another edit", "__dnaProbe().stamp.model === 6"),
             Check::Clipboard("11\t12\n21\t22"),
         ],
@@ -30001,7 +30002,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "The card at the font box says that Aptos is missing, takes the choice, and stays hidden when asked",
         actions: &[
-            Action::Wait(Check::Rendered(".dna-notice-mark", true)),
+            Action::Wait(Check::Rendered(".dna-notice:not(.dna-agent-icon) .dna-notice-mark", true)),
             Action::Wait(Check::Js("the keyboard in the font box opens the card", "(document.activeElement.matches(\"[data-command='grid.font-name']\") || \
                 document.querySelector(\"[data-command='grid.font-name']\").focus(), !!document.querySelector('.dna-notice-card'))")),
             Action::Click(".dna-notice-card label:nth-of-type(2) input"),
@@ -30009,10 +30010,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click(".dna-notice-card label:nth-of-type(1) input"),
             Action::Wait(Check::Js("Aptos is chosen again", "localStorage.getItem('dnacalc.fonts') !== 'own'")),
             Action::Click(".dna-notice-hide input"),
-            Action::Wait(Check::Absent(".dna-notice")),
+            Action::Wait(Check::Absent(".dna-notice:not(.dna-agent-icon)")),
             Action::Reload,
             Action::Wait(Check::Rendered("[data-cell=B2]", true)),
-            Action::Wait(Check::Absent(".dna-notice")),
+            Action::Wait(Check::Absent(".dna-notice:not(.dna-agent-icon)")),
         ],
         checks: &[
             Check::Absent("[data-dnacalc=refusal]"),

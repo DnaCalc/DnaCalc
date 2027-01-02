@@ -5518,6 +5518,44 @@ fn app_pins_live_values_and_line_chart_without_editing_the_workbook() {
     let reopened_sheet = session.summary().unwrap().sheets[0].sheet;
     assert!(!query::ChartImageOf::decode(ask(chart(reopened_sheet).request())).unwrap().body.compares_baseline);
 }
+
+/// Native-only: what Keep makes of an agent's page, through the real workbook service.
+#[test]
+fn dc_uzzx8__a_kept_page_has_a_chart_of_its_cells_in_one_step() {
+    use serde_json::json;
+    let page = Page::open();
+    let session = page.session;
+    let sheet = session.summary().unwrap().sheets[0].sheet;
+    let area = |to: (u32, u32)| json!(calc_skin::grid::Area(Key(sheet.0, sheet.1, 1, 1), Key(sheet.0, sheet.1, to.0, to.1)));
+    let keep = |title: &str| {
+        session.run(&dna_kit::Invocation {
+            command: dna_kit::commands::CommandId::new(dna_kit::agent_page::KEEP),
+            args: json!({ "title": title, "parts": [
+                { "as": "text", "text": "Costs" }, { "as": "table", "label": "All", "at": area((3, 2)) }, { "as": "chart", "label": "Trend", "at": area((3, 2)), "bars": true },
+            ] }),
+        }).unwrap();
+        page.settle();
+    };
+    let kept = || {
+        let Live::Ready(part) = session.view_part() else { panic!("expected the App declaration") };
+        part.body.documents.first().map(|document| {
+            let page: calc_skin::Page = serde_json::from_value(document.body.clone()).unwrap();
+            let mut parts = Vec::new();
+            page.root.for_each_part(&mut |_, component, bind| parts.push((component.to_owned(), bind.values().next().map(|bound| bound.address.clone()))));
+            parts
+        })
+    };
+    keep("Costs");
+    let once = kept().unwrap();
+    assert_eq!(once.iter().map(|(component, _)| component.as_str()).collect::<Vec<_>>(), ["rich-prose", "data-frame", "range-chart"]);
+    assert!(once[2].1.as_ref().unwrap().ends_with("A1:B3"), "{once:?}");
+    keep("Costs again");
+    assert_eq!(kept().unwrap().len(), 6);
+    session.command("edit.undo").unwrap();
+    page.settle();
+    assert_eq!(kept().unwrap().len(), 3);
+}
+
 /// Native-only: drives authoring commands and history through the real workbook service.
 #[test]
 fn forms_commands_change_control_order_labels_and_sources_without_model_edits() {

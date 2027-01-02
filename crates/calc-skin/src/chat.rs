@@ -137,8 +137,66 @@ pub enum AgentPartBody {
     /// The first row is the heading.
     Table { rows: Vec<Vec<AgentCell>> },
     Chart { bars: bool, labels: Vec<String>, lines: Vec<AgentLine> },
+    /// Results as they come out in several cases. The first is the workbook, with what is tried on the page. New in 1.127.
+    Compare { cases: Vec<AgentCase>, rows: Vec<AgentCompared> },
+    /// The rows of a list as cards, a lane for each value of one column. New in 1.127.
+    Board {
+        /// The column that makes the lanes.
+        by: String,
+        /// The table, if it is one.
+        table: Option<String>,
+        lanes: Vec<AgentLane>,
+    },
+    /// What the agent read and offered since the workbook was opened, and what became of it. New in 1.127.
+    Record { read: Vec<AgentSent>, offered: Vec<AgentOffer> },
     /// It can't be shown, for this reason.
     Missing { reason: String },
+}
+
+/// One case of a comparison. New in 1.127.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentCase {
+    pub name: String,
+    /// Its entries, by cell, as `Loan!B2`. They go on top of what is tried on the page.
+    pub set: Vec<(String, String)>,
+}
+
+/// One result in each of the cases. New in 1.127.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AgentCompared {
+    pub label: String,
+    pub place: String,
+    pub at: Key,
+    pub cells: Vec<AgentCell>,
+}
+
+/// New in 1.127.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AgentLane {
+    pub name: String,
+    /// How many cards it has. It may show fewer.
+    pub count: u32,
+    pub cards: Vec<AgentCard>,
+}
+
+/// New in 1.127.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AgentCard {
+    /// The first cell of its row.
+    pub at: Key,
+    pub title: String,
+    /// Other columns of the row, by name.
+    pub facts: Vec<(String, String)>,
+}
+
+/// Changes the agent offered. New in 1.127.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentOffer {
+    /// Why, in the agent's words.
+    pub intent: String,
+    pub accepted: u32,
+    pub dismissed: u32,
+    pub waiting: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -151,4 +209,23 @@ pub struct AgentCell {
 pub struct AgentLine {
     pub name: String,
     pub points: Vec<AgentCell>,
+}
+
+/// Cells as the labels and lines of a chart: the first column holds the labels when there are more, and the first row names the
+/// lines when it holds no number. `first` is where the first cell stands. `None` when nothing in them can be drawn.
+pub fn chart_lines(first: Key, rows: Vec<Vec<AgentCell>>) -> Option<(Vec<String>, Vec<AgentLine>)> {
+    let columns = rows.first()?.len();
+    let labelled = usize::from(columns > 1);
+    let heads = rows.len() > 1 && rows[0].iter().skip(labelled).all(|cell| cell.number.is_none());
+    let from = usize::from(heads);
+    let row_of = |at: usize| first.2 + u32::try_from(at).unwrap_or(0);
+    let labels = rows.iter().enumerate().skip(from)
+        .map(|(at, row)| if labelled == 1 { row[0].text.clone() } else { row_of(at).to_string() }).collect();
+    let lines: Vec<AgentLine> = (labelled..columns).map(|column| AgentLine {
+        name: if heads { rows[0][column].text.clone() } else {
+            format!("{}{}", crate::address::column_letters(first.3 + u32::try_from(column).unwrap_or(0)), row_of(from))
+        },
+        points: rows.iter().skip(from).map(|row| row.get(column).cloned().unwrap_or_default()).collect(),
+    }).collect();
+    lines.iter().flat_map(|line| &line.points).any(|point| point.number.is_some()).then_some((labels, lines))
 }
