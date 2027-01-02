@@ -248,6 +248,7 @@ fn step_inner(
             host.calculation_demanded = current_demanded || host.requested_calculation.is_some();
             let observe = std::mem::take(&mut host.observe_requested_calculation);
             let started = if let Some((scope, selection)) = host.requested_calculation.take() {
+                host.calculate_requested = std::mem::take(&mut host.workbook_calculation_waits);
                 let scope = host.transformed_calculation_scope.take().unwrap_or(scope);
                 let poststate = if host.calc_mode() == CalcMode::Manual
                     && matches!(scope, calc_engine::CalcScope::Range(_))
@@ -378,6 +379,15 @@ fn step_inner(
 /// pending formulas, the formulas that call a volatile function and every formula that reads
 /// them. A recalculation already in progress continues; the one asked for begins after it.
 pub fn calculate(host: &mut HostState) {
+    host.calculation_cancelled = false;
+    host.calculate_requested = true;
+    host.workbook_calculation_waits |= host.requested_calculation.is_some();
+}
+
+/// Asks for a recalculation of `scope` alone. One of the workbook that waits already begins after it.
+pub(crate) fn calculate_scope(host: &mut HostState, scope: calc_engine::CalcScope, selection: calc_engine::EvalSelection) {
+    host.workbook_calculation_waits |= host.calculate_requested && host.requested_calculation.is_none();
+    host.requested_calculation = Some((scope, selection));
     host.calculation_cancelled = false;
     host.calculate_requested = true;
 }

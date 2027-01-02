@@ -1279,6 +1279,7 @@ impl HostSession {
         self.host.calculate_requested = false;
         self.host.full_calculate_requested = false;
         self.host.requested_calculation = None;
+        self.host.workbook_calculation_waits = false;
         self.host.observe_requested_calculation = false;
         self.host.transformed_calculation_scope = None;
         self.host.calculation_source = None;
@@ -3192,9 +3193,8 @@ impl HostSession {
                 "The calculation scope must name existing worksheet cells".into(),
             ));
         }
-        self.host.requested_calculation = Some((scope, selection));
+        crate::recalc::calculate_scope(&mut self.host, scope, selection);
         self.host.observe_requested_calculation = observe;
-        calculate(&mut self.host);
         self.recalculate(receipt);
         Ok(())
     }

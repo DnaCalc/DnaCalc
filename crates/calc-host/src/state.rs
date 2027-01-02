@@ -339,6 +339,8 @@ pub struct HostState {
     /// An undo, and a search that is over, bring numbers back as the cells held them, also more exact ones than displayed precision would enter.
     pub(crate) numbers_as_they_were: bool,
     pub(crate) requested_calculation: Option<(calc_engine::CalcScope, calc_engine::EvalSelection)>,
+    /// A calculation of the workbook was asked for as well: it begins after the one of `requested_calculation`.
+    pub(crate) workbook_calculation_waits: bool,
     pub(crate) observe_requested_calculation: bool,
     pub(crate) calculation_source: Option<calc_engine::contract::CommandId>,
     pub(crate) calculation_cancelled: bool,
@@ -987,6 +989,7 @@ impl HostState {
             numbers_as_they_were: false,
             calculation_endings: Default::default(),
             requested_calculation: None,
+            workbook_calculation_waits: false,
             observe_requested_calculation: false,
             calculation_source: None,
             calculation_cancelled: false,

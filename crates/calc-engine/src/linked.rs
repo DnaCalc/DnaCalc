@@ -62,12 +62,7 @@ impl LinkedWorkbookSnapshot {
             && self.sheets == other.sheets
     }
     pub(crate) fn sheet(&self, name: &str) -> Option<&LinkedSheet> {
-        self.sheets.iter().find(|s| {
-            s.name
-                .chars()
-                .flat_map(char::to_uppercase)
-                .eq(name.chars().flat_map(char::to_uppercase))
-        })
+        self.sheets.iter().find(|s| calc_value::workbook_names_equal(&s.name, name))
     }
 }
 impl PartialEq for LinkedWorkbookSnapshot {

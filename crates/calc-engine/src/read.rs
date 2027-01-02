@@ -746,23 +746,18 @@ impl ReferenceCatalog for SnapshotCatalog<'_> {
     }
 
     fn sheet_named(&self, name: &str) -> Option<SheetId> {
-        let same = |held: &str| {
-            held.chars()
-                .flat_map(char::to_uppercase)
-                .eq(name.chars().flat_map(char::to_uppercase))
-        };
+        // As the names of two sheets are told apart: `Kır` stands beside `Kir`.
+        let same = |held: &str| calc_value::workbook_names_equal(held, name);
         if self.unbound.iter().any(|held| same(held)) {
             return None;
         }
         let wanted: Vec<u16> = name.encode_utf16().collect();
-        let found = self
-            .root
-            .sheets()
+        let sheets = self.root.sheets();
+        let units = |sheet: &calc_doc_model::SheetEntry| sheet.name().text().utf16_code_units().to_vec();
+        let found = sheets
             .iter()
-            .find(|sheet| {
-                let units = sheet.name().text().utf16_code_units();
-                units == wanted.as_slice() || String::from_utf16(units).is_ok_and(|held| same(&held))
-            })
+            .find(|sheet| sheet.name().text().utf16_code_units() == wanted.as_slice())
+            .or_else(|| sheets.iter().find(|sheet| String::from_utf16(&units(sheet)).is_ok_and(|held| same(&held))))
             .map(|sheet| sheet.id());
         if found.is_none()
             && let Some(missed) = self.missed
@@ -871,10 +866,7 @@ impl ReferenceCatalog for SnapshotCatalog<'_> {
         };
         let wanted = upper(name);
         let index = sheet.and_then(|sheet| {
-            let sheet = upper(sheet);
-            book.sheets
-                .iter()
-                .position(|held| upper(&held.name) == sheet)
+            book.sheets.iter().position(|held| calc_value::workbook_names_equal(&held.name, sheet))
         });
         let find = |local: Option<usize>| {
             book.defined_names
@@ -899,16 +891,7 @@ impl ReferenceCatalog for SnapshotCatalog<'_> {
             ExternalBookRef::File(name) => definitions.external_book_named(name)?,
         };
         let book = definitions.external_book(number)?;
-        let wanted: Vec<char> = sheet.chars().flat_map(char::to_uppercase).collect();
-        book.sheets
-            .iter()
-            .find(|held| {
-                held.name
-                    .chars()
-                    .flat_map(char::to_uppercase)
-                    .eq(wanted.iter().copied())
-            })?
-            .id
+        book.sheets.iter().find(|held| calc_value::workbook_names_equal(&held.name, sheet))?.id
     }
 }
 
