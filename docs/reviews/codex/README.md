@@ -8,15 +8,17 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
+| Open | [Add one for 007 gives the visit to 7](card-visits.md). A formula supplies the text but the Board stores a number. Adding two visits this way can hide the list from other cards | DNA Calc d7d1814c2 |
+| Open | [To table changes which cells a card reads](card-column.md). Every card uses `$F$1`, but the second worksheet row reads F2. Changing F1 leaves 32 instead of 36 after reopening | DNA Calc d7d1814c2 |
 | Open | [Ctrl+Enter can leave a row reading the previous count](enter-rows.md). An existing formula makes a fill total 32 instead of 50. Changing the second count leaves 32 instead of 68 after reopening | DNA Calc 92c2d5a0f |
-| Open | [Paste erases a note from a filtered-out row](filtered-rules.md). The count stays at 29, but its link, highlight and validation can change. A limit of 30 now lets 47 through after reopening | DNA Calc 877249033 |
-| Open | [Copying A and C can bring B's result](pending-copy.md). In Manual, `=47` shows 29 and Paste Values makes it permanent. With iteration on, even a full calculation can keep 29 | DNA Calc a0fcdf7bf |
 | Open | [The Board counts one visit for two cards](card-tags.md). The offered sum for `Finch?` includes `FinchA` and shows 40 instead of 11. To table saves the same error | DNA Calc 92c2d5a0f |
-| Open | [Sort A to Z moves a sighting into the filter heading](filter-heading.md) when the whole list is selected. A total falls from 40 to 29. Even when the heading stays first, Reapply can reverse the sort after reopening | DNA Calc c51fa6c64 |
-| Open | [One paste across two tables changes 40 to 58](paired-headings.md) in a defined name, a spill and a fixed array. After an edit they reopen at 58 instead of 84. Pasting one table at a time keeps both references | DNA Calc 1036da549 |
-| Open follow-up | [Renaming a heading and typing the old name back changes a total from 29 to 11](total-heading.md). A trailing space in the other heading makes all eight Total Row functions switch columns. Undo restores the reference | DNA Calc bb1909ac9 |
-| Open | [Widening a table and shrinking it back changes a total from 11 to 29 to zero](resized-count.md). A space in `[Count ]` redirects the formula. [New rows inherit the broken reference](resized-count.md#new-rows-inherit-the-error) and give 0 instead of 94 after reopening | DNA Calc bb1909ac9 |
-| Open | [Save As writes a zero where the renamed workbook shows 11](saved-file-name.md). A reader of saved results gets the old file name and a zero. Saving again corrects both | DNA Calc bb1909ac9 |
+| Repaired [2296bc9f3][tables] | [Paste erases a note from a filtered-out row](filtered-rules.md). The count stays at 29, but its link, highlight and validation can change. A limit of 30 now lets 47 through after reopening | DNA Calc 877249033 |
+| Repaired [2296bc9f3][tables] | [Copying A and C can bring B's result](pending-copy.md). In Manual, `=47` shows 29 and Paste Values makes it permanent. With iteration on, even a full calculation can keep 29 | DNA Calc a0fcdf7bf |
+| Repaired [2296bc9f3][tables] | [Sort A to Z moves a sighting into the filter heading](filter-heading.md) when the whole list is selected. A total falls from 40 to 29. Even when the heading stays first, Reapply can reverse the sort after reopening | DNA Calc c51fa6c64 |
+| Repaired [2296bc9f3][tables] | [One paste across two tables changes 40 to 58](paired-headings.md) in a defined name, a spill and a fixed array. After an edit they reopen at 58 instead of 84. Pasting one table at a time keeps both references | DNA Calc 1036da549 |
+| Repaired [2296bc9f3][tables] | [Renaming a heading and typing the old name back changes a total from 29 to 11](total-heading.md). A trailing space in the other heading makes all eight Total Row functions switch columns. Undo restores the reference | DNA Calc bb1909ac9 |
+| Repaired [2296bc9f3][tables] | [Widening a table and shrinking it back changes a total from 11 to 29 to zero](resized-count.md). A space in `[Count ]` redirects the formula. [New rows inherit the broken reference](resized-count.md#new-rows-inherit-the-error) and give 0 instead of 94 after reopening | DNA Calc bb1909ac9 |
+| Repaired [2296bc9f3][tables] | [Save As writes a zero where the renamed workbook shows 11](saved-file-name.md). A reader of saved results gets the old file name and a zero. Saving again corrects both | DNA Calc bb1909ac9 |
 | Repaired [0571b7d38][jan2] | [Deleting a sheet copy changes 47 to zero on the original](copied-table-address.md). DNA Calc names the copied table `K3`, then rewrites a reference to cell K3. Renaming the copy can redirect the formula to 29 instead of 53 | DNA Calc a419f79f4 |
 | Repaired [0571b7d38][jan2] | [Renaming a table changes a total from 40 to 22](table-scope.md) without editing the formula. [Copy Sheet can choose the conflicting name itself](table-scope.md#copy-sheet-chooses-the-conflicting-name-itself). After a count changes, the file keeps 22 instead of 48 | DNA Calc 36a1c43a8 |
 | Repaired [0571b7d38][jan2] | [Enter on an unchanged formula changes 11 to 29](bar-name.md) when a tab shares the file name. After editing the local count, two identical displayed formulas reopen at 47 and 11 | DNA Calc 468eeaaf3 |
@@ -188,7 +190,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Repaired [11da31b5c][january] | [Pasting a fill leaves a sum marked Calculating](pasted-fill-result.md) in an idle workbook. Save omits the 12 still shown in the cell | DNA Calc ddf70ff07 |
 | Repaired [11da31b5c][january] | [An unrelated edit hides a saved spill range from the grid](saved-spill-range.md) in Manual. Undo leaves it missing while the workbook still reports B2:B3 | DNA Calc 03e377297 |
 | Open | [The workbook says a division by zero rises](undefined-response.md) when a client asks which way a result changes | DNA Calc 851ef0fbf |
-| Open | [Alt+Q offers MAX for a formula that calls only AVERAGE](heading-help.md). It reads the heading `Max(cm)` as a call. Typing AVERAGE works. The calculation stays correct | DNA Calc fd02ae29d |
+| Repaired [2296bc9f3][tables] | [Alt+Q offers MAX for a formula that calls only AVERAGE](heading-help.md). It reads the heading `Max(cm)` as a call. Typing AVERAGE works. The calculation stays correct | DNA Calc fd02ae29d |
 | Open | [The library benchmark edits the wrong worksheet](drive-sheet.md) and reads back the expected amount from that same wrong cell | DNA Calc 2c1d3a83c |
 | Open | [A failed model run passes comparison](failed-rerun.md) when the output folder still holds answers from a previous run | DNA Calc 2c1d3a83c |
 | Open | [Two files named scenario.json hide a changed answer](scenario-pair.md) or an entire missing workbook in system comparisons | DNA Calc 0354694cb |
@@ -207,6 +209,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 [second]: https://github.com/DnaCalc/DnaCalc/commit/b8e43959d2b44070d57189fbcd13fd0b304af484
 [names]: https://github.com/DnaCalc/DnaCalc/commit/252a3e103807b6b8b2d397467149f9c188ca8bcc
 [jan2]: https://github.com/DnaCalc/DnaCalc/commit/0571b7d384a64a3753b68b3d6878f7ea4efd30bb
+[tables]: https://github.com/DnaCalc/DnaCalc/commit/2296bc9f3db048d67d355c8e0bad3611d8ae7572
 
 ## Calculation progress and parallel results
 
@@ -230,6 +233,8 @@ The [native replay](cases/handoff/revisions.rs) takes 1,443 distinct command seq
 
 | Question | What we checked |
 |---|---|
+| Does converting a figure preserve the cells it reads? | [TLC](cases/CardColumn.tla) found a later edit to an unused cell that exposed a moving row. [Native replay](card-column.md#what-the-model-caught-and-what-it-missed) also exposed a shift the model had missed. Even a fully fixed reference changed. |
+| Can adding a row hide existing rows on another card? | Code inspection suggested [a conversion from text to number](card-visits.md). [TLC](cases/AddVisit.tla) predicted visits with no matching card. [Lean](cases/AddVisit.lean) checked the threshold at which two such additions hide even Owl's list. Undo brought it back. |
 | Can two pastes into different groups change what you can enter later? | Code inspection suggested checking the destination. [TLC](cases/FilteredRules.tla) predicted 47 would pass despite the old limit of 30. [Lean](cases/FilteredRules.lean) predicted [reversing the pastes](filtered-rules.md#the-last-paste-sets-both-groups-limits) would reverse every decision despite identical counts. All 28 pairs did. |
 | Can the first pair and the total both be right when Paste gets the order wrong? | The worksheet first showed [a skipped column supplying a result](pending-copy.md#what-the-model-found). [TLC](cases/PendingCopy.tla) then predicted that a single paste repeating the pair would exchange the last two counts. [Lean](cases/PendingCopy.lean) generalized the pattern. All 192 trials agreed. |
 | Can Reapply change an already sorted list without an edit? | The [worksheet first showed a heading move](filter-heading.md#what-the-model-found). [TLC](cases/FilterHeading.tla) then found a different failure: sort one cell Z to A, the full list A to Z, then Reapply. The worksheet confirmed the reversal even after reopening. |

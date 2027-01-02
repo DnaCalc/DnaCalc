@@ -5,7 +5,7 @@ sed "s@^mod page;@#[path = \"$tests/page/mod.rs\"] mod page;@" "$tests/system_cl
 cat >>"$out/pending_copy.rs" <<'RS'
 
 #[test]
-fn pending_copy() {
+fn review_pending_copy() {
     use calc_skin::{CalculationMode, Change, Interest, IterationChoice, ModelChange,
         Operation, Provenance, SelectionCause, WorkbookPort, query::{Cells, Query}};
 
@@ -101,4 +101,4 @@ fn pending_copy() {
     assert!(differences.is_empty(), "A skipped column supplied a result: {differences:?}");
 }
 RS
-run_case pending_copy pending_copy
+run_case pending_copy review_pending_copy

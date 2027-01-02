@@ -5,7 +5,7 @@ sed "s@^mod page;@#[path = \"$tests/page/mod.rs\"] mod page;@" "$tests/system_cl
 cat >>"$out/filtered_rules.rs" <<'RS'
 
 #[test]
-fn filtered_rules() {
+fn review_filtered_rules() {
     use calc_skin::{Change, ConditionalTest, Interest, ModelChange, NewConditionalRule,
         Refusal, ReviewChange, SelectionCause, ValidationAlert, ValidationAllow,
         ValidationRule, WorkbookPort, query::{Cells, Query}};
@@ -126,4 +126,4 @@ fn filtered_rules() {
     assert!(differences.is_empty(), "A skipped row changed: {differences:?}");
 }
 RS
-run_case filtered_rules filtered_rules
+run_case filtered_rules review_filtered_rules

@@ -9,7 +9,11 @@ while IFS= read -r lib; do args+=(--extern "$lib"); done < <(
 )
 mkdir -p "$out/heading-help"
 cp -R apps/dna-shell/src/. "$out/heading-help/"
-printf '\n#[path = "%s/page/mod.rs"] mod page;\n' "$tests" >>"$out/heading-help/lib.rs"
+if grep -q '^mod page;' apps/dna-shell/src/lib.rs; then
+    sed "s@../tests/page/mod.rs@$tests/page/mod.rs@" apps/dna-shell/src/lib.rs >"$out/heading-help/lib.rs"
+else
+    printf '\n#[path = "%s/page/mod.rs"] mod page;\n' "$tests" >>"$out/heading-help/lib.rs"
+fi
 cat >>"$out/heading-help/workbook/find_box.rs" <<'RS'
 
 #[test]
