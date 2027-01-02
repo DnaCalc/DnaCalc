@@ -37,6 +37,7 @@ See the measurements and reproduction commands for
 [reading blanks near array formulas](REACH.md),
 [forecasts over shared history](FIT.md),
 [choosing among alternatives](CHOICES.md),
+[reading formula metadata](FACTS.md),
 [spill placement and line scans](LINES.md),
 [occupied ranges beside a dynamic array](OCCUPANCY.md),
 [dynamic reads beside fixed references](FOOTPRINT.md),
@@ -1949,6 +1950,48 @@ Use N from 4 to 65,536 and M from 2 to 254 (127 for SWITCH), with
 N × M at most 4,194,304. For `inline` and `shared` cap the product at
 1,048,576. For `map` and `cells` use N ≤ 4,096 and N × M ≤ 65,536.
 Use K from 1 to 262,144 and H from 1 to 65,536.
+
+## Reading formula metadata
+
+```powershell
+./tools/scale-suite/run.ps1 -LineScan -Readers 8192 -Inputs 8192 -Shapes 'fact-by-empty,fact-by-empty-b128,fact-raw-empty,fact-byblank-empty' -Runs 3 -Excel
+```
+
+Use `fact-method-data`. N (`-Readers`) counts B results and M (`-Inputs`)
+counts positions in column C. The data can be `empty`, `numbers` (row
+numbers), `live` (formulas such as `=7+$A$1` in C7) or `mixed` (formulas
+on even rows and numbers on odd rows). Each probe subtracts the expected
+answer. B must equal row number plus A1 through 1 → 2 → 1 → 2.
+
+| Method | Probe |
+| --- | --- |
+| kind, text | ISFORMULA or the length of FORMULATEXT, with IFNA returning zero |
+| pair, twice, double | Both probes, two kind probes or two text probes. Weight the first difference by 128 |
+| pulse, reverse | Use kind when A1 is 1 or 2 respectively, otherwise ISBLANK |
+| turn | Use pair when A1 is 1 and twice when A1 is 2 |
+| value, row, blank | Numeric value, row number or ISBLANK |
+| type, address | CELL type or absolute address |
+| raw | One ISFORMULA over the input range |
+| by, bytext, bytwo, byboth | BYROW with kind, text, twice or pair |
+| byblank, bycell | BYROW with ISBLANK or SUM |
+
+With `spill`, C1 contains SEQUENCE starting at 1 + A1. The `shrink`
+variant shortens it to floor(M/2) at A1 = 2 and restores it at 1.
+Only C1 should count as a formula. Other probes check values and
+blanks after a change. For these layouts use kind, blank, value,
+raw, by, byblank or bycell, with no scalar row suffix.
+
+The raw and BYROW cases require N = M. Other cases use MAP with
+INDEX cycling through C1:CM. Append `-rows` to those MAP cases to use
+one scalar formula per row instead. Alternatively, append `-bK` to
+any base shape to split B into spills of up to K rows. Use K = 32,
+128, 512, 2048 or 4096, K ≤ N, and at most 256 spills.
+
+Use N from 4 to 32,768 and M from 2 to 32,768. For `-rows` limit N
+to 8,192. With live or mixed data, cap M at 8,192 and the number of
+B formulas times M at 1,048,576. The spill and shrink layouts
+also cap M at 8,192. For pair, twice, double, turn, bytwo and byboth,
+cap N at 16,384. See [results and commands](FACTS.md).
 
 ## Spill placement and line scans
 

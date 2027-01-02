@@ -1,6 +1,8 @@
+. "$PSScriptRoot/facts.ps1"
 # N disjoint lines of length M. The checked column B contains
 # the result on each line minus its closed form, plus row and A1.
 function Test-LineScanShape($Shape){
+    if($Shape -clike 'fact-*'){Test-FactShape $Shape;return}
     if($Shape -cmatch '^chain-(dyn|one|plain)-k[1-9][0-9]{0,2}(-s[1-9][0-9]{0,2})?(-verify)?$'){return}
     if($Shape -cmatch '^probe-(dyn|one|plain|cse)-(above-r[1-9][0-9]{0,4}|lower-x[1-9][0-9]{0,4})(-verify)?$'){return}
     if($Shape -cmatch '^probe-(dyn|one|plain|cse)-(left|above|across|below|diag|lower|wall|far|bottom|away|remote)(-k[1-9][0-9]{0,2})?(-verify)?$'){return}
@@ -12,6 +14,7 @@ function Test-LineScanShape($Shape){
 }
 
 function Test-LineScanSize($Shape,$N,$M){
+    if($Shape -clike 'fact-*'){Test-FactSize $Shape $N $M;return}
     if($Shape.StartsWith('chain-')){
         $chainLength=Get-LineCount $Shape
         if($chainLength -gt 128 -or $N -lt 4 -or $N -gt 4096 -or $M -lt 1 -or $M -gt 262144 -or
@@ -38,6 +41,7 @@ function Test-LineScanSize($Shape,$N,$M){
 }
 
 function New-LineScanBook($Job,$Template){
+    if($Job.shape -clike 'fact-*'){New-FactBook $Job $Template;return}
     $n=[int]$Job.rows
     $m=[int]$Job.cols
     if($Job.shape.StartsWith('chain-')){New-LineChain $Job $Template;return}
