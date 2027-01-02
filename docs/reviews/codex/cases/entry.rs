@@ -3991,3 +3991,40 @@ fn two_site_tabs() {
         assert_eq!(renamed, original);
     }
 }
+
+// The tab both formulas name survives. Neither formula should change.
+#[test]
+fn surviving_site() {
+    for name in ["Kïr", "Kır"] {
+        let (host, first) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&host, &port);
+        let tab = |i: usize| host.read_session(|b| Sheet::of(b.host().sheets()[i].id())).unwrap();
+        let put = |s: Sheet, c, text: &str| Change::Model(ModelChange::Enter {
+            at: Key(s.0, s.1, 1, c), text: text.into(), over: false,
+        });
+        edit(vec![Change::Model(ModelChange::InsertWorksheetAfter { after: first })]).unwrap();
+        let second = tab(1);
+        edit(vec![Change::Model(ModelChange::RenameSheet { sheet: second, name: "Kir".into() })]).unwrap();
+        let formula = "=IFERROR(Kir!A1,0)+1";
+        edit(vec![put(first, 1, "11"), put(second, 1, "29")]).unwrap();
+        edit(vec![put(first, 2, formula), put(second, 2, formula)]).unwrap();
+        let read = |h: &SkinHost| h.read_session(|b| [0, 1].map(|i| {
+            let at = CellKey::new(b.host().sheets()[i].id(), 1, 2).unwrap();
+            (b.host().shown_formula(at).unwrap(), calculated(b, at))
+        })).unwrap();
+        assert_eq!(read(&host), [(formula.into(), 30.), (formula.into(), 30.)]);
+        edit(vec![Change::Model(ModelChange::RenameSheet { sheet: first, name: name.into() })]).unwrap();
+        edit(vec![Change::Model(ModelChange::CopySheet { sheet: first, before: None })]).unwrap();
+        let copy = tab(2);
+        edit(vec![Change::Model(ModelChange::DeleteSheet { sheet: first, confirmed: true })]).unwrap();
+        assert_eq!([tab(0), tab(1)], [second, copy]);
+        edit(vec![put(second, 1, "53"), put(copy, 1, "7")]).unwrap();
+        let live = read(&host);
+        let opened = read(&reopen_survey(&host));
+        println!("Removed {name}, Kir and the copy: live {live:?}, reopened {opened:?}");
+        let expected = [(formula.into(), 54.), (formula.into(), 54.)];
+        assert_eq!(opened, expected);
+        assert_eq!(live, expected);
+    }
+}

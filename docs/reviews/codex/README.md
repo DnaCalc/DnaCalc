@@ -8,7 +8,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
-| Open | [Renaming a tab and naming it back rewrites a formula](two-site-tabs.md). DNA Calc accepts `Kır` and `Kir` as separate sheets, then adds 11 twice and saves 22 instead of 40 | DNA Calc 601581c5e |
+| Open | [Renaming a tab and naming it back rewrites a formula](two-site-tabs.md). With `Kır` and `Kir` the sum becomes 22 instead of 40. [Copying and deleting `Kır`](two-site-tabs.md#copying-and-deleting-the-other-sheet-leaves-two-wrong-formulas) saves 1 and 8 instead of two 54s | DNA Calc 601581c5e |
 | Open | [Calculate Sheet can displace the only Calculate Now](calculate-other-sheet.md). The other sheet still shows 40 instead of 52 after both runs finish. Paste Values saves 40 | DNA Calc b75e48f14 |
 | Open | [F9 can replace 11 with an unrelated 29](selected-name.md) when a LET name depends on a LAMBDA parameter. Enter saves the change. In MAP a total of 24 becomes 58 | DNA Calc 39161c37a |
 | Open | [Function Arguments can save a subtraction or a defined name as text](previewed-argument.md). After correcting A1, the same two entries count as 0, 1 or 2 depending on when the previews arrived | DNA Calc f46b6d427 |

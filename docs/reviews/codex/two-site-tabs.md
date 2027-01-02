@@ -16,7 +16,18 @@ Neither rename targeted `Kir`. If two names cannot coexist, the rename should fa
 
 The [formula binder](../../../crates/calc-fml/src/reference/bind.rs#L857-L860) and [SHEET with text](../../../crates/calc-engine/src/read.rs#L3453-L3456) use that lookup. So does [rewriting a formula on rename](../../../crates/calc-engine/src/structural.rs#L172-L188). When `Kır` changes back to `Sheet1`, [the rewrite](../../../crates/calc-fml/src/reference/transform.rs#L692-L710) decides that `Kir!` referred to the renamed tab and replaces it. The lookup mistake has become formula text. The earlier [SHEET repair](sheet-case.md) made two ways of finding a single tab agree. Here they agree on the wrong tab.
 
-[Copy Sheet](../../../crates/calc-fml/src/reference/transform.rs#L711-L713) also asks which tab a reference names. Check whether copying the earlier tab redirects a reference to the later one.
+## Copying and deleting the other sheet leaves two wrong formulas
+
+Start again with the same two sheets and counts. Put `=IFERROR(Kir!A1,0)+1` in B1 on **both** sheets. Both give 30. Rename `Sheet1` to `Kır`, copy it to the end, then delete the original `Kır`. Set A1 to 53 on `Kir` and to 7 on the copy. Both formulas named `Kir`, which still exists, so both should give 54. Neither does.
+
+| Sheet | Formula after reopening | Result |
+|---|---|---:|
+| `Kir` | `=IFERROR(#REF!,0)+1` | 1 |
+| `Kır (2)` | `=IFERROR('Kır (2)'!A1,0)+1` | 8 |
+
+[Copy Sheet](../../../crates/calc-fml/src/reference/transform.rs#L711-L732) redirects the reference to the copy. [Delete Sheet](../../../crates/calc-fml/src/reference/transform.rs#L2316-L2348) breaks the reference on the surviving sheet. Before saving it reads `#REF!A1`, which [the writer shortens to `#REF!`](../../../crates/calc-doc/src/save/deleted_sheets.rs#L1-L3). With `Kïr` instead, both formulas kept `Kir!A1` and both gave 54.
+
+I also tried each command separately, with `=Kir!A1` in B1 and `=IFERROR(B1,0)+1` in C1, changing the spelling for each pair. In 24 copies, eight B1 formulas followed the copy. In 24 deletions, eight became `#REF!`. I checked Undo, Redo, full calculation, reopening and the cells in all 48 files. All 16 failures had the same uppercase name on an earlier tab. Reversing the order prevented them.
 
 ## Changing the order changes which count wins
 
@@ -34,7 +45,8 @@ From the repository root on Linux with Rust 1.94.1, Bash and jq, then Lean 4.29.
 
 ```sh
 bash docs/reviews/codex/cases/entry.sh two_site_tabs target/site-tab-review
+bash docs/reviews/codex/cases/entry.sh surviving_site target/site-tab-review
 lean docs/reviews/codex/cases/TabLookup.lean
 ```
 
-The [native case](cases/entry.rs#L3944-L3993) fails comparing the restored formula and total on clean isolated master `601581c5ed829342441797eefad11657412945d4` and on `66102d6db340887231bcb829c1d278201c811a18`. `Kïr` is the control. The Lean file prints 96 histories, applied separately to each pair. These checks used the workbook commands on Linux. No browser or live Excel.
+The [rename case](cases/entry.rs#L3944-L3993) fails comparing the restored formula and total. The [copy and delete case](cases/entry.rs#L3995-L4030) fails comparing the two reopened formulas and results. Both failed on clean isolated master `601581c5ed829342441797eefad11657412945d4` and on `66102d6db340887231bcb829c1d278201c811a18`. `Kïr` is the control. The Lean file prints 96 histories, applied separately to each pair in the tab order experiment. These checks used the workbook commands on Linux. No browser or live Excel.
