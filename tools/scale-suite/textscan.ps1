@@ -1,8 +1,11 @@
+. "$PSScriptRoot/delimited.ps1"
+
 # M is the number of candidate starts before the first hit. K is the
 # width of the literal or wildcard pattern, independent of reader count.
 $TextScanShape='^(find|search)-(last|first|exact|skip|vary|gone|flip|swap|static|fold|any|cut|spot|stripe|grow|shrink|fill|toggle|reverse)-(cells|map|vector|once)-k([1-9][0-9]{0,3})(?:-u(97|121|122|123|124|125|163|233|8211))?$'
 
 function Test-TextScanShape($Shape){
+    if($Shape -cmatch '^(before|after)-'){Test-DelimitedShape $Shape;return}
     if($Shape -cnotmatch $TextScanShape){throw "Unknown text scan shape $Shape"}
     $pattern=$Matches[2]
     $width=[int]$Matches[4]
@@ -16,6 +19,7 @@ function Test-TextScanShape($Shape){
 }
 
 function Test-TextScanSize($Shape,$N,$M){
+    if($Shape -cmatch '^(before|after)-'){Test-DelimitedSize $Shape $N $M;return}
     $null=$Shape -cmatch $TextScanShape
     $k=[int]$Matches[4]
     $slow=[int]$Matches[5] -gt 122 -or $Matches[2] -in 'toggle','reverse','spot','stripe'
@@ -29,6 +33,16 @@ function Test-TextScanSize($Shape,$N,$M){
 function New-TextScanBook($Job,$Template){
     $n=$Job.rows
     $m=$Job.cols
+    $form=$Job.shape.Split('-')[2]
+    $seq="_xlfn.SEQUENCE($n)"
+    $i=switch($form){'cells' {'ROW()'} 'map' {'_xlpm.idx'} 'vector' {$seq} 'once' {'0'}}
+    if($Job.shape -cmatch '^(before|after)-'){
+        $expr,$sourceCells=Get-DelimitedParts $Job.shape $n $m $i
+        if($form -eq 'map'){$expr="_xlfn.MAP($seq,_xlfn.LAMBDA(_xlpm.idx,$expr))"}
+        if($form -eq 'once'){$expr="$seq+$expr"}
+        Write-TextScanBook $Job $Template $form $expr $sourceCells
+        return
+    }
     $null=$Job.shape -cmatch $TextScanShape
     $fun=$Matches[1].ToUpperInvariant()
     $pattern=$Matches[2]
@@ -46,8 +60,6 @@ function New-TextScanBook($Job,$Template){
         'fold' {$word.ToUpperInvariant()}
         default {$word}
     }
-    $seq="_xlfn.SEQUENCE($n)"
-    $i=switch($form){'cells' {'ROW()'} 'map' {'_xlpm.idx'} 'vector' {$seq} 'once' {'0'}}
     $start="1+0*$i"
     $offset="$m+"+'$A$1-1'
     $match='$D$1'
@@ -99,6 +111,11 @@ function New-TextScanBook($Job,$Template){
     $expr="$answer+$i"
     if($form -eq 'map'){$expr="_xlfn.MAP($seq,_xlfn.LAMBDA(_xlpm.idx,$expr))"}
     if($form -eq 'once'){$expr="$seq+$answer"}
+    Write-TextScanBook $Job $Template $form $expr ($hayCell+'<c r="D1" t="inlineStr"><is><t>'+$word+'</t></is></c>'+$query+$padCell)
+}
+
+function Write-TextScanBook($Job,$Template,$form,$expr,$sourceCells){
+    $n=$Job.rows
     $cells=$form -eq 'cells'
     $rows=if($cells){$n}else{1}
     $metadata=if(!$cells){$Template}
@@ -110,7 +127,7 @@ function New-TextScanBook($Job,$Template){
             if($cells){$null=$xml.Append('<c r="B'+$r+'"><f>'+$expr+'</f></c>')}
             else{$null=$xml.Append('<c r="B1" cm="1"><f t="array" ref="B1">'+$expr+'</f></c>')}
             if($r -eq 1){
-                $null=$xml.Append($hayCell+'<c r="D1" t="inlineStr"><is><t>'+$word+'</t></is></c>'+$query+$padCell)
+                $null=$xml.Append($sourceCells)
             }
             $null=$xml.Append('</row>')
         }

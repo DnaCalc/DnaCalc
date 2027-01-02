@@ -319,6 +319,8 @@ impl PastePlan {
                 CellEdit::SetFormat { at, .. } => !blanks.iter().any(|area| area.contains(*at)),
                 _ => true,
             });
+            // The cell of a sparkline is most often a blank one.
+            self.edits.retain(|edit| blanks.is_empty() || !matches!(edit, CellEdit::Sparklines { .. }));
             crate::copy_metadata::keep_attached(host, self.target, &blanks, &mut self.edits)
                 .map_err(|_| PasteOptionsRefusal::NotModelled("A rule of the skipped cells cannot be kept"))?;
         }
@@ -786,15 +788,7 @@ pub fn prepare_fill(host: &HostState, selected: GridArea, down: bool, back: bool
     }?;
     leave_rows(&mut plan.edits, &hidden);
     // The rules, notes and links of hidden cells stay too.
-    let mut runs: Vec<(u32, u32)> = Vec::new();
-    for row in (to.first().row()..=to.last().row()).filter(|row| hidden.contains(row)) {
-        match runs.last_mut() {
-            Some((_, last)) if *last + 1 == row => *last = row,
-            _ => runs.push((row, row)),
-        }
-    }
-    let skipped: Vec<GridArea> = runs.into_iter().filter_map(|rows| area(rows, (to.first().column(), to.last().column()))).collect();
-    crate::copy_metadata::keep_attached(host, to, &skipped, &mut plan.edits).map_err(|why| why.to_string())?;
+    crate::copy_metadata::keep_attached(host, to, &in_rows(to, &hidden), &mut plan.edits).map_err(|why| why.to_string())?;
     Ok(Some(plan))
 }
 
@@ -813,6 +807,21 @@ pub(crate) fn rows_left_out(host: &HostState, area: GridArea) -> HashSet<u32> {
 /// Whether a filter hides some of the rows of `area`.
 pub(crate) fn hides_rows(host: &HostState, area: GridArea) -> bool {
     !rows_left_out(host, area).is_empty()
+}
+
+/// The parts of `area` in the `hidden` rows.
+fn in_rows(area: GridArea, hidden: &HashSet<u32>) -> Vec<GridArea> {
+    let mut runs: Vec<(u32, u32)> = Vec::new();
+    for row in (area.first().row()..=area.last().row()).filter(|row| hidden.contains(row)) {
+        match runs.last_mut() {
+            Some((_, last)) if *last + 1 == row => *last = row,
+            _ => runs.push((row, row)),
+        }
+    }
+    let at = |row, column| CellKey::new(area.sheet(), row, column).expect("inside the area");
+    runs.into_iter().map(|(first, last)| {
+        GridArea::new(at(first, area.first().column()), at(last, area.last().column())).expect("rows of the area")
+    }).collect()
 }
 
 /// Takes what goes into the `hidden` rows out of the edits.
@@ -944,9 +953,11 @@ fn prepare_paste_plan(
         _ => None,
     };
     let mut named = None;
-    let copied_rows = match &source {
-        PasteSource::Snapshot { snapshot, .. } => snapshot.shape().packed_rows().map(<[u32]>::to_vec),
-        _ => None,
+    let (copied_rows, copied_columns) = match &source {
+        PasteSource::Snapshot { snapshot, .. } => {
+            (snapshot.shape().packed_rows().map(<[u32]>::to_vec), snapshot.shape().packed_columns().map(<[u32]>::to_vec))
+        }
+        _ => (None, None),
     };
     let from = match &source {
         PasteSource::Snapshot { snapshot, cut: false } if snapshot.holds_copied(host) => Some((snapshot.area(), None)),
@@ -1072,7 +1083,9 @@ fn prepare_paste_plan(
         return Err(crate::CopyRefusal::TransposeTable.to_string());
     }
     if spreads {
-        leave_rows(&mut edits, &rows_left_out(host, target));
+        let hidden = rows_left_out(host, target);
+        leave_rows(&mut edits, &hidden);
+        crate::copy_metadata::keep_attached(host, target, &in_rows(target, &hidden), &mut edits).map_err(|why| why.to_string())?;
     }
     let replaces = if flash || !mode.writes_contents() {
         0
@@ -1090,6 +1103,7 @@ fn prepare_paste_plan(
         copied: from.map(|(from, start)| crate::copy::Copied {
             from,
             rows: copied_rows,
+            columns: copied_columns,
             start: start.unwrap_or(target.first()),
             transposed: transpose,
         }),

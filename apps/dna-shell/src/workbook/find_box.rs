@@ -58,23 +58,13 @@ impl Line {
     }
 }
 
-/// The function that `formula` calls first, in its own spelling.
-fn first_function(formula: &str) -> Option<&str> {
-    let formula = formula.strip_prefix('=')?;
-    let mut quote = None;
-    let mut start = None;
-    for (at, letter) in formula.char_indices() {
-        match (quote, letter) {
-            (Some(open), _) if letter == open => quote = None,
-            (Some(_), _) => (),
-            (None, '"' | '\'') => (quote, start) = (Some(letter), None),
-            (None, '(') if start.is_some() => return start.map(|start| &formula[start..at]),
-            (None, _) if letter.is_alphabetic() || letter == '_' => start = start.or(Some(at)),
-            (None, '.' | '0'..='9') => (),
-            _ => start = None,
-        }
+/// The functions that `formula` calls, from left to right, in their own spelling.
+fn functions(formula: &str) -> Vec<String> {
+    if !formula.starts_with('=') {
+        return Vec::new();
     }
-    None
+    let runs = dna_kit::assist::highlight(formula).into_iter().filter(|run| run.role == dna_kit::assist::TokenRole::Function);
+    runs.map(|run| run.text.clone()).collect()
 }
 
 /// What the box has before anything is typed.
@@ -84,7 +74,7 @@ fn at_hand(session: Session, sheets: &[SheetSummary], names: &[String]) -> Vec<L
     let keys = |id: &CommandId| session.chords_for(id).first().map(dna_kit::mac::shown).unwrap_or_default();
     let run = |id: &'static str| ready.iter().find(|spec| spec.id.as_str() == id).map(|spec| (keys(&spec.id), Do::Run(Invocation::of(spec.id.clone()))));
     let entry = session.active_entry().map(|entry| entry.input).unwrap_or_default();
-    let function = first_function(&entry).and_then(handbook_page);
+    let function = functions(&entry).iter().find_map(|name| handbook_page(name));
     let part = match (session.active(), function) {
         (Some(at), Some(page)) => format!("Selected: {}, a formula with {}", a1(at), page.name),
         (Some(at), None) if entry.starts_with('=') => format!("Selected: {}, a formula", a1(at)),
@@ -330,8 +320,10 @@ mod tests {
         for (formula, function) in [
             ("=SUM(A1:A3)", Some("SUM")), ("=1+ROUND(SUM(A1),2)", Some("ROUND")), ("=A1*NORM.S.INV(0.5)", Some("NORM.S.INV")),
             ("=\"SUM(\"&LEN(A1)", Some("LEN")), ("='My (sheet)'!A1+ABS(B1)", Some("ABS")), ("=(A1+B1)*2", None), ("SUM(1)", None), ("=A1", None),
+            // A heading of a table is no call.
+            ("=Birds[Max(cm)]+AVERAGE(23,35)", Some("AVERAGE")), ("=Birds[Height(cm)]+29", None),
         ] {
-            assert_eq!(first_function(formula), function, "{formula}");
+            assert_eq!(functions(formula).first().map(String::as_str), function, "{formula}");
         }
     }
 
@@ -356,5 +348,57 @@ mod tests {
         assert_eq!(first_mark(&lines, "sort"), Some(1));
         assert_eq!(first_mark(&lines, "data.sort-up"), Some(0));
         assert_eq!(first_mark(&lines, " "), None);
+    }
+
+    /// docs/reviews/codex, heading-help.md.
+    #[test]
+    fn heading_help() {
+        use calc_skin::{Change, Interest, ModelChange, Provenance, WorkbookPort, grid::Area, query::{Cells, Query}};
+        use dna_kit::changes::{enter, submit};
+
+        let page = crate::page::Page::open();
+        let s = page.session;
+        let edit = |changes| {
+            submit(s, "Bird measurements", changes, || {}).unwrap();
+            page.settle();
+        };
+        let a = page.at(1, 1);
+        let b = page.at(2, 1);
+        edit(vec![enter(a, "Height"), enter(b, "11")]);
+        edit(vec![Change::Model(ModelChange::CreateTable {
+            selected: Area(a, b), headers: true, style: None, name: Some("Birds".into()),
+        })]);
+        edit(vec![enter(page.at(1, 3), "=Birds[Height]+AVERAGE(23,35)"),
+                  enter(page.at(2, 3), "=Birds[Height]+29")]);
+
+        let mut differences = Vec::new();
+        for heading in ["Height", "Max(cm)", "Height(cm)", "Max (cm)"] {
+            if heading != "Height" {
+                edit(vec![enter(a, heading)]);
+            }
+            for (row, tail, want) in [(1, "AVERAGE(23,35)", Some("AVERAGE")), (2, "29", None)] {
+                let at = page.at(row, 3);
+                s.select_cell(at);
+                page.settle();
+                assert_eq!(s.active(), Some(at));
+                let entry = s.active_entry().unwrap().input;
+                assert_eq!(entry, format!("=Birds[{heading}]+{tail}"));
+                let q = Cells { interest: Interest::Area(Area(at, at)) };
+                let cell = Cells::decode(page.port.ask(q.request(), crate::page::BUDGET).unwrap()).unwrap().body.cells.remove(0);
+                assert!(matches!(cell.shown.provenance, Provenance::Calculated { .. }));
+                assert_eq!(cell.shown.value.display(), "40");
+                let lines = at_hand(s, &s.summary().unwrap().sheets, &[]);
+                let got = lines.iter().find(|l| l.hint.as_deref() == Some("Handbook"));
+                let expected = want.map(|name| Do::Web(handbook_page(name).unwrap().url.into()));
+                if let Some(name) = want {
+                    let typed = matching(name, search::found(s, &[], name), &s.summary().unwrap().sheets, &[]);
+                    assert!(typed.iter().any(|l| Some(&l.what) == expected.as_ref()));
+                }
+                if got.map(|l| &l.what) != expected.as_ref() {
+                    differences.push((entry, got.cloned(), expected));
+                }
+            }
+        }
+        assert!(differences.is_empty(), "{differences:#?}");
     }
 }

@@ -72,6 +72,7 @@ pub mod stale_values;
 pub mod system_clipboard;
 pub mod view;
 pub mod view_pictures;
+pub use calc_formula_kernel::assist;
 pub use session::{Focus, Following, Session, Slot};
 pub use view::{
     Composition, Contribution, DockSide, DockSpec, Fit, Located, MountedView, PageSpec, StripContents, ToolSpec, View,
