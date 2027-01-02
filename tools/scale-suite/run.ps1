@@ -250,7 +250,8 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
     }elseif($Grouping){
         if($shape -cnotin $GroupingShapes){throw "Unknown grouping shape $shape"}
     }elseif($Criteria){
-        if($shape -cnotin $CriteriaShapes){throw "Unknown criteria shape $shape"}
+        if($shape.StartsWith('product-')){Test-ProductShape $shape}
+        elseif($shape -cnotin $CriteriaShapes){throw "Unknown criteria shape $shape"}
     }elseif($WholeAxis){
         if($shape -cnotin $SpanShapes){throw "Unknown span shape $shape"}
     }elseif($Interleave){
@@ -352,7 +353,8 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
                     throw "Invalid grouping sizes, $n distinct keys and $c extra rows"
                 }
             }elseif($Criteria){
-                if($n -lt 4 -or $n -gt 4096 -or $c -lt 4 -or $c -gt 32768 -or [long]$n*$c -gt 4194304){
+                if($shape.StartsWith('product-')){Test-ProductSize $shape $n $c}
+                elseif($n -lt 4 -or $n -gt 4096 -or $c -lt 4 -or $c -gt 32768 -or [long]$n*$c -gt 4194304){
                     throw "Invalid criteria sizes, $n readers of $c inputs"
                 }
             }elseif($WholeAxis){

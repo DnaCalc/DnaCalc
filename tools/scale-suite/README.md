@@ -11,6 +11,7 @@ See the measurements and reproduction commands for
 [shared ranges and changing spills](INTERLEAVE.md),
 [whole-row and whole-column dependencies](SPAN.md),
 [conditional aggregation](CRITERIA.md),
+[sparse SUMPRODUCT](PRODUCT.md),
 [GROUPBY and PIVOTBY](GROUPING.md),
 [repeated use of defined names](NAMES.md),
 [many searches in one spill](GATHER.md),
@@ -594,6 +595,37 @@ append `-after` to read the later band instead.
 | fixed, switch | As sum, with each active formula checking INDIRECT against A1 throughout, or switching between A1 and blank A2 on each write |
 | stable, single | As fixed or switch respectively, with only the first active formula using INDIRECT |
 | offset | Only the first active formula checks A1 through OFFSET with zero displacement |
+
+## Sparse SUMPRODUCT
+
+```powershell
+./tools/scale-suite/run.ps1 -Criteria -Readers '4,16' -Inputs '512,2048,8192' -Shapes 'product-pack-k64,product-group8-k64,product-spread-k64,product-stack-k64,product-repeat-k64' -Excel
+```
+
+Each of N readers in column B adds its row number to SUMPRODUCT over
+K data ranges and one mask. Each range is a column of M + 1 cells.
+A1 is the only number in the mask and cycles through 1 → 2 → 1 → 2.
+All data ranges start with 1, so the exact answer in each row must be
+its row number plus A1. A separate value in column ZZ holds the used
+extent fixed at each size.
+
+Use `product-<layout>-k<K>[-last][-zero|-text]`. M counts extra occupied
+cells below row one, across the data columns. The default fills them with
+ones. Use `-zero` for numeric zeros or `-text` for literal x. The mask
+comes first unless `-last` moves it to the end.
+
+| Layout | Where the M cells go |
+| --- | --- |
+| pack | The same M/K rows in each of K columns |
+| groupG | G groups of K/G columns, each group in its own M/K rows |
+| spread | Disjoint blocks of M/K rows, one per column |
+| stack | All M in column C, other ranges have only their first value |
+| repeat | Same as stack, with D reused for all K − 1 ranges after C |
+
+Use 4–4096 readers, 4–32768 inputs and 2–254 data ranges. K must
+divide M. For `groupG`, G must divide K and be between 2 and K − 1.
+Keep N × M at most 4,194,304 and N × M × K at most 16,777,216.
+See [measurements and commands](PRODUCT.md).
 
 ## Conditional aggregation and distinct values
 
