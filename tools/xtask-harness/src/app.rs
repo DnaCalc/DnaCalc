@@ -2701,7 +2701,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                         }
                     }
                 },
-                &path,
+                &own_copy(session, &path)?,
             )
         }
         Action::UploadDownloadsTo(names, role) => {
@@ -2714,6 +2714,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                 session.fetch_download(&missing.file_name().unwrap_or_default().to_string_lossy());
                 thread::sleep(Duration::from_millis(50));
             }
+            let paths = paths.iter().map(|path| own_copy(session, path)).collect::<Result<Vec<_>, _>>()?;
             choose_files(session, &select(app, role), &paths)
         }
         Action::DiscardReplacement => {
@@ -3425,6 +3426,21 @@ fn downloaded_bytes(path: &Path) -> Result<Vec<u8>, String> {
     }
 }
 
+/// A copy of a file that the browser just saved, to choose in its place. Chrome on Windows still marks a saved file as
+/// one from the web when it has its name already, and a page can't read a file that changed after it was chosen.
+fn own_copy(session: &Session, path: &Path) -> Result<PathBuf, String> {
+    static COPIES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    if session.attached || session.safari {
+        return Ok(path.to_owned());
+    }
+    let count = COPIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let place = session.downloads.join("chosen").join(count.to_string());
+    fs::create_dir_all(&place).map_err(|e| format!("{}: {e}", place.display()))?;
+    let copy = place.join(path.file_name().unwrap_or_default());
+    fs::write(&copy, downloaded_bytes(path)?).map_err(|e| format!("{}: {e}", copy.display()))?;
+    Ok(copy)
+}
+
 /// Chooses the file `path` in the file input `name`.
 fn upload(app: &App, session: &Session, name: &str, path: &Path) -> Result<(), String> {
     choose_files(session, &select(app, name), &[path.to_owned()])
@@ -3776,11 +3792,12 @@ fn act_click(app: &App, session: &Session, name: &str) -> Result<(), String> {
             before = now;
         }
     }
+    let element = session.element(&selector)?;
     // An entry of a list is chosen without a press, and a second choice takes the first one back.
-    let hears = session.safari && !selector.contains("option");
+    let hears = session.safari
+        && session.script(&format!("return !document.querySelector({})?.closest('option');", json!(selector)))? == json!(true);
     let presses = || session.script("return window.__dcPresses ?? null;").ok().and_then(|count| count.as_u64()).filter(|_| hears);
     let before = presses();
-    let element = session.element(&selector)?;
     let clicked = session.post(&format!("/element/{element}/click"), json!({}));
     // Safari's driver says that it clicked, but no press reached the page when the part was drawn anew just then: a cell
     // after the change to another sheet. A page that is left by the click starts a count of its own.
