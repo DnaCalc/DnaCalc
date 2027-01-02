@@ -15,7 +15,7 @@ pub type CloseHandler = Rc<dyn Fn() -> bool>;
 
 /// The name of the window's class, and of the file that gives the desktop its icon and its name
 /// (`deploy/linux/com.dnakode.dnacalc.desktop`).
-const APPLICATION: &str = "com.dnakode.dnacalc";
+pub(super) const APPLICATION: &str = "com.dnakode.dnacalc";
 
 thread_local! {
     static WINDOWS: RefCell<Vec<gtk::Window>> = const { RefCell::new(Vec::new()) };
@@ -34,6 +34,8 @@ pub(in crate::window) fn window_of(number_of: usize) -> Option<gtk::Window> {
 pub struct Shell {
     window: gtk::Window,
     close: Rc<RefCell<Option<CloseHandler>>>,
+    /// The page's bar is the window's only one, and has the buttons ([`Self::look_at_desktop`]).
+    own_bar: Cell<bool>,
 }
 
 impl Shell {
@@ -76,7 +78,7 @@ impl Shell {
             Propagation::Proceed
         });
         WINDOWS.with_borrow_mut(|windows| windows.push(window.clone()));
-        Ok(Self { window, close })
+        Ok(Self { window, close, own_bar: Cell::default() })
     }
 
     /// Sets (or with `None` clears) what decides whether the window may close.
@@ -109,6 +111,51 @@ impl Shell {
     pub fn size(&self, width: i32, height: i32) {
         self.window.set_default_size(width, height);
         self.window.resize(width.max(1), height.max(1));
+    }
+}
+
+/// The title bar that the page draws (`title-bar.js` of the desktop program), where the desktop leaves it to us.
+impl Shell {
+    /// Looks whether the window needs a bar with buttons: where it floats and the desktop puts no bar over it, which
+    /// `leaves_bar` says ([`super::desktop::draw_own_title_bar`]). In a row of tiles a window has no buttons.
+    pub fn look_at_desktop(&self, leaves_bar: bool) {
+        let title = self.window.title().unwrap_or_default();
+        let floats = || super::desktop::floats(&title).unwrap_or(self.own_bar.get());
+        self.own_bar.set(leaves_bar && floats());
+    }
+
+    /// Whether the page's bar is the window's only one.
+    pub fn own_title_bar(&self) -> bool {
+        self.own_bar.get()
+    }
+
+    /// Whether the person works in this window.
+    pub fn title_bar_active(&self) -> Option<bool> {
+        Some(self.window.is_active())
+    }
+
+    /// What the page asks of the window. Whether it was understood.
+    pub fn title_bar(&self, asked: &str) -> bool {
+        let title = self.window.title().unwrap_or_default();
+        match asked.split_once(' ').unwrap_or((asked, "")) {
+            ("here" | "menu", _) => true,
+            ("drag", _) => {
+                let pointer = self.window.display().default_seat().and_then(|seat| seat.pointer());
+                if let (Some(pointer), Some(window)) = (pointer, self.window.window()) {
+                    let (_, x, y, _) = window.device_position(&pointer);
+                    let (_, left, top) = window.origin();
+                    self.window.begin_move_drag(1, left + x, top + y, gtk::current_event_time());
+                }
+                true
+            }
+            ("size", _) => super::desktop::press("maximize", &title),
+            ("button", "close") => {
+                self.window.close();
+                true
+            }
+            ("button", button) => super::desktop::press(button, &title),
+            _ => false,
+        }
     }
 }
 

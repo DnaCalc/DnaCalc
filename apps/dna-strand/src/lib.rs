@@ -23,7 +23,7 @@ pub mod theme;
 
 pub use contrast::{SANCTIONED_PAIRS, SanctionedPair, contrast_ratio, relative_luminance};
 pub use css::{css_custom_properties, stylesheet};
-pub use desktop::{DesktopColors, DesktopLook, readable};
+pub use desktop::{DesktopColors, DesktopLook, Edge, Edges, mix, readable};
 pub use geometry::{
     GAP_SCALE, MOTION_DURATION_MAX_MS, MOTION_DURATION_MIN_MS, RADIUS_CARD, RADIUS_CHIP,
     RADIUS_PANEL, REDUCED_MOTION_FLAG,

@@ -98,10 +98,34 @@ fn global(name: &str, member: &str) -> Result<(JsValue, Function), String> {
     function.map(|function| (object, function)).ok_or_else(|| format!("the page has not loaded {name}"))
 }
 
+thread_local! {
+    /// What the page calls the letters that the text measure knows.
+    static TOLD: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+fn letters_of_page() -> Option<String> {
+    let (object, name) = global("__dnacalcCalcForms", "ownLetters").ok()?;
+    name.call0(&object).ok()?.as_string()
+}
+
+/// The desktop's theme can have another font, or its font has only now been read.
+fn follow_letters() {
+    let now = letters_of_page();
+    if TOLD.with_borrow(|told| told.is_some() && *told != now) {
+        #[cfg(target_arch = "wasm32")]
+        if let Err(why) = tell_letters() {
+            leptos::logging::warn!("{why}");
+        } else {
+            crate::runtime::letters_changed();
+        }
+    }
+}
+
 /// Tells the text measure how wide the page's letters are.
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn tell_letters() -> Result<(), String> {
-    let (object, widths) = global("__dnacalcCalcForms", "letterWidths")?;
+    TOLD.set(letters_of_page());
+    let (object, widths) = global("__dnacalcCalcForms", "ownWidths")?;
     let widths = widths.call0(&object).and_then(|widths| JSON::stringify(&widths)).map_err(|error| format!("{error:?}"))?;
     calc_form_drawing::PageLetters::tell(&String::from(widths))
 }
@@ -133,6 +157,14 @@ fn page_look(client: &JsValue) -> Look {
             *field = color as u32;
         }
     }
+    let number = |at: u32| colors.get(at).as_f64();
+    if let Some(pixels) = number(9).filter(|pixels| (0.0..3.0).contains(pixels)) {
+        look.corner = (pixels * 7.5) as u32;
+    }
+    for (at, edge) in look.edges.iter_mut().enumerate() {
+        *edge = number(10 + at as u32).map_or(-1, |color| color as i32);
+    }
+    look.letters = crate::runtime::letters();
     look
 }
 
@@ -361,7 +393,10 @@ pub fn FormView(
 
     // The page's colors changed (a skin, a view's own look, the desktop's theme), and nothing in the form did.
     let looks = RwSignal::new(0_u32);
-    let listener = window_event_listener_untyped(LOOK_CHANGED, move |_| looks.update(|looks| *looks += 1));
+    let listener = window_event_listener_untyped(LOOK_CHANGED, move |_| {
+        follow_letters();
+        looks.update(|looks| *looks += 1);
+    });
     on_cleanup(move || listener.remove());
     Effect::new(move |_| {
         looks.track();

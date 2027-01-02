@@ -1339,7 +1339,7 @@ dependencies = [
 [[package]]
 name = "calcforms-calcvba-adapter"
 version = "0.0.0"
-source = "git+https://github.com/DnaCalc/CalcForms.git?rev=1a38c09ebfa8c53434222df1e7d23f168768550f#1a38c09ebfa8c53434222df1e7d23f168768550f"
+source = "git+https://github.com/DnaCalc/CalcForms.git?rev=5be4f506b452e460c31c56997f3a5d39dc14f78a#5be4f506b452e460c31c56997f3a5d39dc14f78a"
 dependencies = [
  "calcforms-formfile",
  "calcforms-pal",
@@ -1356,7 +1356,7 @@ dependencies = [
 [[package]]
 name = "calcforms-designer"
 version = "0.0.0"
-source = "git+https://github.com/DnaCalc/CalcForms.git?rev=1a38c09ebfa8c53434222df1e7d23f168768550f#1a38c09ebfa8c53434222df1e7d23f168768550f"
+source = "git+https://github.com/DnaCalc/CalcForms.git?rev=5be4f506b452e460c31c56997f3a5d39dc14f78a#5be4f506b452e460c31c56997f3a5d39dc14f78a"
 dependencies = [
  "calcforms-formfile",
  "calcforms-pal",
@@ -1366,7 +1366,7 @@ dependencies = [
 [[package]]
 name = "calcforms-formfile"
 version = "0.0.0"
-source = "git+https://github.com/DnaCalc/CalcForms.git?rev=1a38c09ebfa8c53434222df1e7d23f168768550f#1a38c09ebfa8c53434222df1e7d23f168768550f"
+source = "git+https://github.com/DnaCalc/CalcForms.git?rev=5be4f506b452e460c31c56997f3a5d39dc14f78a#5be4f506b452e460c31c56997f3a5d39dc14f78a"
 dependencies = [
  "cfb",
  "encoding_rs",
@@ -1376,7 +1376,7 @@ dependencies = [
 [[package]]
 name = "calcforms-pal"
 version = "0.0.0"
-source = "git+https://github.com/DnaCalc/CalcForms.git?rev=1a38c09ebfa8c53434222df1e7d23f168768550f#1a38c09ebfa8c53434222df1e7d23f168768550f"
+source = "git+https://github.com/DnaCalc/CalcForms.git?rev=5be4f506b452e460c31c56997f3a5d39dc14f78a#5be4f506b452e460c31c56997f3a5d39dc14f78a"
 dependencies = [
  "image",
  "serde",
@@ -1385,7 +1385,7 @@ dependencies = [
 [[package]]
 name = "calcforms-pal-win"
 version = "0.0.0"
-source = "git+https://github.com/DnaCalc/CalcForms.git?rev=1a38c09ebfa8c53434222df1e7d23f168768550f#1a38c09ebfa8c53434222df1e7d23f168768550f"
+source = "git+https://github.com/DnaCalc/CalcForms.git?rev=5be4f506b452e460c31c56997f3a5d39dc14f78a#5be4f506b452e460c31c56997f3a5d39dc14f78a"
 dependencies = [
  "ab_glyph",
  "calcforms-pal",
@@ -2808,6 +2808,7 @@ dependencies = [
  "libc",
  "miniz_oxide 0.8.9",
  "serde_json",
+ "toml",
 ]
 
 [[package]]

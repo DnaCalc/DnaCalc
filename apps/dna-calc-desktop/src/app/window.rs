@@ -43,8 +43,11 @@ pub(super) struct Window {
     /// What the page was last told of updates.
     pub(super) update_told: RefCell<String>,
     /// Whether the page was last told that the person works in this window.
-    #[cfg(windows)]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) bar_active: Cell<Option<bool>>,
+    /// Whether the page was last told that its bar is the window's only one.
+    #[cfg(target_os = "linux")]
+    pub(super) bar_own: Cell<Option<bool>>,
     pub(super) macros: super::macro_tools::WindowMacros,
 }
 
@@ -96,8 +99,10 @@ impl Window {
             page_again: Cell::default(),
             journal_anew: Cell::default(),
             update_told: RefCell::default(),
-            #[cfg(windows)]
+            #[cfg(any(target_os = "linux", windows))]
             bar_active: Cell::default(),
+            #[cfg(target_os = "linux")]
+            bar_own: Cell::default(),
             macros: super::macro_tools::WindowMacros::new(options.edit_macros),
         })
     }
@@ -193,7 +198,7 @@ fn page(
     web.add_script(include_str!("../../../dna-calc-preview/web/desktop-bridge.js"))?;
     #[cfg(windows)]
     web.add_script(include_str!("../sheet-controls.js"))?;
-    #[cfg(windows)]
+    #[cfg(any(target_os = "linux", windows))]
     web.add_script(include_str!("../title-bar.js"))?;
     web.draw_characters(super::characters::draw);
     if let Some(folder) = &options.save_dir {

@@ -37,6 +37,10 @@ mod carrier;
 #[cfg(all(not(windows), any(feature = "window", test)))]
 #[cfg(all(target_os = "linux", any(feature = "window", test)))]
 mod desktop_look;
+#[cfg(all(target_os = "linux", any(feature = "window", test)))]
+mod desktop_shell;
+#[cfg(all(target_os = "linux", any(feature = "window", test)))]
+mod desktop_bar;
 #[cfg(any(windows, feature = "window", test))]
 mod journal;
 mod code_editor;
