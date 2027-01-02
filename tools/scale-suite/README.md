@@ -33,8 +33,9 @@ See the measurements and reproduction commands for
 [spill placement and line scans](LINES.md),
 [occupied ranges beside a dynamic array](OCCUPANCY.md),
 [dynamic reads beside fixed references](FOOTPRINT.md),
-[discovering a link in a chain](LINKS.md) and
-[repeated array queries](CARRY.md).
+[discovering a link in a chain](LINKS.md),
+[repeated array queries](CARRY.md) and
+[INDEX with array indices](PICK.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -1905,7 +1906,8 @@ The chains must contain 4–16,384 formulas in total and stay at or below
 
 Cross N uses (`-Readers`) with M values (`-Inputs`). Each workbook has
 one formula in B1. The expected spill is row number plus A1, including
-after the restore and repeat edit. See [measurements and commands](CARRY.md).
+after the restore and repeat edit. See [measurements and commands](CARRY.md) and
+[INDEX with array indices](PICK.md).
 
 * `fold` sums N zero differences with REDUCE, `map` adds one difference
   to each of N numbers and `many` writes N terms directly inside SUM.
@@ -1933,3 +1935,47 @@ Use N from 4 to 32,768 (128 for many), M from 4 to 65,536 (1 to
 65,536 for grow), N×M at most 67,108,864. Carry copy and
 trim cap N×M at 1,048,576. Grow caps N×M at 65,536 and N×M×(N+1) at
 16,777,216. Horizontal vectors are limited to 16,384 columns.
+
+## Selecting rows and columns with array indices
+
+```powershell
+./tools/scale-suite/run.ps1 -Carry -Readers '16,256' -Inputs '8,256' `
+    -Shapes 'pick-index-w128-tile8,pick-trim-w128-tile8,pick-cols-w128-tile8' `
+    -Runs 3 -Excel -Out target/scale-pick
+```
+
+Use the `pick-` shapes with `-Carry`. See [results and commands](PICK.md).
+The source is a SEQUENCE of M rows (`-Inputs`) and W columns (`-wW`,
+default 1). The result has N rows (`-Readers`) and Q columns (`-tileQ`,
+default 1). The row requests alternate A1 and A1+1. With a tile, a
+horizontal vector requests columns 1 and 2 alternately. The formula
+subtracts the expected numbers, flattens any tile with TOCOL and adds
+a sequence and A1. Check B1 through B(N×Q) for the row number plus A1
+as A1 changes from 1 to 2, back to 1 and again to 2.
+
+* `pick-index` supplies the vectors to one INDEX. `pick-trim` first
+  takes the top three rows and the one or two columns needed.
+  `pick-flip` uses the trimmed input when A1 is 1 and the full input
+  when it is 2. Add `-wW` for width, then optionally `-tileQ`.
+* Without a tile, `pick-cut` takes just the first column and `pick-both`
+  supplies an N-element vector of ones as column indices. Both accept
+  `-wW`. For a single column, `pick-omit` omits the column argument
+  and `pick-choose` uses CHOOSEROWS. Append `-same`, `-tail` or `-sweep`
+  to single-column index or choose to repeat A1, request the last three
+  positions or cycle through the source. A final `-row` turns these
+  layouts sideways and transposes the result back, except for omit.
+* With a tile, `pick-rows-wW-tileQ` selects rows then columns with
+  CHOOSEROWS and CHOOSECOLS. `pick-cols-wW-tileQ` reverses the order.
+  Append `-sweep` to either or to tiled index to advance through both
+  dimensions. Row positions cycle every M−1 entries with a shift of A1−1.
+  Column positions cycle every W entries.
+* For the default alternating requests, append `-ref` or `-array` to
+  index, trim, flip, choose, omit or the two nested selections.
+  Use either a single column or a tile. These use a sparse range
+  starting at D1 with or without adding zero (`-array` adds zero).
+  Only the requested corner and the last cell are populated.
+
+Use N from 4 to 32,768 and M from 4 to 65,536. For horizontal cases
+both are limited to 16,384. W can be 1–9,999. Tiles require W and Q
+from 2 to 9,999. M×W must be at most 65,536, N×Q at most 32,768
+and their product at most 67,108,864.
