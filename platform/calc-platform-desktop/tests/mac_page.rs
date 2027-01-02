@@ -90,6 +90,19 @@ fn main() {
                 app.postEvent_atStart(&event.unwrap(), false);
             }
         };
+        // A program that a terminal starts is not always in front, and only the window in front has the keys.
+        let front = || {
+            let window = NSApplication::sharedApplication(MainThreadMarker::new().unwrap()).keyWindow();
+            window.is_some_and(|window| std::ptr::eq(&raw const *window, shell.workbook_hwnd().cast()))
+        };
+        if !front() {
+            let ask = format!("tell application \"System Events\" to set frontmost of (first process whose unix id is {}) to true", std::process::id());
+            let asked = std::process::Command::new("osascript").args(["-e", &ask]).spawn();
+            let started = Instant::now();
+            run_message_loop(|| front() || started.elapsed() > Duration::from_secs(20), |_| {});
+            drop(asked.map(|mut asked| (asked.kill(), asked.wait())));
+        }
+        assert!(front(), "the window is in front and has the keys");
         let steps: [(&dyn Fn(), &str); 4] = [
             (&|| choose("Copy"), "key"), (&|| choose("Paste"), "pasted"), (&|| press("c", 8), "key"), (&|| press("v", 9), "pasted"),
         ];

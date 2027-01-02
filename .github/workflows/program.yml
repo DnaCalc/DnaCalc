@@ -205,8 +205,6 @@ jobs:
       - run: deploy/mac/package.sh target/result
         env:
           DNACALC_CALC_PAGE: target/page/calc-page.block
-      - name: The window's own tests
-        run: cargo test --locked -p calc-platform-desktop --features window --test mac_loop --test mac_page
       # macOS 27 refuses a library whose table of names starts elsewhere (.cargo/config.toml). Older ones take it.
       - name: The C library's table of names starts at a multiple of 8
         run: |
@@ -232,6 +230,9 @@ jobs:
         if: "!cancelled()"
         shell: bash
         run: deploy/mac/try-window.sh "$RUNNER_TEMP/DNA Calc.app" "$PWD/apps/dna-calc-preview/tests/fixtures/bands.xlsx" target/result 2>&1 | tee -a target/result/mac.log
+      - name: The window's own tests
+        if: "!cancelled()"
+        run: cargo test --locked -p calc-platform-desktop --features window --test mac_loop --test mac_page
       - *say
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

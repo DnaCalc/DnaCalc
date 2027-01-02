@@ -24,6 +24,7 @@ start() {
   sleep 15
 }
 
+[ -d "$app" ] || { echo "MAC WINDOW RESULT FAILED: there is no $app"; exit 1; }
 defaults delete com.dnakode.dnacalc >/dev/null 2>&1
 start
 ours 'set frontmost to true' >/dev/null
