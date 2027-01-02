@@ -4554,3 +4554,93 @@ fn copied_table_address() {
     }
     assert_eq!(results, [[47., 47., 53.]; 4]);
 }
+
+// The space before ] resolves to Count before B joins the table. A never leaves it.
+#[test]
+fn resize_count() {
+    let mut results = Vec::new();
+    for heading_first in [false, true] {
+        let (h, s) = blank();
+        let p = h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&h, &p);
+        let at = |r, c| Key(s.0, s.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        let resize = |last| Change::Model(ModelChange::ChangeTable {
+            at: at(2, 1), change: TableEdit::Resize(Area(at(1, 1), at(2, last))),
+        });
+        let run = |op| { p.run(op).unwrap(); while h.advance() {} };
+        let read = |host: &SkinHost, wide, expected| host.read_session(|b| {
+            let table = &b.host().model().definitions().tables()[0];
+            assert_eq!(table.columns, if wide { vec!["Count", "Count "] } else { vec!["Count"] });
+            let key = |r| CellKey::new(b.host().sheets()[0].id(), r, 6).unwrap();
+            assert_eq!(calculated(b, key(2)), expected);
+            let value = calculated(b, key(1));
+            println!("heading first={heading_first}, wide={wide}: {} gives {value}, Count gives {expected}", b.host().shown_formula(key(1)).unwrap());
+            value
+        }).unwrap();
+        edit(vec![put(1, 1, "Count"), put(1, 2, "Other"), put(2, 1, "11"), put(2, 2, "29")]).unwrap();
+        edit(vec![Change::Model(ModelChange::CreateTable {
+            selected: Area(at(1, 1), at(2, 1)), headers: true, style: None, name: Some("Birds".into()),
+        })]).unwrap();
+        edit(vec![put(1, 6, "=IFERROR(SUM(Birds[Count ]),0)"), put(2, 6, "=SUM(Birds[Count])")]).unwrap();
+        assert_eq!(read(&h, false, 11.), 11.);
+        let heading = put(1, 2, "Count ");
+        for change in if heading_first { [heading, resize(2)] } else { [resize(2), heading] } {
+            edit(vec![change]).unwrap();
+        }
+        let joined = read(&h, true, 11.);
+        edit(vec![resize(1)]).unwrap();
+        let restored = read(&h, false, 11.);
+        run(Operation::Undo);
+        assert_eq!(read(&h, true, 11.), joined);
+        run(Operation::Redo);
+        assert_eq!(read(&h, false, 11.), restored);
+        edit(vec![put(2, 1, "47")]).unwrap();
+        run(Operation::CalculateFull);
+        let last = read(&h, false, 47.);
+        assert_eq!(read(&reopen_survey(&h), false, 47.), last);
+        results.push([joined, restored, last]);
+    }
+    assert_eq!(results, [[11., 11., 47.]; 2]);
+}
+
+// A lost reference in the column rule can reach rows added after the resize.
+#[test]
+fn resize_count_column() {
+    let mut results = Vec::new();
+    for field in ["Count", "Count "] {
+        let (h, s) = blank();
+        let p = h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&h, &p);
+        let at = |r, c| Key(s.0, s.1, r, c);
+        let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+        let read = |host: &SkinHost, r| host.read_session(|b| {
+            let key = CellKey::new(b.host().sheets()[0].id(), r, 2).unwrap();
+            let count = calculated(b, key);
+            println!("B{r}: {} gives {count}", b.host().shown_formula(key).unwrap());
+            count
+        }).unwrap();
+        edit(vec![put(1, 1, "Count"), put(1, 2, "Double"), put(1, 3, "Count "), put(2, 1, "11"), put(2, 3, "29")]).unwrap();
+        edit(vec![Change::Model(ModelChange::CreateTable {
+            selected: Area(at(1, 1), at(2, 2)), headers: true, style: None, name: Some("Birds".into()),
+        })]).unwrap();
+        edit(vec![put(2, 2, &format!("=IFERROR(Birds[[#This Row],[{field}]]*2,0)"))]).unwrap();
+        assert_eq!(read(&h, 2), 22.);
+        for last in [3, 2] {
+            edit(vec![Change::Model(ModelChange::ChangeTable {
+                at: at(2, 1), change: TableEdit::Resize(Area(at(1, 1), at(2, last))),
+            })]).unwrap();
+        }
+        let back = reopen_survey(&h);
+        let sheet = back.read_session(|b| Sheet::of(b.host().sheets()[0].id())).unwrap();
+        let port = back.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        edits(&back, &port)(vec![Change::Model(ModelChange::Enter {
+            at: Key(sheet.0, sheet.1, 3, 1), text: "47".into(), over: false,
+        })]).unwrap();
+        let pair = [read(&back, 2), read(&back, 3)];
+        let again = reopen_survey(&back);
+        assert_eq!([read(&again, 2), read(&again, 3)], pair);
+        results.push(pair);
+    }
+    assert_eq!(results, [[22., 94.]; 2]);
+}
