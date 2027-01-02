@@ -104,12 +104,22 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    answer is compared with Excel independently. Both count towards `branch`.
    A pair shares input values, but each question occupies its own rows on the sheet.
 
+   Some pairs give TOCOL, TOROW, HSTACK and VSTACK the same rectangle as
+   one range and as two areas. Splitting off the first row or column can
+   change the order of a scan. A stack can change size and fill gaps with #N/A.
+
    For functions that read two series, such as SLOPE and SUMXMY2, and for FREQUENCY,
    one in eight `branch` draws puts an error in one cell and passes an empty cell
    through IFNA or IFERROR in the other argument. Either can come first.
    Comparing each formula with Excel shows which error reaches the result.
    Other draws use up to twelve rows so a calculation can still have enough
    observations after skipping a blank.
+
+   FORECAST and FORECAST.LINEAR take a target before the two series.
+   Most draws use a number. On the draws with an error and an empty cell,
+   the target is text or a second blank passed through IFNA or IFERROR.
+   The error between the target and the empty cell can come from a cell
+   or appear directly in the formula.
 
    IFS and SWITCH also get pairs in the everyday sample. The first result or
    the last one returns a blank cell, either directly or through IFNA or IFERROR.

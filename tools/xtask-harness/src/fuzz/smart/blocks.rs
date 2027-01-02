@@ -160,8 +160,12 @@ pub fn selected_with_settings(settings: &[i32], rng: &mut Rng) -> Vec<Value> {
     vec![source, ordinary::records(vec![choices], rng.chance(0.5))]
 }
 
+fn forecasts(function: &str) -> bool {
+    matches!(function, "FORECAST" | "FORECAST.LINEAR")
+}
+
 fn reads_pair(function: &str) -> bool {
-    function == "FREQUENCY" || super::fitting::paired_series(function)
+    function == "FREQUENCY" || super::fitting::paired_series(function) || forecasts(function)
 }
 
 pub(super) fn selects_result(function: &str) -> bool {
@@ -200,7 +204,14 @@ pub fn selected(function: &str, rng: &mut Rng) -> Vec<Value> {
         // A fallback can pass a blank value where a direct reference would
         // pass an empty cell. An error on the other side reveals which wins.
         let blank = json!({"range": [[null]], "via": rng.pick(&["IFNA", "IFERROR"])});
-        let error = json!({"range": [[{"error": rng.pick(&["NA", "Div0", "Num", "Ref"])}]]});
+        let error = json!({"error": rng.pick(&["NA", "Div0", "Num", "Ref"])});
+        if forecasts(function) {
+            // The target takes one value. Try text or another blank before
+            // the error, which can be entered directly or read from a cell.
+            let target = if rng.chance(0.5) { blank.clone() } else { json!(rng.pick(&["pending", "Q1", "12"])) };
+            return vec![target, error, blank];
+        }
+        let error = json!({"range": [[error]]});
         return if rng.chance(0.5) { vec![error, blank] } else { vec![blank, error] };
     }
     // A zero among positive numbers leaves MAX unchanged. SUM and SUMSQ
@@ -264,7 +275,11 @@ pub fn selected(function: &str, rng: &mut Rng) -> Vec<Value> {
         return vec![selected];
     }
     let other = numbers(if function == "FREQUENCY" { 3 } else { height }, rng);
-    if rng.chance(0.5) { vec![selected, other] } else { vec![other, selected] }
+    let mut pair = if rng.chance(0.5) { vec![selected, other] } else { vec![other, selected] };
+    if forecasts(function) {
+        pair.insert(0, hex_f64(rng.gen_i64_inclusive(1, 50) as f64));
+    }
+    pair
 }
 
 #[cfg(test)]
@@ -393,6 +408,41 @@ mod tests {
                 }
             }
             assert_eq!(positions, [true, true], "{function}");
+        }
+    }
+
+    #[test]
+    fn forecasts_try_a_target_before_a_sample_error_and_a_blank() {
+        use crate::fuzz::smart::{excel, explore, make::{Maker, Taught}, visit};
+        let settings = excel::usual_settings();
+        let context = excel::invocation(&settings);
+        let mut rng = Rng::from_seed(211);
+        for function in ["FORECAST", "FORECAST.LINEAR"] {
+            let spec = DomainSpec::for_function(function).unwrap();
+            let taught = Taught::new();
+            let maker = Maker { spec: &spec, designed: &[], constants: Vec::new(), taught: &taught };
+            let arm = maker.arms().into_iter().find(|a| a.starts_with("branch/range/")).unwrap();
+            let (mut series, mut between_blanks, mut after_text) = (false, false, false);
+            for _ in 0..256 {
+                let case = maker.make(&arm, None, &mut rng).unwrap();
+                assert_eq!(case.args.len(), 3);
+                assert!(visit::held_back(&case).is_none());
+                if case.args[1].get("error").is_none() {
+                    series |= parse_hex_bits(&case.args[0]).is_some() && case.has_branch();
+                    continue;
+                }
+                let (cells, formula) = case.alone().unwrap();
+                assert!(formula.contains("(#N/A,"), "{formula}");
+                if case.args[0].get("via").is_some() {
+                    assert_eq!(formula.matches("(#N/A,").count(), 2);
+                    between_blanks |= cells.is_empty();
+                } else if matches!(case.args[0].as_str(), Some("pending" | "Q1")) {
+                    after_text |= cells.values().any(|v| v.as_str().unwrap().starts_with("=#"));
+                }
+                let answers = excel::ours(std::slice::from_ref(&case), &settings);
+                assert_eq!(answers[0]["value"], explore::look(&case, &context).answer);
+            }
+            assert!(series && between_blanks && after_text, "{function}");
         }
     }
 
