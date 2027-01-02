@@ -2244,12 +2244,11 @@ fn capture_print_pdf(
     Ok(())
 }
 
-/// Whether `there` is `text` without one of its letters.
-fn one_letter_short(there: &str, text: &str) -> bool {
-    text.char_indices().any(|(at, letter)| {
-        let after = &text[at + letter.len_utf8()..];
-        there.len() + letter.len_utf8() == text.len() && there.starts_with(&text[..at]) && there.ends_with(after)
-    })
+/// Whether `there` is `text` without one of its letters, or in a long text without a few.
+fn lost_letters(there: &str, text: &str) -> bool {
+    let (kept, all) = (there.chars().count(), text.chars().count());
+    let mut rest = text.chars();
+    kept < all && all - kept <= 1 + all / 15 && there.chars().all(|letter| rest.any(|next| next == letter))
 }
 
 /// An action, and for Safari the same once more when the part it goes to was drawn anew between the look and the press.
@@ -2450,7 +2449,10 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             // Safari's driver loses a letter now and then.
             let quoted = serde_json::to_string(&css).unwrap();
             let typed = || session.script(&format!("return document.querySelector({quoted})?.value;"));
-            if session.safari && typed()?.as_str().is_some_and(|there| one_letter_short(there, text)) {
+            for _ in 0..3 {
+                if !session.safari || !typed()?.as_str().is_some_and(|there| lost_letters(there, text)) {
+                    break;
+                }
                 session.keys(&css, "\u{E03D}a\u{E000}")?;
                 session.keys(&css, &format!("\u{E003}{text}"))?;
             }
@@ -3774,7 +3776,9 @@ fn act_click(app: &App, session: &Session, name: &str) -> Result<(), String> {
             before = now;
         }
     }
-    let presses = || session.script("return window.__dcPresses ?? null;").ok().and_then(|count| count.as_u64()).filter(|_| session.safari);
+    // An entry of a list is chosen without a press, and a second choice takes the first one back.
+    let hears = session.safari && !selector.contains("option");
+    let presses = || session.script("return window.__dcPresses ?? null;").ok().and_then(|count| count.as_u64()).filter(|_| hears);
     let before = presses();
     let element = session.element(&selector)?;
     let clicked = session.post(&format!("/element/{element}/click"), json!({}));
@@ -4182,7 +4186,9 @@ fn run_browser(
     let (mut passed, mut failed, mut skipped) = (0, 0, 0);
     let outcome = (|| -> Result<(), (String, usize)> {
         let groups = app.groups.iter().enumerate().skip(from);
-        for (group_index, group) in groups.filter(|_| !workbook.is_some_and(|run| run.skin.is_some())) {
+        let mut groups: std::collections::VecDeque<_> = groups.filter(|_| !workbook.is_some_and(|run| run.skin.is_some())).collect();
+        let mut repeated = None;
+        'groups: while let Some((group_index, group)) = groups.pop_front() {
             let stopped = |error: String| (error, group_index);
             let selected: Vec<usize> = (group.start..group.end)
                 .filter(|&i| selection.selected(group, i, &app.cases[i]))
@@ -4276,6 +4282,16 @@ fn run_browser(
                 }
                 let case_started = Instant::now();
                 let failures = run_case(ws, app, &session, case);
+                // A Safari that ended says nothing of the case: the group gets a new one, once.
+                if session.safari && repeated != Some(group_index) && failures.iter().any(|failure| failure.contains("invalid session id")) {
+                    println!("{} SMOKE {} ended in group {}, which starts again in a new one", app.label, browser.name, group.name);
+                    repeated = Some(group_index);
+                    groups.push_front((group_index, group));
+                    passed -= gp;
+                    failed -= gf;
+                    on_this_browser = GROUPS_PER_SAFARI;
+                    continue 'groups;
+                }
                 if !requested {
                     prerequisites += 1;
                 }
@@ -4854,6 +4870,17 @@ mod tests {
     /// A browser whose session fails at a group's start runs again once, in a new session, from
     /// that group; the counts add up and the retry is counted. A second session failure, or an app
     /// failure, still stops the browser.
+    #[test]
+    fn letters_that_safari_lost_are_told_from_another_text() {
+        let text = "North East South West North East South West";
+        assert!(lost_letters("North East South West North ast South est", text));
+        assert!(lost_letters("Grac", "Grace"));
+        for there in [text, "North East", "North East South West North East South Wets", ""] {
+            assert!(!lost_letters(there, text), "{there}");
+        }
+        assert!(!lost_letters("Gre", "Grace"));
+    }
+
     #[test]
     fn a_failed_session_resumes_once_from_the_group_it_could_not_start() {
         let timeout = || "POST /session/a/execute/sync: script timeout: script timeout".to_owned();
