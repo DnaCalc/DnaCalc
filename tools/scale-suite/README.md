@@ -32,8 +32,9 @@ See the measurements and reproduction commands for
 [choosing among alternatives](CHOICES.md),
 [spill placement and line scans](LINES.md),
 [occupied ranges beside a dynamic array](OCCUPANCY.md),
-[dynamic reads beside fixed references](FOOTPRINT.md) and
-[discovering a link in a chain](LINKS.md).
+[dynamic reads beside fixed references](FOOTPRINT.md),
+[discovering a link in a chain](LINKS.md) and
+[repeated array queries](CARRY.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -1894,3 +1895,41 @@ adding the signed distance.
 Use D (`-Depth`) from 2 to 8,192 and `-Chains` from 1 to 4,096.
 The chains must contain 4–16,384 formulas in total and stay at or below
 16,384 after padding. K is 1 to D−1. P is 1 to 9,999.
+
+## Repeated array queries
+
+```powershell
+./tools/scale-suite/run.ps1 -Carry -Readers '256,2048' -Inputs '2048,16384' `
+    -Shapes 'fold-size,fold-cached,fold-first,fold-once' -Runs 3 -Excel -Out target/carry
+```
+
+Cross N uses (`-Readers`) with M values (`-Inputs`). Each workbook has
+one formula in B1. The expected spill is row number plus A1, including
+after the restore and repeat edit. See [measurements and commands](CARRY.md).
+
+* `fold` sums N zero differences with REDUCE, `map` adds one difference
+  to each of N numbers and `many` writes N terms directly inside SUM.
+  LET binds the vector once. Both `fold` and `many` return four rows.
+* `carry` passes the M values through REDUCE. Compare `carry-pass` with
+  `carry-guard` (always true IF), `carry-copy` (add zero) or `carry-trim`
+  (append one value then remove it).
+* For fold, map or carry, use `-size` for ROWS, `-first`, `-last` or
+  `-pick` for INDEX at a fixed or cycling position, `-take`, `-drop` or
+  `-select` for a one-value slice and `-count` for COUNT. Append `-flip`
+  to skip the query when A1 is 1. Fold and map also support `-plain`
+  (add zero), `-cached` (bind the dimension difference once) and
+  `-once` (bind the first value difference once).
+* `many` supports size, first, cached and once. For those four operations
+  on many, fold or map, append `-fn2` or `-num2` to place a LAMBDA or
+  number at interior position 2 (replace 2 with any index from 2 to M−1).
+  Alternatively use `-ref` or `-array` for the same sparse column D with
+  or without conversion to an array by adding zero (`-array` converts).
+* `grow-append` and `grow-front` join N blocks of M values in N−1 steps.
+  `grow-flat` uses one SEQUENCE for all N×M outputs. Except for sheet
+  sources, a final `-row` uses a horizontal vector, with TRANSPOSE for
+  carry and grow so the published spill stays vertical.
+
+Use N from 4 to 32,768 (128 for many), M from 4 to 65,536 (1 to
+65,536 for grow), N×M at most 67,108,864. Carry copy and
+trim cap N×M at 1,048,576. Grow caps N×M at 65,536 and N×M×(N+1) at
+16,777,216. Horizontal vectors are limited to 16,384 columns.

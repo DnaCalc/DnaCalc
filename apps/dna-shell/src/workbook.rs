@@ -1325,7 +1325,8 @@ pub fn workbook(
                 }
             } on:keyup=key_let_go>
             <header class="dna-book-mast">
-                <span class="dna-book-logo" role="img" aria-label=calc_identity::THIS.name></span>
+                <span class="dna-book-logo" aria-hidden="true"></span>
+                <span class="dna-book-program">{calc_identity::THIS.name}</span>
                 {move || (!own_chrome.get() && !own_ribbon.get()).then(|| view! {
                     {command_button(session, dna_kit::files::PAGE, "File")}
                     {move || session.summary().filter(|book| book.macros && !mini_app::shows_only_app(session)).map(|_| command_button(session, macros::COMMAND, "Run macro…"))}
