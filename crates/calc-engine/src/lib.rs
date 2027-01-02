@@ -102,7 +102,7 @@ mod external;
 mod graph;
 mod lines;
 mod linked;
-pub use linked::{LinkedInputStamp, LinkedWorkbookSnapshot};
+pub use linked::{LinkedInputStamp, LinkedWorkbookSnapshot, file_of, shown_books};
 mod name_change;
 pub use name_change::{
     NameChangeFailure, NameChangeRequest, cell_name_uses, mentions_name, valid_defined_name,

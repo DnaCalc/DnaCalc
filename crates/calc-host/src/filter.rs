@@ -1460,13 +1460,17 @@ fn shown_text(host: &HostState, at: CellKey, value: &crate::value::CalcValue) ->
     }
 }
 
-/// Whether nothing is known of what the cell shows: the value a file holds for a spilled cell is known (dc-v3ikr.53).
+/// Whether nothing is known of what the cell shows: the value a file holds for a spilled cell is known (dc-v3ikr.53), and
+/// so is the blank where the array of the file fills fewer cells now.
 fn unreadable(host: &HostState, at: CellKey) -> bool {
-    host.model().definitions().not_available(at, host.model().cell(at).is_some())
-        && crate::project(host, &crate::ProjectionRequest { cells: vec![at] })
-            .ok()
-            .and_then(|page| page.cells().first().map(|cell| cell.value().shown().is_none()))
-            .unwrap_or(true)
+    let definitions = host.model().definitions();
+    if !definitions.not_available(at, host.model().cell(at).is_some()) {
+        return false;
+    }
+    let anchor = definitions.array_containing(at).map(|array| array.anchor()).filter(|_| definitions.unloaded(at).is_none());
+    let Ok(page) = crate::project(host, &crate::ProjectionRequest { cells: std::iter::once(at).chain(anchor).collect() }) else { return true };
+    let shows = |at: CellKey| page.cells().iter().any(|cell| cell.at() == at && cell.value().shown().is_some());
+    !shows(at) && !anchor.is_some_and(shows)
 }
 fn filter_on_header(host: &HostState, at: CellKey) -> Option<(&AutoFilter, Option<&str>)> {
     let definitions = host.model().definitions();

@@ -1261,9 +1261,12 @@ pub(crate) fn pivots_follow(host: &HostState, table: &Table, name: Option<&str>)
     }
     Ok(changed.then(|| CellEdit::Pivots(std::sync::Arc::new(pivots))))
 }
-/// What the copy `id` of the table `name` is called: `Table1` gives `Table13` and then `Table14` (Excel 16.0.20729).
+/// What the copy `id` of the table `name` is called: `Table1` gives `Table13` and then `Table14` (Excel 16.0.20729). A name
+/// that would be a cell's address gets what a new table's would: `K` gives `K3_`.
 pub(crate) fn name_of_copy(host: &HostState, tables: &[Table], id: u32, name: &str) -> String {
+    let plain = calc_doc_model::table_display_name(name, |_| false) == name;
     (id + 1..).map(|number| format!("{name}{number}"))
+        .map(|name| if plain { calc_doc_model::table_display_name(&name, |_| false) } else { name })
         .find(|name| !tables.iter().any(|table| table_has_name(table, name)) && !crate::sheet_copy::names_hold(host, name))
         .expect("a free name")
 }
