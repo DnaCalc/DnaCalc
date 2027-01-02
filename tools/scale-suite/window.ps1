@@ -1,3 +1,5 @@
+. "$PSScriptRoot/padded-window.ps1"
+
 # M seed formulas and N readers. Every B cell, including each seed, must
 # equal its row number plus A1. C is the same row sequence as literals.
 $WindowShapes=@('direct','point','fixed','growing','sliding','first','literals',
@@ -10,6 +12,7 @@ $PlacementShapes=foreach($method in 'rows','index','skip'){
 $WindowShapes+=$PlacementShapes
 
 function New-WindowBook($Job){
+    if($Job.shape.StartsWith('pad-')){New-PaddedWindowBook $Job;return}
     $m=[int]$Job.cols
     $n=[int]$Job.rows
     $end=$m+$n

@@ -5,11 +5,13 @@ See the measurements and reproduction commands for
 [UNIQUE on mixed keys](UNIQUE.md), [sparse range selection](SLICE.md),
 [shared text lookups](LOOKUP.md), [runs of blank cells](GAPS.md),
 [sliding references between formulas](WINDOW.md),
+[empty columns beside a growing range](PADDING.md),
 [blocked spills and linked arrays](WAVE.md),
 [sorting with calculated keys](RANK.md),
 [shared ranges and changing spills](INTERLEAVE.md),
 [whole-row and whole-column dependencies](SPAN.md),
 [conditional aggregation](CRITERIA.md),
+[sparse SUMPRODUCT](PRODUCT.md),
 [GROUPBY and PIVOTBY](GROUPING.md),
 [repeated use of defined names](NAMES.md),
 [many searches in one spill](GATHER.md),
@@ -21,11 +23,13 @@ See the measurements and reproduction commands for
 [looking up worksheets](TABS.md),
 [working days and holidays](CALENDAR.md),
 [matching text with SEARCH and FIND](TEXTSCAN.md),
+[extracting delimited fields](DELIMITER.md),
 [What-If Analysis data tables](TRIALS.md),
 [structured references in Excel tables](RECORDS.md),
 [extracting characters from shared text](EXTRACT.md),
 [implicit intersection and recalculation](IMPLICIT.md),
 [dependency levels around array formulas](LEVELS.md),
+[scheduling many short formulas](ROUTE.md),
 [LET bindings around a LAMBDA](CAPTURES.md),
 [reading blanks near array formulas](REACH.md),
 [forecasts over shared history](FIT.md),
@@ -33,8 +37,9 @@ See the measurements and reproduction commands for
 [spill placement and line scans](LINES.md),
 [occupied ranges beside a dynamic array](OCCUPANCY.md),
 [dynamic reads beside fixed references](FOOTPRINT.md),
-[discovering a link in a chain](LINKS.md) and
-[repeated array queries](CARRY.md).
+[discovering a link in a chain](LINKS.md),
+[repeated array queries](CARRY.md) and
+[INDEX with array indices](PICK.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -370,6 +375,40 @@ M + N results each time and pass both saved-file checks. The three DNA
 `*_dispatch` timings are included in `edit`, `restore` and `reedit`
 respectively. These cases omit navigation.
 
+## Empty columns beside a growing range
+
+```powershell
+./tools/scale-suite/run.ps1 -Window -Readers 512 -Inputs 512 `
+    -Shapes 'pad-blank-1024-from1025,pad-blank-1025-from1025,pad-blank-1025-from4097' `
+    -Runs 3 -Excel -Out target/padding
+```
+
+See [measurements and commands](PADDING.md). These `-Window` shapes
+place M seed formulas (`-Inputs`) in B followed by N independent readers
+(`-Readers`). Every B result must equal its row number plus A1. All
+other cells except A1 are empty. Each successive reader refers to a
+rectangle one row taller, starting at height M−N+1 and ending at M.
+The rectangle starts at B1 unless specified otherwise.
+
+| Shape | Operation for width W |
+| --- | --- |
+| `pad-rows-W` | Add ROWS of the rectangle and subtract the expected height |
+| `pad-skip-W` | Put SUM of the rectangle in an IF branch that never runs |
+| `pad-first-W`, `pad-last-W` | INDEX the first or last seed in the rectangle and add the row distance |
+| `pad-split-W` | Use separate ROWS calls on B and on the remaining columns |
+| `pad-blank-W` | Start at C1 so ROWS sees only blank cells |
+
+Append `-end` to keep the bottom at row M and move the top. A final
+`-back` reverses the order of heights. Use `-fixed` for height M
+throughout. For blank cases, instead of these suffixes use `-fromK`
+for a different first column (A is 1), `-downK` to move the entire
+rectangle down K rows or `-extraK` to add K rows at the bottom.
+
+Use 4 ≤ N ≤ M ≤ 4,096 and N×M ≤ 4,194,304. W is 1 through 4,096
+(at least 2 for split). K is 1 through 9,999 (at least 3 for from).
+The suite checks all M + N outputs and DNA publication counts through
+the edit cycle and checks the DNA save and reopen results.
+
 ## Blocked spills and linked arrays
 
 ```powershell
@@ -557,6 +596,37 @@ append `-after` to read the later band instead.
 | fixed, switch | As sum, with each active formula checking INDIRECT against A1 throughout, or switching between A1 and blank A2 on each write |
 | stable, single | As fixed or switch respectively, with only the first active formula using INDIRECT |
 | offset | Only the first active formula checks A1 through OFFSET with zero displacement |
+
+## Sparse SUMPRODUCT
+
+```powershell
+./tools/scale-suite/run.ps1 -Criteria -Readers '4,16' -Inputs '512,2048,8192' -Shapes 'product-pack-k64,product-group8-k64,product-spread-k64,product-stack-k64,product-repeat-k64' -Excel
+```
+
+Each of N readers in column B adds its row number to SUMPRODUCT over
+K data ranges and one mask. Each range is a column of M + 1 cells.
+A1 is the only number in the mask and cycles through 1 → 2 → 1 → 2.
+All data ranges start with 1, so the exact answer in each row must be
+its row number plus A1. A separate value in column ZZ holds the used
+extent fixed at each size.
+
+Use `product-<layout>-k<K>[-last][-zero|-text]`. M counts extra occupied
+cells below row one, across the data columns. The default fills them with
+ones. Use `-zero` for numeric zeros or `-text` for literal x. The mask
+comes first unless `-last` moves it to the end.
+
+| Layout | Where the M cells go |
+| --- | --- |
+| pack | The same M/K rows in each of K columns |
+| groupG | G groups of K/G columns, each group in its own M/K rows |
+| spread | Disjoint blocks of M/K rows, one per column |
+| stack | All M in column C, other ranges have only their first value |
+| repeat | Same as stack, with D reused for all K − 1 ranges after C |
+
+Use 4–4096 readers, 4–32768 inputs and 2–254 data ranges. K must
+divide M. For `groupG`, G must divide K and be between 2 and K − 1.
+Keep N × M at most 4,194,304 and N × M × K at most 16,777,216.
+See [measurements and commands](PRODUCT.md).
 
 ## Conditional aggregation and distinct values
 
@@ -1222,6 +1292,44 @@ above 122 or with toggle, reverse, spot or stripe keep the product
 ≤ 1,048,576. The suite checks all B values and DNA formula counts.
 Excel must leave the next B cell blank.
 
+## Extracting delimited fields
+
+```powershell
+./tools/scale-suite/run.ps1 -TextScan -Readers '32,256,1024' -Inputs '1,8192' `
+    -Shapes 'before-series-vector-d1,before-fields-vector-d1,after-series-vector-d1,after-fields-vector-d1' `
+    -Runs 3 -Excel -Out target/delimiter
+```
+
+See [results and reproduction commands](DELIMITER.md).
+Use `before-MODE-FORM-dK` for TEXTBEFORE from the left and
+`after-MODE-FORM-dK` for TEXTAFTER from the right. Column B returns
+N integers (`-Readers`), each equal to its row plus A1. The source
+formula in C1 changes with A1 through 1 → 2 → 1 → 2. D1 holds M
+characters (`-Inputs`) beyond the requested fields. The delimiter list
+has K entries starting with a colon. For K > 1 append `-last` to put
+the colon after the unused alternatives z1 through z(K−1).
+
+| Mode | Test |
+| --- | --- |
+| edge | Read A1 as a single digit beside the first or last colon |
+| plain, locate | Omit the instance argument or use LEFT with FIND (before only, except vector) |
+| dense, fold | Fill the rest with colons or enable case-insensitive matching |
+| cut, flip | Take the two relevant characters first, always or only when A1 is 1 |
+| direct | Take the digit with LEFT or RIGHT |
+| vary | Alternate between two adjacent colons and keep the outermost digit |
+| series | Extract N distinct four-digit numbers by requesting successive delimiters |
+| fields | Split the same source once into rows with TEXTSPLIT and take N rows |
+| offset | Read the same numbers by position with MID |
+
+Forms are `cells` (N formulas), `vector` (one array formula), `map`
+(one MAP callback per result) and `once` (one extraction added to
+SEQUENCE). Use vector for fields. Series, offset and vary exclude once.
+Direct, locate and offset use K = 1.
+
+Use 4 ≤ N ≤ 4,096, M ≥ 1 and 1 ≤ K ≤ 64. The text length L is M + 5N
+for series, fields and offset, M + 3 for vary and M + 2 otherwise.
+L must be at most 32,767 and N×L×K at most 16,777,216.
+
 ## What-If Analysis data tables
 
 [Results and commands](TRIALS.md) · [Generator](trials.ps1)
@@ -1463,6 +1571,41 @@ Use N from 4 to 4,096 and M from 1 to 16,384. Limit N to 1,024 for
 marked and keep N × (N + M) at most 8,388,608. For chains use K from
 1 to 128 and N × K at most 16,384. For via use K from 0 to 4,096 and
 N × K at most 1,048,576.
+
+## Scheduling many short formulas
+
+```powershell
+./tools/scale-suite/run.ps1 -LevelGrid -Shapes 'route-plain-line-cold,route-plain-line-cold-delay64' -Readers 64 -Inputs '63,64,65' -Threads 4 -Runs 3 -Excel -Out target/route-width
+```
+
+Here N (`-Readers`) counts groups of formulas and M (`-Inputs`) is the
+width of each group. Column B from B2 has N × M ordinary formulas.
+Every B result including B1 must equal its row number plus A1 as A1
+changes from 1 to 2, back to 1 and again to 2. Compare the same sizes
+with one, two and four workers in separate output folders.
+
+Use `route-<kind>-<layout>-<mode>[-up][-far][-delayD]`. A single extra
+formula outside the graph can be ordinary (`plain`), a one-cell dynamic
+array (`array`) or a one-cell legacy array (`cse`). It calculates `1+1`
+in `cold` mode or `$A$1+1` in `live` mode. B1 checks this value. The
+marker goes in D1 unless moved by `blockK` or `-far` (column ZZ).
+
+| Layout | What a formula reads |
+| --- | --- |
+| flat | A1 throughout |
+| line | Same position in the previous group, forming M independent chains |
+| fan | First cell of the previous group |
+| meshK | K consecutive cells of the previous group, wrapping at the end. K can be 2, 4, 8, 16 or 32 |
+| blockK | Same chains as line, stored one complete chain at a time. Place the marker beside the end of chain K, where 1 ≤ K < M |
+
+The first group reads A1. Use `-up` with line, fan or mesh to reverse
+group order. With line and M ≥ 2, `-delayD` changes just the start
+of the last chain to depend on link D of the first chain, 1 ≤ D ≤ N.
+This is a dependency change. The test never sleeps.
+
+Use N from 2 to 16,384 and M from 1 to 4,096. Limit N × M to 16,384.
+For meshK, M must be at least K and N × M × K at most 131,072.
+See [results and commands](ROUTE.md).
 
 ## Dependency levels around array formulas
 
@@ -1905,7 +2048,8 @@ The chains must contain 4–16,384 formulas in total and stay at or below
 
 Cross N uses (`-Readers`) with M values (`-Inputs`). Each workbook has
 one formula in B1. The expected spill is row number plus A1, including
-after the restore and repeat edit. See [measurements and commands](CARRY.md).
+after the restore and repeat edit. See [measurements and commands](CARRY.md) and
+[INDEX with array indices](PICK.md).
 
 * `fold` sums N zero differences with REDUCE, `map` adds one difference
   to each of N numbers and `many` writes N terms directly inside SUM.
@@ -1933,3 +2077,47 @@ Use N from 4 to 32,768 (128 for many), M from 4 to 65,536 (1 to
 65,536 for grow), N×M at most 67,108,864. Carry copy and
 trim cap N×M at 1,048,576. Grow caps N×M at 65,536 and N×M×(N+1) at
 16,777,216. Horizontal vectors are limited to 16,384 columns.
+
+## Selecting rows and columns with array indices
+
+```powershell
+./tools/scale-suite/run.ps1 -Carry -Readers '16,256' -Inputs '8,256' `
+    -Shapes 'pick-index-w128-tile8,pick-trim-w128-tile8,pick-cols-w128-tile8' `
+    -Runs 3 -Excel -Out target/scale-pick
+```
+
+Use the `pick-` shapes with `-Carry`. See [results and commands](PICK.md).
+The source is a SEQUENCE of M rows (`-Inputs`) and W columns (`-wW`,
+default 1). The result has N rows (`-Readers`) and Q columns (`-tileQ`,
+default 1). The row requests alternate A1 and A1+1. With a tile, a
+horizontal vector requests columns 1 and 2 alternately. The formula
+subtracts the expected numbers, flattens any tile with TOCOL and adds
+a sequence and A1. Check B1 through B(N×Q) for the row number plus A1
+as A1 changes from 1 to 2, back to 1 and again to 2.
+
+* `pick-index` supplies the vectors to one INDEX. `pick-trim` first
+  takes the top three rows and the one or two columns needed.
+  `pick-flip` uses the trimmed input when A1 is 1 and the full input
+  when it is 2. Add `-wW` for width, then optionally `-tileQ`.
+* Without a tile, `pick-cut` takes just the first column and `pick-both`
+  supplies an N-element vector of ones as column indices. Both accept
+  `-wW`. For a single column, `pick-omit` omits the column argument
+  and `pick-choose` uses CHOOSEROWS. Append `-same`, `-tail` or `-sweep`
+  to single-column index or choose to repeat A1, request the last three
+  positions or cycle through the source. A final `-row` turns these
+  layouts sideways and transposes the result back, except for omit.
+* With a tile, `pick-rows-wW-tileQ` selects rows then columns with
+  CHOOSEROWS and CHOOSECOLS. `pick-cols-wW-tileQ` reverses the order.
+  Append `-sweep` to either or to tiled index to advance through both
+  dimensions. Row positions cycle every M−1 entries with a shift of A1−1.
+  Column positions cycle every W entries.
+* For the default alternating requests, append `-ref` or `-array` to
+  index, trim, flip, choose, omit or the two nested selections.
+  Use either a single column or a tile. These use a sparse range
+  starting at D1 with or without adding zero (`-array` adds zero).
+  Only the requested corner and the last cell are populated.
+
+Use N from 4 to 32,768 and M from 4 to 65,536. For horizontal cases
+both are limited to 16,384. W can be 1–9,999. Tiles require W and Q
+from 2 to 9,999. M×W must be at most 65,536, N×Q at most 32,768
+and their product at most 67,108,864.

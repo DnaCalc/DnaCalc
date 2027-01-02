@@ -46,6 +46,8 @@ pub mod deployment;
 mod dialog_choices;
 pub mod folders;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod doors;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod fonts;
 // Its dependencies are not for wasm32, whose refusal is the compile_error above.
 #[cfg(not(target_arch = "wasm32"))]

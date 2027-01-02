@@ -600,6 +600,10 @@ pub type AsyncSource = std::rc::Rc<dyn Fn(&[u64]) -> Vec<(u64, calc_doc_model::v
 pub struct HostSession {
     pub(crate) workbook_events: crate::events::WorkbookEventState,
     file_location: Option<String>,
+    /// The file that the save under way makes the workbook's, and whether that one can hold macros.
+    new_file: Option<(String, bool)>,
+    /// What the workbook was called before such a save: its name, whether it could hold macros, its place and folder.
+    old_file: Option<(Option<String>, bool, Option<String>, Option<std::path::PathBuf>)>,
     /// The file that a new workbook was made from ([`Self::set_template_location`]).
     template_location: Option<String>,
     /// Hears of the workbook's file each time it is written ([`Self::on_file_written`]).
@@ -928,7 +932,7 @@ impl HostSession {
             self.file_location = None;
             self.host.set_file(None);
         }
-        self.host.model = self.host.model.with_file_identity(name, macro_enabled);
+        self.host.model = self.host.model.with_file_identity(Some(name), macro_enabled);
         self.host.publish_project(self.file_full_name());
         self.notify_file_identity(name);
         self.host.engine.rebuild_bindings();
@@ -1065,6 +1069,8 @@ impl HostSession {
         HostSession {
             workbook_events: crate::events::WorkbookEventState::default(),
             file_location: None,
+            new_file: None,
+            old_file: None,
             template_location: None,
             file_written: None,
             file_folder: None,
@@ -1887,6 +1893,79 @@ impl HostSession {
             .and_then(|prepared| prepared.write(out))
     }
 
+    /// [`Self::save_without_after_event`] of Save As, for the file `full_name`, which can hold macros or not. Where
+    /// formulas read the name of the workbook's file, the workbook has the new one after its BeforeSave handlers, and
+    /// those formulas are calculated, so that the file holds what they give there. The caller gives the workbook the name
+    /// where none does. A save that fails takes the name back, and so does [`Self::take_back_file`].
+    pub fn save_under(
+        &mut self, policy: &SavePolicy, out: &mut dyn PackageWrite, full_name: &str, macro_enabled: bool,
+    ) -> Result<SaveReceipt, SaveFailed> {
+        self.new_file = Some((full_name.to_owned(), macro_enabled));
+        self.old_file = None;
+        let saved = self.save_without_after_event(policy, out);
+        self.new_file = None;
+        if saved.is_err() {
+            self.take_back_file();
+        }
+        saved
+    }
+
+    /// The workbook is called as before [`Self::save_under`], whose file could not be written.
+    pub fn take_back_file(&mut self) {
+        let Some((name, macro_enabled, location, folder)) = self.old_file.take() else { return };
+        self.set_file_identity(name.as_deref().unwrap_or("Book1"), macro_enabled);
+        if name.is_none() {
+            self.host.model = self.host.model.with_file_identity(None, macro_enabled);
+        }
+        match location {
+            Some(location) => self.set_file_location(location),
+            None => {
+                self.file_location = None;
+                self.host.set_file(None);
+            }
+        }
+        self.file_folder = folder;
+        if self.calc_mode() != CalcMode::Manual {
+            self.dispatch(SkinIntent::Recalculate);
+        }
+    }
+
+    fn take_new_file(&mut self) {
+        /// Steps of calculation that a save waits for. What is left then goes into the file without a value.
+        const STEPS: u32 = 2_000;
+        let Some((full_name, macro_enabled)) = self.new_file.take() else { return };
+        if self.file_location.as_ref() == Some(&full_name) || !self.reads_file_name() {
+            return;
+        }
+        let definitions = self.host.model.definitions();
+        self.old_file = Some((
+            definitions.workbook_name().map(str::to_owned), definitions.macro_enabled(), self.file_location.clone(), self.file_folder.clone(),
+        ));
+        self.set_file_identity(full_name.rsplit(['/', '\\']).next().unwrap_or(&full_name), macro_enabled);
+        self.set_file_location(full_name);
+        if self.calc_mode() != CalcMode::Manual {
+            self.dispatch(SkinIntent::Recalculate);
+            for _ in 0..STEPS {
+                if !self.has_pending_calculation() {
+                    break;
+                }
+                self.advance_calculation();
+            }
+        }
+    }
+
+    /// Whether a formula can give the name of the workbook's file: CELL, or FORMULATEXT of a name after the workbook.
+    fn reads_file_name(&self) -> bool {
+        let model = &self.host.model;
+        let reads = |text: &str| {
+            let text = text.to_ascii_uppercase();
+            text.contains("CELL(") || text.contains("FORMULATEXT(")
+        };
+        let cells = self.host.engine.volatile_cone(model).unwrap_or_default();
+        !cells.is_empty() && (model.definitions().names().iter().any(|name| reads(&name.formula))
+            || cells.iter().any(|at| matches!(model.cell(*at), Some(CellInput::Formula(formula)) if reads(&formula.text().to_string_lossy()))))
+    }
+
     /// Starts an ordinary Save with the session’s active sheet and save settings.
     pub fn begin_save(&mut self, policy: &SavePolicy) -> Result<crate::OrdinarySave, SaveFailed> {
         self.begin_save_for(policy, crate::SaveOperation::Save)
@@ -2025,6 +2104,7 @@ impl HostSession {
                 "The BeforeSave handler removed the active worksheet",
             ));
         }
+        self.take_new_file();
         self.keep_controls();
         let enabled = |sheet| !context.disabled_sheets.contains(&sheet);
         let scope = if !enabled(context.active_sheet) {

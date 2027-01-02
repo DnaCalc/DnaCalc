@@ -6,19 +6,21 @@
 mod edits;
 mod figures;
 mod lanes;
+mod links;
 mod model;
 mod overview;
 mod reading;
 mod row;
 mod sources;
+mod setup;
 mod start;
 mod state;
 mod tools;
 
-use calc_skin::Selection;
-use dna_kit::page::blocks::{BlockFocus, BlockSpec, Region, props};
+use calc_skin::{Selection, SourceRef};
+use dna_kit::page::blocks::{BlockFocus, BlockSpec, Region, SlotSpec, SourceKind, props};
 use dna_kit::view::{Located, PartContext};
-use dna_kit::{Composition, Registry, Session, StripContents, ViewCommand, ViewLayout};
+use dna_kit::{Composition, Live, Registry, Session, StripContents, ViewCommand, ViewLayout};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 use leptos::web_sys;
@@ -43,8 +45,9 @@ pub fn install(registry: &mut Registry) {
         .capability("write", false, "Cards are shown and cannot be moved")
         .example(json!({}), json!({ "table": "Jobs", "group": "Status", "total": "Value" }));
     spec.props_schema = props(
-        &[("label", "string"), ("table", "string"), ("group", "string"), ("across", "string"), ("total", "string")], &[],
+        &[("label", "string"), ("table", "string"), ("group", "string"), ("across", "string"), ("total", "string"), ("moves", "boolean")], &[],
     );
+    spec.slots = vec![SlotSpec::read("rows", SourceKind::Rows).optional()];
     registry.block(spec, |part| board(part).into_any());
     registry.block_commands(ID, |scope, session| commands(scope, session, session.local()));
     registry.block_cancel(ID, |session| cancel(session, session.local()));
@@ -62,6 +65,9 @@ fn commands(id: &dna_kit::view::Scope, _: Session, state: State) -> Vec<ViewComm
         ViewCommand::new(id, "board.new-card", "Add a card", &["N"], move |_| {
             if state.source.with_untracked(|name| name.as_deref().is_none_or(str::is_empty)) {
                 return Err("Choose or make a list first.".into());
+            }
+            if state.source.with_untracked(|name| name.as_ref().and_then(|name| state.boards.with_untracked(|boards| boards.get(name).map(|setting| setting.fixed.new)))) == Some(true) {
+                return Err("Adding cards is switched off for this board. Cards, in the bar above, switches it on.".into());
             }
             let here = state.here.get_untracked().unwrap_or_default();
             if [&here.0, &here.1].iter().any(|name| *name == reading::OTHER) {
@@ -103,29 +109,46 @@ fn cancel(session: Session, state: State) -> bool {
     true
 }
 
-fn board(part: PartContext) -> impl IntoView {
+fn board(mut part: PartContext) -> impl IntoView {
     let session = part.session;
     let given = |name: &str| part.props.get(name).and_then(|value| value.as_str()).map(str::to_owned);
+    // A page can show a board whose cards and values stay as they are.
+    let still = part.props.get("moves").and_then(|value| value.as_bool()) == Some(false);
+    let stays = state::Fixed { cards: still, new: still, values: still };
     // A board on a page has its choices from the page, and a page can have several.
-    let state = match given("table") {
-        Some(table) => {
+    let state = match (part.bind.remove("rows"), given("table")) {
+        (Some(rows), _) => {
+            let state = State { own: true, ..State::default() };
+            bound(session, state, rows, stays);
+            state
+        }
+        (None, Some(table)) => {
             let state = State { own: true, ..State::default() };
             let named = |name: &str| given(name).map(|column| Named { column, month: false });
-            let setting = state::Setting { lanes: named("group"), bands: named("across"), total: given("total"), ..Default::default() };
+            let setting = state::Setting { lanes: named("group"), bands: named("across"), total: given("total"), fixed: stays, ..Default::default() };
             state.boards.update(|boards| { boards.insert(table.clone(), setting); });
             state.source.set(Some(table));
             state
         }
-        None => {
+        (None, None) => {
             let state = session.local::<State>();
             state::follow(session, state);
             state
         }
     };
+    // A workbook without a board is asked about first: not every workbook has use for one.
+    let fresh = Memo::new(move |_| state.fresh(session));
+    state.asks.set(fresh.get_untracked() != Some(false));
+    Effect::new(move |_| {
+        let asks = fresh.get() != Some(false);
+        if state.asks.get_untracked() != asks {
+            state.asks.set(asks);
+        }
+    });
     let reading = reading::follow(session, state);
     provide_context(figures::follow(session, state, reading));
     let empty = Memo::new(move |_| reading.lists.with(|lists| lists.as_ref().map(|lists| lists.all.is_empty())));
-    let making = Memo::new(move |_| empty.get() == Some(true) || state.source.with(|name| name.as_deref() == Some("")));
+    let making = Memo::new(move |_| fresh.get() == Some(true) || empty.get() == Some(true) || state.source.with(|name| name.as_deref() == Some("")));
     let over = Memo::new(move |_| reading.gone.with(Option::is_none) && (state.overview.get() || reading.plan.with(Option::is_none)));
     let ready = Memo::new(move |_| reading.read.with(Option::is_some) || reading.gone.with(Option::is_some));
     let waits = session.waits_for_f9();
@@ -139,7 +162,8 @@ fn board(part: PartContext) -> impl IntoView {
             }>
             {move || match (empty.get(), making.get()) {
                 (None, _) => reading_note("Reading the lists of this workbook"),
-                (_, true) => start::page(session, state, reading).into_any(),
+                _ if fresh.get().is_none() => reading_note("Reading the lists of this workbook"),
+                (_, true) => setup::page(session, state, reading).into_any(),
                 _ => view! {
                     {tools::bar(session, state, reading)}
                     {move || waits.get().then(|| view! { <p class="dna-board-waits" data-board="waits" role="status">"This workbook calculates when you press F9, and it changed since. Until then the lanes and totals can be old."</p> })}
@@ -155,6 +179,27 @@ fn board(part: PartContext) -> impl IntoView {
     }
 }
 
+/// Shows the table that a page is bound to, also when it gets another name, as the Board view of this workbook draws it.
+fn bound(session: Session, state: State, rows: calc_skin::Bound, stays: state::Fixed) {
+    let source = dna_kit::page::resolve_bound(session, rows);
+    let drawn = Memo::new(move |_| match source.get() {
+        Live::Ready(SourceRef::Table { name, .. }) => {
+            let mut setting = state::drawn(session, state, &name).unwrap_or_default();
+            setting.fixed = state::Fixed {
+                cards: stays.cards || setting.fixed.cards, new: stays.new || setting.fixed.new, values: stays.values || setting.fixed.values,
+            };
+            Some((name, setting))
+        }
+        _ => None,
+    });
+    Effect::new(move |_| if let Some((name, setting)) = drawn.get() {
+        state.boards.set([(name.clone(), setting)].into());
+        if state.source.with_untracked(|own| own.as_ref() != Some(&name)) {
+            state.go(Some(name));
+        }
+    });
+}
+
 fn reading_note(text: &'static str) -> AnyView {
     view! { <p class="dna-board-note" role="status" aria-busy="true">{text}</p> }.into_any()
 }
@@ -166,3 +211,5 @@ mod page;
 mod reviewed;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod figured;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod listed;

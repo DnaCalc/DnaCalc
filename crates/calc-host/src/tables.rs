@@ -1261,17 +1261,13 @@ pub(crate) fn pivots_follow(host: &HostState, table: &Table, name: Option<&str>)
     }
     Ok(changed.then(|| CellEdit::Pivots(std::sync::Arc::new(pivots))))
 }
-/// What the copy `id` of the table `name` is called: `Table1` gives `Table13` and then `Table14` (Excel 16.0.20729). A name
-/// that would be a cell's address gets a `_` before its number: `K` gives `K_3` and then `K_4`, and `K_` gives `K__3`
-/// (16.0.20729, set 33 of 2 January 2027).
+/// What the copy `id` of a table with the display name `name` is called, as its name and its display name: `Table1` gives
+/// `Table13` and then `Table14`. A name of up to three characters gets a `_` before the number: `K` gives `K_3` and then
+/// `K_4`, `XFE` gives `XFE_3` and `K__` gives `K___3`, but `AB1_` gives `AB1_3` (Excel 16.0.20729, 21 names in sets 33 and
+/// 34 of 2 January 2027; Excel doesn't document the rule).
 pub(crate) fn name_of_copy(host: &HostState, tables: &[Table], id: u32, name: &str) -> String {
-    let plain = calc_doc_model::table_display_name(name, |_| false) == name;
-    // `K_3` is no address, so the one underline that K_ has doesn't count.
-    let address = |number: u32| {
-        let name = format!("{}{number}", name.strip_suffix('_').unwrap_or(name));
-        plain && calc_doc_model::table_display_name(&name, |_| false) != name
-    };
-    (id + 1..).map(|number| format!("{name}{}{number}", if address(number) { "_" } else { "" }))
+    let between = if name.chars().count() <= 3 { "_" } else { "" };
+    (id + 1..).map(|number| format!("{name}{between}{number}"))
         .find(|name| !tables.iter().any(|table| table_has_name(table, name)) && !crate::sheet_copy::names_hold(host, name))
         .expect("a free name")
 }
@@ -1327,14 +1323,19 @@ pub(crate) fn copied(host: &HostState, source: &calc_doc_model::ModelRoot, shape
                 }
                 let id = host.next_table_id(&all);
                 let free = |name: &str| !all.iter().any(|table| table_has_name(table, name)) && !crate::sheet_copy::names_hold(host, name);
-                let named = |name: &str| if free(name) { name.to_owned() } else { name_of_copy(host, &all, id, name) };
+                let (name, display_name) = if free(&old.name) && free(&old.display_name) {
+                    (old.name.clone(), old.display_name.clone())
+                } else {
+                    let name = name_of_copy(host, &all, id, &old.display_name);
+                    (name.clone(), name)
+                };
                 let reserved: Vec<_> = all.iter().map(|table| table.part.clone()).collect();
                 let data_end = CellKey::new(area.sheet(), last.row() - old.totals_rows, last.column()).ok();
                 let filtered = data_end.and_then(|last| GridArea::new(first, last).ok());
                 let mut table = Table {
                     id,
-                    name: named(&old.name),
-                    display_name: named(&old.display_name),
+                    name,
+                    display_name,
                     part: host.loaded().available_part_name("tables/dnaTable", "xml", &reserved),
                     sheet: area.sheet(),
                     area,
@@ -1837,17 +1838,21 @@ pub(crate) fn prepare(
                         places.iter().map(|place| place.map_or_else(|| free.take(), |place| old.columns[place].clone())).collect()
                     };
                     // Formulas follow a column that gets another name, and lose one that leaves (Excel 16.0.20625).
-                    let now: BTreeMap<String, Option<String>> = (0..old.columns.len()).filter_map(|place| {
-                        let name = places.iter().position(|held| *held == Some(place)).map(|index| table.columns[index].clone());
-                        (name.as_ref() != Some(&old.columns[place])).then(|| (fold_workbook_name(&old.columns[place]), name))
-                    }).collect();
+                    // `[Count ]` meant Count until a column called exactly so came, and goes on meaning it.
+                    let columns = table.columns.clone();
+                    let now = |name: &str| {
+                        let place = calc_fml::reference::column_index(&old.columns, name)?;
+                        let Some(index) = places.iter().position(|held| *held == Some(place)) else { return Some(None) };
+                        let same = columns[index] == old.columns[place] && calc_fml::reference::column_index(&columns, name) == Some(index);
+                        (!same).then(|| Some(columns[index].clone()))
+                    };
                     let follow = |at: Option<CellKey>, source: &str| {
                         let inside = at.is_some_and(|at| old.area.contains(at));
-                        calc_fml::reference::change_table_columns(source, &old.display_name, inside, &|name| now.get(&fold_workbook_name(name)).cloned())
+                        calc_fml::reference::change_table_columns(source, &old.display_name, inside, &now)
                             .map(|next| next.unwrap_or_else(|| source.to_owned()))
                             .map_err(refusal)
                     };
-                    if !now.is_empty() {
+                    if columns != old.columns {
                         rename_references(host, &mut tables, &follow, &mut edits)?;
                     }
                     table.column_formulas = replaced(&places, &tables[index].column_formulas, Clone::clone);
@@ -3030,13 +3035,20 @@ fn keep_total(host: &HostState, edits: &mut Vec<CellEdit>, table: &mut Table, in
     }
 }
 
-/// Puts `renamed` in place of the formulas and rules that `edits` write.
+/// Puts `renamed` in place of the formulas, names and rules that `edits` write. A paste over the headers of several tables
+/// follows one table after the other.
 fn follow_in(edits: &mut [CellEdit], renamed: &dyn Fn(Option<CellKey>, &str) -> Result<String, String>) -> Result<(), String> {
     for edit in edits {
+        let place = match edit {
+            CellEdit::Set { at, .. } => Some(*at),
+            CellEdit::SetArray { array, .. } => Some(array.anchor()),
+            _ => None,
+        };
         match edit {
-            CellEdit::Set { at, input: CellInput::Formula(formula) } => {
+            CellEdit::SetName { formula: Some(formula), .. } => *formula = renamed(None, formula)?,
+            CellEdit::Set { input: CellInput::Formula(formula), .. } | CellEdit::SetArray { formula, .. } => {
                 let source = formula.text().to_string_lossy();
-                let next = renamed(Some(*at), &source)?;
+                let next = renamed(place, &source)?;
                 if next != source {
                     let next = ExcelText::from_utf16_code_units(next.encode_utf16().collect());
                     *formula = if formula.is_form_explicit() { FormulaText::with_form(next, formula.form()) } else { FormulaText::new(next) }
@@ -3124,13 +3136,18 @@ fn plain(formula: &str) -> String {
 /// The function of the total row that `formula` is in the column `index`, with or without the table's name.
 fn total_function(table: &Table, index: usize, formula: &str) -> Option<&'static str> {
     let typed = plain(formula);
+    // With headings that differ only in a space beside them, `[Count ]` can be another column than `[Count]`.
+    let reads_own = || {
+        let reference = formula.split_once(',').and_then(|(_, rest)| rest.rsplit_once(')')).map(|(reference, _)| reference.trim());
+        reference.and_then(|reference| calc_fml::reference::table_column_of(reference, &table.columns)).is_none_or(|column| column == index)
+    };
     ["average", "countNums", "count", "max", "min", "stdDev", "sum", "var"].into_iter().find(|function| {
         let mut one = table.clone();
         one.totals_functions[index] = Some((*function).into());
         let Some(CellInput::Formula(own)) = total_input(&one, index) else { return false };
         let own = plain(&own.text().to_string_lossy());
         let name = plain(&table.display_name);
-        typed == own || typed == own.replacen(&format!(",{name}["), ",[", 1)
+        (typed == own || typed == own.replacen(&format!(",{name}["), ",[", 1)) && reads_own()
     })
 }
 

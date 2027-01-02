@@ -250,7 +250,8 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
     }elseif($Grouping){
         if($shape -cnotin $GroupingShapes){throw "Unknown grouping shape $shape"}
     }elseif($Criteria){
-        if($shape -cnotin $CriteriaShapes){throw "Unknown criteria shape $shape"}
+        if($shape.StartsWith('product-')){Test-ProductShape $shape}
+        elseif($shape -cnotin $CriteriaShapes){throw "Unknown criteria shape $shape"}
     }elseif($WholeAxis){
         if($shape -cnotin $SpanShapes){throw "Unknown span shape $shape"}
     }elseif($Interleave){
@@ -296,7 +297,8 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
         if($shape -clike 'link-*'){Test-LinkShape $shape}
         elseif($shape -cnotin $BranchShapes -and $shape -cnotin $JoinShapes){throw "Unknown branch shape $shape"}
     }elseif($Window){
-        if($shape -cnotin $WindowShapes){throw "Unknown window shape $shape"}
+        if($shape.StartsWith('pad-')){Test-PaddedWindow $shape}
+        elseif($shape -cnotin $WindowShapes){throw "Unknown window shape $shape"}
     }elseif($Lookup){
         if($shape -cnotin $LookupShapes){throw "Unknown lookup shape $shape"}
     }elseif($Slice){
@@ -351,7 +353,8 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
                     throw "Invalid grouping sizes, $n distinct keys and $c extra rows"
                 }
             }elseif($Criteria){
-                if($n -lt 4 -or $n -gt 4096 -or $c -lt 4 -or $c -gt 32768 -or [long]$n*$c -gt 4194304){
+                if($shape.StartsWith('product-')){Test-ProductSize $shape $n $c}
+                elseif($n -lt 4 -or $n -gt 4096 -or $c -lt 4 -or $c -gt 32768 -or [long]$n*$c -gt 4194304){
                     throw "Invalid criteria sizes, $n readers of $c inputs"
                 }
             }elseif($WholeAxis){
@@ -440,6 +443,7 @@ $points=foreach($shape in ($Shapes.Split(',')|Select-Object -Unique)){
                     throw "Invalid branch sizes, $c chains of depth $n"
                 }
             }elseif($Window){
+                if($shape.StartsWith('pad-')){Test-PaddedWindowSize $shape $n $c}
                 if($c -lt 1 -or $c -gt 4096 -or $n -lt 4 -or $n -gt 4096 -or [long]$n*$c -gt 4194304){
                     throw "Invalid window sizes, $n readers of width $c"
                 }
@@ -584,8 +588,14 @@ foreach($sample in 1..$Runs){
         if($WholeAxis){$job.span=$true}
         if($LevelGrid){
             $job.levelGrid=$true
-            $job.outputs=$point.rows+$point.cols
-            $job.anchors=4*$point.rows+$point.cols
+            if($point.shape -clike 'route-*'){
+                $job.outputs=$point.rows*$point.cols+1
+                $job.helpers=[int]$point.shape.Contains('-cold')
+                $job.anchors=$job.outputs+1-$job.helpers
+            }else{
+                $job.outputs=$point.rows+$point.cols
+                $job.anchors=4*$point.rows+$point.cols
+            }
         }
         if($Choices){
             $job.choices=$true

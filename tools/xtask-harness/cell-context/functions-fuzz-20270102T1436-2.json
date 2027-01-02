@@ -1,0 +1,3 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"fuzz-20270102T1436-2 0000":{"names":{},"sheets":[{"cells":{"B1":"=#REF!"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=SUMXMY2(B1,IFNA(#N/A,C1))","function":"SUMXMY2","id":"fuzz-20270102T1436-2 0000","layout":"fuzz-20270102T1436-2 0000","layout_sha":"1e4cb46704b769875784fc7715108c5cdcd4d753045e15d372b020dd5fb11dce"}
+]}

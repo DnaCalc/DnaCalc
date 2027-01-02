@@ -3700,6 +3700,8 @@ pub enum Operation {
     Say { text: String },
     /// Let an agent of the person's come in to this workbook, or shut it out.
     AdmitAgent { admit: bool },
+    /// How much an agent may read and do in this workbook. It holds at once. New in 1.125.
+    SetAgentRules { rules: crate::AgentRules },
     /// Offer a declarative appearance to the workbook operator for temporary preview.
     TryOn { expected: Stamp, look: TryOnPayload },
     Calculate { scope: SourceRef },
@@ -3878,6 +3880,7 @@ impl Operation {
             | Operation::Propose(_)
             | Operation::Say { .. }
             | Operation::AdmitAgent { .. }
+            | Operation::SetAgentRules { .. }
             | Operation::TryOn { .. }
             | Operation::CancelCalculation
             | Operation::CutCells { .. }

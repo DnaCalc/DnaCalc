@@ -407,6 +407,11 @@ impl CopyShape {
         self.axes.as_ref().map(|axes| axes.rows.as_slice())
     }
 
+    /// The columns copied, in order, where the copied cells have gaps.
+    pub(crate) fn packed_columns(&self) -> Option<&[u32]> {
+        self.axes.as_ref().map(|axes| axes.columns.as_slice())
+    }
+
     fn positions(ranges: impl Iterator<Item = (u32, u32)>) -> Vec<u32> {
         let mut ranges: Vec<_> = ranges.collect();
         ranges.sort_unstable();
@@ -520,7 +525,8 @@ pub struct CopySnapshot {
     shape: CopyShape,
     /// The cells that were copied, where they are more than those of `shape`.
     named: Option<CopyShape>,
-    /// A filter hides rows between the copied ones: an ordinary paste brings values instead of formulas.
+    /// The copied cells have gaps between them, as rows that a filter hides or several areas: an ordinary paste brings
+    /// values instead of formulas (Excel 16.0.20729, set 35 of 2 January 2027 for the areas).
     scattered: bool,
     /// The full name of the workbook, by which another one links to it.
     book: String,
@@ -611,7 +617,7 @@ impl CopySnapshot {
         Self::capture_areas(host, &[from])
     }
 
-    /// Whether a filter hides rows between the copied ones.
+    /// Whether the copied cells have gaps between them.
     pub(crate) fn leaves_out_rows(&self) -> bool {
         self.scattered
     }
@@ -632,9 +638,9 @@ impl CopySnapshot {
 
     fn capture_rows(host: &HostState, areas: &[GridArea], only_shown: bool) -> Result<Self, CopyRefusal> {
         let (mut held, mut named) = held_part(host, areas)?;
-        let mut scattered = false;
+        let mut scattered = held.is_packed();
         if only_shown {
-            scattered = held.leave_out_hidden_rows(host);
+            scattered |= held.leave_out_hidden_rows(host);
             if let Some(named) = &mut named {
                 named.leave_out_hidden_rows(host);
             }
@@ -1746,6 +1752,8 @@ pub(crate) struct Copied {
     pub(crate) from: GridArea,
     /// The rows of `from` that are copied, where not all are.
     pub(crate) rows: Option<Vec<u32>>,
+    /// The columns of `from` that are copied, where not all are.
+    pub(crate) columns: Option<Vec<u32>>,
     /// The cell that the first one of `from` is copied to, or that a fill repeats it from.
     pub(crate) start: CellKey,
     pub(crate) transposed: bool,
@@ -1762,6 +1770,7 @@ impl Copied {
         let (mut held, mut spills) = (Vec::new(), Vec::new());
         let first = self.from.first();
         let row_count = self.rows.as_ref().map_or(self.from.row_count(), |rows| rows.len() as u32);
+        let column_count = self.columns.as_ref().map_or(self.from.column_count(), |columns| columns.len() as u32);
         for edit in edits {
             let at = match edit {
                 CellEdit::Set { at, input: CellInput::Formula(_) } => *at,
@@ -1771,13 +1780,14 @@ impl Copied {
             let steps = |to: u32, start: u32, count: u32| (i64::from(to) - i64::from(start)).rem_euclid(i64::from(count)) as u32;
             let (row, column) = if self.transposed {
                 let row = steps(at.column(), self.start.column(), row_count);
-                (row, steps(at.row(), self.start.row(), self.from.column_count()))
+                (row, steps(at.row(), self.start.row(), column_count))
             } else {
                 let row = steps(at.row(), self.start.row(), row_count);
-                (row, steps(at.column(), self.start.column(), self.from.column_count()))
+                (row, steps(at.column(), self.start.column(), column_count))
             };
             let row = self.rows.as_ref().map_or(first.row() + row, |rows| rows[row as usize]);
-            let source = CellKey::new(first.sheet(), row, first.column() + column);
+            let column = self.columns.as_ref().map_or(first.column() + column, |columns| columns[column as usize]);
+            let source = CellKey::new(first.sheet(), row, column);
             if at.sheet() == self.start.sheet() && let Ok(source) = source {
                 show_value_of_source(host, self.from, source, at, self.transposed, &mut held, &mut spills);
             }

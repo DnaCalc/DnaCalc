@@ -79,7 +79,7 @@ pub use addins::{
     AddinChoice, AddinDesk, AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, PageAddins, addin_kind, guide_says_it_loads, page_addin_routes,
     vba_addin_features,
 };
-pub use agent::{AgentAddress, AgentMessage, AgentReply};
+pub use agent::{AgentAddress, AgentMessage, AgentReply, agent_outside};
 pub use file::WorkbookFile;
 pub use own_windows::OwnWindows;
 pub use pace::Pace;
@@ -2123,6 +2123,10 @@ impl WorkbookPort for Connection {
             }
             Operation::AdmitAgent { admit } => {
                 agent::admit(&mut state, &self.origin, admit)?;
+                return Ok(before);
+            }
+            Operation::SetAgentRules { rules } => {
+                agent::set_rules(&mut state, &self.origin, rules)?;
                 return Ok(before);
             }
             Operation::TryOn { expected, look } => {

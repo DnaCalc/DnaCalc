@@ -1,16 +1,18 @@
 //! The door through which a person's own agent reaches the open workbook (dc-uzzx8, SKIN_ARCHITECTURE 10). It is
-//! shut until the person opens it, for this workbook only. The agent reads, talks and offers proposals. It never
-//! writes: a person accepts each proposal. No AI service is called from here.
+//! shut until the person opens it, for this workbook only. The agent reads what the person lets it read
+//! ([`reach`]), talks and offers proposals. It never writes: a person accepts each proposal. No AI service is called from here.
 //!
 //! A carrier that can take a local connection offers addresses with [`SkinHost::offer_agent_door`] and hands each
 //! message to [`SkinHost::agent_message`]. The protocol itself is in [`protocol`].
 
+mod page;
 mod prompts;
 pub(crate) mod protocol;
+mod reach;
 mod tools;
 
 use crate::{SkinHost, State, invalid};
-use calc_skin::{AgentChat, AgentDoor, ChatLine, ChatProposal, Origin, ProposalId, ProposalStatus, Refusal, UnitId, WritePolicy};
+use calc_skin::{AgentAccess, AgentChat, AgentDoor, AgentRules, AgentSent, ChatLine, ChatProposal, Origin, ProposalId, ProposalStatus, Refusal, UnitId, WritePolicy};
 use std::rc::Rc;
 
 /// The longest text one line of the conversation holds.
@@ -32,6 +34,11 @@ pub(crate) struct Chat {
     /// The last entry the agent has been given.
     given: u64,
     proposals: u64,
+    /// What the person lets the agent do in this workbook.
+    rules: AgentRules,
+    sent: Vec<AgentSent>,
+    /// Proposals that could not be prepared since the person last did something. An agent that may not see is not told.
+    unprepared: usize,
 }
 
 struct Said {
@@ -91,6 +98,8 @@ pub(crate) fn facts(state: &State) -> AgentChat {
             }),
             What::Decided { .. } => None,
         }).collect(),
+        rules: chat.rules.clone(),
+        sent: chat.sent.clone(),
     }
 }
 
@@ -109,6 +118,9 @@ pub(crate) fn say(state: &mut State, origin: &Origin, text: &str) -> Result<(), 
     if text.is_empty() || text.len() > LINE {
         return Err(invalid("Write between 1 and 16,384 characters"));
     }
+    if agent.is_none() {
+        state.chat.unprepared = 0;
+    }
     state.chat.add(What::Line { agent, text: text.into(), proposal: None });
     state.proposal_revision += 1;
     Ok(())
@@ -120,6 +132,7 @@ pub(crate) fn offered(state: &mut State, agent: &str, id: &ProposalId, intent: &
 }
 
 pub(crate) fn decided(state: &mut State, id: &ProposalId, accepted: &[UnitId], rejected: &[UnitId]) {
+    state.chat.unprepared = 0;
     state.chat.add(What::Decided { proposal: id.clone(), accepted: accepted.to_vec(), rejected: rejected.to_vec() });
 }
 
@@ -144,6 +157,24 @@ pub(crate) fn admit(state: &mut State, origin: &Origin, open: bool) -> Result<()
     Ok(())
 }
 
+/// Only the person chooses what an agent may do. It holds at once, also for one that is connected.
+pub(crate) fn set_rules(state: &mut State, origin: &Origin, rules: AgentRules) -> Result<(), Refusal> {
+    if !matches!(origin, Origin::User { .. }) {
+        return Err(Refusal::PolicyRefused);
+    }
+    if let AgentAccess::Sheets { sheets } = &rules.access {
+        let own = crate::query::address_book(state).sheets;
+        if sheets.iter().any(|sheet| own.iter().all(|(known, _)| known != sheet)) {
+            return Err(invalid("Choose worksheets of this workbook"));
+        }
+    }
+    if state.chat.rules != rules {
+        state.chat.rules = rules;
+        state.proposal_revision += 1;
+    }
+    Ok(())
+}
+
 impl SkinHost {
     /// Lets the person open a door for their agent. `address` makes a new, unguessable address of this carrier.
     pub fn offer_agent_door(&self, address: AgentAddress) {
@@ -164,7 +195,7 @@ impl SkinHost {
         if self.state.borrow().chat.address.is_none() {
             return AgentReply::Refused;
         }
-        protocol::answer(self, message, last)
+        protocol::answer(Some(self), message, last)
     }
 
     /// The agent that waited has gone.
@@ -193,6 +224,12 @@ impl SkinHost {
         let agent = self.state.borrow().chat.agent.clone().unwrap_or_else(|| "Agent".into());
         self.connect(Origin::Agent { agent, proposal: proposal.into() }, WritePolicy::Propose)
     }
+}
+
+/// Answers a message with no workbook at hand, for a program that agents start before the person opened a door: what it
+/// offers is known, and a request about a workbook hears what the person has to do first.
+pub fn agent_outside(message: &AgentMessage) -> AgentReply {
+    protocol::answer(None, message, true)
 }
 
 /// One HTTP request of the protocol: its body and the headers that repeat parts of it.

@@ -238,7 +238,9 @@ pub fn pointed_table_reference(at: Key, selected: Area, tables: &[TableInfo]) ->
     };
     let columns = if first == last {
         if section.is_none() {
-            return Some(format!("{table_name}[{first_column}]"));
+            // Spaces at the ends count only in brackets of their own.
+            let plain = first_column.trim() == first_column;
+            return Some(if plain { format!("{table_name}[{first_column}]") } else { format!("{table_name}[[{first_column}]]") });
         }
         format!("[{first_column}]")
     } else {

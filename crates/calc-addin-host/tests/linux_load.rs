@@ -95,11 +95,15 @@ fn the_add_in_set_loads_calls_unloads_and_reloads_a_c_addin_without_a_shell() {
 }
 
 fn build_late_addin() -> PathBuf {
+    build_fixture("late_register_addin")
+}
+
+fn build_fixture(name: &str) -> PathBuf {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let include = manifest.join("../calc-xll-abi/include");
-    let dir = std::env::temp_dir().join(format!("addin-host-late-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("addin-host-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let library = dir.join("late_register_addin.so");
+    let library = dir.join(format!("{name}.so"));
     let build = Command::new(std::env::var("CC").unwrap_or_else(|_| "cc".into()))
         .args([
             "-std=c11",
@@ -112,7 +116,7 @@ fn build_late_addin() -> PathBuf {
             "-I",
         ])
         .arg(&include)
-        .arg(manifest.join("../calc-xll-host/tests/fixtures/late_register_addin.c"))
+        .arg(manifest.join(format!("../calc-xll-host/tests/fixtures/{name}.c")))
         .arg(include.join("xlcall.c"))
         .arg("-o")
         .arg(&library)
@@ -196,4 +200,42 @@ fn an_xll_is_described_by_the_file_beside_it() {
     assert_eq!((function.description.as_str(), function.help_topic.as_str()), ("Adds two numbers", "https://example.com/add"));
     assert_eq!(function.signature(), "DnaPortableAdd(first, [second])");
     assert_eq!(function.parameters[1].description, "The other");
+}
+
+/// Native-only: runs the system C compiler and dlopens the result.
+/// An add-in that describes its functions only when ExcelDna.IntelliSense's question comes, and each function once.
+#[test]
+fn an_xll_is_asked_for_the_descriptions_it_did_not_register() {
+    use calc_macro_security::MacroSecurity;
+    let library = build_fixture("described_addin");
+    let file = library.with_extension("intellisense.xml");
+    let _ = std::fs::remove_file(&file);
+    let document = Document { workbook: "Book1", active_sheet: Some("Sheet1"), sheets: &[] };
+    let mut host = AddinHost::new(&document).unwrap();
+    host.load(&build_addin()).unwrap();
+    host.load(&library).unwrap();
+    // Where its code may not run it is not asked: what it says once is still to come.
+    host.callables_for_policy(MacroSecurity::Guarded).unwrap();
+    let described = |host: &AddinHost, name: &str| {
+        let table = host.callables().unwrap();
+        let function = table.descriptor(None, name).unwrap();
+        (function.signature(), function.description.clone(), function.parameters[1].description.clone(), function.help_topic.clone())
+    };
+    let told = |signature: &str| (signature.to_owned(), "Told when asked".to_owned(), "The other".to_owned(), String::new());
+    for _ in 0..2 {
+        assert_eq!(described(&host, "DESCRIBED"), told("DESCRIBED(first, [second])"));
+    }
+    assert_ne!(described(&host, "DnaPortableAdd").1, "Told when asked", "another add-in's function");
+    host.run("DescribeMore", &[]).unwrap();
+    assert_eq!(described(&host, "DESCRIBED.LATE"), told("DESCRIBED.LATE(first, [second])"));
+    assert_eq!(described(&host, "DESCRIBED"), told("DESCRIBED(first, [second])"));
+
+    // Loaded again it is asked from the start, and the file beside it has the last word.
+    host.unload(&library).unwrap();
+    std::fs::write(&file, r#"<IntelliSense xmlns="http://schemas.excel-dna.net/intellisense/1.0"><FunctionInfo>
+        <Function Name="DESCRIBED" Description="From the file"/></FunctionInfo></IntelliSense>"#).unwrap();
+    host.load(&library).unwrap();
+    let (signature, description, ..) = described(&host, "DESCRIBED");
+    assert_eq!((signature.as_str(), description.as_str()), ("DESCRIBED(first, [second])", "From the file"));
+    host.close_addins().unwrap();
 }

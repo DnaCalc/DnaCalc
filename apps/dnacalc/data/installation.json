@@ -1,7 +1,7 @@
 {
   "blocks": [
     {"id":"action-button","version":1,"label":"Action","regions":["page"],"props_schema":{"additionalProperties":false,"properties":{"label":{"type":"string"},"procedure":{"type":"string"}},"required":["procedure"],"type":"object"},"slots":[],"commands":[{"id":"macro.review","args":"procedure"}],"states":[],"capabilities":[{"name":"macros","required":false,"fallback":"Component unavailable"}],"focus":"tab","cardinality":"many","example":{"bind":{},"component":"action-button","id":"action-button-1","kind":"part","props":{"label":"Refresh","procedure":"Refresh"}}},
-    {"id":"board","version":1,"label":"Board","regions":["stage","page"],"props_schema":{"additionalProperties":false,"properties":{"across":{"type":"string"},"group":{"type":"string"},"label":{"type":"string"},"table":{"type":"string"},"total":{"type":"string"}},"required":[],"type":"object"},"slots":[],"commands":[],"states":["loading","no-table","ready"],"capabilities":[{"name":"write","required":false,"fallback":"Cards are shown and cannot be moved"}],"focus":"tab","cardinality":"many","example":{"bind":{},"component":"board","id":"board-1","kind":"part","props":{"group":"Status","table":"Jobs","total":"Value"}}},
+    {"id":"board","version":1,"label":"Board","regions":["stage","page"],"props_schema":{"additionalProperties":false,"properties":{"across":{"type":"string"},"group":{"type":"string"},"label":{"type":"string"},"moves":{"type":"boolean"},"table":{"type":"string"},"total":{"type":"string"}},"required":[],"type":"object"},"slots":[{"name":"rows","source_kind":"rows","direction":"read","required":false,"many":false}],"commands":[],"states":["loading","no-table","ready"],"capabilities":[{"name":"write","required":false,"fallback":"Cards are shown and cannot be moved"}],"focus":"tab","cardinality":"many","example":{"bind":{},"component":"board","id":"board-1","kind":"part","props":{"group":"Status","table":"Jobs","total":"Value"}}},
     {"id":"chart","version":1,"label":"Chart","regions":["page"],"props_schema":{"additionalProperties":false,"properties":{"label":{"type":"string"}},"required":[],"type":"object"},"slots":[{"name":"object","source_kind":"object","direction":"read","required":true,"many":false}],"commands":[],"states":["reading","stale","refused","missing"],"capabilities":[],"focus":"none","cardinality":"many","example":{"bind":{"object":{"address":"Chart 1","anchor":"00000000-0000-0000-0000-000000000001"}},"component":"chart","id":"chart-1","kind":"part","props":{"label":"Trend"}}},
     {"id":"chart-sheet","version":1,"label":"Chart sheet","regions":["stage","page"],"props_schema":{"additionalProperties":false,"properties":{"label":{"type":"string"}},"required":[],"type":"object"},"slots":[],"commands":[],"states":["loading","empty","refused","idle"],"capabilities":[],"focus":"none","cardinality":"many","example":{"bind":{},"component":"chart-sheet","id":"chart-sheet-1","kind":"part","props":{}}},
     {"id":"chat","version":1,"label":"Chat","regions":["page"],"props_schema":{"additionalProperties":false,"properties":{"label":{"type":"string"}},"required":[],"type":"object"},"slots":[],"commands":[],"states":["ready","listening"],"capabilities":[{"name":"write","required":false,"fallback":"Proposals are shown and cannot be accepted"}],"focus":"tab","cardinality":"many","example":{"bind":{},"component":"chat","id":"chat-1","kind":"part","props":{"label":"Chat"}}},
@@ -38,6 +38,9 @@
   ],
   "commands": [
     {"id":"add-in.press","args":{},"label":"Use an add-in's control","enabled_when":"mode:ready"},
+    {"id":"agent.connect","args":null,"label":"Connect your agent"},
+    {"id":"agent.disconnect","args":null,"label":"Disconnect your agent"},
+    {"id":"agent.icon","args":{"type":"boolean"},"label":"Show the agent icon"},
     {"id":"app.apply-inputs","args":null,"label":"Apply inputs","enabled_when":"view:app && writable"},
     {"id":"app.close-print","args":null,"label":"Close print options","enabled_when":"view:app"},
     {"id":"app.commit-input","args":{},"label":"Apply this input","enabled_when":"view:app && writable"},
@@ -335,6 +338,7 @@
     {"id":"file.replace-workbook","args":null,"label":"Discard changes and open the selected workbook","enabled_when":"!editing"},
     {"id":"file.save","args":null,"label":"Save","enabled_when":"!editing && !mode:key-tips","idMso":["FileSave"],"chords":[{"chord":"Ctrl+S","when":"!editing && !mode:key-tips","layer":"view"},{"chord":"Shift+F12","when":"!editing && !mode:key-tips","layer":"view"},{"chord":"Alt+Shift+F2","when":"!editing && !mode:key-tips","layer":"view"}]},
     {"id":"file.save-as","args":null,"label":"Save As","enabled_when":"!editing && !mode:key-tips","idMso":["FileSaveAs"],"chords":[{"chord":"F12","when":"!editing && !mode:key-tips","layer":"view"},{"chord":"Alt+F2","when":"!editing && !mode:key-tips","layer":"view"}]},
+    {"id":"forms.add-board","args":{},"label":"Add a board to the App","enabled_when":"view:forms && writable"},
     {"id":"forms.add-cell","args":{},"label":"Add selected cell to page","enabled_when":"view:forms && writable"},
     {"id":"forms.add-chart","args":{},"label":"Add chart to App page","enabled_when":"view:forms && writable"},
     {"id":"forms.add-entry-form","args":{},"label":"Add an entry form to the App","enabled_when":"view:forms && writable"},

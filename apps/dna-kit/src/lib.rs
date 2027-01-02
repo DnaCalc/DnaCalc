@@ -1,6 +1,7 @@
 //! Strand components, the workbook session as signals, and the registration surface for views.
 
 pub mod addin_menus;
+pub mod agent_mark;
 pub mod addin_ribbon;
 pub mod arrange;
 pub mod array_text;
@@ -72,6 +73,7 @@ pub mod stale_values;
 pub mod system_clipboard;
 pub mod view;
 pub mod view_pictures;
+pub use calc_formula_kernel::assist;
 pub use session::{Focus, Following, Session, Slot};
 pub use view::{
     Composition, Contribution, DockSide, DockSpec, Fit, Located, MountedView, PageSpec, StripContents, ToolSpec, View,

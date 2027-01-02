@@ -248,11 +248,16 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
         relocation: on_disk.then(|| session.relocation_to(&files.program_path(path.clone()))).flatten(),
         ..SavePolicy::default()
     };
+    let macros = |session: &crate::HostSession| match format {
+        SaveFormat::Spreadsheet(format) if text.is_none() => format.macro_enabled(),
+        _ => session.host().model().definitions().macro_enabled(),
+    };
     let mut bytes = Vec::new();
     let outcome = if how == "SaveCopyAs" {
         session.save_copy(&policy, &mut bytes)
     } else {
-        session.save_without_after_event(&policy, &mut bytes)
+        let full_name = if same { session.file_full_name().to_owned() } else { files.program_path(path.clone()) };
+        session.save_under(&policy, &mut bytes, &full_name, macros(session))
     };
     if outcome.is_ok() && session.host().calculate_before_save() && session.calc_mode() == crate::CalcMode::Manual {
         // The calculation before a save is the application's (probe P06).
@@ -281,6 +286,7 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
         bytes = match written {
             Ok(bytes) => bytes,
             Err(why) => {
+                session.take_back_file();
                 session.notify_after_save(false);
                 return Err(AutoError::excel(1004, format!("Workbook.{how}: {why}")));
             }
@@ -302,15 +308,14 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
             }));
         }
         if !same {
-            let macros = match format {
-                SaveFormat::Spreadsheet(format) if text.is_none() => format.macro_enabled(),
-                _ => session.host().model().definitions().macro_enabled(),
-            };
+            let (macros, place) = (macros(&session), files.program_path(path.clone()));
+            // The save gave the workbook its new name where a formula reads it.
+            let named = session.file_location() == Some(place.as_str());
             session.set_file_identity(book_name(&path), macros);
-            session.set_file_location(files.program_path(path));
+            session.set_file_location(place);
             runtime.set_book_read_only(id, false);
             // Formulas read the workbook's name and folder, and the new ones stopped a calculation that was running.
-            if session.calc_mode() != crate::CalcMode::Manual {
+            if !named && session.calc_mode() != crate::CalcMode::Manual {
                 session.dispatch(crate::SkinIntent::Recalculate);
             }
         }
@@ -321,6 +326,9 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
         }
         session.set_saved(true);
         runtime.publish(Actor::Macro, RuntimeEvent::Saved { workbook: id });
+    }
+    if written.is_err() {
+        session.take_back_file();
     }
     session.notify_after_save(written.is_ok());
     written.map(|()| AutoValue::Empty)

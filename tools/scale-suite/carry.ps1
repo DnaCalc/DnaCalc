@@ -1,5 +1,8 @@
+. "$PSScriptRoot/pick.ps1"
+
 # N iterations, M values in a carried or captured vector.
 function Test-CarryShape($Shape){
+    if($Shape.StartsWith('pick-')){Test-PickShape $Shape;return}
     if($Shape -cnotmatch '^(grow-(append|front|flat)|carry-(pass|guard|copy|trim)|((carry|fold|map)-(size|first|last|pick|take|drop|select|count)(-flip)?)|((fold|map)-(plain|once|cached))|many-(size|first|once|cached))(-row)?$' -and
         $Shape -cnotmatch '^(fold|map|many)-(size|first|once|cached)-(fn|num)[1-9][0-9]{0,4}(-row)?$' -and
         $Shape -cnotmatch '^(fold|map|many)-(size|first|once|cached)-(ref|array)$'){
@@ -8,6 +11,7 @@ function Test-CarryShape($Shape){
 }
 
 function Test-CarrySize($Shape,$N,$M){
+    if($Shape.StartsWith('pick-')){Test-PickSize $Shape $N $M;return}
     $work=[long]$N*$M
     $grow=$Shape.StartsWith('grow-')
     if($N -lt 4 -or $N -gt 32768 -or $M -lt 1 -or $M -gt 65536 -or
@@ -23,6 +27,7 @@ function Test-CarrySize($Shape,$N,$M){
 
 function Get-CarryOutputs($Shape,$N,$M){
     switch($Shape.Split('-')[0]){
+        'pick'  {$N*(Get-PickSize $Shape)[1]}
         'grow'  {$N*$M}
         'carry' {$M}
         'map'   {$N}
@@ -32,6 +37,7 @@ function Get-CarryOutputs($Shape,$N,$M){
 }
 
 function New-CarryBook($Job,$Template){
+    if($Job.shape.StartsWith('pick-')){New-PickBook $Job $Template;return}
     $n=[int]$Job.rows
     $m=[int]$Job.cols
     $family,$op,$rest=$Job.shape.Split('-')

@@ -91,7 +91,17 @@ impl TableInfo {
     }
 }
 
-fn column_index(columns: &[String], name: &str) -> Option<usize> {
+/// Which of a table's `columns` the one column that `reference` names is, as in `Birds[Count ]`. `None` where it is no
+/// reference to one column, or to none of these.
+pub fn table_column_of(reference: &str, columns: &[String]) -> Option<usize> {
+    match parse(reference)?.columns.as_slice() {
+        [name] => column_index(columns, name),
+        _ => None,
+    }
+}
+
+/// Which of `columns` a formula means by `name`: the one called exactly so, else the one without the spaces around it.
+pub fn column_index(columns: &[String], name: &str) -> Option<usize> {
     columns
         .iter()
         .position(|column| same_name(column, name))
@@ -151,7 +161,9 @@ pub fn quote_table_column(name: &str) -> String {
 fn spelling(parsed: &Parsed) -> String {
     let table = parsed.table.as_deref().unwrap_or("");
     if parsed.sections.is_empty() && parsed.columns.len() == 1 {
-        return format!("{table}[{}]", quote_table_column(&parsed.columns[0]));
+        let name = quote_table_column(&parsed.columns[0]);
+        // Spaces at the ends count only in brackets of their own: `Birds[[Count ]]` (Excel 16.0.20729, set 35).
+        return if name.trim() == name { format!("{table}[{name}]") } else { format!("{table}[[{name}]]") };
     }
     if let ([Section::ThisRow], []) = (&parsed.sections[..], &parsed.columns[..]) {
         return format!("{table}[#This Row]");

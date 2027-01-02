@@ -2,6 +2,13 @@
 
 pub mod workbook;
 
+/// The page's tests name the shell as an outside program would.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+extern crate self as dna_shell;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "../tests/page/mod.rs"]
+mod page;
+
 use calc_skin::{FormulaPort, Trial};
 use dna_kit::{FormulaContext, Registry};
 use leptos::prelude::*;
