@@ -8,11 +8,13 @@ The same Excel build and region gave fresh answers on 1 January for five more re
 
 On 2 January all 49 questions for five more reports agreed on `2a5ce9b755` with Excel for Windows 16.0.20729.20116, en-ZA. The repairs cover table labels, errors before a blank, local names and Arabic number signs in `5a700aa8f2`, and the default result of SWITCH in `95188811ad`.
 
+After `60f9d0eaca` changed the order in which FORECAST reads its arguments, all 20 questions for the two forecast reports agreed on `1205651ca4` with fresh workbooks in Excel for Windows 16.0.20729.20116, en-ZA, on 2 January.
+
 | State | What goes wrong | Function | Commit |
 |---|---|---|---|
-| Open | [A forecast shows zero for an invalid period](text-target.md) | FORECAST.LINEAR, FORECAST | `2a5ce9b755` |
-| Open | [An unavailable forecast gives #VALUE! instead of zero when both inputs return a blank](two-blanks.md) | FORECAST.LINEAR, FORECAST | `2a5ce9b755` |
 | [By design](../../user/steady-answers.md#groupby-with-a-filter-run-several-times) | [A report shows East twice](group-filter-options.md) when two total settings share a filter | GROUPBY | `590d9a79f` |
+| Repaired | [A forecast shows zero for an invalid period](text-target.md) | FORECAST.LINEAR, FORECAST | `2a5ce9b755` |
+| Repaired | [An unavailable forecast gives #VALUE! instead of zero when both inputs return a blank](two-blanks.md) | FORECAST.LINEAR, FORECAST | `2a5ce9b755` |
 | Repaired | [A case-sensitive total loses both sales](table-labels.md) when two products share a region spelled in different cases | GROUPBY | `9238130ec4` |
 | Repaired | [An open order gets a fee of 25 instead of zero](switch-default.md) when the default returns a computed blank | SWITCH | `7a035371fb` |
 | Repaired | [A forecast check gives #VALUE! instead of zero](earlier-error.md) when a blank hides an earlier #N/A | SUMXMY2, CORREL, PEARSON, SLOPE, PROB | `69c9f7cb8` |
