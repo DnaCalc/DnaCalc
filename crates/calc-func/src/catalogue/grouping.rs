@@ -545,26 +545,25 @@ fn group(
     Ok(groups)
 }
 
-/// Spells the fields above the last of a table's `groups`, which stand beside each other and not in one another, as the
-/// first row of the list with that value does: `East`, `East` and `East` for `East a`, `East b` and `east c` (Excel
-/// 16.0.20527, sheet dch9u_functions of the function captures). The last field keeps its own row's spelling, as in
-/// [`spell_as_first`] (engine case ms-groupedit-table).
-fn spell_as_first_row(site: &Site<'_>, groups: &mut [Group]) -> Step<()> {
-    let mut by_row: Vec<usize> = (0..groups.len()).collect();
-    by_row.sort_unstable_by_key(|&at| groups[at].1.first().copied());
+/// Spells the fields above the last of a table's `groups`, in the order of their fields, as the first of them with that
+/// value does, though they stand beside each other and not in one another: both `East` for `east Pen` and `East Pad`
+/// below it, and `East`, `East` and `East` for `East a`, `East b` and `east c`. A sort shows it, but does not change it
+/// (Excel 16.0.20527, sheet dch9u_functions of the function captures; 16.0.20729, docs/reviews/smart-fuzzer/table-labels.md). The last
+/// field keeps its own row's spelling, as in [`spell_as_first`] (engine case ms-groupedit-table).
+fn spell_table_labels(site: &Site<'_>, groups: &mut [Group]) -> Step<()> {
     for level in 0..groups.first().map_or(0, |group| group.0.len().saturating_sub(1)) {
         let mut spelled: Vec<CalcValue> = Vec::new();
-        for &at in &by_row {
+        for (fields, ..) in &mut *groups {
             let mut first = None;
             for value in &spelled {
-                if same(site, value, &groups[at].0[level])? {
+                if same(site, value, &fields[level])? {
                     first = Some(value.clone());
                     break;
                 }
             }
             match first {
-                Some(value) => groups[at].0[level] = value,
-                None => spelled.push(groups[at].0[level].clone()),
+                Some(value) => fields[level] = value,
+                None => spelled.push(fields[level].clone()),
             }
         }
     }
@@ -1069,7 +1068,7 @@ fn groupby(
     let shown_as_worked = by_value.is_none() && !tabular;
     sort_groups(site, &mut groups, k, if shown_as_worked { &entries } else { &[] }, false, &[], k)?;
     if tabular {
-        spell_as_first_row(site, &mut groups)?;
+        spell_table_labels(site, &mut groups)?;
     } else {
         spell_as_first(site, &mut groups)?;
     }
