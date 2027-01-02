@@ -1,6 +1,22 @@
-# A saved chart keeps both old counts after the list shrinks to one
+# A saved chart can put the right count under the wrong label
 
-**A1 shows 1 and A2 is empty. The live chart agrees. The chart inside the XLSX still says 2 and 3.** A reader using the chart's own copy of the points gets both a wrong count and an extra point. Reopening in DNA Calc hides the difference because the chart reads the worksheet again. I did not test another viewer.
+**The worksheet and live chart say Robin 37. The chart inside the XLSX says Wren 37 and Robin 0.** When a formula fills fewer cells than it did on opening, the file can keep the old labels but update the counts. It can also keep old counts. Reopening in DNA Calc hides the difference because the chart reads the worksheet again. I did not test another viewer.
+
+## One change gives Robin's count to Wren
+
+1. Put `Wren` and `Robin` in D1:D2, and `29` and `37` in E1:E2. In A1 enter `=FILTER(D1:D2,E1:E2>0)`. In B1 enter `=SUMIF(D1:D2,A1,E1:E2)` and in B2 enter `=SUMIF(D1:D2,A2,E1:E2)`.
+2. Select A1:B2 and insert a column chart with the birds as category labels. Save as XLSX and reopen. The chart and worksheet both show Wren 29 and Robin 37.
+3. Change E1 to `0` and save. FILTER now returns only Robin. The chart's saved counts update to 37 and 0, but its labels stay Wren and Robin. The first point now pairs a bird and a count that never went together.
+
+Making the chart just **after** reopening instead gave Robin 37 and a blank label for 0. Only `xl/charts/dnaChart.xml` differed between the two files. Undo restored the original pairs. Redo repeated the error, even with full calculation. Reopening the stale file and saving again kept the error. Editing an unrelated cell after that reopen made the next save refresh the labels.
+
+The [label case](cases/entry.rs#L3889-L3942) failed only the last comparison on clean isolated master `66102d6db340887231bcb829c1d278201c811a18`. Run it from the repository root:
+
+```sh
+bash docs/reviews/codex/cases/entry.sh shortened_chart_labels target/shortened-chart-review
+```
+
+In 120 further trials I sorted four counts, kept two, undid, redid, then grew the list to three and four in a different order. I used typed cells, formulas filling either column, two separate formulas and one formula filling both. I checked the live and reopened charts in 1,440 states. All agreed with the worksheet. Of 720 saved charts, **24 kept only old labels, 24 kept only old counts and 48 kept both**. In 16 files a current count had the wrong label. All 12,480 worksheet entries and 1,200 vacated cells agreed with the expected lists. No chart made after reopening failed.
 
 ## Only the chart part differs
 
@@ -15,9 +31,9 @@
 
 Both files have `Sheet1!$A$1:$A$2` and two slots. A blank leaves a slot without a point. Both worksheets save the formula with `ref="A1"`, result 1 and no A2 cell. Every part except the chart matched byte for byte. The same difference occurred with ordinary Save and Save Copy through the native workbook session, without requesting a rebuild on opening.
 
-## One old position prevents the entire series from updating
+## One empty cell can keep a whole list of old points
 
-The [host saves the current spill](../../../crates/calc-host/src/save.rs#L536-L555). After the edit the [array definition](../../../crates/calc-host/src/state.rs#L1752-L1762) still covers the original A1:A2. I checked that it includes A2 even though the current result does not. The [test for an unknown cell](../../../crates/calc-doc/src/save/author.rs#L2048-L2054) accepts **either** extent. For A2, [known_points](../../../crates/calc-doc/src/save/chart/cache.rs#L130-L141) finds no input, no calculated value and a positive answer from that test. It returns no list. The [refresh](../../../crates/calc-doc/src/save/chart/cache.rs#L93-L106) then keeps the old points, even the one for A1 whose new value is known. This also applies to other lists read by the same loop, including categories. I tested numeric values.
+The [host saves the current spill](../../../crates/calc-host/src/save.rs#L536-L555). After the edit the [array definition](../../../crates/calc-host/src/state.rs#L1752-L1762) still covers the original A1:A2. I checked that it includes A2 even though the current result does not. The [test for an unknown cell](../../../crates/calc-doc/src/save/author.rs#L2048-L2054) accepts **either** extent. For A2, [known_points](../../../crates/calc-doc/src/save/chart/cache.rs#L130-L141) finds no input, no calculated value and a positive answer from that test. It returns no list. The [refresh](../../../crates/calc-doc/src/save/chart/cache.rs#L90-L106) handles labels and counts separately. It keeps the whole old list that includes A2, even the point for A1 whose new value is known. In the bird example B1 and B2 both have results, so the counts update independently.
 
 Full calculation did not help. Entering 47 in A2 updated both saved points to 1 and 47. Undo brought back 2 and 3 in the file while the live chart showed 1 and a blank. Keeping the chart but replacing two typed counts with the formula **after** opening worked. So did changing two typed counts to 1 and a blank. The [new chart](saved-chart-counts.md) and [text label](saved-chart-code.md) repair cases still pass. The [existing save check](../../../crates/calc-host/tests/kept_in_charts.rs#L665-L699) for dc-8gszy covers edits and hidden rows, without a spill shrinking.
 

@@ -3885,3 +3885,58 @@ fn shortened_chart_counts() {
     assert_eq!(points[0], [Some(1.), None]);
     assert_eq!(points[1], points[0]);
 }
+
+// Only the labels spill. The two counts can update even when the file retains both old labels.
+#[test]
+fn shortened_chart_labels() {
+    let (start, sheet) = blank();
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let put = |r, c, text: &str| Change::Model(ModelChange::Enter { at: at(r, c), text: text.into(), over: false });
+    let connect = |h: &SkinHost| h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    {
+        let port = connect(&start);
+        let mut edit = edits(&start, &port);
+        edit(vec![
+            put(1, 4, "Wren"), put(1, 5, "29"), put(2, 4, "Robin"), put(2, 5, "37"),
+            put(1, 1, "=FILTER(D1:D2,E1:E2>0)"),
+            put(1, 2, "=SUMIF(D1:D2,A1,E1:E2)"), put(2, 2, "=SUMIF(D1:D2,A2,E1:E2)"),
+        ]).unwrap();
+        edit(vec![Change::Model(ModelChange::InsertChart {
+            selected: Area(at(1, 1), at(2, 2)), chart: ChartChoice::Column,
+            shown: Area(at(7, 1), at(27, 16)), by_rows: Some(false),
+        })]).unwrap();
+    }
+    let saved = |h: &SkinHost| h.with_session(SelectionCause::Open, |b| {
+        let id = b.host().sheets()[0].id();
+        let series = &b.host().model().definitions().charts(id)[0].plots[0].series[0];
+        let labels = series.categories.as_ref().unwrap();
+        let counts = series.values.as_ref().unwrap();
+        assert_eq!(labels.formula.as_deref(), Some("Sheet1!$A$1:$A$2"));
+        assert_eq!(counts.formula.as_deref(), Some("Sheet1!$B$1:$B$2"));
+        assert!(labels.cache.len() <= 2);
+        assert_eq!(counts.cache.len(), 2);
+        let names = [0, 1].map(|i| labels.cache.get(i).cloned().flatten());
+        let values = [0, 1].map(|i| counts.cache[i].as_ref().unwrap().parse::<f64>().unwrap());
+        (names, values)
+    });
+    let host = reopen_survey(&start);
+    assert_eq!(saved(&host), ([Some("Wren".into()), Some("Robin".into())], [29., 37.]));
+    edits(&host, &connect(&host))(vec![put(1, 5, "0")]).unwrap();
+    let back = reopen_survey(&host);
+    for h in [&host, &back] {
+        h.with_session(SelectionCause::Open, |b| {
+            let id = b.host().sheets()[0].id();
+            assert_eq!(calculated(b, CellKey::new(id, 1, 2).unwrap()), 37.);
+            assert_eq!(calculated(b, CellKey::new(id, 2, 2).unwrap()), 0.);
+            let charts = b.host().charts(id).0;
+            let live = &charts[0].plots[0].series[0];
+            assert!(!live.cached);
+            assert_eq!(live.values, [Some(37.), Some(0.)]);
+            assert_eq!(calc_host::chart::text_of(live.categories[0].as_ref().unwrap()), "Robin");
+            assert!(live.categories[1].is_none());
+        });
+    }
+    let (labels, counts) = saved(&back);
+    assert_eq!(counts, [37., 0.]);
+    assert_eq!(labels, [Some("Robin".into()), None]);
+}

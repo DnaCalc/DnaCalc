@@ -119,7 +119,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 | Open | [Finding the next blank after B4 goes back to A1](find-after.md) instead of C1 when a macro searches by column | DNA Calc 851ef0fbf |
 | Open | [Moving a paused clock breaks its next step](moved-clock.md) and formulas that read the tick give #N/A | DNA Calc 851ef0fbf |
 | Open | [Selecting code 007 on the Board shows the task for 7](board-filter.md) and hides both tasks the overview counted | DNA Calc 851ef0fbf |
-| Open | [The saved chart keeps 2 and 3 after the list shrinks to 1](shortened-chart-counts.md). The worksheet and live chart both show 1 and a blank | DNA Calc 4974091d4 |
+| Open | [A saved chart gives Robin's 37 to Wren](shortened-chart-counts.md) when a formula fills fewer rows. The file can keep old labels, old counts or both, even though the live chart agrees with the worksheet | DNA Calc 66102d6db |
 | Repaired [f580643eb][evening] | [Insert Chart drops both selected counts](chart-spilled-counts.md) when a formula outside the selection fills them. A chart created before entering the formula plots both | DNA Calc 60257dfb0 |
 | Repaired [f580643eb][evening] | [A new chart plots two counts but saves only one with the series](saved-chart-counts.md). Both numbers remain on the worksheet | DNA Calc 60257dfb0 |
 | Repaired [19a9f2394][night] | [The worksheet says 7 but the saved chart still says 007](saved-chart-code.md) after editing a series name or category label in a reopened file | DNA Calc fd42fad4f |
