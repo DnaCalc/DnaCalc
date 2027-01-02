@@ -106,7 +106,7 @@
     background: var(--dna-paper);
     color: var(--dna-ink);
 }
-.dna-workbook-dialog::backdrop { background: rgb(0 0 0 / 32%); }
+.dna-workbook-dialog::backdrop { inset-block-start: var(--dna-window-top, 0px); background: rgb(0 0 0 / 32%); }
 .dna-workbook-dialog h2 { margin-block: 0 var(--dna-gap-3); }
 [data-dialog="paste-special"] [data-field="paste.part"] {
     display: grid;

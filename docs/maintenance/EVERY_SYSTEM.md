@@ -58,7 +58,8 @@ The parts of `every-system`, several with commas:
 
 The parts of `program` are `browsers`, `window`, `mac` and `installer`; `open-update` is the half of `installer` that updates a DNA Calc with unsaved changes. `one-folder` tries
 the installer of the new folder over the IDE alone and over 0.3.0, with small stand-in programs ([ONE_FOLDER.md](../plan/ONE_FOLDER.md)). `own-update` makes two versions of
-DNA Calc and has the older one update itself, with the steps of "A trial on Windows" in `docs/architecture/APP_UPDATES.md`. Its input `suite` chooses the `core` cases or the `full` ones.
+DNA Calc and has the older one update itself, with the steps of "A trial on Windows" in `docs/architecture/APP_UPDATES.md`. `title-bar` uses
+DNA Calc's title bar with the real mouse and keyboard (`tools/release/Try-TitleBar.ps1`) and keeps pictures. Its input `suite` chooses the `core` cases or the `full` ones.
 Building the page takes nearly an hour, so a try can take the page of an earlier run, and one group of cases:
 `-f 'inputs[parts]=safari' -f 'inputs[page]=<number of that run>' -f 'inputs[group]=classic'`. The files of a run are kept for 90 days.
 For a case that fails now and then, `-f 'inputs[only]=[{"machine": "windows-2025", "browser": "firefox"}]' -f 'inputs[times]=20'` with the part `browsers` repeats it in

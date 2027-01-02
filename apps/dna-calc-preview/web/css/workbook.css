@@ -32,6 +32,29 @@
     background: var(--dna-chrome);
     color: var(--dna-chrome-ink);
 }
+/* The Windows app has no title bar of its own: this one is the window's (apps/dna-calc-desktop/src/title-bar.js). The window
+   draws minimize, maximize and close over its end (platform/calc-platform-desktop/src/title_bar.rs, whose test compares the
+   measures). The short transition and animation tell the script of new colors. */
+:root[data-dna-own-bar] { --dna-window-top: 40px; --dna-window-buttons: 138px; }
+:root[data-dna-own-bar] .dna-workbook > .dna-book-mast {
+    display: flex;
+    box-sizing: border-box;
+    block-size: var(--dna-window-top);
+    min-block-size: 0;
+    padding-inline-end: calc(var(--dna-window-buttons) + var(--dna-gap-2));
+    user-select: none;
+    white-space: nowrap;
+    transition: background-color 1ms, color 1ms;
+    animation: dna-bar-there 1ms;
+}
+@keyframes dna-bar-there { from { outline-color: transparent; } }
+/* While the person works in another window. What opens from the view menu stays as it is. */
+:root[data-dna-inactive] .dna-book-mast > :not(.dna-view-menu, .dna-book-divider),
+:root[data-dna-inactive] .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item { opacity: 0.6; }
+/* The window's buttons take room that the program's name has in a browser. */
+@media (max-width: 56rem) { :root[data-dna-own-bar] .dna-book-mast > strong { display: none; } }
+/* A window in which nothing opens can still be moved. */
+:root[data-dna-own-bar] .dna-workbook[data-closed] > .dna-book-mast > :not(.dna-fe-mark) { display: none; }
 /* A newer version waits: the one thing in the title bar that stands out. */
 .dna-workbook .dna-book-mast .dna-update-ready { border-color: currentColor; font-weight: 600; white-space: nowrap; }
 .dna-book-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
@@ -1226,10 +1249,11 @@
 /* The File page stands over the whole window. */
 .dna-file-page {
     inline-size: 100vw;
-    block-size: 100dvh;
+    /* Below the title bar where that is the window's own. */
+    block-size: calc(100dvh - var(--dna-window-top, 0px));
     max-inline-size: none;
     max-block-size: none;
-    margin: 0;
+    margin: var(--dna-window-top, 0px) 0 0;
     padding: 0;
     border: 0;
     background: var(--dna-paper);
@@ -1654,7 +1678,7 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
 /* Classic uses the same sized pages for preview, the print dialog and PDF. */
 .dna-print-preview {
     position: fixed;
-    inset: 0;
+    inset: var(--dna-window-top, 0px) 0 0;
     z-index: 100;
     display: grid;
     grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr);

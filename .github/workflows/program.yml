@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       parts:
-        description: "What to run: browsers (or safari alone), window, mac, installer (or open-update alone), one-folder, own-update; several with commas"
+        description: "What to run: browsers (or safari alone), window, mac, installer (or open-update alone), one-folder, own-update, title-bar; several with commas"
         type: string
         default: "browsers,window,mac,installer"
       suite:
@@ -44,7 +44,7 @@ env:
 jobs:
   # Built once: compiling the page needs most of a machine's memory.
   page:
-    if: "!inputs.page && (contains(inputs.parts, 'browsers') || contains(inputs.parts, 'safari') || contains(inputs.parts, 'window') || contains(inputs.parts, 'mac') || contains(inputs.parts, 'own-update'))"
+    if: "!inputs.page && (contains(inputs.parts, 'browsers') || contains(inputs.parts, 'safari') || contains(inputs.parts, 'window') || contains(inputs.parts, 'mac') || contains(inputs.parts, 'own-update') || contains(inputs.parts, 'title-bar'))"
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
@@ -338,6 +338,43 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: one-folder-windows-2025
+          path: target/result
+
+  # The title bar of the window on Windows, with the real mouse and keyboard.
+  title-bar:
+    name: the title bar, windows-2025
+    needs: page
+    if: "!cancelled() && (needs.page.result == 'success' || inputs.page) && contains(inputs.parts, 'title-bar')"
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: page
+          path: target/page
+          run-id: ${{ inputs.page || github.run_id }}
+          github-token: ${{ github.token }}
+      - if: inputs.page
+        run: python tools/release/renew-page-style.py target/page/files
+      - run: rustup toolchain install
+      - run: cargo build --locked -p dna-calc-desktop
+      # These need a desktop, as the window does.
+      - run: 'cargo test --locked -p calc-platform-desktop --lib -- title_bar shell:: start_look --test-threads=1'
+      - name: The steps of a person
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          New-Item -ItemType Directory -Force target/result | Out-Null
+          tools/release/Limit-Trial.ps1 -Minutes 15 -Folder target/result -Trial Try-TitleBar.ps1 -With '-Program', (Resolve-Path target/debug/dna-calc-desktop.exe), '-Page', (Resolve-Path target/page/files), '-Pictures', 'target/result'
+          exit $LASTEXITCODE
+      - *say
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: title-bar-windows-2025
           path: target/result
 
   # DNA Calc updates itself: two versions made here with a key that is thrown away, and a site on the machine itself.
