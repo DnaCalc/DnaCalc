@@ -188,7 +188,9 @@ fn locals_as_declared(text: &str) -> Option<String> {
         }
         let form = token.filter(|_| call).and_then(|token| crate::eval::binding_call(token.text()));
         let (Some(form), Some(arguments)) = (form, argument_list(node)) else {
-            let children: Vec<_> = node.child_nodes().map(Step::Read).collect();
+            // A name after a sheet or a workbook is none of these.
+            let qualified = node.kind() == SyntaxKind::QualifiedReferenceExpr;
+            let children: Vec<_> = node.child_nodes().filter(|child| !qualified || child.kind() != SyntaxKind::IdentifierExpr).map(Step::Read).collect();
             steps.extend(children.into_iter().rev());
             continue;
         };

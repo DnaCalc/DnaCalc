@@ -1098,9 +1098,9 @@ impl<'c> Lowering<'c> {
                 }
                 if !self.reference(node, block)? {
                     // dc-g9q: `[0]!Name`, a defined name qualified by the formula's own workbook,
-                    // as a file stores one: the name as the formula's sheet sees it.
+                    // as a file stores one.
                     if let Some(name) = own_workbook_name(node) {
-                        let scope = NameScope::Formula(self.name_context.lookup_sheet());
+                        let scope = NameScope::Workbook(self.name_context.lookup_sheet());
                         self.defined_name(name.text(), scope, span, block)?;
                         return Ok(());
                     }
@@ -2372,7 +2372,7 @@ impl<'c> Lowering<'c> {
                 // `=ROWS(Sales)` is 3 and `=SUM(Sales)` sums the data rows; a file stores it as
                 // `Sales[]`). Tables and defined names share one namespace.
                 let table = match scope {
-                    NameScope::Formula(_) => self.catalog.table(name),
+                    NameScope::Formula(_) | NameScope::Workbook(_) => self.catalog.table(name),
                     NameScope::Sheet(_) => TableLookup::Unknown,
                 };
                 match table {
@@ -2900,7 +2900,7 @@ fn unsupported(span: TextSpan, construct: &'static str, owner: &'static str) -> 
 
 /// The name of `[0]!Name`: a qualified operand whose qualifier is the workbook index 0, the
 /// formula's own workbook, and whose operand is a name.
-fn own_workbook_name(node: &SyntaxNode) -> Option<&Token> {
+pub(crate) fn own_workbook_name(node: &SyntaxNode) -> Option<&Token> {
     if node.kind() != SyntaxKind::QualifiedReferenceExpr {
         return None;
     }

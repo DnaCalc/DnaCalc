@@ -1938,31 +1938,59 @@ mod tests {
         assert_eq!(book.host().revision(), revision);
     }
 
-    /// docs/reviews/codex/name-qualifier.md: the worksheet before a name says where the lookup starts.
+    /// docs/reviews/codex/name-qualifier.md and Excel's answers to set 32 of 2 January 2027 (16.0.20729): a name of the
+    /// workbook that is written after a sheet without such a name is held as the workbook's, and stays that.
     #[test]
-    fn a_rename_keeps_the_worksheet_before_the_name() {
+    fn a_workbook_name_written_after_a_sheet_is_held_as_the_workbooks() {
         let mut book = book();
+        book.set_file_identity("heron-1.xlsx", false);
         let a = book.host().sheets()[0].id();
         let own = book.host().sheets()[0].name().text().to_string_lossy();
         let b = extra_sheet(&mut book, "My Birds");
         let id = add(&mut book, NameScope::Workbook, "Robins", "=2");
-        let cells = [1, 2, 3].map(|row| CellKey::new(b, row, 1).unwrap());
-        for (at, text) in cells.into_iter().zip([format!("={own}!Robins+Robins"), "='My Birds'!Robins".into(), "=LET(Robins,5,Robins)".into()]) {
-            entered(&mut book, at, &text);
+        let cells = [1, 2, 3, 4, 5].map(|row| CellKey::new(b, row, 1).unwrap());
+        let entries = [
+            format!("={own}!Robins+Robins"), "='My Birds'!robins*2".into(), "='heron-1.xlsx'!Robins".into(),
+            format!("=LET(robins,5,robins+{own}!Robins)"), format!("=\"{own}!Robins\""),
+        ];
+        for (at, text) in cells.into_iter().zip(&entries) {
+            entered(&mut book, at, text);
         }
+        let shown = |book: &HostSession| cells.map(|at| book.host().shown_formula(at).unwrap());
+        let values = |book: &HostSession| [0, 1, 2, 3].map(|at| current(book, cells[at]));
+        let held = [4., 4., 2., 7.].map(CalcValue::number);
+        assert_eq!(cell_formula(&book, cells[0]), "[0]!Robins+Robins");
+        assert_eq!(shown(&book)[0], "='heron-1.xlsx'!Robins+Robins");
+        assert_eq!(shown(&book)[1], "='heron-1.xlsx'!robins*2");
+        assert_eq!(shown(&book)[2], "='heron-1.xlsx'!Robins");
+        assert_eq!(shown(&book)[3], "=LET(robins,5,robins+'heron-1.xlsx'!Robins)");
+        assert_eq!(shown(&book)[4], entries[4]);
+        assert_eq!(values(&book), held);
+        // What a cell shows is an entry of the same formula.
+        let text = shown(&book)[0].clone();
+        entered(&mut book, cells[0], &text);
+        assert_eq!(cell_formula(&book, cells[0]), "[0]!Robins+Robins");
         for name in ["ROBINS", "Wrens"] {
             assert!(rename(&mut book, id, NameScope::Workbook, name).accepted());
-            let texts = cells.map(|at| cell_formula(&book, at));
-            assert_eq!(texts[0], format!("{own}!{name}+{name}"));
-            assert_eq!(texts[1], format!("'My Birds'!{name}"));
-            assert!(texts[2].contains("5,"), "{}", texts[2]);
+            assert_eq!(cell_formula(&book, cells[0]), format!("[0]!{name}+{name}"));
+            assert_eq!(cell_formula(&book, cells[1]), format!("[0]!{name}*2"));
+            assert_eq!(values(&book), held);
         }
-        // The worksheet has that name itself: written before it, it would be read.
-        add(&mut book, NameScope::Sheet(a), "Finches", "=3");
-        let result = rename(&mut book, id, NameScope::Workbook, "Finches");
-        assert!(result.accepted(), "{:?}", result.error);
-        assert_eq!(cell_formula(&book, cells[0]), "Finches+Finches");
-        assert_eq!(cell_formula(&book, cells[1]), "'My Birds'!Finches");
+        // A sheet that gets such a name takes only what has nothing before it.
+        for sheet in [a, b] {
+            add(&mut book, NameScope::Sheet(sheet), "Wrens", "=30");
+        }
+        assert_eq!(values(&book), [32., 4., 2., 7.].map(CalcValue::number));
+        entered(&mut book, cells[0], &format!("={own}!Wrens"));
+        assert_eq!(cell_formula(&book, cells[0]), format!("{own}!Wrens"));
+        // Another name for it holds it the same way.
+        add(&mut book, NameScope::Workbook, "Finches", "=3");
+        let alias = add(&mut book, NameScope::Workbook, "Alias", &format!("={own}!Finches"));
+        assert_eq!(book.host().name_node(alias).unwrap().definition().formula.trim_start_matches('='), "[0]!Finches");
+        let mut bytes = Vec::new();
+        book.save(&Default::default(), &mut bytes).unwrap();
+        let again = HostSession::open(std::sync::Arc::new(crate::MemorySource::new(bytes)), &Default::default(), Default::default()).unwrap();
+        assert_eq!(cell_formula(&again, cells[2]), "[0]!Wrens");
     }
 
     /// docs/reviews/codex/copied-local-name.md, beside it: a formula may write a name in another way that Excel takes as the same.
@@ -1973,7 +2001,8 @@ mod tests {
         let b = extra_sheet(&mut book, "Other");
         add(&mut book, NameScope::Workbook, "Æther", "=2");
         add(&mut book, NameScope::Workbook, "Nests", "=3");
-        entered(&mut book, CellKey::new(a, 1, 1).unwrap(), "=Aether");
+        add(&mut book, NameScope::Workbook, "Wrens", "=4");
+        entered(&mut book, CellKey::new(a, 1, 1).unwrap(), "=Aether+Other!Wrens");
         assert_eq!(crate::between_books::unused_names(book.host(), &[b]), ["Nests"]);
     }
 }

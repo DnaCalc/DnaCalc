@@ -676,13 +676,14 @@ fn folded(formula: &str) -> String {
     calc_fml::syntax::lex(formula).iter().map(fold).collect()
 }
 
-/// The words of a formula outside its texts and quoted sheet names, without what follows a `!`: its names among them.
+/// The words of a formula outside its texts and quoted sheet names, without what follows a `!`, other than
+/// the `[0]!` of the workbook's own names: its names among them.
 fn words(text: &str) -> Vec<String> {
     let mut words: Vec<String> = Vec::new();
     let mut quote = None;
     let mut qualified = false;
     let mut word = String::new();
-    for c in text.chars().chain(std::iter::once(' ')) {
+    for (at, c) in text.char_indices().chain(std::iter::once((text.len(), ' '))) {
         if let Some(end) = quote {
             if c == end {
                 quote = None;
@@ -697,7 +698,7 @@ fn words(text: &str) -> Vec<String> {
         if !whole.is_empty() && !qualified && c != '!' && !words.contains(&whole) {
             words.push(whole);
         }
-        qualified = c == '!';
+        qualified = c == '!' && !text[..at].ends_with("[0]");
         if matches!(c, '"' | '\'') {
             quote = Some(c);
         }

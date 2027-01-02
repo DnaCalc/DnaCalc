@@ -685,6 +685,10 @@ impl Walk<'_, '_> {
             SyntaxKind::QualifiedReferenceExpr | SyntaxKind::SheetSpan3DReferenceExpr => {
                 if node.kind() == SyntaxKind::QualifiedReferenceExpr {
                     self.number_external_book(node);
+                    // So is one after the workbook itself.
+                    if let Some(name) = crate::eval::own_workbook_name(node) {
+                        return Ok(self.name_shape(Some("[0]"), name.text()));
+                    }
                     if let Some((sheet, name)) = crate::reference::qualified_name(node)
                     {
                         // A sheet-qualified identifier is a cell or a defined name, never a bare

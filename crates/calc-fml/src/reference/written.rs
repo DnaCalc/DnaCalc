@@ -93,6 +93,71 @@ pub fn written_references(text: &str, sheet: &dyn Fn(&str) -> Option<String>) ->
     String::from_utf16(&units).ok()
 }
 
+/// The qualifier and the name of each name with one (`Sheet1!Rate`, `'Book 1.xlsx'!Rate`, `[0]!Rate`) in a formula.
+fn qualified_names(tree: &crate::syntax::SyntaxTree) -> Vec<(&Token, &Token)> {
+    let mut pending = vec![tree.root()];
+    let mut found = Vec::new();
+    while let Some(node) = pending.pop() {
+        pending.extend(node.child_nodes());
+        if node.kind() == SyntaxKind::QualifiedReferenceExpr
+            && let Some(SyntaxChild::Token(before)) = node.children().first()
+            && let Some(target) = node.child_nodes().next()
+            && target.kind() == SyntaxKind::IdentifierExpr
+            && let [SyntaxChild::Token(name)] = target.children()
+            && !notation::a1_cell(name.text())
+        {
+            found.push((before, name));
+        }
+    }
+    found.sort_by_key(|(before, _)| before.span().start);
+    found
+}
+
+/// The formula `text`, with its `=`, with each name of the workbook itself that is written after a sheet or the workbook
+/// as a file has it, `[0]!Rate`; `None` when it has none. `own` says so for the qualifier, without quotes, and the name.
+/// Excel writes `=Sheet1!Rate` so as it is entered, when the sheet has no such name and the workbook has
+/// (16.0.20729, set 32 of 2 January 2027).
+pub fn stored_workbook_names(text: &str, own: &dyn Fn(&str, &str) -> bool) -> Option<String> {
+    if !text.contains('!') {
+        return None;
+    }
+    let tree = crate::parse_formula(text);
+    if !tree.diagnostics().is_empty() {
+        return None;
+    }
+    let mut units: Vec<u16> = text.encode_utf16().collect();
+    let mut changed = false;
+    for (before, name) in qualified_names(&tree).into_iter().rev() {
+        if is_sheet_token(before) && own(&unquoted(before.text()), name.text()) {
+            units.splice(before.span().start..name.span().start, "[0]!".encode_utf16());
+            changed = true;
+        }
+    }
+    changed.then(|| String::from_utf16(&units).ok()).flatten()
+}
+
+/// The formula `text` with `file`, the name of its workbook, in place of the `[0]` before a name, as Excel shows it:
+/// `='heron-1.xlsx'!Rate`. `None` when it has none.
+pub fn shown_workbook_names(text: &str, file: &str) -> Option<String> {
+    if !text.contains("[0]!") {
+        return None;
+    }
+    let tree = crate::parse_formula(text);
+    let simple = file.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'))
+        && file.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+        && !notation::a1_cell(file);
+    let file = if simple { format!("{file}!") } else { format!("'{}'!", file.replace('\'', "''")) };
+    let mut units: Vec<u16> = text.encode_utf16().collect();
+    let mut changed = false;
+    for (before, name) in qualified_names(&tree).into_iter().rev() {
+        if matches!(before.text(), "[0]" | "[0]!") {
+            units.splice(before.span().start..name.span().start, file.encode_utf16());
+            changed = true;
+        }
+    }
+    changed.then(|| String::from_utf16(&units).ok()).flatten()
+}
+
 /// The formula `text`, with its `=`, with each range over every row as its columns and each over every column as its
 /// rows, `None` when it has none. Excel shows and saves `=ROWS(A1:A1048576)` as `=ROWS(A:A)` and `=COLUMNS(A1:XFD1)`
 /// as `=COLUMNS(1:1)`, but fills the former down as `#REF!`, so the stored text keeps its ends. With only one end

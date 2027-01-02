@@ -84,7 +84,7 @@ fn names_from<'d>(model: &'d ModelRoot, sheet: SheetId) -> impl Fn(Option<&str>,
 }
 
 /// The formula of the name that `text` means in a formula on `sheet`, `None` for a formula of the workbook: the sheet's own
-/// before the workbook's. After a sheet's name (`Sheet2!Rate`) it is that sheet's own before the workbook's. The names of
+/// before the workbook's. After a sheet's name (`Sheet2!Rate`) it is that sheet's own before the workbook's, after `[0]!` the workbook's first. The names of
 /// another workbook are not known. `changed` answers first, for names that an edit under way makes, changes or, with
 /// `Some(None)`, deletes.
 pub fn name_meant<'d>(
@@ -96,6 +96,8 @@ pub fn name_meant<'d>(
 ) -> Option<&'d str> {
     let own = match qualifier {
         None => sheet,
+        // The workbook itself (`[0]!Rate`): its own name comes first.
+        Some("[0]") => sheet,
         Some(name) if name.contains('[') => return None,
         Some(name) => model
             .sheets()
@@ -106,7 +108,9 @@ pub fn name_meant<'d>(
     let held = |scope| changed(scope, text).unwrap_or_else(|| {
         model.definitions().name_table().lookup(scope, text).map(|node| node.definition().formula.as_str())
     });
-    own.and_then(|sheet| held(NameScope::Sheet(sheet))).or_else(|| held(NameScope::Workbook))
+    let workbook = || held(NameScope::Workbook);
+    let first = if qualifier == Some("[0]") { workbook() } else { None };
+    first.or_else(|| own.and_then(|sheet| held(NameScope::Sheet(sheet)))).or_else(workbook)
 }
 
 /// [`file_form`] of a formula on `sheet` of `model`, with the names it means there and the workbook's links.
