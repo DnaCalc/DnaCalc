@@ -101,7 +101,8 @@ fn setup() -> (Rc<Host>, Rc<WorkbookAutomation>) {
     .unwrap();
     setup_session(session)
 }
-fn setup_session(session: HostSession) -> (Rc<Host>, Rc<WorkbookAutomation>) {
+fn setup_session(mut session: HostSession) -> (Rc<Host>, Rc<WorkbookAutomation>) {
+    session.record_intents();
     let host = Rc::new(Host {
         session: RefCell::new(session),
         enabled: Cell::new(true),

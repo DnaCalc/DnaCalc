@@ -110,8 +110,8 @@ fn one(scenario: &Scenario, options: &Options, out: &Path, time: Duration, sampl
         Ok(())
     });
     if let Err(why) = done {
-        picture(&mut program, out, scenario.name);
         ending.fault = Some(program.explain(why));
+        picture(&mut program, out, scenario.name);
     }
     drop(program);
     let _ = std::fs::copy(folder.join("program.log"), out.join(format!("{}.log", scenario.name)));

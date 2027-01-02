@@ -310,8 +310,7 @@ fn read_rules(session: Session, target: &Target, state: &mut State) -> Live<()> 
     };
     match session.read(watch) {
         Live::Ready(answer)
-            if answer.stamp.workbook == target.workbook
-                && answer.stamp.model == target.revision =>
+            if target.opens_on(answer.stamp) =>
         {
             state.set_choices(
                 RULES,
@@ -453,7 +452,7 @@ fn begin_edit(session: Session, state: &State) -> Result<(), String> {
     let Live::Ready(answer) = session.read(watch) else {
         return Err("The rules are still loading.".into());
     };
-    if answer.stamp.workbook != target.workbook || answer.stamp.model != target.revision {
+    if target.changed_by(answer.stamp) {
         return Err("The workbook changed. Reopen Conditional Formatting Rules Manager.".into());
     }
     let rule = answer

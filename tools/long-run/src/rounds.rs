@@ -384,25 +384,32 @@ fn com_client(program: &mut Program, _: u64) -> Result<()> {
     Ok(())
 }
 
+/// Whether the Add-ins window says `state` of the add-in of this run. A computer can have others.
+fn listed(name: &str, state: &str) -> String {
+    format!("document.querySelector('[data-add-in=\"{name}\"][data-state={state}]')")
+}
+
 const LOAD: &str = "[data-dnacalc=add-in-load]";
 
 /// The Add-ins window stays open: COM reaches the workbook behind it.
 fn addin_window(program: &mut Program) -> Result<()> {
     nothing(program)?;
     program.doing("opening the Add-ins window");
+    let name = program.addin.clone();
     let page = program.page()?;
     page.press("[data-command='file.page']")?;
     page.press("[data-dnacalc=file-page] [data-command='file.options']")?;
     page.press("[data-dnacalc=file-page] [data-command='classic.add-ins']")?;
-    page.until("the add-in in the Add-ins window", "document.querySelector('[data-add-in][data-state=Loaded]')", 90)
+    page.until("the add-in in the Add-ins window", &listed(&name, "Loaded"), 90)
 }
 
 fn load(program: &mut Program, loaded: bool) -> Result<()> {
     program.doing(if loaded { "loading an add-in" } else { "unloading an add-in" });
     let state = if loaded { "Loaded" } else { "NotLoaded" };
+    let name = program.addin.clone();
     let page = program.page()?;
     page.press(LOAD)?;
-    page.until(&format!("the add-in {state}"), &format!("document.querySelector('[data-add-in][data-state={state}]')"), 60)
+    page.until(&format!("the add-in {state}"), &listed(&name, state), 60)
 }
 
 fn native_addin(program: &mut Program, _: u64) -> Result<()> {
@@ -450,6 +457,8 @@ fn recalculation_of_rich(program: &mut Program, round: u64) -> Result<()> {
 
 fn typing_away(program: &mut Program, round: u64) -> Result<()> {
     program.call("Range", &program.range(&program.top("ActiveSheet")?, "C3")?, "ClearContents", vec![])?;
+    // As a person waits: a change from outside that arrives after the first key ends the edit.
+    program.page()?.until("C3 empty", "document.querySelector('[data-cell=C3]')?.textContent.trim() === ''", 20)?;
     typing(program, round)
 }
 

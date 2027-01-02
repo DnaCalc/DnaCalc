@@ -302,6 +302,15 @@ pub(crate) struct Step {
 }
 
 impl Step {
+    /// How many cells it keeps in memory, on both of its ways.
+    fn cells_kept(&self) -> usize {
+        let back = match &self.inverse {
+            Ok(Inverse::Edits(edits)) => edits.len(),
+            _ => 0,
+        };
+        1 + self.forward.len() + back + self.lost.len()
+    }
+
     /// Where the cell `at` went in the step.
     pub(crate) fn there(&self, at: CellKey) -> Option<CellKey> {
         let at = axis_edits(&self.forward).try_fold(at, |at, edit| calc_doc_model::moved_cell(edit, at))?;
@@ -925,12 +934,25 @@ pub(crate) fn inverse(
     Ok(Inverse::Edits(inverse))
 }
 
+/// How many steps, from the latest on, stay within both limits. The latest always does. `kept`: the cells of each.
+fn steps_that_fit(kept: impl Iterator<Item = usize>, limit: usize, cells: usize) -> usize {
+    let mut sum = 0usize;
+    kept.take(limit).enumerate()
+        .take_while(|(at, kept)| {
+            sum = sum.saturating_add(*kept);
+            *at == 0 || sum <= cells
+        })
+        .count()
+}
+
 /// The undo and redo stacks.
 #[derive(Clone, Debug)]
 pub(crate) struct History {
     undo: Vec<Step>,
     redo: Vec<Step>,
     limit: usize,
+    /// How many cells all undo steps may keep together ([`Step::cells_kept`]).
+    cells: usize,
     next_skin_id: u64,
     macro_writes: Option<MacroWrites>,
     /// How many steps were recorded, those that are gone included.
@@ -953,11 +975,12 @@ impl History {
         }
     }
 
-    pub(crate) fn new(limit: usize) -> History {
+    pub(crate) fn new(limit: usize, cells: usize) -> History {
         History {
             undo: Vec::new(),
             redo: Vec::new(),
             limit,
+            cells,
             next_skin_id: 1,
             macro_writes: None,
             recorded: 0,
@@ -993,7 +1016,7 @@ impl History {
     }
 
     /// Records a committed edit: it becomes the step an undo takes back, the oldest step is
-    /// dropped beyond the limit, and nothing is left to redo.
+    /// dropped beyond the limits, and nothing is left to redo.
     pub(crate) fn record(&mut self, mut step: Step) {
         if let Some(writes) = &mut self.macro_writes {
             writes.record(&step.forward);
@@ -1012,9 +1035,8 @@ impl History {
         }
         self.recorded += 1;
         self.undo.push(step);
-        if self.undo.len() > self.limit {
-            self.undo.remove(0);
-        }
+        let fits = steps_that_fit(self.undo.iter().map(Step::cells_kept).rev(), self.limit, self.cells);
+        self.undo.drain(..self.undo.len() - fits);
         self.redo.clear();
     }
 
@@ -1105,5 +1127,20 @@ impl History {
 
     pub(crate) fn redo_depth(&self) -> usize {
         self.redo.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::steps_that_fit;
+
+    /// dc-9v55h: a hundred steps of any size could fill the memory.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn undo_keeps_fewer_steps_when_they_are_large() {
+        let fit = |kept: &[usize]| steps_that_fit(kept.iter().copied(), 4, 100);
+        assert_eq!(fit(&[1; 9]), 4);
+        assert_eq!(fit(&[40, 40, 40, 1]), 2);
+        assert_eq!(fit(&[500, 1]), 1, "the latest can be undone whatever its size");
     }
 }

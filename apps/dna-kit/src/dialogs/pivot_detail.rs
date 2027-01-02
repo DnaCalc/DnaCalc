@@ -36,7 +36,7 @@ pub(super) static FAMILY: Family = Family {
     poll: |session, target, state| {
         let Some(watch) = session.local::<Reading>().0.get() else { return Live::Loading };
         match session.read(watch) {
-            Live::Ready(answer) if answer.stamp.model == target.revision => {
+            Live::Ready(answer) if target.opens_on(answer.stamp) => {
                 let fields = answer.body.map(|label| label.fields).unwrap_or_default();
                 if fields.is_empty() {
                     return Live::Refused(Refusal::Invalid { reason: "Select a row or column label of a PivotTable.".into() });

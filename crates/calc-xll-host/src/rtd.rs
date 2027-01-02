@@ -769,6 +769,29 @@ impl RtdClient {
     pub fn subscriptions(&self) -> usize {
         self.state.borrow().topics.len()
     }
+    /// Forgets the topics that were disconnected and that neither a formula's value (`read`) nor a native call rests on,
+    /// for the owner to retire each. Without this every topic that there ever was stays.
+    pub fn take_unread(&self, read: &dyn Fn(&TopicKey, RtdLease) -> bool) -> Vec<(TopicKey, RtdLease)> {
+        let Ok(mut state) = self.state.try_borrow_mut() else { return Vec::new() };
+        let state = &mut *state;
+        let held: BTreeSet<u64> = state.declarations.values().chain(&state.replacement_calls)
+            .flat_map(|call| call.inputs.iter().chain(&call.subscriptions))
+            .flat_map(|id| [Some(*id), state.renewed_inputs.get(id).copied()]).flatten()
+            .chain(state.updates.iter().map(|input| input.lease.0)).collect();
+        let over: Vec<u64> = state.topics.iter()
+            .filter(|(id, topic)| {
+                !topic.connected && topic.active_callers.is_empty() && !held.contains(id) && !read(&topic.key, RtdLease(**id))
+            })
+            .map(|(id, _)| *id).collect();
+        over.into_iter().filter_map(|id| {
+            let topic = state.topics.remove(&id)?;
+            if state.by_key.get(&topic.key) == Some(&id) {
+                state.by_key.remove(&topic.key);
+            }
+            state.initial_values.remove(&id);
+            Some((topic.key, RtdLease(id)))
+        }).collect()
+    }
     /// How many topics are connected to a server now (a retired topic held for a replacement counts).
     pub fn connected_topics(&self) -> usize {
         let state = self.state.borrow();
