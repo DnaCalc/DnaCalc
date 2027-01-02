@@ -164,16 +164,37 @@ fn reads_pair(function: &str) -> bool {
     function == "FREQUENCY" || super::fitting::paired_series(function)
 }
 
+pub(super) fn selects_result(function: &str) -> bool {
+    matches!(function, "IFS" | "SWITCH")
+}
+
+/// Put an empty cell in the result the condition actually selects. ISBLANK
+/// can distinguish a blank from zero before both look like zero on the sheet.
+fn selected_result(function: &str, rng: &mut Rng) -> Vec<Value> {
+    let first = rng.chance(0.5);
+    let blank = json!({"range": [[null]], "via": rng.pick(&["IFNA", "IFERROR"]), "check_blank": true});
+    let other = hex_f64(rng.gen_i64_inclusive(1, 100) as f64);
+    let (a, b) = if first { (blank, other) } else { (other, blank) };
+    if function == "IFS" {
+        vec![json!(first), a, json!(true), b]
+    } else {
+        vec![hex_f64(if first { 1.0 } else { 2.0 }), hex_f64(1.0), a, b]
+    }
+}
+
 /// Read a selected range before the worksheet can turn its blanks into zeros.
 /// The same cells also work in an ordinary question with `via` removed.
 pub fn reads_selected(function: &str) -> bool {
     matches!(function,
         "AVERAGE" | "COUNT" | "COUNTA" | "MAX" | "MIN" | "MEDIAN" | "PRODUCT" | "SUM" | "SUMSQ" |
         "STDEV.S" | "VAR.S" | "ISBLANK" | "COUNTBLANK" | "ROWS" | "COLUMNS" | "TOCOL" | "TOROW")
-        || reads_pair(function)
+        || reads_pair(function) || selects_result(function)
 }
 
 pub fn selected(function: &str, rng: &mut Rng) -> Vec<Value> {
+    if selects_result(function) {
+        return selected_result(function, rng);
+    }
     let paired = reads_pair(function);
     if paired && rng.chance(0.125) {
         // A fallback can pass a blank value where a direct reference would
@@ -284,6 +305,41 @@ mod tests {
                 assert!(visit::held_back(&case).is_none(), "{}", case.shown());
             }
             assert_eq!(both, [true, matches!(function, "FREQUENCY" | "CORREL")]);
+        }
+    }
+
+    #[test]
+    fn a_blank_check_stays_around_both_the_direct_and_the_selected_result() {
+        use crate::fuzz::smart::{excel, explore, make::{Maker, Taught}, visit};
+        let settings = excel::usual_settings();
+        let context = excel::invocation(&settings);
+        for function in ["IFS", "SWITCH"] {
+            let spec = DomainSpec::for_function(function).unwrap();
+            let taught = Taught::new();
+            let maker = Maker { spec: &spec, designed: &[], constants: Vec::new(), taught: &taught };
+            assert!(!maker.arms().iter().any(|arm| arm.starts_with("branch/")));
+            let mut explorer = explore::Explorer::new(maker, &context, 661);
+            let cases: Vec<_> = explorer.choose(128).into_iter()
+                .filter(|c| c.arm.starts_with("branch/")).map(|c| c.case).collect();
+            let answers = excel::ours(&cases, &settings);
+            let mut positions = [false; 2];
+            assert!(cases.len().is_multiple_of(2));
+            for (pair, results) in cases.chunks_exact(2).zip(answers.chunks_exact(2)) {
+                let at = pair[1].args.iter().position(|a| a.get("via").is_some()).unwrap();
+                positions[usize::from(at + 1 == pair[1].args.len())] = true;
+                assert!(pair[0].args[at].get("via").is_none());
+                assert_eq!(pair[0].alone().unwrap().0, pair[1].alone().unwrap().0);
+                for (case, result) in pair.iter().zip(results) {
+                    assert!(visit::held_back(case).is_none());
+                    assert!(case.alone().unwrap().1.starts_with(&format!("=ISBLANK({function}(")));
+                    assert_eq!(result["value"], explore::look(case, &context).answer);
+                }
+                assert_eq!(results[0]["value"], "logical:True");
+                if function == "IFS" {
+                    assert_eq!(results[1]["value"], "logical:False");
+                }
+            }
+            assert_eq!(positions, [true, true], "{function}");
         }
     }
 

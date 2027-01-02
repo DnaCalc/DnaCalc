@@ -117,7 +117,9 @@ impl Maker<'_> {
         out.extend(families.map(|(family, _)| format!("shape/{family}/{function}")));
         let designed = self.designed.iter().filter(|batch| call_of(batch, function).is_some());
         out.extend(designed.map(|batch| format!("designed/{}/{function}", batch.name.replace('/', "-"))));
-        if blocks::reads_selected(function) {
+        // Keep the ISBLANK checks in the paired everyday sample. Counting
+        // their outer call during exploration crowds out the selector itself.
+        if blocks::reads_selected(function) && !blocks::selects_result(function) {
             out.push(format!("branch/range/{function}"));
         }
         if blocks::reshape_settings(function).is_some() {

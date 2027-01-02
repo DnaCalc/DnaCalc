@@ -24,6 +24,7 @@ pub struct Case {
     /// an empty cell, `{"error"}`, `{"range": rows}`, or rows for an array.
     /// A named aggregate is stored as text in its function argument.
     /// A range may also say which branch passes it on, e.g. `"via":"IFNA"` for IFNA(#N/A,B1:B3).
+    /// `"check_blank":true` on a selected result puts ISBLANK around the call and its direct control.
     /// For a summary, `"total":true` on the first range puts SUM around the call.
     /// INDIRECT stores the target range and the separator between its endpoints in `join`.
     pub args: Vec<Value>,
@@ -122,7 +123,12 @@ impl Case {
     }
 
     pub fn has_branch(&self) -> bool {
-        self.args.iter().any(|arg| arg.get("via").is_some())
+        self.args.iter().any(|arg| arg.get("via").is_some()) || self.checks_blank()
+    }
+
+    fn checks_blank(&self) -> bool {
+        super::blocks::selects_result(&self.function)
+            && self.args.iter().any(|arg| arg.get("check_blank").and_then(Value::as_bool) == Some(true))
     }
 
     pub fn has_total(&self) -> bool {
@@ -238,6 +244,9 @@ impl Case {
         }
         if self.has_total() {
             return Ok(format!("=SUM({}({}))", self.function, parts.join(",")));
+        }
+        if self.checks_blank() {
+            return Ok(format!("=ISBLANK({}({}))", self.function, parts.join(",")));
         }
         Ok(format!("={}({})", self.function, parts.join(",")))
     }

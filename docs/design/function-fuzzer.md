@@ -111,6 +111,11 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    Other draws use up to twelve rows so a calculation can still have enough
    observations after skipping a blank.
 
+   IFS and SWITCH also get pairs in the everyday sample. The first result or
+   the last one returns a blank cell, either directly or through IFNA or IFERROR.
+   ISBLANK reads the result before it reaches the sheet. This tests the default
+   of SWITCH separately from a matched case.
+
    One draw in eight also tries a logical argument both ways on our side.
    If TRUE and FALSE give different values, the fuzzer can spend two places
    in the everyday sample on that argument. It leaves the argument out in
