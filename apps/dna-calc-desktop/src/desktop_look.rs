@@ -2,7 +2,7 @@
 //! theme in use is a folder with its colors in `colors.toml`, and a new theme takes the folder's place.
 //!
 //! The rules for reading the file are those of Omarchy's own reader (`bin/omarchy-theme-color`), older names included.
-use dna_strand::{Density, DesktopColors, DesktopLook, Rgb};
+use dna_strand::{Density, DesktopColors, DesktopLook, Rgb, relative_luminance};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -27,7 +27,7 @@ impl Theme {
     /// The theme in use, or `None` while its folder is being replaced or when it says too little.
     pub fn read(current: &Path) -> Option<Self> {
         let theme = current.join("theme");
-        let colors = colors(&std::fs::read_to_string(theme.join("colors.toml")).ok()?, theme.join("light.mode").exists())?;
+        let colors = colors(&std::fs::read_to_string(theme.join("colors.toml")).ok()?)?;
         let name = std::fs::read_to_string(current.join("theme.name")).map(|name| name.trim().to_owned()).unwrap_or_default();
         Some(Self { name, look: colors.look() })
     }
@@ -64,18 +64,15 @@ fn members(text: &str) -> BTreeMap<&str, &str> {
 }
 
 /// The colors a `colors.toml` gives. A theme needs a background and a foreground; what else it lacks follows from them.
-fn colors(text: &str, light_mark: bool) -> Option<DesktopColors> {
+///
+/// Whether the window is a dark one follows from the two as well, not from the theme's `mode`: Omarchy's Omiga Workbench
+/// calls itself light and has white text on blue.
+fn colors(text: &str) -> Option<DesktopColors> {
     let members = members(text);
     let first = |names: &[&str]| names.iter().find_map(|name| hex(members.get(name)?));
     let background = first(&["background", "bg", "color0"])?;
     let foreground = first(&["foreground", "fg", "color7"])?;
-    let mode = members.get("mode").or_else(|| members.get("theme_type")).copied();
-    let bright = u32::from(background.r) + u32::from(background.g) + u32::from(background.b) > 382;
-    let dark = match mode {
-        Some("light") => false,
-        Some(_) => true,
-        None => !(light_mark || bright),
-    };
+    let dark = relative_luminance(foreground) > relative_luminance(background);
     let half = |color: Rgb, share: u32| {
         let part = |part: u8| (u32::from(part) * share / 100) as u8;
         Rgb { r: part(color.r), g: part(color.g), b: part(color.b) }
@@ -106,8 +103,8 @@ mod tests {
     use super::*;
     use dna_strand::{SANCTIONED_PAIRS, contrast_ratio};
 
-    /// The colors of the themes that come with Omarchy 4 (basecamp/omarchy dae8afe, themes/*/colors.toml, MIT), one file
-    /// after another under a line with the theme's name.
+    /// The colors of the themes that come with Omarchy (omacom/omarchy 5d3f9ff, MIT), one after another under a line with
+    /// the theme's name. A theme kept in one `theme.toml` gives what Omarchy makes a `colors.toml` of.
     const SHIPPED: &str = include_str!("../tests/omarchy-themes.toml");
 
     fn shipped() -> impl Iterator<Item = (&'static str, &'static str)> {
@@ -118,7 +115,7 @@ mod tests {
     fn every_theme_that_omarchy_ships_is_readable() {
         let mut faults = Vec::new();
         for (name, text) in shipped() {
-            let colors = colors(text, false).unwrap_or_else(|| panic!("{name} has no colors"));
+            let colors = colors(text).unwrap_or_else(|| panic!("{name} has no colors"));
             let look = colors.look();
             assert_eq!(look.color("paper"), Some(colors.background), "{name}");
             let pairs = SANCTIONED_PAIRS.iter().filter(|pair| pair.theme == look.base).map(|pair| (pair.fg, pair.bg, pair.min_ratio));
@@ -135,19 +132,18 @@ mod tests {
                 }
             }
         }
-        assert_eq!(shipped().count(), 24);
+        assert_eq!(shipped().count(), 32);
         assert!(faults.is_empty(), "{}", faults.join("\n"));
     }
 
     #[test]
     fn older_themes_and_other_ways_of_writing_are_read() {
-        let old = colors("color0 = '#fafafa'\ncolor7 = \"#202020\" # ink\ncolor4 = #3264eb\n# accent = \"#ff0000\"\n", false).unwrap();
+        let old = colors("color0 = '#fafafa'\ncolor7 = \"#202020\" # ink\ncolor4 = #3264eb\n# accent = \"#ff0000\"\n").unwrap();
         assert!(!old.dark, "a bright background is a light theme");
         assert_eq!((old.accent, old.blue), (hex("#3264eb").unwrap(), hex("#3264eb").unwrap()));
-        assert!(!colors("mode = \"light\"\nbackground = \"#000000\"\nforeground = \"#ffffff\"", false).unwrap().dark);
-        assert!(!colors("background = \"#000000\"\nforeground = \"#ffffff\"", true).unwrap().dark);
-        assert_eq!(colors("accent = \"#ffffff\"", false), None);
-        assert_eq!(colors("background = \"rgb(0,0,0)\"\nforeground = \"#ffffff\"", false), None);
+        assert!(colors("mode = \"light\"\nbackground = \"#0055aa\"\nforeground = \"#ffffff\"").unwrap().dark, "white text");
+        assert_eq!(colors("accent = \"#ffffff\""), None);
+        assert_eq!(colors("background = \"rgb(0,0,0)\"\nforeground = \"#ffffff\""), None);
     }
 
     #[test]
