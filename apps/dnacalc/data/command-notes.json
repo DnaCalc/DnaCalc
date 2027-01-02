@@ -1,5 +1,8 @@
 {
   "add-in.press": "Uses a control that an add-in put on the ribbon. The arguments name the control, and what was chosen or typed.",
+  "agent.connect": "Lets the person's own agent program in to this workbook. Only the person can do this, and the card of the star in the title bar says what the agent may read.",
+  "agent.disconnect": "Shuts the way in for the person's agent program.",
+  "agent.icon": "Shows the star in the title bar that says whether an agent can come in, or hides it with the argument false. While one can come in, it shows all the same.",
   "app.apply-inputs": "Enters every drafted input of the page into the workbook.",
   "app.close-print": "Closes the report's print preview.",
   "app.commit-input": "Enters the draft of the page input named in the argument into its cell.",

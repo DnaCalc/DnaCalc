@@ -39,6 +39,9 @@
   "catalogue": "dna.catalogue/1",
   "commands": [
     {"args":{},"does":"Uses a control that an add-in put on the ribbon. The arguments name the control, and what was chosen or typed.","enabled_when":"mode:ready","id":"add-in.press","label":"Use an add-in's control"},
+    {"args":null,"does":"Lets the person's own agent program in to this workbook. Only the person can do this, and the card of the star in the title bar says what the agent may read.","id":"agent.connect","label":"Connect your agent"},
+    {"args":null,"does":"Shuts the way in for the person's agent program.","id":"agent.disconnect","label":"Disconnect your agent"},
+    {"args":{"type":"boolean"},"does":"Shows the star in the title bar that says whether an agent can come in, or hides it with the argument false. While one can come in, it shows all the same.","id":"agent.icon","label":"Show the agent icon"},
     {"args":null,"does":"Enters every drafted input of the page into the workbook.","enabled_when":"view:app && writable","id":"app.apply-inputs","label":"Apply inputs"},
     {"args":null,"does":"Closes the report's print preview.","enabled_when":"view:app","id":"app.close-print","label":"Close print options"},
     {"args":{},"does":"Enters the draft of the page input named in the argument into its cell.","enabled_when":"view:app && writable","id":"app.commit-input","label":"Apply this input"},
@@ -1141,7 +1144,7 @@
     {"args":null,"chords":[{"chord":"3","layer":"view","when":"block:what-if"}],"does":"Goes to the question of What-if that finds the input value for a target.","enabled_when":"block:what-if","id":"what-if.takes","label":"What does it take?"},
     {"args":null,"chords":[{"chord":"Alt+Shift+F11","layer":"view","when":"!editing && !mode:key-tips"}],"does":"Opens the Workshop over the window: what the person writes macros, .NET, Python, Java and JavaScript add-ins in, and their projects.","enabled_when":"!editing && !mode:key-tips","id":"workshop.open","label":"Workshop: editors for macros, Python and add-in projects"}
   ],
-  "contract": "1.124",
+  "contract": "1.125",
   "examples": [
     {"file":"examples/calm-review.dnaskin.json","schema":"dna.skin/1"},
     {"file":"examples/classic-and-app.dnaarrangement.json","schema":"dna.arrangement/1"},

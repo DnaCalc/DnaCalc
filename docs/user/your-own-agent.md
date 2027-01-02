@@ -1,35 +1,76 @@
 # Your own agent in a workbook
 
 DNA Calc calls no AI service. If you run an agent program of your own, you can let it in to the workbook you have
-open. It can read the workbook, talk with you in the chat and propose changes. You accept or dismiss each proposal.
+open. It can propose changes, and you accept or dismiss each one. You choose how much of the workbook it may read, and at
+first that is nothing.
 
 This works in the app for Windows and for Linux, and when DNA Calc runs on your computer with `dnacalc serve`. The page on the website
 has no way in for a program.
 
+## The star in the title bar
+
+The small star at the right end of the title bar tells you how things stand. Point at it, or press it, to open its card.
+
+| The star | What it means |
+|---|---|
+| A grey outline | No agent can reach this workbook |
+| An amber outline | You let an agent in. It can propose changes and can't read the workbook |
+| Filled with amber | The agent can read what you chose on the card |
+
+**Hide this icon** on the card takes the star away for good. It comes back while an agent is let in, and with **Show the agent icon** in the
+search box (Alt+Q).
+
+## Choose what it may read
+
+| On the card | What the agent gets |
+|---|---|
+| **Build only** | No cells, no results, no errors. It proposes, you look, and you tell it what you see. You can let it know the names of sheets, tables and columns |
+| **Chosen sheets** | The sheets you tick, and the results on them. Of other sheets it learns nothing, also not through a formula |
+| **Whole workbook** | Everything, hidden sheets and the code of macros too |
+
+**Let it call add-in functions and macros** is a separate choice, for when it tries values: such a call can be slow, cost money or reach another
+computer. You can change all of this at any moment, and it holds at once. **What it received** lists what has gone to the agent.
+
+What the agent reads goes where its own program sends it, often to an AI service. What you write to it goes there too, also with Build only.
+And an agent program that may use your files or look at your screen can see the workbook that way: this card decides only about this connection.
+
 ## Connect it
 
-1. Start the app, or start `dnacalc serve` and open the address it prints.
-2. Make an Agentic view: Manage views in the view menu, then a new view from Agentic. Any view with the Chat part works too.
-3. Press **Connect your agent** above the chat. An address appears, such as `http://127.0.0.1:8123/agent/…`.
-4. With Claude Code, press **Copy** beside the first box and paste the three lines in a terminal. They look like this. The first
-   takes away the connection of last time, the second makes the new one, and the third starts Claude Code with a first request:
+**Once, for every workbook.** Add DNA Calc to your agent program as a local MCP server. MCP is the common way in which agent programs connect
+to other programs. The server is the command `dnacalc mcp`, which is part of DNA Calc:
 
-   ```sh
-   claude mcp remove dnacalc
-   claude mcp add --transport http dnacalc "<the address>"
-   claude "Work with me in the workbook I have open in DNA Calc. Look at it, then wait for my messages in its chat."
-   ```
+| Program | How to add it |
+|---|---|
+| Claude Code | `claude mcp add dnacalc -- dnacalc mcp` |
+| Codex | `codex mcp add dnacalc -- dnacalc mcp` |
+| Claude Desktop | Settings, Developer, Edit Config. Add the lines below, with the whole path of `dnacalc` on your computer, and start Claude Desktop again |
 
-   With another agent program, copy the address and add it there as an MCP server over HTTP. Then tell the agent, in its own window,
-   to work with the workbook and wait for your messages. MCP is the common way in which agent programs connect to other programs. For example:
+```json
+{ "mcpServers": { "dnacalc": { "command": "dnacalc", "args": ["mcp"] } } }
+```
 
-   | Program | How to add the address |
-   |---|---|
-   | Codex | `codex mcp add dnacalc --url "<the address>"` |
-   | Gemini CLI | `gemini mcp add --transport http dnacalc "<the address>"` |
-   | Any other | Its settings for MCP servers: kind HTTP, name `dnacalc`, and the address |
+Then, each time you want the agent in a workbook, press the star in DNA Calc and choose **Connect your agent**. The agent finds the workbook
+by itself. When you connected several workbooks, it works with the last one.
 
-From then on you can write in the workbook's chat. The address is new each time you connect.
+**Or by an address, for one workbook.** When you press **Connect your agent**, the card also offers three lines that start Claude Code with this workbook, and
+an address for other programs. They need no setting up. The first line takes away the connection of last time, the second makes the new one, and the third starts Claude Code:
+
+```sh
+claude mcp remove dnacalc
+claude mcp add --transport http dnacalc "<the address>"
+claude "Work with me in the workbook I have open in DNA Calc. Look at it, then wait for my messages in its chat."
+```
+
+The address is new each time you connect.
+
+## Talk with it
+
+You can talk in the agent's own window. Or make an Agentic view (Manage views in the view menu, then a new view from Agentic), which has a chat beside the
+workbook, and ask the agent to wait for your messages there.
+
+Programs that can show pages, such as Claude Desktop, ChatGPT and Visual Studio Code, also show what you ask about in the conversation: results, a
+table, a chart, or values you can change to see what follows. DNA Calc works out the results, with the workbook's own formulas. Nothing you try there changes the
+workbook. **Propose to the workbook** puts your values in front of you in DNA Calc, where you accept them.
 
 The connection also brings ready-made requests, such as "Explain this workbook" and "Look for mistakes". Claude Code lists them when you
 type `/mcp__dnacalc`. [What an agent can use](agents.md) names them all, and what your agent can do besides this connection: change
@@ -42,16 +83,18 @@ to the agent: `accept`, `dismiss`, `undo` and `go to B5`.
 
 | Tool | What it does |
 |---|---|
-| `look_at_workbook` | Sheets and their used ranges, names, your selection, and waiting proposals |
-| `read_cells` | What was entered in a range and what it shows |
+| `look_at_workbook` | What you let it see, the add-ins, and of what it may see: sheets, tables, names, your selection and waiting proposals |
+| `read_cells` | What was entered in a range, what it shows, and the exact number |
+| `find_functions` | The functions of your add-ins and of the workbook, with their descriptions and where the workbook uses them |
+| `try_values` | What cells would show with other values, or what a formula gives. It writes nothing |
+| `show_page` | Shows cells you let it read as a page in the agent's own window, where it can show pages |
 | `read_macros` | The workbook's VBA modules and their code. A project locked for viewing stays closed |
 | `propose_changes` | Puts entries, cleared cells, number formats, names or a new sheet in front of you as one proposal |
 | `say` | Writes in the chat |
 | `wait_for_message` | Waits for what you write and what you decide |
 
 - It cannot write a cell, change or run a macro, save, open another file or change a setting.
-- It can read every sheet of the workbook, hidden ones too, and the code of its macros. What it reads goes where your agent program sends it, often
-  to an AI service. Connect it only to a workbook that may go there.
+- It reads what you chose on the card and nothing more.
 - The address works on your computer only, for this workbook only. Anyone who has it can do what the table says, so
   keep it to yourself. It ends when you press **Disconnect**, open another workbook in the window, or close
   DNA Calc.

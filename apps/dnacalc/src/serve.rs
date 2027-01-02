@@ -870,7 +870,12 @@ impl Owner {
         skin.host().set_wall_clock(|| Some(crate::session::clock_now()));
         skin.host().set_function_info_reader(calc_addin_host::function_info_beside);
         let agents = self.agents.clone();
-        skin.host().offer_agent_door(Rc::new(move || Ok(format!("{agents}{}", secret()?))));
+        skin.host().offer_agent_door(Rc::new(move || {
+            let address = format!("{agents}{}", secret()?);
+            // So that `dnacalc mcp` finds it. Without that the person can still give the address to their agent.
+            let _ = calc_platform_desktop::doors::announce(&calc_platform_desktop::doors::place(), &address);
+            Ok(address)
+        }));
         let functions = self.vba.functions(&self.addins.functions())?;
         if functions.names().next().is_some() {
             skin.host().set_external_functions(functions)?;
