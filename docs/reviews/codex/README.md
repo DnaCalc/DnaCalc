@@ -8,6 +8,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | State | What goes wrong | Reproduced on |
 |---|---|---|
+| Open | [Copy Sheet replaces the local definition of `Æther`](copied-local-name.md) when `Aether` refers to the source sheet. Editing the copy saves 94 instead of 58 even when the initial totals agree | DNA Calc c8f390707 |
 | Repaired [b8e43959d][second] | [Renaming a tab and naming it back rewrites a formula](two-site-tabs.md). With `Kır` and `Kir` the sum becomes 22 instead of 40. [Copying and deleting `Kır`](two-site-tabs.md#copying-and-deleting-the-other-sheet-leaves-two-wrong-formulas) saves 1 and 8 instead of two 54s | DNA Calc 601581c5e |
 | Repaired [b8e43959d][second] | [Calculate Sheet can displace the only Calculate Now](calculate-other-sheet.md). The other sheet still shows 40 instead of 52 after both runs finish. Paste Values saves 40 | DNA Calc b75e48f14 |
 | Open follow-up to [b8e43959d][second] | [F9 substitutes 47 for 11](selected-name.md#f9-reads-47-instead-of-the-local-11) in `LET(été,11,ÉTÉ)`. The original case with `birds` now refuses the substitution | DNA Calc 9433c0ba3 |
@@ -196,6 +197,7 @@ Ordered by impact. CalcForms findings live here. The [CalcVBA index](https://git
 
 | Question | What we checked |
 |---|---|
+| Can matching totals hide a changed name? | [Lean](cases/CopiedName.lean) proves when the first edit exposes an overwritten definition. In [512 copies](copied-local-name.md), 192 saved the wrong total after the edit. Half of those had looked right at first. |
 | Can a formula name the right tab and read the wrong one? | [Lean](cases/TabLookup.lean) predicted which count a first-match lookup would read in [288 trials](two-site-tabs.md). The explicit sum doubled one count in 900 states before the [repair][second] and none after it. |
 | Can a chart save old results after calculation finishes? | [ChartExtent](cases/ChartExtent.tla) matched all 517 [save histories](shortened-chart-counts.md). The file kept 173 stale series before the [repair][second] and none after it. |
 | Can F9 use a name outside the call? | [Lean](cases/SelectedName.lean) identified 60 selections that depended on a parameter in 744 trials. After the [repair][second] F9 refused those 60 and the other 684 kept their answers. [Changing case in `été`](selected-name.md#f9-reads-47-instead-of-the-local-11) can still change the value. |
@@ -230,9 +232,9 @@ All three cases passed on January 1 after the repairs to [SCAN](https://github.c
 
 The named OFFSET and linked table recordings answer part of each question. Of the five older questions at the end, only the trend question still awaits Excel in [master's register](../findings.tsv). The other four have repairs listed there and have not been independently rerun this round.
 
-- [Can Kir and Kır be separate worksheets?](excel-questions/two-site-tabs.md)
-- [Does F9 evaluate a name that depends on a LAMBDA parameter?](excel-questions/selected-name.md)
-- [Does Function Arguments quote a subtraction or a defined name when A1 shows #NAME?](excel-questions/previewed-argument.md)
+- [Does Copy Sheet keep the local `Æther` when the workbook defines `Aether`?](excel-questions/copied-local-name.md)
+- [Does F9 keep the local name when `été` becomes `ÉTÉ`?](excel-questions/selected-name.md#does-f9-keep-the-local-name-when-its-case-changes)
+- [Does Function Arguments recognize `STRASSE` as `Straße`?](excel-questions/previewed-argument.md#does-the-dialog-recognize-strasse-as-straße)
 - [Can a sheet command displace a workbook calculation?](excel-questions/calculate-both-copies.md#can-a-sheet-command-displace-a-workbook-calculation)
 - [Do two open copies advance equally on consecutive F9 presses?](excel-questions/calculate-both-copies.md)
 - [Does a sheet-local name in OFFSET behave like a workbook name after Cut and reopening?](excel-questions/cut-named-offset.md#does-a-sheet-local-name-behave-the-same-way)
@@ -245,6 +247,9 @@ The named OFFSET and linked table recordings answer part of each question. Of th
 
 ## Answered by Excel
 
+- [Excel accepts `Kir` and `Kır` as separate worksheets](excel-questions/two-site-tabs.md) and keeps the references separate after saving.
+- [F9 substitutes `#NAME?` for LET and LAMBDA names](excel-questions/selected-name.md) in the recorded formulas. DNA Calc gives a known value or explains why it cannot.
+- [Function Arguments left references unquoted in COUNT](excel-questions/previewed-argument.md), but quoted them in UPPER and the second box of IF when they gave `#NAME?`. DNA Calc aims to keep references in all three.
 - [TRIMRANGE with two trim choices](excel-questions/trimrange-spill.md) gives two errors on the sheet. The same expression inside SUM gives 11, as in DNA Calc.
 - [After a name edit, H2 updates at the first F9](excel-questions/linked-trial.md#what-if-the-direct-change-is-to-a-name). The neighboring G2 can wait until the second F9 in Excel. DNA Calc deliberately updates both columns together in these cases.
 - [A named range in OFFSET supplies the offset in the caller's row](excel-questions/cut-named-offset.md). Cutting to the same row on another sheet keeps the sum. An array constant gives a different result.

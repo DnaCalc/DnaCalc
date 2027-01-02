@@ -4028,3 +4028,44 @@ fn surviving_site() {
         assert_eq!(live, expected);
     }
 }
+
+// A sheet-local constant must survive a copy even when another spelling resolves to it.
+#[test]
+fn copied_local_name() {
+    for (global, refers_to) in [("Æther", "=Sheet1!$A$1"), ("Aether", "=11"), ("Aether", "=Sheet1!$A$1")] {
+        let (host, sheet) = blank();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&host, &port);
+        let put = |s: Sheet, col, text: &str| Change::Model(ModelChange::Enter {
+            at: Key(s.0, s.1, 1, col), text: text.into(), over: false,
+        });
+        let define = |scope, name: &str, formula: &str| Change::Model(ModelChange::Name {
+            scope, change: NameChange::Define { name: name.into(), formula: formula.into(), comment: None },
+        });
+        edit(vec![put(sheet, 1, "11")]).unwrap();
+        edit(vec![define(NameScope::Workbook, global, refers_to)]).unwrap();
+        edit(vec![define(NameScope::Sheet(sheet), "Æther", "=29")]).unwrap();
+        edit(vec![put(sheet, 2, "=Æther")]).unwrap();
+        let read = |h: &SkinHost, i: usize| h.read_session(|b| {
+            let at = CellKey::new(b.host().sheets()[i].id(), 1, 2).unwrap();
+            assert_eq!(b.host().shown_formula(at).as_deref(), Some("=Æther"));
+            calculated(b, at)
+        }).unwrap();
+        assert_eq!(read(&host, 0), 29.);
+        edit(vec![Change::Model(ModelChange::CopySheet { sheet, before: None })]).unwrap();
+        let copied = read(&host, 1);
+        let copy = host.read_session(|b| Sheet::of(b.host().sheets()[1].id())).unwrap();
+        edit(vec![put(copy, 1, "47")]).unwrap();
+        let edited = read(&host, 1);
+        let run = |op| { port.run(op).unwrap(); while host.advance() {} };
+        run(Operation::Undo);
+        assert_eq!(read(&host, 1), copied);
+        run(Operation::Redo);
+        assert_eq!(read(&host, 1), edited);
+        let back = reopen_survey(&host);
+        assert_eq!(read(&back, 0), 29.);
+        let reopened = read(&back, 1);
+        println!("Workbook {global} {refers_to}: copied {copied}, edited {edited}, reopened {reopened}");
+        assert_eq!([copied, edited, reopened], [29.; 3]);
+    }
+}
