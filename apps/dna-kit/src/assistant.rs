@@ -453,12 +453,7 @@ fn answer(session: Session, conversation: Conversation, agent: &AgentChat, text:
 fn chat(session: Session, label: String) -> impl IntoView {
     let conversation = Conversation::of(session);
     let draft = RwSignal::new(String::new());
-    let following = session.following_with_budget::<query::AgentChatOf>(BUDGET);
-    let agent = Memo::new(move |before: Option<&AgentChat>| match following.at(Some(query::AgentChatOf {})) {
-        Live::Ready(answer) => answer.body,
-        Live::Refused(_) => AgentChat::default(),
-        _ => before.cloned().unwrap_or_default(),
-    });
+    let agent = crate::agent_mark::following(session);
     Effect::new(move |_| agent.with(|agent| conversation.hear(agent)));
     let say = move |text: String| {
         draft.set(String::new());
@@ -552,10 +547,31 @@ fn to_copy(name: &'static str, label: &'static str, text: String, rows: u32) -> 
     }
 }
 
+/// What a person gives their agent program to find this workbook, until it is there.
+pub(crate) fn ways_in(agent: Memo<AgentChat>) -> impl IntoView {
+    let waiting = Memo::new(move |_| agent.with(|agent| match &agent.door {
+        AgentDoor::Open { address } if agent.agent.is_none() => Some(address.clone()),
+        _ => None,
+    }));
+    move || waiting.get().map(|address| view! {
+        <div class="dna-agent-door">
+            <small>"With Claude Code, paste this in a terminal. The last line starts it:"</small>
+            {to_copy("agent-command", "Lines that connect Claude Code", claude_code(&address), 3)}
+            <small>"With another agent program, add this address as an MCP server over HTTP:"</small>
+            {to_copy("agent-address", "Address for your agent", address, 1)}
+        </div>
+    })
+}
+
 /// Lets the person's own agent in to this workbook, and says whether it is there.
 fn door(session: Session, agent: Memo<AgentChat>) -> impl IntoView {
     let admit = move |admit: bool| session.operate(Operation::AdmitAgent { admit }, None);
-    let open = Memo::new(move |_| agent.with(|agent| agent.door.clone()));
+    // Only what kind of door it is, so that an open list of sheets stays open while the agent works.
+    let open = Memo::new(move |_| agent.with(|agent| match agent.door {
+        AgentDoor::Unavailable => None,
+        AgentDoor::Closed => Some(false),
+        AgentDoor::Open { .. } => Some(true),
+    }));
     let presence = move || agent.with(|agent| match &agent.agent {
         None => "Waiting for your agent.".to_owned(),
         Some(name) if agent.listening => format!("{name} is connected and listening."),
@@ -564,21 +580,17 @@ fn door(session: Session, agent: Memo<AgentChat>) -> impl IntoView {
     view! {
         <div class="dna-agent-door" data-dnacalc="agent-door">
             {move || match open.get() {
-                AgentDoor::Unavailable => view! {
+                None => view! {
                     <small>"Your own agent can join in the Windows app, or when DNA Calc runs on your computer with "<code>"dnacalc serve"</code>"."</small>
                 }.into_any(),
-                AgentDoor::Closed => view! {
+                Some(false) => view! {
                     <button type="button" data-dnacalc="agent-connect" on:click=move |_| admit(true)>"Connect your agent"</button>
-                    <small>"It can read this whole workbook, its macros too, and offer changes. You accept each one."</small>
+                    <small>"It can propose changes, and you accept each one. It reads only what you allow."</small>
                 }.into_any(),
-                AgentDoor::Open { address } => view! {
+                Some(true) => view! {
                     <p role="status" data-dnacalc="agent-presence">{presence}</p>
-                    <Show when=move || agent.with(|agent| agent.agent.is_none())>
-                        <small>"With Claude Code, paste this in a terminal. The last line starts it:"</small>
-                        {to_copy("agent-command", "Lines that connect Claude Code", claude_code(&address), 3)}
-                        <small>"With another agent program, add this address as an MCP server over HTTP:"</small>
-                        {to_copy("agent-address", "Address for your agent", address.clone(), 1)}
-                    </Show>
+                    {ways_in(agent)}
+                    <details><summary>"What it may read"</summary>{crate::agent_mark::rules(session, agent)}</details>
                     <button type="button" data-dnacalc="agent-disconnect" on:click=move |_| admit(false)>"Disconnect"</button>
                 }.into_any(),
             }}

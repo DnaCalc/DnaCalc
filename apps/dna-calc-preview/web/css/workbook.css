@@ -75,7 +75,7 @@
 .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item::before, .dna-book-go::before { content: ""; display: inline-block; inline-size: 1rem; block-size: 1rem; vertical-align: -0.15rem; background: currentColor; }
 .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item::before { margin-inline-end: var(--dna-gap-2); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4'%3E%3Crect x='2' y='2.5' width='12' height='11' rx='1.5'/%3E%3Cpath d='M2 6h12M7 6v7.5'/%3E%3C/svg%3E") center / contain no-repeat; }
 .dna-book-go::before { mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='4.5'/%3E%3Cpath d='M10.5 10.5 14 14'/%3E%3C/svg%3E") center / contain no-repeat; }
-.dna-book-agent { flex: none; inline-size: 2rem; }
+.dna-book-agent { flex: none; align-self: stretch; inline-size: 2rem; }
 @media (max-width: 60rem) { .dna-book-go kbd { display: none; } }
 @media (max-width: 40rem) { .dna-book-program { display: none; } }
 @media (max-width: 48rem) {
@@ -1890,6 +1890,23 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
 .dna-notice-card label { display: flex; align-items: baseline; gap: 6px; }
 .dna-notice-card label input { margin: 0; flex: none; }
 .dna-notice-hide { padding-block-start: 8px; border-block-start: 1px solid var(--dna-line); }
+/* The one AI icon at the end of the title bar: an outline, amber while an agent can come in, filled once it may read (dna-kit's agent_mark.rs). */
+.dna-agent-icon { position: relative; block-size: 100%; }
+.dna-workbook .dna-agent-icon > button:is(*, :hover, :focus-visible, :active) { display: grid; place-items: center; box-sizing: border-box; inline-size: 2rem; block-size: 100%; min-inline-size: 0; min-block-size: 0; padding: 0; border: 0; background: none; color: inherit; }
+.dna-workbook .dna-agent-icon > button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+.dna-agent-icon svg { inline-size: 18px; block-size: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.dna-agent-icon[data-state=none] svg { opacity: 0.65; }
+.dna-agent-icon:is([data-state=connected], [data-state=reads]) svg { stroke: var(--dna-amber); }
+.dna-agent-icon[data-state=reads] svg { fill: var(--dna-amber); }
+.dna-agent-card { inset-inline: auto 0; inset-block-start: 100%; inline-size: 340px; max-inline-size: calc(100vw - 12px); max-block-size: calc(100vh - 60px); overflow-y: auto; text-align: start; white-space: normal; }
+.dna-agent-card .dna-agent-trust { padding-block-start: 8px; border-block-start: 1px solid var(--dna-line); color: var(--dna-ink-2); }
+.dna-agent-card ol { margin: 4px 0 0; padding-inline-start: 24px; max-block-size: 30vh; overflow-y: auto; overflow-wrap: anywhere; }
+.dna-agent-rules { display: grid; gap: 6px; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.dna-agent-rules legend { padding: 0 0 4px; font-weight: 600; }
+.dna-agent-rules label { display: flex; align-items: baseline; gap: 6px; }
+.dna-agent-rules label input { flex: none; margin: 0; }
+.dna-agent-more { margin-inline-start: 20px; }
+.dna-agent-sheets { display: grid; gap: 4px; max-block-size: 9rem; overflow-y: auto; }
 /* At the end of the status bar, so its card opens upwards. */
 .dna-steps-card { position: relative; place-self: center end; inline-size: 14px; block-size: 14px; margin: 6px; }
 .dna-steps-card .dna-notice-card { inset-block: auto calc(100% + 2px); inset-inline: auto 0; max-inline-size: calc(100vw - 12px); }
