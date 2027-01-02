@@ -1,5 +1,15 @@
 # How to catch a difference that two paths share
 
+## Fifth look back, 2027-01-02 00:36 UTC
+
+**Keep reopening before a command that reads saved settings.** In the January 1 rounds at 09:49, 10:19 and 10:49, the extra 376 runs took 16.84 seconds, against 12.83 for the originals, excluding common setup. Reopening only at the end missed [32 changed subtotals and 32 extra refusals](saved-filter-range.md). The appended subtotal trials added nothing. The [comma in a custom list](saved-site-order.md) also changed the order, but Windows Excel did the same. That leaves one confirmed fault in three groups.
+
+**Check what finished, not just whether work stopped.** The [eight rounds from 20:19 through 23:49](STATE.md#resume-here) took 159 minutes 40 seconds from scheduled starts to checkpoints, including builds and counting the combined 21:49 and 22:19 work once. They found four new faults: [unequal calculation counts](calculate-both-copies.md), [a skipped workbook](calculate-other-sheet.md), [arguments saved as text](previewed-argument.md) and [a substituted name](selected-name.md). They also extended the [linked table case](linked-trial.md#changing-a-name-still-saves-30). The first and the linked table now pass the repair checks. In the second, calculation reaches idle but a sum stays at 40 instead of 52.
+
+**Check old charts as well as new ones.** The repair for a [new chart](saved-chart-counts.md) passed. A [reopened chart](shortened-chart-counts.md) kept both old points after the list shrank. In a scratch copy I changed just the first saved 11 to 12 in memory. The XML check rejected the change. All 480 unaltered files matched the predictions, including the stale series.
+
+**Next trial.** After reopening, change an input and put its opening value back. Compare saving then with saving after also changing an unrelated cell. In the chart trials the first path could keep the entire file unchanged. Try three other groups, measure the extra time and retain the comparison only if it exposes a fault or rules out a false alarm missed by a single save.
+
 ## Fourth look back, 2027-01-01 09:48 UTC
 
 **Compare the choices with what the sheet actually shows.** In [13 rounds on December 31](STATE.md#resume-here), 00:49 through 06:49, the 32 minutes on sparklines and filter choices found three faults. The other 90 active minutes found no separate fault but extended the recorded spill, iteration and SCAN differences. All six reports have repairs that passed their independent examples today. The new register also answered two open questions: a hidden total follows a moved input and the last fraction of a second can belong to tomorrow. The first check initially looked in A6 for the comparison formula. Showing totals now pushes it to A7. The saved formula and its result confirmed the move.
