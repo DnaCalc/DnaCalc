@@ -1,3 +1,4 @@
+. "$PSScriptRoot/isolated.ps1"
 # A1 is the change that reaches all results. C holds the input cells
 # that Excel's What-If Analysis data tables temporarily substitute.
 $TrialStacks='stack','separate','plain','plain-separate','quiet','touch','link'
@@ -30,6 +31,7 @@ function Get-ActiveTables($Shape,$Tables){
 }
 
 function Test-TrialSize($Shape,$N,$M){
+    if($Shape -clike 'isolated-*'){Test-IsolatedSize $Shape $N $M;return}
     $depth=Get-TrialDepth $Shape
     $Shape=Get-TrialLayout $Shape
     if((Get-ActiveTables $Shape $M) -gt $M -or [long]$depth*$N -gt 65536 -or $N -lt 4 -or $N -gt 4096 -or $M -lt 1 -or $M -gt 2048 -or

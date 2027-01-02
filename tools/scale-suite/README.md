@@ -27,6 +27,7 @@ See the measurements and reproduction commands for
 [matching text with SEARCH and FIND](TEXTSCAN.md),
 [extracting delimited fields](DELIMITER.md),
 [What-If Analysis data tables](TRIALS.md),
+[formula checks away from What-If tables](ISOLATED.md),
 [structured references in Excel tables](RECORDS.md),
 [extracting characters from shared text](EXTRACT.md),
 [concatenating text with ampersands](JOIN.md),
@@ -1473,6 +1474,44 @@ Use N from 4 to 4,096 and M from 1 to 2,048. M must divide N for
 stacks and grids. For stacks keep N × M at most 262,144.
 Limit grids to 512 columns and N × H to 65,536.
 For the extra formulas in G keep N × M at most 131,072.
+
+## Formula checks away from What-If tables
+
+[Results and commands](ISOLATED.md) · [Generator](isolated.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Trials -Shapes 'isolated-audit-other-tables,isolated-audit-other-plain,isolated-vacant-other-tables' -Readers '4096,131072' -Inputs '1,512' -Runs 3 -Excel
+./tools/scale-suite/run.ps1 -Trials -Shapes 'isolated-audit-empty-t1,isolated-audit-empty-t32,isolated-audit-empty-t512' -Readers 131072 -Inputs 512 -Runs 3 -Excel
+```
+
+For `isolated-OP-DATA-LAYOUT`, N (`-Readers`) counts cells inspected in
+column H. M (`-Inputs`) counts **results**, independent of the number
+of What-If tables. A1 changes from 1 to 2, back to 1 and then to 2.
+The first formula in B spills a sequence plus A1 and a correction
+that must evaluate to zero. The next M formulas each read one result
+in E, add the spill height and add A1. Every B value must equal its
+row number plus A1.
+
+* DATA can be `empty` (blank H), `numbers` (row numbers), `spill` (row
+  numbers plus A1 from one SEQUENCE) or `other` (blank H on a separate,
+  empty sheet, for the four-output operations only).
+* OP with four outputs reduces ISFORMULA (`audit`), the lengths of
+  available FORMULATEXT strings (`length`), ISBLANK (`vacant`) or the
+  values (`total`) to a sum and subtracts the expected answer. `off`
+  omits the read. `pulse` runs the audit only at A1 = 1, `reverse` only
+  at A1 = 2. `swap` switches from audit to vacant at A1 = 2.
+* OP with N outputs checks each position using ISFORMULA (`kind`),
+  FORMULATEXT length (`text`), ISBLANK (`blank`), direct values (`value`),
+  BYROW with ISFORMULA (`by`) or MAP with INDEX (`map`). Controls broadcast
+  a SUM or COUNT difference (`sum`, `count`) or zero (`bare`).
+* LAYOUT uses M single-result What-If tables (`tables`), ordinary
+  formulas in the same cells (`plain`), or only the first K tables
+  with ordinary formulas for the rest (`kK`, e.g. `k32`). Use `tT`
+  (e.g. `t8`) for T tables of M/T results each.
+
+Use N from 4 to 262144 and M from 1 to 512. K and T range from 1 to M
+and T must divide M. N is capped at 65536 for N outputs, numbers or
+spill data, and at 16384 for BYROW and MAP.
 
 ## Structured references in Excel tables
 
