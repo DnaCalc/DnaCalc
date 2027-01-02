@@ -4,7 +4,7 @@ use super::{
     AxisRef, CellRef, ExternalBookRef, FormulaAnchor, NameDefinition, NameScope, ReferenceCatalog, ReferenceNotation, ReferenceOperand,
     ReferenceShape, SheetTarget, TableLookup, bind_references,
 };
-use calc_func::value::{GridArea, SheetId};
+use calc_func::value::{GridArea, SheetId, parameter_names_equal};
 
 /// Finds a worksheet by its name.
 struct Sheets<'a>(&'a dyn Fn(&str) -> Option<SheetId>);
@@ -96,6 +96,10 @@ pub fn apply_names(
             continue;
         }
         let Some(name) = operand.instantiate(at).ok().and_then(name) else { continue };
+        // There a LET name or a LAMBDA parameter of that spelling would be read.
+        if crate::assist::local_bindings_at(&tree, text, site.span.start).iter().any(|own| parameter_names_equal(&own.name, &name)) {
+            continue;
+        }
         units.splice(site.span.start..site.span.end(), name.encode_utf16());
         found = true;
     }
@@ -129,6 +133,9 @@ mod tests {
         assert_eq!(applied("=B1*SUM('My Other'!$A$2:$A$9)+B2", false).as_deref(), Some("=Rate*SUM(Sales)+B2"));
         assert_eq!(applied("=B1*$B$1", true).as_deref(), Some("=B1*Rate"));
         assert_eq!(applied("=\"é\"&Data!B1&\"B1\"", false).as_deref(), Some("=\"é\"&Rate&\"B1\""));
+        assert_eq!(applied("=LET(Rate,B1,x,B1,Rate+x)", false).as_deref(), Some("=LET(Rate,Rate,x,B1,Rate+x)"));
+        assert_eq!(applied("=LET(RATE,29,B1+RATE)+B1", false).as_deref(), Some("=LET(RATE,29,B1+RATE)+Rate"));
+        assert_eq!(applied("=LAMBDA(rate,B1+rate)(29)", false), None);
         assert_eq!((applied("=B2+A2:A9", false), applied("=B1", true)), (None, None));
     }
 }

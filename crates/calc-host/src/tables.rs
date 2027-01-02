@@ -590,7 +590,7 @@ fn reach_in_definitions(host: &HostState, on: crate::value::SheetId, reach: &dyn
     let origin = |sheet| CellKey::new(sheet, 1, 1).ok();
     for name in definitions.names() {
         let own = edits.iter().rev().find_map(|edit| match edit {
-            CellEdit::SetName { name: own, scope, formula } if *scope == name.scope && calc_value::workbook_names_equal(own, &name.name) => Some(formula.clone()),
+            CellEdit::SetName { name: own, scope, formula } if *scope == name.scope && calc_value::defined_names_equal(own, &name.name) => Some(formula.clone()),
             _ => None,
         });
         let Some(mut formula) = own.unwrap_or_else(|| Some(name.formula.clone())) else { continue };
@@ -1437,7 +1437,7 @@ fn query_ranges_follow(host: &HostState, tables: &[Table], edits: &mut Vec<CellE
             continue;
         }
         let scope = calc_doc_model::NameScope::Sheet(table.sheet);
-        let Some(name) = definitions.names().iter().find(|name| name.scope == scope && fold_workbook_name(&name.name) == fold_workbook_name(range_name)) else { continue };
+        let Some(name) = definitions.names().iter().find(|name| name.scope == scope && calc_value::defined_names_equal(&name.name, range_name)) else { continue };
         let Some((sheet, _)) = name.formula.rsplit_once('!') else { continue };
         let corner = |at: CellKey| format!("${}${}", calc_fml::reference::column_letters(at.column()), at.row());
         let filled = |place: &usize| table.column_ids.get(*place).is_none_or(|id| bound.contains(id));
@@ -1472,7 +1472,7 @@ fn derived_display_name(
                 .definitions()
                 .names()
                 .iter()
-                .any(|n| fold_workbook_name(&n.name) == fold_workbook_name(candidate))
+                .any(|n| calc_value::defined_names_equal(&n.name, candidate))
     })
 }
 pub(crate) fn prepare(
@@ -3242,7 +3242,7 @@ pub(crate) fn validate(host: &HostState, tables: &[Table], merges: &BTreeMap<cra
                     .definitions()
                     .names()
                     .iter()
-                    .any(|n| fold_workbook_name(&n.name) == fold_workbook_name(&table.display_name))
+                    .any(|n| calc_value::defined_names_equal(&n.name, &table.display_name))
             {
                 return Err(refusal("New table names must be unique"));
             }

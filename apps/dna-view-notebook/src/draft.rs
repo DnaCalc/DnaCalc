@@ -402,7 +402,7 @@ fn named(structure: &Structure, scope: &NameScope, name: &str) -> Option<Area> {
     structure
         .ports
         .iter()
-        .find(|port| port.scope == *scope && port.name.to_lowercase() == name.to_lowercase())
+        .find(|port| port.scope == *scope && calc_skin::names::defined_names_equal(&port.name, name))
         .map(|port| port.area)
 }
 

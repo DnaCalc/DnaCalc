@@ -154,8 +154,10 @@ pub(super) fn names_on_sheet(items: Vec<InventoryItem>, sheet: Sheet) -> Vec<(St
             _ => None,
         })
         .collect();
-    names.sort_by_key(|(name, _, workbook)| (name.to_lowercase(), *workbook));
-    names.dedup_by(|(left, _, _), (right, _, _)| left.eq_ignore_ascii_case(right));
+    // A name of the worksheet hides the workbook's name with the same spelling.
+    names.sort_by_cached_key(|(name, _, workbook)| (calc_skin::names::fold_defined_name(name), *workbook));
+    names.dedup_by(|(left, _, _), (right, _, _)| calc_skin::names::defined_names_equal(left, right));
+    names.sort_by_cached_key(|(name, _, _)| name.to_lowercase());
     names
         .into_iter()
         .map(|(name, formula, _)| (name, formula))
