@@ -1261,17 +1261,13 @@ pub(crate) fn pivots_follow(host: &HostState, table: &Table, name: Option<&str>)
     }
     Ok(changed.then(|| CellEdit::Pivots(std::sync::Arc::new(pivots))))
 }
-/// What the copy `id` of the table `name` is called: `Table1` gives `Table13` and then `Table14` (Excel 16.0.20729). A name
-/// that would be a cell's address gets a `_` before its number: `K` gives `K_3` and then `K_4`, and `K_` gives `K__3`
-/// (16.0.20729, set 33 of 2 January 2027).
+/// What the copy `id` of a table with the display name `name` is called, as its name and its display name: `Table1` gives
+/// `Table13` and then `Table14`. A name of up to three characters gets a `_` before the number: `K` gives `K_3` and then
+/// `K_4`, `XFE` gives `XFE_3` and `K__` gives `K___3`, but `AB1_` gives `AB1_3` (Excel 16.0.20729, 21 names in sets 33 and
+/// 34 of 2 January 2027; Excel doesn't document the rule).
 pub(crate) fn name_of_copy(host: &HostState, tables: &[Table], id: u32, name: &str) -> String {
-    let plain = calc_doc_model::table_display_name(name, |_| false) == name;
-    // `K_3` is no address, so the one underline that K_ has doesn't count.
-    let address = |number: u32| {
-        let name = format!("{}{number}", name.strip_suffix('_').unwrap_or(name));
-        plain && calc_doc_model::table_display_name(&name, |_| false) != name
-    };
-    (id + 1..).map(|number| format!("{name}{}{number}", if address(number) { "_" } else { "" }))
+    let between = if name.chars().count() <= 3 { "_" } else { "" };
+    (id + 1..).map(|number| format!("{name}{between}{number}"))
         .find(|name| !tables.iter().any(|table| table_has_name(table, name)) && !crate::sheet_copy::names_hold(host, name))
         .expect("a free name")
 }
@@ -1327,14 +1323,19 @@ pub(crate) fn copied(host: &HostState, source: &calc_doc_model::ModelRoot, shape
                 }
                 let id = host.next_table_id(&all);
                 let free = |name: &str| !all.iter().any(|table| table_has_name(table, name)) && !crate::sheet_copy::names_hold(host, name);
-                let named = |name: &str| if free(name) { name.to_owned() } else { name_of_copy(host, &all, id, name) };
+                let (name, display_name) = if free(&old.name) && free(&old.display_name) {
+                    (old.name.clone(), old.display_name.clone())
+                } else {
+                    let name = name_of_copy(host, &all, id, &old.display_name);
+                    (name.clone(), name)
+                };
                 let reserved: Vec<_> = all.iter().map(|table| table.part.clone()).collect();
                 let data_end = CellKey::new(area.sheet(), last.row() - old.totals_rows, last.column()).ok();
                 let filtered = data_end.and_then(|last| GridArea::new(first, last).ok());
                 let mut table = Table {
                     id,
-                    name: named(&old.name),
-                    display_name: named(&old.display_name),
+                    name,
+                    display_name,
                     part: host.loaded().available_part_name("tables/dnaTable", "xml", &reserved),
                     sheet: area.sheet(),
                     area,

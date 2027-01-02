@@ -2841,3 +2841,50 @@ fn a_save_that_fails_takes_the_new_name_back() {
     let sheet = book.host().loaded().sheet(book.host().sheets()[0].id()).unwrap();
     assert_eq!([1, 2].map(|c| sheet.formula(1, c).unwrap().cache().unwrap().value().to_value().as_number()), [Some(0.), Some(1.)]);
 }
+
+/// What Excel 16.0.20729.20116 calls copies of tables (sets 33 and 34): each name as given, its display name, the first copy.
+#[test]
+fn copies_of_tables_are_called_as_in_excel() {
+    for (given, shown, copy) in [
+        ("K", "K", "K_3"), ("K_", "K_", "K__3"), ("Birds", "Birds", "Birds3"), ("AB", "AB", "AB_3"), ("XFD", "XFD", "XFD_3"),
+        ("XFE", "XFE", "XFE_3"), ("ABCD", "ABCD", "ABCD3"), ("r1c", "_r1c", "_r1c3"), ("rc", "rc_", "rc__3"), ("AB1", "AB1_", "AB1_3"),
+        ("K1", "K1_", "K1__3"), ("K__", "K__", "K___3"), ("Sales_", "Sales_", "Sales_3"), ("ABCD_", "ABCD_", "ABCD_3"),
+        ("Birds1", "Birds1", "Birds13"), ("Birds_1", "Birds_1", "Birds_13"), ("_K", "_K", "_K_3"),
+    ] {
+        let (h, s) = blank();
+        let p = h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let mut edit = edits(&h, &p);
+        let at = |r, c| Key(s.0, s.1, r, c);
+        edit(vec![Change::Model(ModelChange::Enter { at: at(1, 1), text: "Count".into(), over: false })]).unwrap();
+        edit(vec![Change::Model(ModelChange::CreateTable {
+            selected: Area(at(1, 1), at(2, 1)), headers: true, style: None, name: Some(shown.into()),
+        })]).unwrap();
+        edit(vec![Change::Model(ModelChange::CopySheet { sheet: s, before: None })]).unwrap();
+        edit(vec![Change::Model(ModelChange::CopySheet { sheet: s, before: None })]).unwrap();
+        let names = h.read_session(|b| b.host().model().definitions().tables().iter().map(|t| [t.name.clone(), t.display_name.clone()]).collect::<Vec<_>>()).unwrap();
+        let next = format!("{}4", copy.strip_suffix('3').unwrap());
+        assert_eq!(names[1..], [[copy.to_owned(), copy.to_owned()], [next.clone(), next]], "{given}");
+    }
+}
+
+/// Fill Down takes a link along and no note, and leaves the note that is there (Excel 16.0.20729.20116, set 35).
+#[test]
+fn a_fill_takes_links_and_no_notes() {
+    let (h, s) = blank();
+    let p = h.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let at = |r| Key(s.0, s.1, r, 2);
+    let note = |r, text: &str| Change::Model(ModelChange::ReviewCell { at: at(r), change: calc_skin::ReviewChange::NewNote { text: text.into(), author: "Ann".into(), shown: false } });
+    let mut edit = edits(&h, &p);
+    edit(vec![Change::Model(ModelChange::Enter { at: at(2), text: "11".into(), over: false })]).unwrap();
+    edit(vec![note(2, "Lake")]).unwrap();
+    edit(vec![note(4, "Grove")]).unwrap();
+    h.with_session(SelectionCause::Open, |book| {
+        let sheet = book.host().sheets()[0].id();
+        let key = |r| CellKey::new(sheet, r, 2).unwrap();
+        let plan = calc_host::prepare_fill(book.host(), calc_host::value::GridArea::new(key(2), key(4)).unwrap(), true, false).unwrap().unwrap();
+        assert!(book.dispatch(calc_host::SkinIntent::Command(calc_host::WorkbookCommand::Paste(plan))).accepted());
+        let definitions = book.host().model().definitions();
+        assert_eq!(definitions.review_notes(sheet).iter().map(|note| note.at.row()).collect::<Vec<_>>(), [2, 4]);
+        assert!(book.host().model().cell(key(4)).is_some());
+    });
+}
