@@ -29,8 +29,9 @@ See the measurements and reproduction commands for
 [LET bindings around a LAMBDA](CAPTURES.md),
 [reading blanks near array formulas](REACH.md),
 [forecasts over shared history](FIT.md),
-[choosing among alternatives](CHOICES.md) and
-[spill placement and line scans](LINES.md).
+[choosing among alternatives](CHOICES.md),
+[spill placement and line scans](LINES.md) and
+[occupied ranges beside a dynamic array](OCCUPANCY.md).
 
 Run from the repository root on Windows with PowerShell 7. Start small. The suite
 makes its own macro-free workbooks and never needs a user workbook.
@@ -1766,3 +1767,39 @@ number and A1.
 
 Use N from 4 to 8,192 and M from 1 to 8,192. N × M is at most 262,144
 except for `head`, `tail` and `blank` without `-array` (16,777,216).
+
+## Occupied ranges beside a dynamic array
+
+[Measurements and commands](OCCUPANCY.md) · [Generator](occupancy.ps1)
+
+```powershell
+./tools/scale-suite/run.ps1 -Occupancy -Readers '8,64' -Inputs '64,4096' -Runs 3 -Excel -Out target/occupied
+```
+
+Changing A1 changes K one-cell formulas. N formulas in C read a separate
+rectangle of M slots starting at E257. B1 through BN combine both results
+so every checked value must equal its row number plus A1. B1 checks the sum
+of all K drivers with an adjustment for the extra K−1 copies of A1.
+Other B cells use the first driver. The rectangle never changes.
+
+Use `-Shapes` with comma-separated names of the form
+`driver-operation-fill[-kK][-wW][-rR]`. Example `dyn-sum-full-k4-w256-r1`
+places four SEQUENCEs starting at D258 next to 256 columns of ones.
+
+* `dyn` puts a one-cell SEQUENCE in D1. `past` puts it in the first
+  column to the right of the rectangle. `one`, `cse` and `plain` store
+  `=$A$1+0` as a dynamic array, legacy array or ordinary formula in D1.
+* `sum`, `max` and `count` aggregate the rectangle. `size` multiplies
+  ROWS by COLUMNS. `index` reads the first cell. `split` sums two
+  disjoint row bands and needs at least two rows. `once` sums in C1
+  and links the rest to C1. `unused` puts SUM in an untaken IF branch.
+  `literal` uses only the expected number in a formula.
+* `full` stores ones. `gap` omits the middle cell (zero-based index
+  floor(M/2) in row order). `zero` stores zero there instead.
+  `first` and `last` omit one end cell. `empty` omits every value.
+* `-kK` stacks drivers in consecutive rows. `-wW` specifies the number
+  of columns in the rectangle. Both default to 1. `-rR` moves the first
+  driver to row 257 + R. R ranges from 0 through the rectangle height.
+
+Use 4–4,096 readers and 2–131,072 slots. K is 1–256, W is 1–1,024
+and must divide M. N × M × K cannot exceed 33,554,432.
