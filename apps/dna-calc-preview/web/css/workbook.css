@@ -48,8 +48,9 @@
     animation: dna-bar-there 1ms;
 }
 @keyframes dna-bar-there { from { outline-color: transparent; } }
-/* While the person works in another window. What opens from the view menu stays as it is. */
-:root[data-dna-inactive] .dna-book-mast > :not(.dna-view-menu, .dna-book-divider),
+/* While the person works in another window. What opens from the view menu stays as it is, and so does a part with an open
+   menu or card: a paler part is a layer of its own, and what it opened would lie under the ribbon. */
+:root[data-dna-inactive] .dna-book-mast > :not(.dna-view-menu, .dna-book-divider, :has([aria-expanded="true"], [role="menu"])),
 :root[data-dna-inactive] .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item { opacity: 0.6; }
 /* A window in which nothing opens can still be moved. */
 :root[data-dna-own-bar] .dna-workbook[data-closed] > .dna-book-mast > :not(.dna-book-logo, .dna-book-program) { display: none; }

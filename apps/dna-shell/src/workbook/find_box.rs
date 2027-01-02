@@ -197,12 +197,12 @@ pub(super) fn view(session: Session, chrome: Chrome, found: impl Fn(&str) -> Vec
         if chrome.search.get() {
             text.set(String::new());
             moved.set(None);
-            request_animation_frame(move || {
-                if let Some(field) = field.get_untracked() {
-                    field.set_value("");
-                    let _ = field.focus();
-                }
-            });
+            // At once, and not with the next picture: on a slow computer the first letters went to the sheet.
+            if let (Some(form), Some(field)) = (form.get_untracked(), field.get_untracked()) {
+                form.set_hidden(false);
+                field.set_value("");
+                let _ = field.focus();
+            }
         }
     });
     // It lies over the sheet: a press beside it closes it. Its button opens and closes it by itself.
